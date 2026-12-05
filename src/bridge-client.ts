@@ -3,6 +3,7 @@ import { Agent, request, type IncomingMessage } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { validResult } from './response-contract.js';
 
 const version = 1;
 const responseLimit = 1024 * 1024;
@@ -85,7 +86,12 @@ export function createBridgeClient(readToken = token, timeoutMs = 5000, port = 1
         if (parsed.success) throw new BridgeError(parsed.data.error.code, parsed.data.error.message);
       } else {
         const parsed = success.safeParse(payload);
-        if (parsed.success) return parsed.data.result;
+        if (parsed.success) {
+          if (!validResult(method, params, parsed.data.result)) {
+            throw new BridgeError('INVALID_RESPONSE', 'Bridge result violates the operation contract.');
+          }
+          return parsed.data.result;
+        }
       }
       throw new BridgeError('INVALID_RESPONSE', 'Invalid bridge response envelope.');
     } catch (error) {

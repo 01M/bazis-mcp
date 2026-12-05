@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { createBridgeClient } from '../dist/bridge-client.js';
+import { validResult } from '../dist/response-contract.js';
 import { checker, syntheticModel } from '../fixtures/synthetic.mjs';
 
 const require = createRequire(import.meta.url);
@@ -132,6 +133,24 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
     await assert.rejects(client('model', {}), { code: 'NATIVE_ERROR', message: 'A BAZIS API read failed.' });
   });
 
+  await t.test('invalid native geometry and feature counts fail explicitly', async () => {
+    for (const change of [
+      panel => { panel.Position.x = NaN; },
+      panel => { panel.GSize.z = -1; },
+      panel => { panel.GabMax.x = -1; },
+      panel => { panel.Thickness = Infinity; },
+      panel => { panel.Cuts.Count = -1; },
+      panel => { panel.TextureOrientation = 1.5; }
+    ]) {
+      currentFileData.model = syntheticModel();
+      change(currentFileData.model.Objects[0].Objects[1]);
+      await assert.rejects(client('object', { uid: '3' }), { code: 'NATIVE_ERROR' });
+      await assert.rejects(client('panels', {}), { code: 'NATIVE_ERROR' });
+    }
+    currentFileData.model = syntheticModel();
+    assert.equal((await client('object', { uid: '3' })).panel.thickness, 16);
+  });
+
   await t.test('PowerShell token setup and native smoke script against synthetic data',
     { skip: process.platform !== 'win32' }, async () => {
       const profile = await mkdtemp(join(tmpdir(), 'bazis-mcp-pwsh-'));
@@ -190,6 +209,7 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
     if (method === 'invalid') return send(res, '{');
     if (method === 'large') return send(res, ' '.repeat(1024 * 1024 + 1));
     if (method === 'version') return send(res, '{"version":99,"ok":true,"result":{}}');
+    if (method === 'model') return send(res, JSON.stringify({ version: 1, ok: true, result: { filename: 'bad.b3d', rootObjects: -1 } }));
     send(res, JSON.stringify({ version: 1, ok: true, result: { ready: true } }));
   });
   mock.listen(0, '127.0.0.1');
@@ -207,6 +227,8 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
     await assert.rejects(client('version', {}), { code: 'PROTOCOL_MISMATCH' });
     await assert.rejects(client('invalid', {}), { code: 'INVALID_RESPONSE' });
     await assert.rejects(client('large', {}), { code: 'INVALID_RESPONSE' });
+    await assert.rejects(client('model', {}), { code: 'INVALID_RESPONSE' });
+    await assert.rejects(client('panels', {}), { code: 'INVALID_RESPONSE' });
     await assert.rejects(createBridgeClient(async () => 'wrong', 5000, testPort)('ping', {}), { code: 'UNAUTHORIZED' });
   });
 
@@ -243,6 +265,9 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
       ]);
       const ping = await call('tools/call', { name: 'bazis_ping', arguments: {} });
       assert.deepEqual(JSON.parse(ping.result.content[0].text), { ready: true });
+      const invalidResult = await call('tools/call', { name: 'bazis_get_model_info', arguments: {} });
+      assert.equal(invalidResult.result.isError, true);
+      assert.equal(JSON.parse(invalidResult.result.content[0].text).code, 'INVALID_RESPONSE');
       const invalid = await call('tools/call', { name: 'bazis_get_model_tree', arguments: { limit: 999 } });
       assert.ok(invalid.error || invalid.result.isError);
     } finally {

@@ -71,9 +71,32 @@
     return { method, params };
   }
 
-  function count(list) {
-    const value = list.Count;
+  function nonnegativeInteger(value) {
     if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid native count.');
+    return value;
+  }
+
+  function count(list) {
+    return nonnegativeInteger(list.Count);
+  }
+
+  function finite(value) {
+    if (!Number.isFinite(value)) throw new Error('Invalid native number.');
+    return value;
+  }
+
+  function positive(value) {
+    if (finite(value) <= 0) throw new Error('Invalid native thickness.');
+    return value;
+  }
+
+  function bool(value) {
+    if (typeof value !== 'boolean') throw new Error('Invalid native boolean.');
+    return value;
+  }
+
+  function integer(value) {
+    if (!Number.isSafeInteger(value)) throw new Error('Invalid native integer.');
     return value;
   }
 
@@ -82,7 +105,8 @@
   }
 
   function vector(value) {
-    return value ? { x: value.x, y: value.y, z: value.z } : null;
+    if (value == null) return null;
+    return { x: finite(value.x), y: finite(value.y), z: finite(value.z) };
   }
 
   function uid(object) {
@@ -135,11 +159,16 @@
         boundsMin: vector(object.GabMin), boundsMax: vector(object.GabMax),
         isAssemblyUnit: Boolean(object.IsAssemblyUnit)
       });
+      if (result.size && Object.values(result.size).some(value => value < 0)) {
+        throw new Error('Invalid native size.');
+      }
+      if (result.boundsMin && result.boundsMax && ['x', 'y', 'z'].some(axis =>
+        result.boundsMin[axis] > result.boundsMax[axis])) throw new Error('Invalid native bounds.');
       if (kind === 'panel') result.panel = {
-        material: clip(object.MaterialName), thickness: object.Thickness,
-        bent: object.Bent, textureOrientation: object.TextureOrientation,
-        contourElements: object.Contour.Count, edgeTreatments: object.Butts.Count,
-        cuts: object.Cuts.Count, plastics: object.Plastics.Count
+        material: clip(object.MaterialName), thickness: positive(object.Thickness),
+        bent: bool(object.Bent), textureOrientation: integer(object.TextureOrientation),
+        contourElements: count(object.Contour), edgeTreatments: count(object.Butts),
+        cuts: count(object.Cuts), plastics: count(object.Plastics)
       };
     }
     return result;
