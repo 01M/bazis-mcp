@@ -61,3 +61,20 @@ test('response contract rejects unexpected operation results', () => {
   assert.equal(validResult('ping', {}, { ready: false }), false);
   assert.equal(validResult('toString', {}, {}), false);
 });
+
+test('compound response requires fresh context, owner, expected dimensions and no save', () => {
+  const args = { modelContext, blockName: 'Block', panelName: 'Test', width: 600, height: 400 };
+  const result = {
+    modelContext: 'b'.repeat(64), blockUid: '2', saved: false,
+    panel: { ...detailed, parentUid: '2', depth: 1, designation: 'LAB.MUT.001',
+      panel: { ...detailed.panel, material: 'МДФ тестовый 16 мм\rLAB-MDF16' } }
+  };
+  assert.equal(validResult('createPanelInBlock', args, result), true);
+  for (const broken of [
+    { ...result, modelContext },
+    { ...result, saved: true },
+    { ...result, blockUid: '5' },
+    { ...result, panel: { ...result.panel, name: 'Other' } },
+    { ...result, panel: { ...result.panel, size: { x: 601, y: 400, z: 16 } } }
+  ]) assert.equal(validResult('createPanelInBlock', args, broken), false);
+});

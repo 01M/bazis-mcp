@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import { checker } from '../fixtures/synthetic.mjs';
+import { EventEmitter } from 'node:events';
+import { validResult } from '../dist/response-contract.js';
 
 const require = createRequire(import.meta.url);
 const script = await readFile(new URL('../bridge/bazis-bridge.js', import.meta.url), 'utf8');
@@ -12,7 +14,7 @@ const sha256 = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b
 const local = 'C:\\Users\\test\\AppData\\Local';
 const filename = local + '\\BazisMcpLab\\write-' + 'a'.repeat(32) + '\\model.b3d';
 const now = 1800000000000;
-const grant = { filename, sha256, scope: 'create-pair-preview', expiresAt: now + 600000 };
+const grant = { filename, sha256, scope: 'create-panel-in-block', expiresAt: now + 600000 };
 
 function baseline() {
   const panel = {
@@ -36,28 +38,79 @@ function launch(opts = {}) {
   let started = false;
   const crypto = require('crypto');
   const model = baseline();
+  let clock = now;
+  let consumed = opts.consumed ?? false;
+  let handler;
+  let commits = 0;
+  let rollbacks = 0;
+  const native = { model, filename: opts.filename ?? filename };
   opts.change?.(model);
   const context = {
     Buffer, TextDecoder, setTimeout, clearTimeout,
-    Date: { now: () => now },
-    process: { platform: 'win32', env: { LOCALAPPDATA: local }, hrtime: process.hrtime },
+    Date: { now: () => clock },
+    process: { platform: 'win32', arch: 'x64', version: 'v22.14.0', env: { LOCALAPPDATA: local }, hrtime: process.hrtime },
     console: { log: x => logs.push(x), error: x => logs.push(x) },
-    currentFileData: { filename: opts.filename ?? filename, model },
+    currentFileData: native,
+    materialData: { SetupActiveMaterial() {} },
+    objects3d: {
+      PanelOrientation: { front: 0 },
+      NewBlock(name, owner) {
+        const block = { UID: 108, kind: 'block', Name: name, List: true, Count: 0, Objects: [] };
+        owner.Objects.push(block); owner.Count++;
+        return block;
+      },
+      NewPanel(width, height, _orientation, owner) {
+        if (opts.failCreate) throw new Error('injected panel failure');
+        const panel = { ...baseline().Objects[1].Objects[0], UID: 109,
+          GSize: { x: width, y: height, z: 16 },
+          GabMax: { x: width, y: height, z: 16 },
+          Plastics: { Count: 0 }, Build() {} };
+        owner.Objects.push(panel); owner.Count++;
+        return panel;
+      }
+    },
+    historyOperations: {
+      CommitCurrentChanges() {
+        commits++;
+        if (opts.failCommit) throw new Error('injected commit uncertainty');
+      },
+      RevertCurrentChanges() {
+        rollbacks++;
+        if (opts.failRollback) throw new Error('injected rollback uncertainty');
+        Object.assign(model, baseline());
+      }
+    },
     objectTypeChecker: checker,
     apiVersion: { GetRealScriptApiVersion: () => 9 },
     execution: { ContinueExecution() {}, CancelExecution() {} },
     require(name) {
       if (name === 'fs') return {
+        existsSync: () => consumed,
+        openSync: (_p, flag) => {
+          assert.equal(flag, 'wx');
+          if (consumed || opts.failMarker) throw new Error('marker failed');
+          consumed = true;
+          return 1;
+        },
+        fsyncSync() {}, closeSync() {},
         readFileSync: p => p === filename ? Buffer.alloc(31158) : 'a'.repeat(64),
         lstatSync: p => ({ isSymbolicLink: () => opts.link === p }),
         realpathSync: p => opts.realpath ?? p,
         statSync: () => ({ isFile: () => true, size: 31158, nlink: opts.nlink ?? 1 })
       };
       if (name === 'crypto') return {
-        ...crypto, createHash: () => ({ update() { return this; }, digest: () => opts.digest ?? sha256 })
+        ...crypto, createHash: algorithm => {
+          const real = crypto.createHash(algorithm);
+          let fixture = false;
+          return {
+            update(value) { fixture ||= Buffer.isBuffer(value); real.update(value); return this; },
+            digest(encoding) { return fixture ? opts.digest ?? sha256 : real.digest(encoding); }
+          };
+        }
       };
-      if (name === 'http') return { createServer() {
+      if (name === 'http') return { createServer(_options, callback) {
         started = true;
+        handler = callback;
         return { once() {}, setTimeout() {}, listen(_opts, cb) { cb(); } };
       } };
       return require(name);
@@ -67,7 +120,23 @@ function launch(opts = {}) {
     'const localGrant = ' + JSON.stringify({ ...grant, ...opts.grant }) + '; // BAZIS_LOCAL_GRANT');
   try {
     runInNewContext(source, context);
-    return { started, logs };
+    function rpc(method, params = {}) {
+      const req = new EventEmitter();
+      Object.assign(req, { url: '/rpc', method: 'POST', headers: {
+        authorization: 'Bearer ' + 'a'.repeat(64), 'content-type': 'application/json'
+      } });
+      const res = new EventEmitter();
+      let status, payload;
+      res.writeHead = value => { status = value; };
+      res.end = body => { payload = JSON.parse(body); res.emit('close'); };
+      handler(req, res);
+      req.emit('data', Buffer.from(JSON.stringify({ version: 3, method, params })));
+      req.emit('end');
+      return { status, ...payload };
+    }
+    return { started, logs, rpc, native,
+      setClock(value) { clock = value; },
+      state() { return { consumed, commits, rollbacks, roots: model.Count }; } };
   } catch (error) {
     return { started, logs, error: error.message };
   }
@@ -79,10 +148,10 @@ test('ordinary bridge remains read-only without any grant or preflight', () => {
   assert.ok(!result.logs.some(x => x.includes('preflight passed')));
 });
 
-test('prepared grant permits only successful preflight, not mutation', () => {
+test('prepared grant passes startup checks', () => {
   const result = launch();
   assert.equal(result.started, true);
-  assert.ok(result.logs.includes('Local write-lab preflight passed; mutations remain disabled.'));
+  assert.ok(result.logs.includes('Local write-lab preflight passed; one compound creation attempt authorized.'));
 });
 
 test('invalid laboratory grants fail before listening', () => {
@@ -95,6 +164,7 @@ test('invalid laboratory grants fail before listening', () => {
     { link: filename },
     { realpath: 'C:\\other.b3d' },
     { nlink: 2 },
+    { consumed: true },
     { digest: '0'.repeat(64) },
     { change: model => { model.Objects[1].Objects[0].Name = 'Changed'; } },
     { change: model => { model.Objects[1].Objects[0].GSize.x = 601; } }
@@ -102,5 +172,59 @@ test('invalid laboratory grants fail before listening', () => {
     const result = launch(opts);
     assert.equal(result.started, false, JSON.stringify(opts));
     assert.match(result.error, /preflight rejected/);
+  }
+});
+
+function args(session, changes = {}) {
+  const { modelContext } = session.rpc('model').result;
+  return { modelContext, blockName: 'MCP Lab', panelName: 'MCP Panel',
+    width: 320, height: 200, ...changes };
+}
+
+test('compound creation commits once, rotates context and denies repeat', () => {
+  const s = launch();
+  assert.equal(s.rpc('environment').result.readOnly, false);
+  const input = args(s);
+  const reply = s.rpc('createPanelInBlock', input);
+  assert.equal(reply.status, 200, JSON.stringify(reply));
+  assert.equal(validResult('createPanelInBlock', input, reply.result), true);
+  assert.equal(reply.result.blockUid, '108');
+  assert.equal(reply.result.panel.uid, '109');
+  assert.equal(reply.result.saved, false);
+  assert.deepEqual(s.state(), { consumed: true, commits: 1, rollbacks: 0, roots: 3 });
+  assert.equal(s.rpc('environment').result.readOnly, true);
+  assert.equal(s.rpc('tree', { modelContext: input.modelContext }).error.code, 'MODEL_CONTEXT_CHANGED');
+  assert.equal(s.rpc('tree', { modelContext: reply.result.modelContext }).result.total, 5);
+  assert.equal(s.rpc('createPanelInBlock', args(s)).error.code, 'WRITE_NOT_AUTHORIZED');
+  assert.equal(launch({ consumed: true }).started, false);
+});
+
+test('authorization, input, context and live preflight deny before native effects', () => {
+  for (const [options, change, overrides, code] of [
+    [{ default: true }, () => {}, {}, 'WRITE_NOT_AUTHORIZED'],
+    [{}, () => {}, { width: 0 }, 'INVALID_REQUEST'],
+    [{}, () => {}, { modelContext: '0'.repeat(64) }, 'MODEL_CONTEXT_CHANGED'],
+    [{}, s => s.setClock(now + 600001), {}, 'WRITE_NOT_AUTHORIZED'],
+    [{}, s => { s.native.model.Objects[1].Objects[0].GSize.x = 601; }, {}, 'WRITE_NOT_AUTHORIZED'],
+    [{ failMarker: true }, () => {}, {}, 'WRITE_NOT_AUTHORIZED']
+  ]) {
+    const s = launch(options);
+    const input = args(s, overrides);
+    change(s);
+    assert.equal(s.rpc('createPanelInBlock', input).error.code, code);
+    assert.deepEqual(s.state(), { consumed: false, commits: 0, rollbacks: 0, roots: 2 });
+  }
+});
+
+test('verified rollback consumes grant; uncertain outcomes never retry or revert a commit', () => {
+  for (const [options, expected, state] of [
+    [{ failCreate: true }, 'WRITE_ROLLED_BACK', { consumed: true, commits: 0, rollbacks: 1, roots: 2 }],
+    [{ failCreate: true, failRollback: true }, 'WRITE_OUTCOME_UNKNOWN', { consumed: true, commits: 0, rollbacks: 1, roots: 3 }],
+    [{ failCommit: true }, 'WRITE_OUTCOME_UNKNOWN', { consumed: true, commits: 1, rollbacks: 0, roots: 3 }]
+  ]) {
+    const s = launch(options);
+    assert.equal(s.rpc('createPanelInBlock', args(s)).error.code, expected);
+    assert.deepEqual(s.state(), state);
+    assert.equal(s.rpc('createPanelInBlock', args(s)).error.code, 'WRITE_NOT_AUTHORIZED');
   }
 });

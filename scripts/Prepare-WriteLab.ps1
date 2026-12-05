@@ -44,7 +44,7 @@ if ((Get-FileHash -LiteralPath $model -Algorithm SHA256).Hash -cne $expected) {
 $grant = @{
     filename = $model
     sha256 = $expected.ToLowerInvariant()
-    scope = 'create-pair-preview'
+    scope = 'create-panel-in-block'
     expiresAt = [DateTimeOffset]::UtcNow.AddMinutes(15).ToUnixTimeMilliseconds()
 } | ConvertTo-Json -Compress
 $repo = Split-Path -Parent $PSScriptRoot
@@ -64,5 +64,5 @@ try {
     ModelPath = $model
     ScriptPath = $script
     ExpiresInMinutes = 15
-    WritesEnabled = $false
+    AuthorizedAttempts = 1
 }

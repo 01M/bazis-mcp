@@ -95,6 +95,12 @@ export function createBridgeClient(readToken = token, timeoutMs = 5000, port = 1
       }
       throw new BridgeError('INVALID_RESPONSE', 'Invalid bridge response envelope.');
     } catch (error) {
+      if (method === 'createPanelInBlock' && (!(error instanceof BridgeError) ||
+          !['WRITE_NOT_AUTHORIZED', 'WRITE_ROLLED_BACK', 'MODEL_CONTEXT_CHANGED',
+            'INVALID_REQUEST', 'UNAUTHORIZED', 'WRITE_OUTCOME_UNKNOWN'].includes(error.code))) {
+        throw new BridgeError('WRITE_OUTCOME_UNKNOWN',
+          'Write outcome not confirmed. Inspect the scratch model; do not retry.');
+      }
       if (error instanceof BridgeError) throw error;
       if (timeout.aborted) throw new BridgeError('TIMEOUT', 'Bridge request deadline exceeded.');
       if (cancellation?.aborted) throw new BridgeError('CANCELLED', 'MCP request cancelled.');

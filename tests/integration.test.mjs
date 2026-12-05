@@ -77,6 +77,8 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
     cancelled = 0;
     assert.equal((await client('ping', {})).ready, true);
     assert.equal((await client('environment', {})).api, 9);
+    const { modelContext } = await client('model', {});
+    await assert.rejects(client('createPanelInBlock', { modelContext, blockName: 'Test', panelName: 'Panel', width: 320, height: 200 }), { code: 'WRITE_NOT_AUTHORIZED' });
   });
 
   await t.test('authentication, version, shapes, invalid JSON and body limit', async () => {
@@ -314,7 +316,7 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
       child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
       const list = (await call('tools/list')).result.tools;
       assert.deepEqual(list.map(tool => tool.name).sort(), [
-        'bazis_get_environment', 'bazis_get_model_info', 'bazis_get_model_tree',
+        'bazis_create_panel_in_block', 'bazis_get_environment', 'bazis_get_model_info', 'bazis_get_model_tree',
         'bazis_get_object', 'bazis_list_panels', 'bazis_ping'
       ]);
       const ping = await call('tools/call', { name: 'bazis_ping', arguments: {} });

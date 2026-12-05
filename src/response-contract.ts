@@ -83,7 +83,7 @@ const panelPage = page(panelItem);
 const environment = z.strictObject({
   bridge: z.string().min(1).max(64), protocol: z.literal(3), api: z.literal(9),
   node: z.string().min(1).max(64), platform: z.literal('win32'),
-  arch: z.literal('x64'), readOnly: z.literal(true)
+  arch: z.literal('x64'), readOnly: z.boolean()
 });
 // The synthetic VM on non-Windows hosts reports its actual platform/arch.
 // Production support remains Windows x64; permit other Node hosts in diagnostics.
@@ -98,13 +98,29 @@ const schemas: Readonly<Record<string, z.ZodType>> = {
   tree: treePage,
   panels: panelPage,
   object: objectItem,
-  shutdown: z.strictObject({ stopping: z.literal(true) })
+  shutdown: z.strictObject({ stopping: z.literal(true) }),
+  createPanelInBlock: z.strictObject({ modelContext, blockUid: uid, panel: panelItem, saved: z.literal(false) })
 };
 
 export function validResult(method: string, params: object, result: unknown): boolean {
   if (!Object.hasOwn(schemas, method)) return false;
   const schema = schemas[method];
   if (!schema?.safeParse(result).success) return false;
+  if (method === 'createPanelInBlock') {
+    const data = result as { modelContext: string; blockUid: string; panel: z.infer<typeof panelItem> };
+    const request = params as { modelContext?: string; panelName?: string; width?: number; height?: number };
+    const p = data.panel;
+    return data.modelContext !== request.modelContext && p.uid !== data.blockUid &&
+      p.parentUid === data.blockUid && p.depth === 1 && p.name === request.panelName &&
+      !p.isList && p.readIssues.length === 0 && p.designation === 'LAB.MUT.001' &&
+      p.size !== null && request.width !== undefined && request.height !== undefined &&
+      Math.abs(p.size.x - request.width) < 0.001 &&
+      Math.abs(p.size.y - request.height) < 0.001 && Math.abs(p.size.z - 16) < 0.001 &&
+      p.position?.x === 0 && p.position.y === 0 && p.position.z === 0 &&
+      p.panel.material === 'МДФ тестовый 16 мм\rLAB-MDF16' &&
+      p.panel.thickness === 16 && p.panel.bent === false && p.panel.contourElements === 4 &&
+      p.panel.edgeTreatments === 0 && p.panel.cuts === 0 && p.panel.plastics === 0;
+  }
   if (method === 'object') {
     const data = result as z.infer<typeof objectItem>;
     const request = params as { uid?: string; modelContext?: string };

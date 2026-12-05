@@ -1,6 +1,6 @@
 # BAZIS MCP
 
-A local, read-only MCP server for inspecting the model that owns the running bridge script in BAZIS-Mebelshchik. The longer-term goal is to automate custom furniture engineering from technical inputs while preserving native BAZIS models and manufacturing semantics.
+A local, read-only-by-default MCP server for inspecting the model that owns the running bridge script in BAZIS-Mebelshchik. The longer-term goal is to automate custom furniture engineering from technical inputs while preserving native BAZIS models and manufacturing semantics.
 
 Codex launches a strict TypeScript server over stdio. The server calls an authenticated HTTP bridge bound to `127.0.0.1:18765`. The bridge runs in the BAZIS script editor and uses Script API 9 directly. Persistent read-only operation and restart have been observed in BAZIS 2026.12.3 on saved scratch models. See the [native evidence](docs/native-results.md) for results and remaining checks.
 
@@ -16,9 +16,9 @@ pwsh -NoProfile -File .\scripts\New-BridgeToken.ps1
 
 Automated tests use OS-assigned loopback ports and synthetic tokens, independently of the actual BAZIS bridge. CI runs on Windows under Node.js 22.14.0 and 26.x. The token initializer writes a random 256-bit token once to `.bazis-mcp-token` in your Windows user profile. Run both processes as the same Windows user. Keep inherited profile permissions private.
 
-## Laboratory write authorization preflight (no writes yet)
+## Experimental laboratory creation
 
-The compound transaction experiment passed. To test the new local safety interlock, stop the bridge, close any dirty scratch model without saving, then run `scripts/Prepare-WriteLab.ps1 -SourceModel <known synthetic B3D> -Authorize`. It only accepts the independently verified synthetic fixture bytes. Open the returned ModelPath in BAZIS and run the returned ScriptPath within 15 minutes. A valid preparation logs `Local write-lab preflight passed; mutations remain disabled.` before readiness. All six MCP tools remain read-only. See [mutation design](docs/mutation-design.md). Never open tracked script files directly in the editor: it may rewrite formatting and BOM; use a temporary runtime copy.
+Stop the bridge, close any dirty scratch model without saving, then run `scripts/Prepare-WriteLab.ps1 -SourceModel <known synthetic B3D> -Authorize`. It only accepts the independently verified synthetic fixture bytes. Open the returned ModelPath in BAZIS and run ScriptPath within 15 minutes. A valid preparation logs `Local write-lab preflight passed; one compound creation attempt authorized.`. Do not edit the GUI during this session. The experimental `bazis_create_panel_in_block` tool uses current modelContext, blockName, panelName, width and height in integer mm. It creates a root block with one panel of synthetic MDF 16 mm and commits native history, but does not save. A persistent marker consumes authorization before native calls. Never retry a failed or uncertain write; stop, inspect, and prepare a fresh scratch session. Ordinary bridges deny writes. See [mutation design](docs/mutation-design.md). Native acceptance of the endpoint is pending. Never open tracked script files directly in the editor: it may rewrite formatting and BOM; use a temporary runtime copy.
 
 ## Start the bridge and connect Codex
 
@@ -44,7 +44,7 @@ tool_timeout_sec = 15
 
 Preserve existing configuration and other MCP servers; do not duplicate an existing `[mcp_servers.bazis]` table. Save and restart the desktop app. The CLI is not required. No authentication token belongs in MCP settings: the bridge and server read the same local profile file. Use the same Windows account and a local Codex session, not a cloud environment. Start the bridge in the intended saved test document and verify `-Mode Ping` before invoking tools. If `BRIDGE_UNAVAILABLE` occurs, first check whether the bridge is listening and the PowerShell ping succeeds; the MCP server itself may already be connected. Do not relax sandbox or firewall settings merely to troubleshoot a stopped bridge.
 
-Start a new local Codex session and invoke `bazis_ping`, then `bazis_get_environment`, `bazis_get_model_info`, `bazis_get_model_tree`, `bazis_list_panels`, and `bazis_get_object` for a panel UID using the returned modelContext. All six calls have succeeded in the desktop app on the synthetic scratch panel; see [native results](docs/native-results.md). Model inspection is local at the server layer. Tool results enter the OpenAI client context, so use approved data in Codex.
+Start a new local Codex session and invoke `bazis_ping`, then `bazis_get_environment`, `bazis_get_model_info`, `bazis_get_model_tree`, `bazis_list_panels`, and `bazis_get_object` for a panel UID using the returned modelContext. All six read calls have succeeded in the desktop app on the synthetic scratch panel; see [native results](docs/native-results.md). Model inspection is local at the server layer. Tool results enter the OpenAI client context, so use approved data in Codex.
 
 | MCP tool | Purpose |
 | --- | --- |
@@ -54,6 +54,7 @@ Start a new local Codex session and invoke `bazis_ping`, then `bazis_get_environ
 | `bazis_get_model_tree` | Page through the hierarchy in depth-first order |
 | `bazis_get_object` | Inspect an object using its current-model UID string |
 | `bazis_list_panels` | Page through panels with material and geometry metadata |
+| `bazis_create_panel_in_block` | Experimental one-attempt compound creation on authorized synthetic fixture; no save |
 
 Protocol v3 requires obtaining `modelContext` via `bazis_get_model_info` before tree, panel or UID requests. Pass that exact value to every request in the inspection. Tree and panel pages also accept `offset` and `limit` (default 25, max 100). Follow `nextOffset` until null. If `MODEL_CONTEXT_CHANGED` is returned, discard the previous results and start over. The context detects observed filename and structural changes, not all geometry edits or document reloads. Keep the saved script-owning model unchanged. Native observation showed that a request after an attempted document switch still returned the launch document. Treat the bridge as single-document: stop it, verify shutdown, activate the intended saved model, and start the bridge again. Verify the filename and expected counts before inspection. Changing the visible tab is not sufficient; modelContext is not a GUI-tab detector. Detailed objects and panels include `geometrySemantics` (mm; owner-local position, object-local size, global bounds) and `readIssues`. Null fields indicate unavailable data, not zero. Do not use partial geometry for manufacturing calculations. Restart the bridge after updating the server. Shutdown is deliberately available through the local smoke script so it remains under the operator's control.
 

@@ -65,6 +65,16 @@
         if (params.limit !== undefined &&
             (!Number.isInteger(params.limit) || params.limit < 1 || params.limit > 100)) invalid();
         break;
+      case 'createPanelInBlock':
+        if (keys.length !== 5 || !validContext(params.modelContext) ||
+            !['blockName', 'panelName', 'width', 'height'].every(key => Object.hasOwn(params, key)) ||
+            ![params.blockName, params.panelName].every(value =>
+              typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/.test(value) &&
+              value === value.trim()) ||
+            ![params.width, params.height].every(value =>
+              Number.isInteger(value) && value >= 1 && value <= 3000) ||
+            params.blockName === 'BAZIS Lab') invalid();
+        break;
       case 'object':
         if (keys.length !== 2 || !validContext(params.modelContext) || typeof params.uid !== 'string' ||
             !/^-?\d{1,20}$/.test(params.uid)) invalid();
@@ -222,7 +232,7 @@
     return result;
   }
 
-  // Preflight only: successful verification does not enable mutation in v3.
+  // A local grant permits at most one compound creation attempt on the known fixture.
   function verifyLocalGrant() {
     if (localGrant === null) return false;
     function requireGrant(condition) {
@@ -234,7 +244,7 @@
     requireGrant(process.platform === 'win32' && p.isAbsolute(lab));
     requireGrant(localGrant && typeof localGrant === 'object' &&
       Object.keys(localGrant).sort().join(',') === 'expiresAt,filename,scope,sha256' &&
-      localGrant.scope === 'create-pair-preview' &&
+      localGrant.scope === 'create-panel-in-block' &&
       localGrant.sha256 === fixtureSha256 &&
       Number.isSafeInteger(localGrant.expiresAt) &&
       localGrant.expiresAt > now && localGrant.expiresAt <= now + 15 * 60 * 1000 &&
@@ -288,9 +298,15 @@
     return true;
   }
 
+  let consumedPath = null;
+  let writeAttempted = false;
   let preflightPassed = false;
   try {
     preflightPassed = verifyLocalGrant();
+    if (preflightPassed) {
+      consumedPath = path.win32.join(path.win32.dirname(localGrant.filename), 'write-attempted');
+      if (fs.existsSync(consumedPath)) throw new Error('Local grant already consumed.');
+    }
   } catch {
     // Do not leak local paths or details through a failed startup.
     throw new Error('Local write-lab preflight rejected. Reprepare and reopen the saved scratch model.');
@@ -305,11 +321,106 @@
     observedContext = null;
   }
 
+  function mutationDenied() {
+    throw new BridgeError(403, 'WRITE_NOT_AUTHORIZED',
+      'A fresh locally authorized synthetic session is required. Do not retry an uncertain write.');
+  }
+
+  function projection() {
+    const rows = [];
+    const seen = new Set();
+    for (const entry of walk(currentFileData.model)) {
+      if (rows.length >= 5 || seen.has(entry.uid)) throw new Error('Unexpected tree.');
+      seen.add(entry.uid);
+      const kind = classify(entry.object, entry.isList);
+      rows.push(describe(entry, kind, kind === 'panel'));
+    }
+    return rows;
+  }
+
+  function createPanelInBlock(params) {
+    if (!preflightPassed || writeAttempted) mutationDenied();
+    try {
+      if (!verifyLocalGrant() || fs.existsSync(consumedPath)) mutationDenied();
+    } catch { mutationDenied(); }
+
+    // Consume on disk before any native side effect. Never remove this marker,
+    // including on failure. Restarting the same prepared bridge cannot re-arm it.
+    writeAttempted = true;
+    try {
+      const fd = fs.openSync(consumedPath, 'wx');
+      try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    } catch { mutationDenied(); }
+
+    let before;
+    let committing = false;
+    let started = false;
+    try {
+      before = projection();
+      const model = currentFileData.model;
+      const material = before.find(row => row.kind === 'panel').panel.material;
+      started = true;
+      materialData.SetupActiveMaterial(material, 16, 0);
+      const block = objects3d.NewBlock(params.blockName, model);
+      const panel = objects3d.NewPanel(params.width, params.height, objects3d.PanelOrientation.front, block);
+      panel.Name = params.panelName;
+      panel.Designation = 'LAB.MUT.001';
+      panel.Build();
+      const blockUid = uid(block), panelUid = uid(panel);
+      const after = projection();
+      const blockRow = after.find(row => row.uid === blockUid);
+      const panelRow = after.find(row => row.uid === panelUid);
+      const originalIds = new Set(before.map(row => row.uid));
+      const originalRows = after.filter(row => originalIds.has(row.uid));
+      const near = (a, b) => Math.abs(a - b) < 0.001;
+      if (after.length !== 5 || count(model) !== 3 ||
+          JSON.stringify(originalRows) !== JSON.stringify(before) ||
+          originalIds.has(blockUid) || originalIds.has(panelUid) ||
+          !blockRow || blockRow.kind !== 'block' || !blockRow.isList ||
+          blockRow.parentUid !== null || blockRow.name !== params.blockName ||
+          !panelRow || panelRow.kind !== 'panel' || panelRow.isList ||
+          panelRow.parentUid !== blockUid || panelRow.name !== params.panelName ||
+          panelRow.designation !== 'LAB.MUT.001' || panelRow.readIssues.length ||
+          !near(panelRow.size.x, params.width) || !near(panelRow.size.y, params.height) ||
+          !near(panelRow.size.z, 16) ||
+          panelRow.position.x !== 0 || panelRow.position.y !== 0 || panelRow.position.z !== 0 ||
+          panelRow.panel.material !== material || panelRow.panel.thickness !== 16 ||
+          panelRow.panel.bent !== false || panelRow.panel.contourElements !== 4 ||
+          panelRow.panel.edgeTreatments !== 0 || panelRow.panel.cuts !== 0 ||
+          panelRow.panel.plastics !== 0) throw new Error('Postcondition failed.');
+
+      // Once commit is attempted, its failure may mean an unknown outcome.
+      committing = true;
+      historyOperations.CommitCurrentChanges('BAZIS Lab: create panel in block');
+      if (JSON.stringify(projection()) !== JSON.stringify(after)) throw new Error('Commit readback changed.');
+      invalidateContext();
+      const info = dispatch('model', {});
+      return { modelContext: info.modelContext, blockUid, panel: panelRow, saved: false };
+    } catch {
+      invalidateContext();
+      if (!committing && started && before) {
+        try {
+          historyOperations.RevertCurrentChanges();
+          if (JSON.stringify(projection()) === JSON.stringify(before)) {
+            throw new BridgeError(409, 'WRITE_ROLLED_BACK',
+              'Creation failed; tested model projection restored. Session consumed. Prepare a new session.');
+          }
+        } catch (error) {
+          if (error instanceof BridgeError && error.code === 'WRITE_ROLLED_BACK') throw error;
+        }
+      }
+      throw new BridgeError(500, 'WRITE_OUTCOME_UNKNOWN',
+        'Write outcome uncertain. Stop and inspect the scratch model; do not retry.');
+    }
+  }
+
   function dispatch(method, params) {
     if (method === 'ping') return { ready: true };
+    if (method === 'createPanelInBlock' && (!preflightPassed || writeAttempted)) mutationDenied();
     if (method === 'environment') return {
       bridge: '0.1.0', protocol: version, api, node: process.version,
-      platform: process.platform, arch: process.arch, readOnly: true
+      platform: process.platform, arch: process.arch,
+      readOnly: !preflightPassed || writeAttempted || Date.now() >= localGrant.expiresAt
     };
     if (method === 'shutdown') return { stopping: true };
 
@@ -368,6 +479,7 @@
         'Script model context changed. Get fresh model info and restart the inspection.');
     }
 
+    if (method === 'createPanelInBlock') return createPanelInBlock(params);
     if (method === 'object') {
       if (!selected.length) throw new BridgeError(404, 'OBJECT_NOT_FOUND', 'UID not found.');
       const { entry, kind } = selected[0];
@@ -468,7 +580,7 @@
   globalThis[instance] = true;
   execution.ContinueExecution();
   server.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
-    if (preflightPassed) console.log('Local write-lab preflight passed; mutations remain disabled.');
+    if (preflightPassed) console.log('Local write-lab preflight passed; one compound creation attempt authorized.');
     console.log('BAZIS bridge ready at 127.0.0.1:18765');
   });
 })();
