@@ -16,6 +16,10 @@ pwsh -NoProfile -File .\scripts\New-BridgeToken.ps1
 
 Automated tests use OS-assigned loopback ports and synthetic tokens, independently of the actual BAZIS bridge. CI runs on Windows under Node.js 22.14.0 and 26.x. The token initializer writes a random 256-bit token once to `.bazis-mcp-token` in your Windows user profile. Run both processes as the same Windows user. Keep inherited profile permissions private.
 
+## Laboratory write authorization preflight (no writes yet)
+
+The compound transaction experiment passed. To test the new local safety interlock, stop the bridge, close any dirty scratch model without saving, then run `scripts/Prepare-WriteLab.ps1 -SourceModel <known synthetic B3D> -Authorize`. It only accepts the independently verified synthetic fixture bytes. Open the returned ModelPath in BAZIS and run the returned ScriptPath within 15 minutes. A valid preparation logs `Local write-lab preflight passed; mutations remain disabled.` before readiness. All six MCP tools remain read-only. See [mutation design](docs/mutation-design.md). Never open tracked script files directly in the editor: it may rewrite formatting and BOM; use a temporary runtime copy.
+
 ## Start the bridge and connect Codex
 
 1. Open a clean disposable model in BAZIS. Keep original customer models closed during native acceptance.

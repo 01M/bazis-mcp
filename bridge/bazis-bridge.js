@@ -8,6 +8,11 @@
   const path = require('path');
   const crypto = require('crypto');
 
+  // The operator's preparation script replaces this marker in a private runtime
+  // copy only. Never expose a remote method that sets or refreshes it.
+  const localGrant = null; // BAZIS_LOCAL_GRANT
+  const fixtureSha256 = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
+
   const version = 3;
   const port = 18765;
   const maxBody = 4096;
@@ -217,6 +222,80 @@
     return result;
   }
 
+  // Preflight only: successful verification does not enable mutation in v3.
+  function verifyLocalGrant() {
+    if (localGrant === null) return false;
+    function requireGrant(condition) {
+      if (!condition) throw new Error('Local write-lab preflight rejected.');
+    }
+    const now = Date.now();
+    const p = path.win32;
+    const lab = p.join(process.env.LOCALAPPDATA || '', 'BazisMcpLab');
+    requireGrant(process.platform === 'win32' && p.isAbsolute(lab));
+    requireGrant(localGrant && typeof localGrant === 'object' &&
+      Object.keys(localGrant).sort().join(',') === 'expiresAt,filename,scope,sha256' &&
+      localGrant.scope === 'create-pair-preview' &&
+      localGrant.sha256 === fixtureSha256 &&
+      Number.isSafeInteger(localGrant.expiresAt) &&
+      localGrant.expiresAt > now && localGrant.expiresAt <= now + 15 * 60 * 1000 &&
+      typeof localGrant.filename === 'string');
+    const filename = currentFileData.filename;
+    const runDir = p.dirname(localGrant.filename);
+    const same = (a, b) => typeof a === 'string' && typeof b === 'string' &&
+      a.toLowerCase() === b.toLowerCase();
+    requireGrant(same(filename, localGrant.filename) &&
+      same(p.dirname(runDir), lab) &&
+      /^write-[a-f0-9]{32}$/i.test(p.basename(runDir)) &&
+      p.basename(filename).toLowerCase() === 'model.b3d' &&
+      same(p.resolve(filename), filename));
+
+    // Reject links/junctions in the path and canonical-path redirection.
+    for (let cursor = filename; ; cursor = p.dirname(cursor)) {
+      requireGrant(!fs.lstatSync(cursor).isSymbolicLink());
+      if (p.dirname(cursor) === cursor) break;
+    }
+    requireGrant(same(fs.realpathSync(filename), filename));
+    const stat = fs.statSync(filename);
+    requireGrant(stat.isFile() && stat.size === 31158 && stat.nlink === 1);
+    requireGrant(crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex') === fixtureSha256);
+
+    // Check the independently observed synthetic model projection. This is not
+    // proof that arbitrary hidden native properties or dirty history are absent.
+    const model = currentFileData.model;
+    requireGrant(model && count(model) === 2);
+    const entries = [];
+    for (const entry of walk(model)) {
+      requireGrant(entries.length < 3);
+      const kind = classify(entry.object, entry.isList);
+      entries.push(describe(entry, kind, kind === 'panel'));
+    }
+    const [frame, block, panel] = entries;
+    requireGrant(entries.length === 3 &&
+      frame.uid === '105' && frame.kind === 'dimensionalFrame' && frame.parentUid === null && !frame.isList &&
+      frame.name === 'Габаритная рамка' &&
+      block.uid === '106' && block.kind === 'block' && block.parentUid === null && block.name === 'BAZIS Lab' && block.isList &&
+      panel.uid === '107' && panel.kind === 'panel' && panel.parentUid === block.uid &&
+      !panel.isList && panel.name === 'Тестовая панель' && panel.designation === 'LAB.01.001' &&
+      panel.readIssues.length === 0 &&
+      panel.size.x === 600 && panel.size.y === 400 && panel.size.z === 16.5 &&
+      panel.position.x === 0 && panel.position.y === 0 && panel.position.z === 0 &&
+      panel.panel.material === 'МДФ тестовый 16 мм\rLAB-MDF16' &&
+      panel.boundsMin.x === 0 && panel.boundsMin.y === 0 && panel.boundsMin.z === 0 &&
+      panel.boundsMax.x === 600 && panel.boundsMax.y === 400 && panel.boundsMax.z === 16.5 &&
+      panel.panel.thickness === 16 && panel.panel.bent === false && panel.panel.textureOrientation === 0 &&
+      panel.panel.contourElements === 4 && panel.panel.edgeTreatments === 0 &&
+      panel.panel.cuts === 0 && panel.panel.plastics === 1);
+    return true;
+  }
+
+  let preflightPassed = false;
+  try {
+    preflightPassed = verifyLocalGrant();
+  } catch {
+    // Do not leak local paths or details through a failed startup.
+    throw new Error('Local write-lab preflight rejected. Reprepare and reopen the saved scratch model.');
+  }
+
   // Only scalar fingerprints and opaque tokens survive a request, never native wrappers.
   let observedFingerprint = null;
   let observedContext = null;
@@ -389,6 +468,7 @@
   globalThis[instance] = true;
   execution.ContinueExecution();
   server.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
+    if (preflightPassed) console.log('Local write-lab preflight passed; mutations remain disabled.');
     console.log('BAZIS bridge ready at 127.0.0.1:18765');
   });
 })();
