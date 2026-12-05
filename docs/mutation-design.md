@@ -1,6 +1,6 @@
 # Safe Mutation API — staged design
 
-Status: compound native probe and positive local preflight passed. Experimental single-attempt compound MCP endpoint implemented; CI and native acceptance pending. Native evidence: [native-results.md](native-results.md).
+Status: positive single-attempt compound MCP creation passed in the local Codex App; remaining negative native checks and safe save/reopen pending. Native evidence: [native-results.md](native-results.md).
 
 ## Scope
 
@@ -13,7 +13,7 @@ One saved synthetic scratch document per session. Initial write capabilities wil
 3. First endpoint: bazis_create_panel_in_block creates one root block and one front-facing panel at origin; ASCII names 1–64 chars, integer width/height 1–3000 mm, fixed synthetic MDF 16 mm, fixed LAB.MUT.001 designation. No arbitrary material, position, owner, or save. Validate complete inputs, ownership and current context before a native operation. Run synchronously inside one bridge callback; verify native postconditions; commit only after successful verification. On failure revert current changes and verify the tested projection. If rollback or commit outcome is uncertain, disable further writes and require operator recovery. No automatic retries after timeout/disconnection: the operation might have committed.
 4. Rotate structural context after structural changes; always return and validate the new context. Distinguish stale context, invalid input, native failure, verified rollback, and unknown outcome. Mark mutation tools as non-read-only and non-idempotent unless a later implementation actually guarantees otherwise.
 5. Native acceptance must include authorized success, denied authorization, stale context, invalid owner/dimensions, injected failure, verified rollback, and independent readback. Test on disposable synthetic files only.
-6. Treat save as a separate explicitly authorized operation, with unique non-overwriting output, canonical dedicated output directory, containment checks, safe publication and independent reopen verification. Never write the original customer file.
+6. Treat save as a separate explicitly authorized operation. First run the independent 08-save-reopen probe on the exact successful 800 × 450 mm synthetic session, after stopping the bridge. Verify the input hash and consumption marker, write only to a newly allocated output subdirectory, then reopen the result independently; the probe does not add an MCP save tool. Treat any unexpected output or exception as uncertain, and do not retry automatically. Future MCP saving must be implemented with unique non-overwriting output, canonical dedicated output directory, containment checks, safe publication and independent reopen verification. Never write the original customer file.
 
 ## Known limitations
 
