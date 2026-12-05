@@ -41,4 +41,18 @@ Raw per-call samples were not retained in the report. No percentiles, concurrenc
 
 Operate one saved, unedited scratch document per bridge session. Verify model info and expected counts; shut down and restart from the intended document when changing targets. The structural context is not a native document identifier, GUI-focus detector, or full geometry revision.
 
-Outstanding: GUI responsiveness, no-model behavior, editor termination and absence of unexpected dialogs, pre/post file hashes, repeated same-document restarts, native duplicate start where applicable. Desktop Codex read-only integration has passed. Do not assume cancellation preserves unsaved user edits. Mutation remains unauthorized and unimplemented.
+Additional lifecycle checks on a saved synthetic laboratory copy: the operator could interact with the BAZIS interface during the read-only bridge session. The smoke test returned 3 objects and 1 panel, shutdown released the port, and the operator explicitly confirmed matching pre/post SHA-256 hashes. The editor subsequently ran independent laboratory probes.
+
+## Native transaction probes (2026-12-06)
+
+Operator-reported API 9 experiments, restricted to a saved disposable synthetic model, with the HTTP bridge stopped during the mutation probes:
+
+- Registered a panel name change with RegisterObjectChanging(panel, false); RevertCurrentChanges restored the baseline name and tested tree projection.
+- Created a root block; RevertCurrentChanges restored the same tested tree projection. The full intermediate tree was not visible in the screenshot, so the exact intermediate count was not independently verified.
+- Renamed the panel and committed the operation with CommitCurrentChanges. A second registered rename was reverted, and the first committed name was preserved.
+- A third registered rename was left uncommitted before CancelExecution. A new read-only bridge session returned the first committed name, confirming that the last uncommitted rename was cancelled while the earlier committed rename survived in memory.
+- The operator confirmed the scratch B3D SHA-256 remained equal to its baseline after both experiments. Committing to the native history did not write the B3D file in these experiments.
+
+These observations are limited to the tested projection, operations, and runtime. They do not prove rollback for arbitrary geometry, global material state, or concurrent/manual edits. A subsequent read-only session must not be used to imply that the committed dirty model is saved on disk.
+
+Outstanding: no-model behavior, exact cancellation scope for pre-existing user edits (do not test on customer data), native duplicate start where applicable, compound panel creation rollback and commit in an asynchronous callback, safe save/reopen, and explicit local write authorization. Desktop Codex read-only integration has passed. Mutation through MCP remains disabled.
