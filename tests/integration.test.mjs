@@ -17,7 +17,7 @@ import { checker, syntheticModel } from '../fixtures/synthetic.mjs';
 const require = createRequire(import.meta.url);
 const execFileAsync = promisify(execFile);
 const secret = 'a'.repeat(64);
-const request = (method, params = {}) => ({ version: 2, method, params });
+const request = (method, params = {}) => ({ version: 3, method, params });
 
 async function rpc(endpoint, value, authenticated = true) {
   const headers = { 'content-type': 'application/json' };
@@ -123,6 +123,7 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
     assert.equal(second.total, 4);
     assert.equal(second.nextOffset, null);
     assert.equal(object.panel.thickness, 16);
+    assert.deepEqual(object.geometrySemantics, { lengthUnit: 'mm', positionFrame: 'ownerLocal', sizeFrame: 'objectLocal', boundsFrame: 'global' });
     assert.equal(panels.total, 2);
     assert.deepEqual(panels.items.map(item => item.uid), ['4']);
     await assert.rejects(client('object', { uid: '99', modelContext }), { code: 'OBJECT_NOT_FOUND' });
@@ -180,6 +181,25 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
     currentFileData.model = syntheticModel();
     const { modelContext } = await client('model', {});
     assert.equal((await client('object', { uid: '3', modelContext })).panel.thickness, 16);
+  });
+
+  await t.test('partial read failures preserve other fields and sanitize diagnostics', async () => {
+    currentFileData.model = syntheticModel();
+    const panel = currentFileData.model.Objects[0].Objects[1];
+    Object.defineProperty(panel, 'Cuts', { get() { throw new Error('confidential path'); } });
+    delete panel.Position;
+    const { modelContext } = await client('model', {});
+    const object = await client('object', { uid: '3', modelContext });
+    assert.equal(object.panel.cuts, null);
+    assert.equal(object.position, null);
+    assert.equal(object.panel.thickness, 16);
+    assert.ok(object.readIssues.some(x => x.field === 'panel.cuts' && x.code === 'READ_FAILED'));
+    assert.ok(object.readIssues.some(x => x.field === 'position' && x.code === 'UNAVAILABLE'));
+    assert.ok(!JSON.stringify(object).includes('confidential'));
+    const page = await client('panels', { modelContext });
+    assert.equal(page.total, 2);
+    assert.equal(page.items[1].panel.cuts, 0);
+    currentFileData.model = syntheticModel();
   });
 
   await t.test('PowerShell token setup and native smoke script against synthetic data',
@@ -243,8 +263,8 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
     if (method === 'invalid') return send(res, '{');
     if (method === 'large') return send(res, ' '.repeat(1024 * 1024 + 1));
     if (method === 'version') return send(res, '{"version":99,"ok":true,"result":{}}');
-    if (method === 'model') return send(res, JSON.stringify({ version: 2, ok: true, result: { filename: 'bad.b3d', rootObjects: -1 } }));
-    send(res, JSON.stringify({ version: 2, ok: true, result: { ready: true } }));
+    if (method === 'model') return send(res, JSON.stringify({ version: 3, ok: true, result: { filename: 'bad.b3d', rootObjects: -1 } }));
+    send(res, JSON.stringify({ version: 3, ok: true, result: { ready: true } }));
   });
   mock.listen(0, '127.0.0.1');
   t.after(() => {

@@ -36,8 +36,8 @@ export function createServer(callBridge = createBridgeClient()) {
   register('bazis_get_environment', 'environment', 'Read native runtime, Script API and bridge protocol versions.', empty);
   register('bazis_get_model_info', 'model', 'Get the active model basename, top-level object count and opaque modelContext. Obtain this before inspecting a model.', empty);
   register('bazis_get_model_tree', 'tree', 'Read a page of the active model tree in depth-first order with parent UIDs. Pass the modelContext from model info on every request. Restart inspection on MODEL_CONTEXT_CHANGED.', page);
-  register('bazis_get_object', 'object', 'Read metadata by UID from the current model. Pass the same modelContext and a UID from a fresh tree or panel page.', object);
-  register('bazis_list_panels', 'panels', 'Read a page of native panels with dimensions, material and feature counts. Pass modelContext from model info.', page);
+  register('bazis_get_object', 'object', 'Read metadata by UID from the current model. geometrySemantics describes native coordinate frames; readIssues lists unavailable fields as null, never zero. Pass the same modelContext and a UID from a fresh tree or panel page.', object);
+  register('bazis_list_panels', 'panels', 'Read a page of native panels with dimensions, material and feature counts. Check geometrySemantics and readIssues before interpreting any geometry. Pass modelContext from model info.', page);
   return server;
 }
 

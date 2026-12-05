@@ -20,11 +20,11 @@ function Invoke-Bridge {
     param([string] $Method, [hashtable] $Parameters = @{}, [switch] $Anonymous)
     $headers = @{}
     if (!$Anonymous) { $headers.Authorization = "Bearer $token" }
-    $body = ConvertTo-Json -Compress -Depth 4 @{ version = 2; method = $Method; params = $Parameters }
+    $body = ConvertTo-Json -Compress -Depth 4 @{ version = 3; method = $Method; params = $Parameters }
     $response = Invoke-WebRequest -Method Post -Uri "http://127.0.0.1:${Port}/rpc" -NoProxy -MaximumRedirection 0 `
         -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 6 -SkipHttpErrorCheck
     $payload = $response.Content | ConvertFrom-Json
-    if ($payload.version -ne 2) { throw 'Bridge protocol mismatch.' }
+    if ($payload.version -ne 3) { throw 'Bridge protocol mismatch.' }
     @{ Status = [int]$response.StatusCode; Payload = $payload }
 }
 
@@ -48,7 +48,15 @@ function Measure-PageResults {
         if ($page.modelContext -cne $ModelContext) { throw 'Page context mismatch.' }
         foreach ($item in $page.items) {
             if (![string]$item.uid -or !$seen.Add([string]$item.uid)) { throw "$Method returned an empty or duplicate UID." }
-            if ($Method -eq 'panels' -and $item.kind -ne 'panel') { throw 'Panel filter returned another type.' }
+            if ($Method -eq 'panels') {
+                if ($item.kind -ne 'panel') { throw 'Panel filter returned another type.' }
+                if ($item.geometrySemantics.lengthUnit -cne 'mm' -or
+                    $item.geometrySemantics.positionFrame -cne 'ownerLocal' -or
+                    $item.geometrySemantics.sizeFrame -cne 'objectLocal' -or
+                    $item.geometrySemantics.boundsFrame -cne 'global') { throw 'Invalid geometry semantics.' }
+                if ($null -eq $item.readIssues) { throw 'Missing readIssues.' }
+                foreach ($issue in $item.readIssues) { Write-Host "Panel field unavailable: $($issue.field) / $($issue.code)" }
+            }
             if ($null -eq $item.parentUid) { $rootCount++ }
             if ($null -eq $firstUid) { $firstUid = $item.uid }
         }

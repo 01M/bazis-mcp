@@ -20,16 +20,32 @@ const base = {
 const validHierarchy = (item: { uid: string; parentUid: string | null; depth: number }) =>
   item.uid !== item.parentUid && (item.depth === 0) === (item.parentUid === null);
 const treeItem = z.strictObject(base).refine(validHierarchy);
+const detailFields = [
+  'designation', 'articlePosition', 'position', 'size', 'boundsMin', 'boundsMax', 'isAssemblyUnit'
+] as const;
+const panelFields = [
+  'material', 'thickness', 'bent', 'textureOrientation', 'contourElements',
+  'edgeTreatments', 'cuts', 'plastics'
+] as const;
+const issue = z.strictObject({
+  field: z.enum([...detailFields, 'panel.material', 'panel.thickness', 'panel.bent',
+    'panel.textureOrientation', 'panel.contourElements', 'panel.edgeTreatments', 'panel.cuts', 'panel.plastics']),
+  code: z.enum(['UNAVAILABLE', 'READ_FAILED'])
+});
+const geometrySemantics = z.strictObject({
+  lengthUnit: z.literal('mm'), positionFrame: z.literal('ownerLocal'),
+  sizeFrame: z.literal('objectLocal'), boundsFrame: z.literal('global')
+});
 const detail = {
   ...base, designation: text, articlePosition: text,
   position: vector.nullable(), size: size.nullable(),
   boundsMin: vector.nullable(), boundsMax: vector.nullable(),
-  isAssemblyUnit: z.boolean()
+  isAssemblyUnit: z.boolean().nullable(), geometrySemantics, readIssues: z.array(issue).max(15)
 };
 const panelData = z.strictObject({
-  material: text, thickness: coordinate.positive(), bent: z.boolean(),
-  textureOrientation: z.number().int(),
-  contourElements: count, edgeTreatments: count, cuts: count, plastics: count
+  material: text, thickness: coordinate.positive().nullable(), bent: z.boolean().nullable(),
+  textureOrientation: z.number().int().nullable(),
+  contourElements: count.nullable(), edgeTreatments: count.nullable(), cuts: count.nullable(), plastics: count.nullable()
 });
 function validBounds(item: {
   boundsMin: z.infer<typeof vector> | null; boundsMax: z.infer<typeof vector> | null;
@@ -38,12 +54,22 @@ function validBounds(item: {
   if (a === null || b === null) return true;
   return a.x <= b.x && a.y <= b.y && a.z <= b.z;
 }
+function validIssues(item: { readIssues: z.infer<typeof issue>[]; panel?: z.infer<typeof panelData> } &
+  Record<typeof detailFields[number], unknown>) {
+  const missing = new Set<string>();
+  for (const field of detailFields) if (item[field] === null) missing.add(field);
+  if (item.panel) {
+    for (const field of panelFields) if (item.panel[field] === null) missing.add('panel.' + field);
+  }
+  return item.readIssues.length === missing.size &&
+    item.readIssues.every(entry => missing.delete(entry.field));
+}
 const panelItem = z.strictObject({
   ...detail, kind: z.literal('panel'), panel: panelData
-}).refine(validHierarchy).refine(validBounds);
+}).refine(validHierarchy).refine(validBounds).refine(validIssues);
 const objectItem = z.union([
-  z.strictObject({ ...detail, kind: z.literal('panel'), panel: panelData, modelContext }).refine(validHierarchy).refine(validBounds),
-  z.strictObject({ ...detail, kind: kind.exclude(['panel']), modelContext }).refine(validHierarchy).refine(validBounds)
+  z.strictObject({ ...detail, kind: z.literal('panel'), panel: panelData, modelContext }).refine(validHierarchy).refine(validBounds).refine(validIssues),
+  z.strictObject({ ...detail, kind: kind.exclude(['panel']), modelContext }).refine(validHierarchy).refine(validBounds).refine(validIssues)
 ]);
 
 function page<T extends z.ZodType>(item: T) {
@@ -55,7 +81,7 @@ function page<T extends z.ZodType>(item: T) {
 const treePage = page(treeItem);
 const panelPage = page(panelItem);
 const environment = z.strictObject({
-  bridge: z.string().min(1).max(64), protocol: z.literal(2), api: z.literal(9),
+  bridge: z.string().min(1).max(64), protocol: z.literal(3), api: z.literal(9),
   node: z.string().min(1).max(64), platform: z.literal('win32'),
   arch: z.literal('x64'), readOnly: z.literal(true)
 });

@@ -10,7 +10,7 @@ Run these checks manually with BAZIS Script API 9 under the Windows profile used
    pwsh -NoProfile -File .\scripts\Test-NativeBridge.ps1 -ExpectedObjects 4 -ExpectedPanels 2
    ```
 
-4. If authorized, repeat on a saved, unchanged scratch copy of the previously inspected headboard using `-ExpectedObjects 270 -ExpectedPanels 18`. Keep detailed object/material data private. Observe GUI responsiveness while the script runs and while repeated model requests are active. Note stalls or blocked UI operations.
+4. If authorized, repeat on a saved, unchanged scratch copy of the previously inspected headboard using `-ExpectedObjects 270 -ExpectedPanels 18`. Keep detailed object/material data private. Inspect the detailed panel geometry semantics and any reported readIssues; record unexpected unavailable fields. Observe GUI responsiveness while the script runs and while repeated model requests are active. Note stalls or blocked UI operations.
 5. Without restarting the bridge, switch to B and repeat the count check using B's known counts. Switch back to A and repeat. Obtain modelContext from A before switching, and verify that a tree request with that old context is rejected while B is active. After observing B, verify the old context is also rejected when switching back to A. Context is only structural, not a complete native revision identifier.
 
    In the same PowerShell session, with A active, capture its context:

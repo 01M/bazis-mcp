@@ -8,7 +8,7 @@
   const path = require('path');
   const crypto = require('crypto');
 
-  const version = 2;
+  const version = 3;
   const port = 18765;
   const maxBody = 4096;
   const instance = Symbol.for('bazis-mcp.bridge');
@@ -44,7 +44,7 @@
   function validate(request) {
     if (!request || typeof request !== 'object' || Array.isArray(request)) invalid();
     if (request.version !== version) {
-      throw new BridgeError(409, 'PROTOCOL_MISMATCH', 'Bridge protocol v2 required.');
+      throw new BridgeError(409, 'PROTOCOL_MISMATCH', 'Bridge protocol v3 required.');
     }
     const { method, params } = request;
     if (Object.keys(request).length !== 3 ||
@@ -76,8 +76,10 @@
     return { method, params };
   }
 
+  class InvalidNativeValue extends Error {}
+
   function nonnegativeInteger(value) {
-    if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid native count.');
+    if (!Number.isSafeInteger(value) || value < 0) throw new InvalidNativeValue('Invalid native count.');
     return value;
   }
 
@@ -86,22 +88,22 @@
   }
 
   function finite(value) {
-    if (!Number.isFinite(value)) throw new Error('Invalid native number.');
+    if (!Number.isFinite(value)) throw new InvalidNativeValue('Invalid native number.');
     return value;
   }
 
   function positive(value) {
-    if (finite(value) <= 0) throw new Error('Invalid native thickness.');
+    if (finite(value) <= 0) throw new InvalidNativeValue('Invalid native thickness.');
     return value;
   }
 
   function bool(value) {
-    if (typeof value !== 'boolean') throw new Error('Invalid native boolean.');
+    if (typeof value !== 'boolean') throw new InvalidNativeValue('Invalid native boolean.');
     return value;
   }
 
   function integer(value) {
-    if (!Number.isSafeInteger(value)) throw new Error('Invalid native integer.');
+    if (!Number.isSafeInteger(value)) throw new InvalidNativeValue('Invalid native integer.');
     return value;
   }
 
@@ -154,26 +156,62 @@
     return isList ? 'list' : 'other';
   }
 
+  const geometrySemantics = Object.freeze({
+    lengthUnit: 'mm',
+    positionFrame: 'ownerLocal',
+    sizeFrame: 'objectLocal',
+    boundsFrame: 'global'
+  });
+
+  // Preserve missing properties without guessing; malformed returned values still fail.
+  function readField(issues, field, getter, convert) {
+    try {
+      const value = getter();
+      if (value != null) return convert(value);
+      issues.push({ field, code: 'UNAVAILABLE' });
+    } catch (error) {
+      if (error instanceof InvalidNativeValue) throw error;
+      issues.push({ field, code: 'READ_FAILED' });
+    }
+    return null;
+  }
+
+  function detailText(value) {
+    if (typeof value !== 'string') throw new InvalidNativeValue('Invalid native string.');
+    return clip(value);
+  }
+
   function describe(entry, kind, detailed) {
     const { object, uid: id, parentUid, depth, isList } = entry;
     const result = { uid: id, parentUid, depth, kind, name: clip(object.Name), isList };
     if (detailed) {
+      const readIssues = [];
+      const read = (field, getter, convert) => readField(readIssues, field, getter, convert);
       Object.assign(result, {
-        designation: clip(object.Designation), articlePosition: clip(object.ArtPos),
-        position: vector(object.Position), size: vector(object.GSize),
-        boundsMin: vector(object.GabMin), boundsMax: vector(object.GabMax),
-        isAssemblyUnit: Boolean(object.IsAssemblyUnit)
+        geometrySemantics,
+        readIssues,
+        designation: read('designation', () => object.Designation, detailText),
+        articlePosition: read('articlePosition', () => object.ArtPos, detailText),
+        position: read('position', () => object.Position, vector),
+        size: read('size', () => object.GSize, vector),
+        boundsMin: read('boundsMin', () => object.GabMin, vector),
+        boundsMax: read('boundsMax', () => object.GabMax, vector),
+        isAssemblyUnit: read('isAssemblyUnit', () => object.IsAssemblyUnit, bool)
       });
       if (result.size && Object.values(result.size).some(value => value < 0)) {
-        throw new Error('Invalid native size.');
+        throw new InvalidNativeValue('Invalid native size.');
       }
       if (result.boundsMin && result.boundsMax && ['x', 'y', 'z'].some(axis =>
-        result.boundsMin[axis] > result.boundsMax[axis])) throw new Error('Invalid native bounds.');
+        result.boundsMin[axis] > result.boundsMax[axis])) throw new InvalidNativeValue('Invalid native bounds.');
       if (kind === 'panel') result.panel = {
-        material: clip(object.MaterialName), thickness: positive(object.Thickness),
-        bent: bool(object.Bent), textureOrientation: integer(object.TextureOrientation),
-        contourElements: count(object.Contour), edgeTreatments: count(object.Butts),
-        cuts: count(object.Cuts), plastics: count(object.Plastics)
+        material: read('panel.material', () => object.MaterialName, detailText),
+        thickness: read('panel.thickness', () => object.Thickness, positive),
+        bent: read('panel.bent', () => object.Bent, bool),
+        textureOrientation: read('panel.textureOrientation', () => object.TextureOrientation, integer),
+        contourElements: read('panel.contourElements', () => object.Contour?.Count, nonnegativeInteger),
+        edgeTreatments: read('panel.edgeTreatments', () => object.Butts?.Count, nonnegativeInteger),
+        cuts: read('panel.cuts', () => object.Cuts?.Count, nonnegativeInteger),
+        plastics: read('panel.plastics', () => object.Plastics?.Count, nonnegativeInteger)
       };
     }
     return result;

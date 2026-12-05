@@ -7,6 +7,7 @@ const item = { uid: '3', parentUid: null, depth: 0, kind: 'panel', name: 'Test',
 const vector = { x: 0, y: 0, z: 0 };
 const detailed = {
   ...item, designation: '', articlePosition: '', position: vector,
+  geometrySemantics: { lengthUnit: 'mm', positionFrame: 'ownerLocal', sizeFrame: 'objectLocal', boundsFrame: 'global' }, readIssues: [],
   size: { x: 600, y: 400, z: 16 }, boundsMin: vector,
   boundsMax: { x: 600, y: 400, z: 16 }, isAssemblyUnit: false,
   panel: { material: 'MDF', thickness: 16, bent: false, textureOrientation: 1,
@@ -26,6 +27,17 @@ test('response contract validates object identity and detailed panel geometry', 
     { ...detailed, parentUid: '3', depth: 1 },
     { ...detailed, unexpected: true }
   ]) assert.equal(validResult('object', { uid: '3', modelContext }, { ...broken, modelContext }), false);
+});
+test('partial fields require precise issues and correct coordinate semantics', () => {
+  const partial = { ...detailed, modelContext, position: null,
+    panel: { ...detailed.panel, cuts: null },
+    readIssues: [{ field: 'position', code: 'UNAVAILABLE' }, { field: 'panel.cuts', code: 'READ_FAILED' }] };
+  const args = { uid: '3', modelContext };
+  assert.equal(validResult('object', args, partial), true);
+  assert.equal(validResult('object', args, { ...partial, readIssues: [] }), false);
+  assert.equal(validResult('object', args, { ...partial, readIssues: [partial.readIssues[0], partial.readIssues[0]] }), false);
+  assert.equal(validResult('object', args, { ...partial, position: vector }), false);
+  assert.equal(validResult('object', args, { ...partial, geometrySemantics: { ...detailed.geometrySemantics, positionFrame: 'global' } }), false);
 });
 test('response contract validates pagination and unique UIDs within a page', () => {
   const page = { modelContext, offset: 0, total: 2, nextOffset: 1, items: [item] };

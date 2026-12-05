@@ -4,8 +4,8 @@ This project connects Codex to BAZIS-Mebelshchik through MCP stdio and an authen
 
 - Use the official BAZIS scripting API and verify behavior against API 9. Use the vendor references and evidence in [engineering notes](docs/engineering.md).
 - Keep the bridge read-only. Expose a fixed operation set. Resolve the current model inside each synchronous request and keep native wrappers request-scoped.
-- Require the v2 structural modelContext on every tree, panel and UID request. It is not a native document identity or authorization for mutation.
-- Validate native numerical data before serialization, and validate operation-specific response contracts at the client. Never infer missing geometry or treat null as zero.
+- Require the structural modelContext on every tree, panel and UID request. It is not a native document identity or authorization for mutation.
+- Validate native numerical data before serialization, and validate operation-specific response contracts at the client. Never infer missing geometry or treat null as zero. Preserve native coordinate frames and explicit readIssues; structural identity failures and malformed numbers must fail closed.
 - Never access licensing data, publish customer information, or modify original customer models. Keep production fixtures and diagnostic outputs outside Git. The remote is the existing private repository; never create another remote or publish customer data. Commit only approved source and synthetic fixtures.
 - Never persist authentication tokens in source, Codex configuration, output, or logs. Keep HTTP on IPv4 loopback and enforce version, authentication, and limits.
 - A future mutation milestone requires explicit authorization, verified scratch context, a dedicated output directory, traversal and overwrite protection, and no automatic retries.
