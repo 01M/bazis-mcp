@@ -19,6 +19,12 @@ Evidence: operator-provided PowerShell outputs and earlier scratch-panel creatio
 | Production-derived scratch model B | 4 root objects, 270 total objects, 18 panels; native smoke test passed pagination, UID lookup, and expected counts; no panel readIssues printed |
 | Shutdown B | Acknowledged, port released |
 
+## Desktop Codex integration
+
+Operator-reported end-to-end results on the synthetic saved model A, using the local unified ChatGPT desktop app and the user Codex configuration file. All six MCP tools succeeded with protocol 3, bridge 0.1.0, Script API 9, embedded Node v22.14.0, win32/x64 and readOnly true. The model info returned two roots; the tree returned three objects; panel listing and object lookup returned the same panel and no readIssues. Geometry, base thickness, designation, contour count and veneer count agreed with the independent native readback. The operator reported no changes to the model.
+
+An earlier invocation returned BRIDGE_UNAVAILABLE while the local port was not listening and the independent PowerShell ping also failed. Starting the native bridge resolved the failure without a reported configuration or sandbox change. This distinguishes stdio MCP availability from native bridge readiness.
+
 ## Timing
 
 30 sequential PowerShell Invoke-RestMethod panel-list calls on model B (default page limit 25, all 18 panels; structural traversal of 270 objects per call). Timed via Measure-Command, not isolated native execution time. Operator reported no request errors.
@@ -35,4 +41,4 @@ Raw per-call samples were not retained in the report. No percentiles, concurrenc
 
 Operate one saved, unedited scratch document per bridge session. Verify model info and expected counts; shut down and restart from the intended document when changing targets. The structural context is not a native document identifier, GUI-focus detector, or full geometry revision.
 
-Outstanding: GUI responsiveness, no-model behavior, editor termination and absence of unexpected dialogs, pre/post file hashes, repeated same-document restarts, native duplicate start where applicable, and actual local desktop Codex integration. Do not assume cancellation preserves unsaved user edits. Mutation remains unauthorized and unimplemented.
+Outstanding: GUI responsiveness, no-model behavior, editor termination and absence of unexpected dialogs, pre/post file hashes, repeated same-document restarts, native duplicate start where applicable. Desktop Codex read-only integration has passed. Do not assume cancellation preserves unsaved user edits. Mutation remains unauthorized and unimplemented.

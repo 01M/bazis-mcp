@@ -28,19 +28,19 @@ pwsh -NoProfile -File .\scripts\Test-NativeBridge.ps1
 (Join-Path $PWD 'dist\server.js')
 ```
 
-In the local Codex desktop app, open Settings → MCP servers → Add server (see [official MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)). Name the server `bazis`, choose STDIO, use the absolute Node executable path printed above as the command and the absolute `dist/server.js` path as its single argument. If the UI accepts one command line, quote each absolute path separately. Save and restart the app or its MCP session as prompted. No token belongs in MCP settings: both local processes read it from the Windows profile. Use the same Windows account and local execution host, not a cloud environment. The desktop connection itself is still pending native verification.
-
-For advanced configuration, the equivalent entry in the local Codex `config.toml` is:
+The verified Windows desktop configuration route in the unified ChatGPT app (operator build 26.1201.5006.0) is **Settings → Configuration → Codex → User configuration → Configuration file → Open**. UI labels may differ by language or build. This opens the existing Codex `config.toml`. Append the following standalone table, replacing the example paths with the actual absolute paths printed above:
 
 ```toml
 [mcp_servers.bazis]
 command = 'C:\path\to\node.exe'
 args = ['C:\path\to\bazis-mcp\dist\server.js']
+startup_timeout_sec = 30
+tool_timeout_sec = 15
 ```
 
-Replace both example paths with the actual absolute paths; merge into the existing configuration rather than replacing it. The CLI is not required.
+Preserve existing configuration and other MCP servers; do not duplicate an existing `[mcp_servers.bazis]` table. Save and restart the desktop app. The CLI is not required. No authentication token belongs in MCP settings: the bridge and server read the same local profile file. Use the same Windows account and a local Codex session, not a cloud environment. Start the bridge in the intended saved test document and verify `-Mode Ping` before invoking tools. If `BRIDGE_UNAVAILABLE` occurs, first check whether the bridge is listening and the PowerShell ping succeeds; the MCP server itself may already be connected. Do not relax sandbox or firewall settings merely to troubleshoot a stopped bridge.
 
-Start a new Codex session and invoke `bazis_ping`, then `bazis_get_environment`. Model inspection is local at the server layer. Tool results enter the OpenAI client context, so use approved data in Codex.
+Start a new local Codex session and invoke `bazis_ping`, then `bazis_get_environment`, `bazis_get_model_info`, `bazis_get_model_tree`, `bazis_list_panels`, and `bazis_get_object` for a panel UID using the returned modelContext. All six calls have succeeded in the desktop app on the synthetic scratch panel; see [native results](docs/native-results.md). Model inspection is local at the server layer. Tool results enter the OpenAI client context, so use approved data in Codex.
 
 | MCP tool | Purpose |
 | --- | --- |
