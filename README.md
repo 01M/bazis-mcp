@@ -34,12 +34,12 @@ Start a new Codex session and invoke `bazis_ping`, then `bazis_get_environment`.
 | --- | --- |
 | `bazis_ping` | Check bridge readiness |
 | `bazis_get_environment` | Read protocol, API, and runtime versions |
-| `bazis_get_model_info` | Read model basename and top-level object count |
+| `bazis_get_model_info` | Read model basename, top-level count and modelContext |
 | `bazis_get_model_tree` | Page through the hierarchy in depth-first order |
 | `bazis_get_object` | Inspect an object using its current-model UID string |
 | `bazis_list_panels` | Page through panels with material and geometry metadata |
 
-Tree and panel pages accept `offset` and `limit` (default 25, max 100). Follow `nextOffset` until it is null. Keep the model unchanged and active for a complete read. Shutdown is deliberately available through the local smoke script so it remains under the operator's control.
+Protocol v2 requires obtaining `modelContext` via `bazis_get_model_info` before tree, panel or UID requests. Pass that exact value to every request in the inspection. Tree and panel pages also accept `offset` and `limit` (default 25, max 100). Follow `nextOffset` until null. If `MODEL_CONTEXT_CHANGED` is returned, discard the previous results and start over. The context detects observed filename and structural changes, not all geometry edits or document reloads. Keep the saved model unchanged and active. Restart the bridge after updating the server. Shutdown is deliberately available through the local smoke script so it remains under the operator's control.
 
 ```powershell
 pwsh -NoProfile -File .\scripts\Test-NativeBridge.ps1 -Mode Shutdown

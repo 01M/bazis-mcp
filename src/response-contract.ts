@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+const modelContext = z.string().regex(/^[0-9a-f]{64}$/);
 const uid = z.string().regex(/^-?\d{1,20}$/);
 const text = z.string().max(256).nullable();
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -40,21 +41,21 @@ function validBounds(item: {
 const panelItem = z.strictObject({
   ...detail, kind: z.literal('panel'), panel: panelData
 }).refine(validHierarchy).refine(validBounds);
-const otherItem = z.strictObject({
-  ...detail, kind: kind.exclude(['panel'])
-}).refine(validHierarchy).refine(validBounds);
-const objectItem = z.union([panelItem, otherItem]);
+const objectItem = z.union([
+  z.strictObject({ ...detail, kind: z.literal('panel'), panel: panelData, modelContext }).refine(validHierarchy).refine(validBounds),
+  z.strictObject({ ...detail, kind: kind.exclude(['panel']), modelContext }).refine(validHierarchy).refine(validBounds)
+]);
 
 function page<T extends z.ZodType>(item: T) {
   return z.strictObject({
-    offset: count.max(100000), total: count.max(100000),
+    modelContext, offset: count.max(100000), total: count.max(100000),
     nextOffset: count.max(100000).nullable(), items: z.array(item).max(100)
   });
 }
 const treePage = page(treeItem);
 const panelPage = page(panelItem);
 const environment = z.strictObject({
-  bridge: z.string().min(1).max(64), protocol: z.literal(1), api: z.literal(9),
+  bridge: z.string().min(1).max(64), protocol: z.literal(2), api: z.literal(9),
   node: z.string().min(1).max(64), platform: z.literal('win32'),
   arch: z.literal('x64'), readOnly: z.literal(true)
 });
@@ -67,7 +68,7 @@ const runtimeEnvironment = environment.extend({
 const schemas: Readonly<Record<string, z.ZodType>> = {
   ping: z.strictObject({ ready: z.literal(true) }),
   environment: runtimeEnvironment,
-  model: z.strictObject({ filename: z.string().max(256), rootObjects: count }),
+  model: z.strictObject({ filename: z.string().max(256), rootObjects: count, modelContext }),
   tree: treePage,
   panels: panelPage,
   object: objectItem,
@@ -79,14 +80,18 @@ export function validResult(method: string, params: object, result: unknown): bo
   const schema = schemas[method];
   if (!schema?.safeParse(result).success) return false;
   if (method === 'object') {
-    return (result as z.infer<typeof objectItem>).uid === (params as { uid?: string }).uid;
+    const data = result as z.infer<typeof objectItem>;
+    const request = params as { uid?: string; modelContext?: string };
+    return data.uid === request.uid && data.modelContext === request.modelContext;
   }
   if (method === 'tree' || method === 'panels') {
     const data = result as z.infer<typeof treePage> | z.infer<typeof panelPage>;
-    const { offset = 0, limit = 25 } = params as { offset?: number; limit?: number };
+    const { offset = 0, limit = 25, modelContext: expectedContext } = params as {
+      offset?: number; limit?: number; modelContext?: string
+    };
     const expectedLength = Math.min(limit, Math.max(0, data.total - offset));
     const end = offset + data.items.length;
-    return data.offset === offset && data.items.length === expectedLength &&
+    return data.modelContext === expectedContext && data.offset === offset && data.items.length === expectedLength &&
       data.nextOffset === (end < data.total ? end : null) &&
       new Set(data.items.map(item => item.uid)).size === data.items.length;
   }

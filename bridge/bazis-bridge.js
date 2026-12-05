@@ -8,7 +8,7 @@
   const path = require('path');
   const crypto = require('crypto');
 
-  const version = 1;
+  const version = 2;
   const port = 18765;
   const maxBody = 4096;
   const instance = Symbol.for('bazis-mcp.bridge');
@@ -37,10 +37,14 @@
     throw new BridgeError(400, 'INVALID_REQUEST', 'Invalid operation or parameters.');
   }
 
+  function validContext(value) {
+    return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+  }
+
   function validate(request) {
     if (!request || typeof request !== 'object' || Array.isArray(request)) invalid();
     if (request.version !== version) {
-      throw new BridgeError(409, 'PROTOCOL_MISMATCH', 'Bridge protocol v1 required.');
+      throw new BridgeError(409, 'PROTOCOL_MISMATCH', 'Bridge protocol v2 required.');
     }
     const { method, params } = request;
     if (Object.keys(request).length !== 3 ||
@@ -49,14 +53,15 @@
     switch (method) {
       case 'tree':
       case 'panels':
-        if (keys.some(key => key !== 'offset' && key !== 'limit')) invalid();
+        if (!validContext(params.modelContext) || keys.some(key =>
+          key !== 'offset' && key !== 'limit' && key !== 'modelContext')) invalid();
         if (params.offset !== undefined &&
             (!Number.isInteger(params.offset) || params.offset < 0 || params.offset > 100000)) invalid();
         if (params.limit !== undefined &&
             (!Number.isInteger(params.limit) || params.limit < 1 || params.limit > 100)) invalid();
         break;
       case 'object':
-        if (keys.length !== 1 || typeof params.uid !== 'string' ||
+        if (keys.length !== 2 || !validContext(params.modelContext) || typeof params.uid !== 'string' ||
             !/^-?\d{1,20}$/.test(params.uid)) invalid();
         break;
       case 'ping':
@@ -174,6 +179,15 @@
     return result;
   }
 
+  // Only scalar fingerprints and opaque tokens survive a request, never native wrappers.
+  let observedFingerprint = null;
+  let observedContext = null;
+
+  function invalidateContext() {
+    observedFingerprint = null;
+    observedContext = null;
+  }
+
   function dispatch(method, params) {
     if (method === 'ping') return { ready: true };
     if (method === 'environment') return {
@@ -183,31 +197,67 @@
     if (method === 'shutdown') return { stopping: true };
 
     const model = currentFileData.model;
-    if (!model) throw new BridgeError(409, 'NO_MODEL', 'No active BAZIS model.');
-    if (method === 'model') {
-      return {
-        filename: clip(path.win32.basename(currentFileData.filename || '')),
-        rootObjects: count(model)
-      };
+    if (!model) {
+      invalidateContext();
+      throw new BridgeError(409, 'NO_MODEL', 'No active BAZIS model.');
     }
 
+    // Hash the full filename and ordered exposed tree metadata. A change in the
+    // observed structure invalidates the previous context, even after switching back.
+    // This is NOT a native document identity or a complete geometry revision.
     const offset = params.offset ?? 0;
     const limit = params.limit ?? 25;
-    const items = [];
+    const selected = [];
     let total = 0;
-    for (const entry of walk(model)) {
-      if (method === 'object' && entry.uid !== params.uid) continue;
-      if (method === 'panels' && !objectTypeChecker.ObjectIsPanel(entry.object)) continue;
-      if (total >= offset && items.length < limit) {
-        const kind = method === 'panels' ? 'panel' : classify(entry.object, entry.isList);
-        const item = describe(entry, kind, method !== 'tree');
-        if (method === 'object') return item;
-        items.push(item);
+    let filename;
+    let rootObjects;
+    let fingerprint;
+    try {
+      filename = currentFileData.filename;
+      if (typeof filename !== 'string') throw new Error('Invalid native filename.');
+      rootObjects = count(model);
+      const hash = crypto.createHash('sha256');
+      hash.update(JSON.stringify([filename, rootObjects]) + '\n');
+      const seen = new Set();
+      for (const entry of walk(model)) {
+        const kind = classify(entry.object, entry.isList);
+        const summary = describe(entry, kind, false);
+        if (seen.has(entry.uid)) throw new Error('Duplicate native UID.');
+        seen.add(entry.uid);
+        hash.update(JSON.stringify(summary) + '\n');
+        if (method === 'model') continue;
+        if (method === 'object' && entry.uid !== params.uid) continue;
+        if (method === 'panels' && kind !== 'panel') continue;
+        if (total >= offset && selected.length < limit) selected.push({ entry, kind, summary });
+        total++;
       }
-      total++;
+      fingerprint = hash.digest('hex');
+    } catch (error) {
+      invalidateContext();
+      throw error;
     }
-    if (method === 'object') throw new BridgeError(404, 'OBJECT_NOT_FOUND', 'UID not found.');
-    return { offset, total, nextOffset: offset + items.length < total ? offset + items.length : null, items };
+    if (fingerprint !== observedFingerprint) {
+      observedFingerprint = fingerprint;
+      observedContext = crypto.randomBytes(32).toString('hex');
+    }
+    const modelContext = observedContext;
+    if (method === 'model') {
+      return { filename: clip(path.win32.basename(filename)), rootObjects, modelContext };
+    }
+    if (params.modelContext !== modelContext) {
+      throw new BridgeError(409, 'MODEL_CONTEXT_CHANGED',
+        'Active model context changed. Get fresh model info and restart the inspection.');
+    }
+
+    if (method === 'object') {
+      if (!selected.length) throw new BridgeError(404, 'OBJECT_NOT_FOUND', 'UID not found.');
+      const { entry, kind } = selected[0];
+      return { ...describe(entry, kind, true), modelContext };
+    }
+    const items = selected.map(({ entry, kind, summary }) =>
+      method === 'tree' ? summary : describe(entry, kind, true));
+    return { modelContext, offset, total,
+      nextOffset: offset + items.length < total ? offset + items.length : null, items };
   }
 
   function send(res, status, payload) {

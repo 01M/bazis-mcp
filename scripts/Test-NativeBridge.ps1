@@ -1,8 +1,10 @@
 param(
-    [ValidateSet('Model', 'NoModel', 'Ping', 'Shutdown')]
+    [ValidateSet('Model', 'NoModel', 'Ping', 'Shutdown', 'Context', 'RejectContext')]
     [string] $Mode = 'Model',
     [ValidateRange(1, 65535)]
     [int] $Port = 18765,
+    [ValidatePattern('^[0-9a-f]{64}$')]
+    [string] $PreviousContext,
     [ValidateRange(0, 100000)]
     [int] $ExpectedObjects,
     [ValidateRange(0, 100000)]
@@ -18,11 +20,11 @@ function Invoke-Bridge {
     param([string] $Method, [hashtable] $Parameters = @{}, [switch] $Anonymous)
     $headers = @{}
     if (!$Anonymous) { $headers.Authorization = "Bearer $token" }
-    $body = ConvertTo-Json -Compress -Depth 4 @{ version = 1; method = $Method; params = $Parameters }
+    $body = ConvertTo-Json -Compress -Depth 4 @{ version = 2; method = $Method; params = $Parameters }
     $response = Invoke-WebRequest -Method Post -Uri "http://127.0.0.1:${Port}/rpc" -NoProxy -MaximumRedirection 0 `
         -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 6 -SkipHttpErrorCheck
     $payload = $response.Content | ConvertFrom-Json
-    if ($payload.version -ne 1) { throw 'Bridge protocol mismatch.' }
+    if ($payload.version -ne 2) { throw 'Bridge protocol mismatch.' }
     @{ Status = [int]$response.StatusCode; Payload = $payload }
 }
 
@@ -36,13 +38,14 @@ function Get-Result {
 }
 
 function Measure-PageResults {
-    param([string] $Method)
+    param([string] $Method, [string] $ModelContext)
     $offset = 0
     $seen = [Collections.Generic.HashSet[string]]::new()
     $firstUid = $null
     $rootCount = 0
     do {
-        $page = Get-Result $Method @{ offset = $offset; limit = 100 }
+        $page = Get-Result $Method @{ offset = $offset; limit = 100; modelContext = $ModelContext }
+        if ($page.modelContext -cne $ModelContext) { throw 'Page context mismatch.' }
         foreach ($item in $page.items) {
             if (![string]$item.uid -or !$seen.Add([string]$item.uid)) { throw "$Method returned an empty or duplicate UID." }
             if ($Method -eq 'panels' -and $item.kind -ne 'panel') { throw 'Panel filter returned another type.' }
@@ -86,9 +89,23 @@ if (!(Get-Result 'ping').ready) { throw 'Bridge did not report readiness.' }
 $environment = Get-Result 'environment'
 if ($environment.api -ne 9 -or !$environment.readOnly) { throw 'Unexpected BAZIS environment.' }
 
+if ($Mode -eq 'Context') {
+    $model = Get-Result 'model'
+    if ($model.modelContext -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid model context.' }
+    Write-Output $model.modelContext
+    return
+}
+if ($Mode -eq 'RejectContext') {
+    if (!$PreviousContext) { throw 'Provide -PreviousContext.' }
+    $response = Invoke-Bridge 'tree' @{ modelContext = $PreviousContext }
+    if ($response.Status -ne 409 -or $response.Payload.error.code -ne 'MODEL_CONTEXT_CHANGED') { throw 'Previous model context was not rejected.' }
+    Write-Host 'Previous model context rejected.'
+    return
+}
+
 if ($Mode -eq 'NoModel') {
     foreach ($method in @('model', 'tree', 'panels', 'object')) {
-        $parameters = if ($method -eq 'object') { @{ uid = '1' } } else { @{} }
+        $parameters = if ($method -eq 'object') { @{ uid = '1'; modelContext = ('0' * 64) } } elseif ($method -eq 'model') { @{} } else { @{ modelContext = ('0' * 64) } }
         $response = Invoke-Bridge $method $parameters
         if ($response.Status -ne 409 -or $response.Payload.error.code -ne 'NO_MODEL') {
             throw "$method did not report NO_MODEL. Check whether BAZIS kept an empty document active."
@@ -97,16 +114,19 @@ if ($Mode -eq 'NoModel') {
     Write-Host 'No-model handling passed.'
 } elseif ($Mode -eq 'Model') {
     $model = Get-Result 'model'
-    $tree = Measure-PageResults 'tree'
-    $panels = Measure-PageResults 'panels'
+    if ($model.modelContext -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid model context.' }
+    $badContext = Invoke-Bridge 'tree' @{ modelContext = ('0' * 64) }
+    if ($badContext.Status -ne 409 -or $badContext.Payload.error.code -ne 'MODEL_CONTEXT_CHANGED') { throw 'Stale model context was not rejected.' }
+    $tree = Measure-PageResults 'tree' $model.modelContext
+    $panels = Measure-PageResults 'panels' $model.modelContext
     if ($tree.Roots -ne $model.rootObjects) { throw 'Root object count differs from the tree.' }
     if ($tree.FirstUid) {
-        if ((Get-Result 'object' @{ uid = $tree.FirstUid }).uid -ne $tree.FirstUid) {
+        if ((Get-Result 'object' @{ uid = $tree.FirstUid; modelContext = $model.modelContext }).uid -ne $tree.FirstUid) {
             throw 'Object lookup returned a different UID.'
         }
     }
     if ($panels.FirstUid) {
-        if ((Get-Result 'object' @{ uid = $panels.FirstUid }).kind -ne 'panel') {
+        if ((Get-Result 'object' @{ uid = $panels.FirstUid; modelContext = $model.modelContext }).kind -ne 'panel') {
             throw 'Panel lookup returned a different type.'
         }
     }

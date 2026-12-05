@@ -12,13 +12,12 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { createBridgeClient } from '../dist/bridge-client.js';
-import { validResult } from '../dist/response-contract.js';
 import { checker, syntheticModel } from '../fixtures/synthetic.mjs';
 
 const require = createRequire(import.meta.url);
 const execFileAsync = promisify(execFile);
 const secret = 'a'.repeat(64);
-const request = (method, params = {}) => ({ version: 1, method, params });
+const request = (method, params = {}) => ({ version: 2, method, params });
 
 async function rpc(endpoint, value, authenticated = true) {
   const headers = { 'content-type': 'application/json' };
@@ -84,7 +83,8 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
     for (const [payload, auth, status, code] of [
       [request('ping'), false, 401, 'UNAUTHORIZED'],
       [{ ...request('ping'), version: 0 }, true, 409, 'PROTOCOL_MISMATCH'],
-      [request('tree', { limit: 101 }), true, 400, 'INVALID_REQUEST'],
+      [request('tree', { limit: 101, modelContext: '0'.repeat(64) }), true, 400, 'INVALID_REQUEST'],
+      [request('tree'), true, 400, 'INVALID_REQUEST'],
       [request('ping', { extra: true }), true, 400, 'INVALID_REQUEST'],
       [request('object', { uid: 3 }), true, 400, 'INVALID_REQUEST'],
       ['{', true, 400, 'INVALID_JSON'],
@@ -108,11 +108,15 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
   });
 
   await t.test('tree traversal, lookup, panel filtering and concurrent requests', async () => {
-    const [info, first, second, object, panels] = await Promise.all([
-      client('model', {}), client('tree', { limit: 2 }), client('tree', { offset: 2 }),
-      client('object', { uid: '3' }), client('panels', { offset: 1 })
+    const info = await client('model', {});
+    const modelContext = info.modelContext;
+    assert.match(modelContext, /^[0-9a-f]{64}$/);
+    const [first, second, object, panels] = await Promise.all([
+      client('tree', { limit: 2, modelContext }), client('tree', { offset: 2, modelContext }),
+      client('object', { uid: '3', modelContext }), client('panels', { offset: 1, modelContext })
     ]);
-    assert.deepEqual(info, { filename: 'synthetic.b3d', rootObjects: 2 });
+    assert.deepEqual(info, { filename: 'synthetic.b3d', rootObjects: 2, modelContext });
+    assert.equal(first.modelContext, modelContext);
     assert.deepEqual(first.items.map(item => [item.uid, item.parentUid]), [['1', null], ['2', '1']]);
     assert.deepEqual(second.items.map(item => item.uid), ['3', '4']);
     assert.equal(first.nextOffset, 2);
@@ -121,14 +125,39 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
     assert.equal(object.panel.thickness, 16);
     assert.equal(panels.total, 2);
     assert.deepEqual(panels.items.map(item => item.uid), ['4']);
-    await assert.rejects(client('object', { uid: '99' }), { code: 'OBJECT_NOT_FOUND' });
+    await assert.rejects(client('object', { uid: '99', modelContext }), { code: 'OBJECT_NOT_FOUND' });
+  });
+
+  await t.test('context rejects a different full filename, changed structure and observed switch-back', async () => {
+    const initial = await client('model', {});
+    // Same basename, same UIDs, same object counts, different directory.
+    const filename = currentFileData.filename;
+    currentFileData.filename = 'D:\\other\\synthetic.b3d';
+    for (const [method, params] of [['tree', { offset: 2 }], ['panels', {}], ['object', { uid: '3' }]]) {
+      await assert.rejects(client(method, { ...params, modelContext: initial.modelContext }),
+        { code: 'MODEL_CONTEXT_CHANGED' });
+    }
+    const second = await client('model', {});
+    assert.notEqual(initial.modelContext, second.modelContext);
+    currentFileData.filename = filename;
+    await assert.rejects(client('tree', { modelContext: initial.modelContext }), { code: 'MODEL_CONTEXT_CHANGED' });
+    const third = await client('model', {});
+    currentFileData.model.Objects[0].Objects[1].Name = 'Renamed';
+    await assert.rejects(client('tree', { modelContext: third.modelContext }), { code: 'MODEL_CONTEXT_CHANGED' });
+    currentFileData.model = syntheticModel();
+    const fourth = await client('model', {});
+    assert.notEqual(fourth.modelContext, initial.modelContext);
+    assert.equal((await client('tree', { modelContext: fourth.modelContext })).total, 4);
   });
 
   await t.test('model resolved per request and native errors sanitized', async () => {
+    const old = await client('model', {});
     currentFileData.model = null;
-    await assert.rejects(client('tree', {}), { code: 'NO_MODEL' });
+    await assert.rejects(client('tree', { modelContext: old.modelContext }), { code: 'NO_MODEL' });
     currentFileData.model = { Count: 0, Objects: [] };
-    assert.equal((await client('tree', {})).total, 0);
+    const empty = await client('model', {});
+    assert.notEqual(empty.modelContext, old.modelContext);
+    assert.equal((await client('tree', { modelContext: empty.modelContext })).total, 0);
     currentFileData.model = { get Count() { throw new Error('confidential'); } };
     await assert.rejects(client('model', {}), { code: 'NATIVE_ERROR', message: 'A BAZIS API read failed.' });
   });
@@ -144,11 +173,13 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
     ]) {
       currentFileData.model = syntheticModel();
       change(currentFileData.model.Objects[0].Objects[1]);
-      await assert.rejects(client('object', { uid: '3' }), { code: 'NATIVE_ERROR' });
-      await assert.rejects(client('panels', {}), { code: 'NATIVE_ERROR' });
+      const { modelContext } = await client('model', {});
+      await assert.rejects(client('object', { uid: '3', modelContext }), { code: 'NATIVE_ERROR' });
+      await assert.rejects(client('panels', { modelContext }), { code: 'NATIVE_ERROR' });
     }
     currentFileData.model = syntheticModel();
-    assert.equal((await client('object', { uid: '3' })).panel.thickness, 16);
+    const { modelContext } = await client('model', {});
+    assert.equal((await client('object', { uid: '3', modelContext })).panel.thickness, 16);
   });
 
   await t.test('PowerShell token setup and native smoke script against synthetic data',
@@ -179,6 +210,8 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
     });
 
   await t.test('shutdown and restart release the port', async () => {
+    currentFileData.model = syntheticModel();
+    const previous = await client('model', {});
     for (let i = 1; i <= 2; i++) {
       const closed = once(listener, 'close');
       assert.deepEqual(await client('shutdown', {}), { stopping: true });
@@ -188,6 +221,7 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
       if (i === 1) {
         runInNewContext(script, context);
         await once(listener, 'listening');
+        await assert.rejects(client('tree', { modelContext: previous.modelContext }), { code: 'MODEL_CONTEXT_CHANGED' });
       }
     }
     await assert.rejects(client('ping', {}), { code: 'BRIDGE_UNAVAILABLE' });
@@ -209,8 +243,8 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
     if (method === 'invalid') return send(res, '{');
     if (method === 'large') return send(res, ' '.repeat(1024 * 1024 + 1));
     if (method === 'version') return send(res, '{"version":99,"ok":true,"result":{}}');
-    if (method === 'model') return send(res, JSON.stringify({ version: 1, ok: true, result: { filename: 'bad.b3d', rootObjects: -1 } }));
-    send(res, JSON.stringify({ version: 1, ok: true, result: { ready: true } }));
+    if (method === 'model') return send(res, JSON.stringify({ version: 2, ok: true, result: { filename: 'bad.b3d', rootObjects: -1 } }));
+    send(res, JSON.stringify({ version: 2, ok: true, result: { ready: true } }));
   });
   mock.listen(0, '127.0.0.1');
   t.after(() => {

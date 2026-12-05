@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { validResult } from './response-contract.js';
 
-const version = 1;
+const version = 2;
 const responseLimit = 1024 * 1024;
 const loopbackAgent = new Agent({ keepAlive: false });
 const success = z.strictObject({ version: z.literal(version), ok: z.literal(true), result: z.record(z.string(), z.unknown()) });

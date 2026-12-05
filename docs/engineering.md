@@ -8,12 +8,12 @@ Only the bridge invokes BAZIS functions. Native reads run synchronously in one e
 
 The only bridge-side file read is the fixed token path. No tool accepts filesystem paths. There are no model writers, arbitrary script endpoints, or model export operations. The model basename, names, designations, materials, dimensions, and other metadata may be confidential even when no file is transferred. Use the local PowerShell smoke test for production-derived scratch copies and keep any detailed output outside Git. Only send approved data through Codex. Fastener classification identifies a native object class and cannot be used directly for procurement totals.
 
-## HTTP protocol v1
+## HTTP protocol v2
 
 Send `POST /rpc` to `http://127.0.0.1:18765` with `Content-Type: application/json` and `Authorization: Bearer <local token>`. The envelope has exactly three fields.
 
 ```json
-{"version":1,"method":"tree","params":{"offset":0,"limit":25}}
+{"version":2,"method":"model","params":{}}
 ```
 
 Successful responses contain `version`, `ok: true`, and `result`. Errors contain `version`, `ok: false`, and `error` with a stable `code` and sanitized `message`. HTTP/parser/socket failures can occur outside the JSON envelope. The MCP server returns tool errors for bridge failures.
@@ -22,13 +22,13 @@ Successful responses contain `version`, `ok: true`, and `result`. Errors contain
 | --- | --- | --- |
 | `ping` | Empty | Readiness |
 | `environment` | Empty | Bridge, protocol, API, Node, platform, architecture, read-only status |
-| `model` | Empty | Basename and direct child count |
-| `tree` | Offset and limit | Flat depth-first page with parent UID, depth, native classification, and name |
-| `object` | UID string | Object metadata, bounding vectors, and panel metadata when applicable |
-| `panels` | Offset and limit | Detailed panel page with native material and feature counts |
+| `model` | Empty | Basename, direct child count and opaque modelContext |
+| `tree` | modelContext, offset and limit | Flat depth-first page with parent UID, depth, native classification, and name |
+| `object` | modelContext and UID string | Object metadata, bounding vectors, and panel metadata when applicable |
+| `panels` | modelContext, offset and limit | Detailed panel page with native material and feature counts |
 | `shutdown` | Empty | Stop accepting requests, drain connections, then end script execution |
 
-Both page operations report `total`, `offset`, `items`, and nullable `nextOffset`. Totals exclude the model root. Panels are filtered before pagination. Each page rescans the current model. An edit, reload, or switch can invalidate paging and UID lookup. Names and other string metadata are capped at 256 UTF-16 code units. Coordinate vectors use native property semantics without conversion. A failure reading a native property fails the operation with `NATIVE_ERROR`. Non-finite vectors, negative sizes, inverted bounds, nonpositive thickness, and invalid native feature counts are rejected before serialization. Missing vectors remain explicitly null; null is not a measured zero. The external client independently validates each operation's result, including page length, continuation offset, unique UIDs within a page, and the requested UID. This does not yet establish document identity across pages. Coordinate fields retain their original API meanings; transformations and coordinate-frame metadata remain a separate milestone.
+Both page operations report `modelContext`, `total`, `offset`, `items`, and nullable `nextOffset`. Object lookup returns its modelContext too. Totals exclude the model root. Panels are filtered before pagination. Each model-scoped request scans the ordered tree. The bridge hashes the full private filename, root count, ordered UID/parent/depth/type/name/list summaries and rejects duplicate UIDs. It retains only the hash and a random 256-bit opaque context, renewed on observed structural change, observed absence, structural read failure or bridge restart. All tree, panel and object requests require the context from model info. A mismatch returns HTTP 409 / MODEL_CONTEXT_CHANGED without returning objects. Restart the entire inspection. No path or hash is returned. This is a structural observation, not a native document ID or complete geometry revision: identical unsaved documents, reloads with identical exposed metadata, unobserved switch-away-and-back and geometry-only changes can be indistinguishable. Keep the saved document fixed and unedited; never use this context as sole authorization for writes. Names and other string metadata are capped at 256 UTF-16 code units. Coordinate vectors use native property semantics without conversion. A failure reading a native property fails the operation with `NATIVE_ERROR`. Non-finite vectors, negative sizes, inverted bounds, nonpositive thickness, and invalid native feature counts are rejected before serialization. Missing vectors remain explicitly null; null is not a measured zero. The external client independently validates each operation's result, including page length, continuation offset, unique UIDs within a page, and the requested UID. The client additionally checks that returned context matches the request. Native document identity and complete revision tracking remain unverified. Coordinate fields retain their original API meanings; transformations and coordinate-frame metadata remain a separate milestone.
 
 ## Automated test isolation
 
