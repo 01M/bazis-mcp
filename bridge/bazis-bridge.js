@@ -234,10 +234,12 @@
     };
     if (method === 'shutdown') return { stopping: true };
 
+    // Native observation: currentFileData can stay scoped to the launch document
+    // when the operator attempts to switch GUI documents. Never assume GUI focus.
     const model = currentFileData.model;
     if (!model) {
       invalidateContext();
-      throw new BridgeError(409, 'NO_MODEL', 'No active BAZIS model.');
+      throw new BridgeError(409, 'NO_MODEL', 'No model available in the BAZIS script context.');
     }
 
     // Hash the full filename and ordered exposed tree metadata. A change in the
@@ -284,7 +286,7 @@
     }
     if (params.modelContext !== modelContext) {
       throw new BridgeError(409, 'MODEL_CONTEXT_CHANGED',
-        'Active model context changed. Get fresh model info and restart the inspection.');
+        'Script model context changed. Get fresh model info and restart the inspection.');
     }
 
     if (method === 'object') {
