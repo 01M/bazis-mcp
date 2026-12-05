@@ -221,6 +221,7 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
         currentFileData.model = syntheticModel();
         const model = await run('Test-NativeBridge.ps1', '-Port', String(testPort), '-ExpectedObjects', '4', '-ExpectedPanels', '2');
         assert.match(model.stdout, /Model checks passed/);
+        await assert.rejects(run('Test-NativeBridge.ps1', '-Port', String(testPort), '-Mode', 'Ping', '-ExpectWritable'), /Unexpected BAZIS environment/);
         currentFileData.model = null;
         const noModel = await run('Test-NativeBridge.ps1', '-Port', String(testPort), '-Mode', 'NoModel');
         assert.match(noModel.stdout, /No-model handling passed/);

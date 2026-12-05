@@ -8,7 +8,8 @@ param(
     [ValidateRange(0, 100000)]
     [int] $ExpectedObjects,
     [ValidateRange(0, 100000)]
-    [int] $ExpectedPanels
+    [int] $ExpectedPanels,
+    [switch] $ExpectWritable
 )
 
 $ErrorActionPreference = 'Stop'
@@ -95,7 +96,10 @@ if ($anonymous.Status -ne 401 -or $anonymous.Payload.error.code -ne 'UNAUTHORIZE
 }
 if (!(Get-Result 'ping').ready) { throw 'Bridge did not report readiness.' }
 $environment = Get-Result 'environment'
-if ($environment.api -ne 9 -or !$environment.readOnly) { throw 'Unexpected BAZIS environment.' }
+$expectedReadOnly = !$ExpectWritable.IsPresent
+if ($environment.api -ne 9 -or $environment.readOnly -isnot [bool] -or $environment.readOnly -ne $expectedReadOnly) {
+    throw "Unexpected BAZIS environment. Expected Script API 9 and readOnly=$expectedReadOnly; received API=$($environment.api), readOnly=$($environment.readOnly)."
+}
 
 if ($Mode -eq 'Context') {
     $model = Get-Result 'model'
@@ -147,4 +151,4 @@ if ($Mode -eq 'NoModel') {
     Write-Host "Model checks passed. Objects $($tree.Count), panels $($panels.Count)."
 }
 
-Write-Host "Authenticated requests passed. Script API $($environment.api), Node $($environment.node)."
+Write-Host "Authenticated requests passed. Script API $($environment.api), Node $($environment.node), readOnly=$($environment.readOnly)."
