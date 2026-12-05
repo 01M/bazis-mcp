@@ -12,6 +12,7 @@ const page = z.strictObject({
 const object = z.strictObject({ modelContext, uid: z.string().regex(/^-?\d{1,20}$/) });
 const labName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$/)
   .refine(value => value === value.trim());
+const saveLab = z.strictObject({ modelContext });
 const createPair = z.strictObject({
   modelContext, blockName: labName.refine(value => value !== 'BAZIS Lab'),
   panelName: labName, width: z.number().int().min(1).max(3000),
@@ -22,12 +23,13 @@ export function createServer(callBridge = createBridgeClient()) {
   const server = new McpServer({ name: 'bazis-mcp', version: '0.1.0' });
 
   function register(
-    name: string, method: string, description: string, inputSchema: typeof empty | typeof page | typeof object | typeof createPair
+    name: string, method: string, description: string, inputSchema: typeof empty | typeof page | typeof object | typeof createPair | typeof saveLab
   ) {
+    const modifies = method === 'createPanelInBlock' || method === 'saveLabModel';
     server.registerTool(name, {
       description, inputSchema,
-      annotations: { readOnlyHint: method !== 'createPanelInBlock',
-        idempotentHint: method !== 'createPanelInBlock', openWorldHint: false }
+      annotations: { readOnlyHint: !modifies,
+        idempotentHint: !modifies, openWorldHint: false }
     }, async (args: object, context: ServerContext): Promise<CallToolResult> => {
       try {
         const result = await callBridge(method, args, context.mcpReq.signal);
@@ -35,7 +37,9 @@ export function createServer(callBridge = createBridgeClient()) {
       } catch (error) {
         const detail = error instanceof BridgeError
           ? { code: error.code, message: error.message }
-          : method === 'createPanelInBlock'
+          : method === 'saveLabModel'
+            ? { code: 'SAVE_OUTCOME_UNKNOWN', message: 'Save outcome not confirmed. Inspect laboratory output; do not retry.' }
+            : method === 'createPanelInBlock'
             ? { code: 'WRITE_OUTCOME_UNKNOWN', message: 'Write outcome not confirmed. Inspect the scratch model; do not retry.' }
             : { code: 'INTERNAL_ERROR', message: 'Unexpected bridge client error.' };
         return { isError: true, content: [{ type: 'text', text: JSON.stringify(detail) }] };
@@ -50,6 +54,7 @@ export function createServer(callBridge = createBridgeClient()) {
   register('bazis_get_object', 'object', 'Read metadata by UID from the script-owning model. geometrySemantics describes native coordinate frames; readIssues lists unavailable fields as null, never zero. Pass the same modelContext and a UID from a fresh tree or panel page.', object);
   register('bazis_list_panels', 'panels', 'Read a page of native panels in the script-owning document with dimensions, material and feature counts. Check geometrySemantics and readIssues before interpreting any geometry. Pass modelContext from model info.', page);
   register('bazis_create_panel_in_block', 'createPanelInBlock', 'EXPERIMENTAL: one locally authorized creation of a root block and its rectangular front-facing panel, with fixed synthetic MDF 16 mm and designation LAB.MUT.001, at origin. Width and height are integer mm. Commits native history only; never saves B3D. Requires a fresh operator-prepared laboratory session and current modelContext. Never retry after an uncertain result. Verify by reading the model again.', createPair);
+  register('bazis_save_lab_model', 'saveLabModel', 'EXPERIMENTAL: save the verified committed laboratory creation in this same bridge session to a new B3D in the private run directory. Requires separate local -AuthorizeSave permission, fresh modelContext and one unused save attempt. No path argument; never overwrites source. Returns relative output path and SHA-256; independent reopen required. Never retry an uncertain result.', saveLab);
   return server;
 }
 

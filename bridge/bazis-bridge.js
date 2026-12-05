@@ -65,6 +65,9 @@
         if (params.limit !== undefined &&
             (!Number.isInteger(params.limit) || params.limit < 1 || params.limit > 100)) invalid();
         break;
+      case 'saveLabModel':
+        if (keys.length !== 1 || !validContext(params.modelContext)) invalid();
+        break;
       case 'createPanelInBlock':
         if (keys.length !== 5 || !validContext(params.modelContext) ||
             !['blockName', 'panelName', 'width', 'height'].every(key => Object.hasOwn(params, key)) ||
@@ -233,7 +236,7 @@
   }
 
   // A local grant permits at most one compound creation attempt on the known fixture.
-  function verifyLocalGrant() {
+  function verifyLocalGrant(checkBaseline = true) {
     if (localGrant === null) return false;
     function requireGrant(condition) {
       if (!condition) throw new Error('Local write-lab preflight rejected.');
@@ -244,7 +247,7 @@
     requireGrant(process.platform === 'win32' && p.isAbsolute(lab));
     requireGrant(localGrant && typeof localGrant === 'object' &&
       Object.keys(localGrant).sort().join(',') === 'expiresAt,filename,scope,sha256' &&
-      localGrant.scope === 'create-panel-in-block' &&
+      ['create-panel-in-block', 'create-panel-in-block-and-save'].includes(localGrant.scope) &&
       localGrant.sha256 === fixtureSha256 &&
       Number.isSafeInteger(localGrant.expiresAt) &&
       localGrant.expiresAt > now && localGrant.expiresAt <= now + 15 * 60 * 1000 &&
@@ -268,6 +271,8 @@
     const stat = fs.statSync(filename);
     requireGrant(stat.isFile() && stat.size === 31158 && stat.nlink === 1);
     requireGrant(crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex') === fixtureSha256);
+
+    if (!checkBaseline) return true;
 
     // Check the independently observed synthetic model projection. This is not
     // proof that arbitrary hidden native properties or dirty history are absent.
@@ -300,6 +305,9 @@
 
   let consumedPath = null;
   let writeAttempted = false;
+  let saveAttempted = false;
+  let committedProjection = null;
+  let committedContext = null;
   let preflightPassed = false;
   try {
     preflightPassed = verifyLocalGrant();
@@ -395,6 +403,8 @@
       if (JSON.stringify(projection()) !== JSON.stringify(after)) throw new Error('Commit readback changed.');
       invalidateContext();
       const info = dispatch('model', {});
+      committedProjection = JSON.stringify(after);
+      committedContext = info.modelContext;
       return { modelContext: info.modelContext, blockUid, panel: panelRow, saved: false };
     } catch {
       invalidateContext();
@@ -414,13 +424,108 @@
     }
   }
 
+  function saveAuthorized() {
+    return preflightPassed && localGrant.scope === 'create-panel-in-block-and-save' &&
+      writeAttempted && committedProjection !== null && !saveAttempted &&
+      Date.now() < localGrant.expiresAt;
+  }
+
+  function saveDenied() {
+    throw new BridgeError(403, 'SAVE_NOT_AUTHORIZED',
+      'A separate local save grant and verified creation in this session are required. Do not retry an uncertain save.');
+  }
+
+  function assertCanonical(filename) {
+    for (let cursor = filename; ; cursor = path.win32.dirname(cursor)) {
+      if (fs.lstatSync(cursor).isSymbolicLink()) throw new Error('Link in save path.');
+      if (path.win32.dirname(cursor) === cursor) break;
+    }
+    if (fs.realpathSync(filename).toLowerCase() !== filename.toLowerCase()) {
+      throw new Error('Noncanonical save path.');
+    }
+  }
+
+  function outputDigest(filename) {
+    assertCanonical(filename);
+    const stat = fs.statSync(filename);
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size < 4 || stat.size > 64 * 1024 * 1024) {
+      throw new Error('Invalid B3D output.');
+    }
+    const bytes = fs.readFileSync(filename);
+    if (bytes.length !== stat.size || bytes.subarray(0, 4).toString('ascii') !== 'BZ85') {
+      throw new Error('Invalid B3D header or size.');
+    }
+    const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+    if (sha256 === fixtureSha256) throw new Error('Unexpected unchanged fixture output.');
+    return { bytes: bytes.length, sha256 };
+  }
+
+  function saveLabModel(params) {
+    if (!saveAuthorized()) saveDenied();
+    const p = path.win32;
+    const run = p.dirname(localGrant.filename);
+    const marker = p.join(run, 'save-attempted');
+    try {
+      if (!verifyLocalGrant(false) || params.modelContext !== committedContext ||
+          JSON.stringify(projection()) !== committedProjection || fs.existsSync(marker)) {
+        throw new Error('Save precondition changed.');
+      }
+      assertCanonical(consumedPath);
+      const stat = fs.statSync(consumedPath);
+      if (!stat.isFile() || stat.nlink !== 1 || stat.size !== 0) throw new Error('Invalid creation marker.');
+    } catch {
+      saveAttempted = true;
+      saveDenied();
+    }
+
+    // Consume this separate permission before the native saver. No retries or
+    // cleanup on uncertainty; incomplete output remains in the private run dir.
+    saveAttempted = true;
+    try {
+      const fd = fs.openSync(marker, 'wx');
+      try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      const dir = fs.mkdtempSync(p.join(run, 'mcp-export-'));
+      assertCanonical(dir);
+      if (p.dirname(dir).toLowerCase() !== run.toLowerCase() ||
+          !/^mcp-export-[A-Za-z0-9]{6}$/.test(p.basename(dir))) throw new Error('Invalid output directory.');
+      const pending = p.join(dir, 'pending.b3d');
+      const output = p.join(dir, 'result.b3d');
+      if (fs.existsSync(pending) || fs.existsSync(output)) throw new Error('Output already exists.');
+      modelIOOperations.SaveModelToFile(pending);
+      const digest = outputDigest(pending);
+      // Verify original bytes and the committed projection before publication.
+      // Expiry applies at admission; a native call cannot be interrupted safely.
+      assertCanonical(localGrant.filename);
+      const sourceStat = fs.statSync(localGrant.filename);
+      if (!sourceStat.isFile() || sourceStat.nlink !== 1 || sourceStat.size !== 31158 ||
+          crypto.createHash('sha256').update(fs.readFileSync(localGrant.filename)).digest('hex') !== fixtureSha256 ||
+          currentFileData.filename.toLowerCase() !== localGrant.filename.toLowerCase() ||
+          JSON.stringify(projection()) !== committedProjection) throw new Error('Save changed source or model.');
+      // Exclusive hard-link publication refuses an existing destination; remove
+      // the staging link only after publication. Requires a supporting filesystem.
+      fs.linkSync(pending, output);
+      fs.unlinkSync(pending);
+      const published = outputDigest(output);
+      if (published.bytes !== digest.bytes || published.sha256 !== digest.sha256) {
+        throw new Error('Published bytes changed.');
+      }
+      return { modelContext: params.modelContext, saved: true,
+        relativePath: p.basename(dir) + '/result.b3d', ...published, reopenRequired: true };
+    } catch {
+      invalidateContext();
+      throw new BridgeError(500, 'SAVE_OUTCOME_UNKNOWN',
+        'Save outcome uncertain. Inspect the private laboratory output; do not retry.');
+    }
+  }
+
   function dispatch(method, params) {
     if (method === 'ping') return { ready: true };
     if (method === 'createPanelInBlock' && (!preflightPassed || writeAttempted)) mutationDenied();
+    if (method === 'saveLabModel' && !saveAuthorized()) saveDenied();
     if (method === 'environment') return {
       bridge: '0.1.0', protocol: version, api, node: process.version,
       platform: process.platform, arch: process.arch,
-      readOnly: !preflightPassed || writeAttempted || Date.now() >= localGrant.expiresAt
+      readOnly: (!preflightPassed || writeAttempted || Date.now() >= localGrant.expiresAt) && !saveAuthorized()
     };
     if (method === 'shutdown') return { stopping: true };
 
@@ -480,6 +585,7 @@
     }
 
     if (method === 'createPanelInBlock') return createPanelInBlock(params);
+    if (method === 'saveLabModel') return saveLabModel(params);
     if (method === 'object') {
       if (!selected.length) throw new BridgeError(404, 'OBJECT_NOT_FOUND', 'UID not found.');
       const { entry, kind } = selected[0];
@@ -581,6 +687,7 @@
   execution.ContinueExecution();
   server.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
     if (preflightPassed) console.log('Local write-lab preflight passed; one compound creation attempt authorized.');
+    if (preflightPassed && localGrant.scope === 'create-panel-in-block-and-save') console.log('One separate save attempt authorized after verified creation.');
     console.log('BAZIS bridge ready at 127.0.0.1:18765');
   });
 })();

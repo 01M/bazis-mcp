@@ -281,6 +281,8 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
   await t.test('timeout, disconnect, incompatible version, malformed and oversized response, auth', async () => {
     await assert.rejects(createBridgeClient(async () => secret, 80, testPort)('hang', {}), { code: 'TIMEOUT' });
     await assert.rejects(client('disconnect', {}), { code: 'BRIDGE_UNAVAILABLE' });
+    // Unknown/malformed success for a save is not permission to retry.
+    await assert.rejects(client('saveLabModel', { modelContext: 'a'.repeat(64) }), { code: 'SAVE_OUTCOME_UNKNOWN' });
     await assert.rejects(client('version', {}), { code: 'PROTOCOL_MISMATCH' });
     await assert.rejects(client('invalid', {}), { code: 'INVALID_RESPONSE' });
     await assert.rejects(client('large', {}), { code: 'INVALID_RESPONSE' });
@@ -318,7 +320,7 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
       const list = (await call('tools/list')).result.tools;
       assert.deepEqual(list.map(tool => tool.name).sort(), [
         'bazis_create_panel_in_block', 'bazis_get_environment', 'bazis_get_model_info', 'bazis_get_model_tree',
-        'bazis_get_object', 'bazis_list_panels', 'bazis_ping'
+        'bazis_get_object', 'bazis_list_panels', 'bazis_ping', 'bazis_save_lab_model'
       ]);
       const ping = await call('tools/call', { name: 'bazis_ping', arguments: {} });
       assert.deepEqual(JSON.parse(ping.result.content[0].text), { ready: true });

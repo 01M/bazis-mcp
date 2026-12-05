@@ -40,6 +40,13 @@ function launch(opts = {}) {
   const model = baseline();
   let clock = now;
   let consumed = opts.consumed ?? false;
+  let saveConsumed = false;
+  let saves = 0;
+  const files = new Map();
+  const run = require('path').win32.dirname(filename);
+  const outputDir = run + '\\mcp-export-Ab12Cd';
+  const writeMarker = run + '\\write-attempted';
+  const saveMarker = run + '\\save-attempted';
   let handler;
   let commits = 0;
   let rollbacks = 0;
@@ -52,6 +59,11 @@ function launch(opts = {}) {
     console: { log: x => logs.push(x), error: x => logs.push(x) },
     currentFileData: native,
     materialData: { SetupActiveMaterial() {} },
+    modelIOOperations: { SaveModelToFile(p) {
+      saves++;
+      if (opts.failSave) throw new Error('injected save failure');
+      files.set(p, Buffer.from(opts.badHeader ? 'BAD!' : 'BZ85synthetic output'));
+    } },
     objects3d: {
       PanelOrientation: { front: 0 },
       NewBlock(name, owner) {
@@ -85,25 +97,37 @@ function launch(opts = {}) {
     execution: { ContinueExecution() {}, CancelExecution() {} },
     require(name) {
       if (name === 'fs') return {
-        existsSync: () => consumed,
-        openSync: (_p, flag) => {
+        existsSync: p => p === writeMarker ? consumed : p === saveMarker ? saveConsumed : files.has(p),
+        openSync: (p, flag) => {
           assert.equal(flag, 'wx');
-          if (consumed || opts.failMarker) throw new Error('marker failed');
-          consumed = true;
+          if (p === saveMarker) {
+            if (saveConsumed) throw new Error('save marker exists');
+            saveConsumed = true;
+          } else {
+            assert.equal(p, writeMarker);
+            if (consumed || opts.failMarker) throw new Error('marker failed');
+            consumed = true;
+          }
           return 1;
         },
+        mkdtempSync: () => outputDir,
+        linkSync: (from, to) => {
+          if (opts.failPublish || files.has(to)) throw new Error('publication failed');
+          files.set(to, files.get(from));
+        },
+        unlinkSync: p => files.delete(p),
         fsyncSync() {}, closeSync() {},
-        readFileSync: p => p === filename ? Buffer.alloc(31158) : 'a'.repeat(64),
+        readFileSync: p => p === filename ? Buffer.alloc(31158) : files.get(p) ?? 'a'.repeat(64),
         lstatSync: p => ({ isSymbolicLink: () => opts.link === p }),
         realpathSync: p => opts.realpath ?? p,
-        statSync: () => ({ isFile: () => true, size: 31158, nlink: opts.nlink ?? 1 })
+        statSync: p => ({ isFile: () => true, size: p === writeMarker || p === saveMarker ? 0 : files.get(p)?.length ?? 31158, nlink: opts.nlink ?? 1 })
       };
       if (name === 'crypto') return {
         ...crypto, createHash: algorithm => {
           const real = crypto.createHash(algorithm);
           let fixture = false;
           return {
-            update(value) { fixture ||= Buffer.isBuffer(value); real.update(value); return this; },
+            update(value) { fixture ||= Buffer.isBuffer(value) && value.length === 31158; real.update(value); return this; },
             digest(encoding) { return fixture ? opts.digest ?? sha256 : real.digest(encoding); }
           };
         }
@@ -136,6 +160,7 @@ function launch(opts = {}) {
     }
     return { started, logs, rpc, native,
       setClock(value) { clock = value; },
+      saveState() { return { saveConsumed, saves, files: [...files.keys()] }; },
       state() { return { consumed, commits, rollbacks, roots: model.Count }; } };
   } catch (error) {
     return { started, logs, error: error.message };
@@ -226,5 +251,59 @@ test('verified rollback consumes grant; uncertain outcomes never retry or revert
     assert.equal(s.rpc('createPanelInBlock', args(s)).error.code, expected);
     assert.deepEqual(s.state(), state);
     assert.equal(s.rpc('createPanelInBlock', args(s)).error.code, 'WRITE_NOT_AUTHORIZED');
+  }
+});
+
+const saveGrant = { scope: 'create-panel-in-block-and-save' };
+test('separate save grant publishes once and preserves committed context', () => {
+  const s = launch({ grant: saveGrant });
+  assert.equal(s.rpc('saveLabModel', { modelContext: args(s).modelContext }).error.code, 'SAVE_NOT_AUTHORIZED');
+  const created = s.rpc('createPanelInBlock', args(s));
+  assert.equal(created.status, 200);
+  assert.equal(s.rpc('environment').result.readOnly, false);
+  const input = { modelContext: created.result.modelContext };
+  const saved = s.rpc('saveLabModel', input);
+  assert.equal(saved.status, 200, JSON.stringify(saved));
+  assert.equal(validResult('saveLabModel', input, saved.result), true);
+  assert.equal(saved.result.relativePath, 'mcp-export-Ab12Cd/result.b3d');
+  assert.equal(s.saveState().saves, 1);
+  assert.equal(s.saveState().saveConsumed, true);
+  assert.equal(s.saveState().files.length, 1);
+  assert.equal(s.rpc('environment').result.readOnly, true);
+  assert.equal(s.rpc('saveLabModel', input).error.code, 'SAVE_NOT_AUTHORIZED');
+  assert.equal(s.rpc('panels', input).result.total, 2);
+});
+test('save refuses missing grant, stale context, changed projection and expired scope', () => {
+  for (const [options, change, error] of [
+    [{}, () => {}, 'SAVE_NOT_AUTHORIZED'],
+    [{ grant: saveGrant }, s => { s.native.model.Objects[2].Objects[0].GSize.x++; }, 'SAVE_NOT_AUTHORIZED'],
+    [{ grant: saveGrant }, s => s.setClock(now + 600001), 'SAVE_NOT_AUTHORIZED']
+  ]) {
+    const s = launch(options);
+    const created = s.rpc('createPanelInBlock', args(s));
+    assert.equal(created.status, 200);
+    change(s);
+    assert.equal(s.rpc('saveLabModel', { modelContext: created.result.modelContext }).error.code, error);
+    assert.equal(s.saveState().saves, 0);
+  }
+  const ordinary = launch({ default: true });
+  assert.equal(ordinary.rpc('saveLabModel', { modelContext: args(ordinary).modelContext }).error.code, 'SAVE_NOT_AUTHORIZED');
+  assert.equal(ordinary.saveState().saves, 0);
+  const s = launch({ grant: saveGrant });
+  const old = args(s);
+  s.rpc('createPanelInBlock', old);
+  assert.equal(s.rpc('saveLabModel', { modelContext: old.modelContext }).error.code, 'MODEL_CONTEXT_CHANGED');
+  assert.equal(s.saveState().saves, 0);
+});
+test('native save and publication failures consume permission without retry', () => {
+  for (const opts of [{ failSave: true }, { badHeader: true }, { failPublish: true }]) {
+    const s = launch({ grant: saveGrant, ...opts });
+    const created = s.rpc('createPanelInBlock', args(s));
+    const input = { modelContext: created.result.modelContext };
+    assert.equal(s.rpc('saveLabModel', input).error.code, 'SAVE_OUTCOME_UNKNOWN');
+    assert.equal(s.saveState().saveConsumed, true);
+    assert.equal(s.rpc('saveLabModel', input).error.code, 'SAVE_NOT_AUTHORIZED');
+    assert.equal(s.saveState().saves, 1);
+    assert.equal(s.state().commits, 1);
   }
 });

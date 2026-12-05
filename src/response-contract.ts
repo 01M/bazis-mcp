@@ -99,13 +99,20 @@ const schemas: Readonly<Record<string, z.ZodType>> = {
   panels: panelPage,
   object: objectItem,
   shutdown: z.strictObject({ stopping: z.literal(true) }),
-  createPanelInBlock: z.strictObject({ modelContext, blockUid: uid, panel: panelItem, saved: z.literal(false) })
+  createPanelInBlock: z.strictObject({ modelContext, blockUid: uid, panel: panelItem, saved: z.literal(false) }),
+  saveLabModel: z.strictObject({ modelContext, saved: z.literal(true),
+    relativePath: z.string().regex(/^mcp-export-[A-Za-z0-9]{6}\/result\.b3d$/),
+    bytes: z.number().int().min(4).max(64 * 1024 * 1024),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/), reopenRequired: z.literal(true) })
 };
 
 export function validResult(method: string, params: object, result: unknown): boolean {
   if (!Object.hasOwn(schemas, method)) return false;
   const schema = schemas[method];
   if (!schema?.safeParse(result).success) return false;
+  if (method === 'saveLabModel') {
+    return (result as { modelContext: string }).modelContext === (params as { modelContext?: string }).modelContext;
+  }
   if (method === 'createPanelInBlock') {
     const data = result as { modelContext: string; blockUid: string; panel: z.infer<typeof panelItem> };
     const request = params as { modelContext?: string; panelName?: string; width?: number; height?: number };

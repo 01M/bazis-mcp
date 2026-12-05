@@ -78,3 +78,15 @@ test('compound response requires fresh context, owner, expected dimensions and n
     { ...result, panel: { ...result.panel, size: { x: 601, y: 400, z: 16 } } }
   ]) assert.equal(validResult('createPanelInBlock', args, broken), false);
 });
+
+test('save response validates same context, bounded bytes and private relative path', () => {
+  const args = { modelContext };
+  const result = { modelContext, saved: true, relativePath: 'mcp-export-Ab12Cd/result.b3d',
+    bytes: 31832, sha256: 'b'.repeat(64), reopenRequired: true };
+  assert.equal(validResult('saveLabModel', args, result), true);
+  for (const invalid of [{ ...result, relativePath: '../result.b3d' },
+    { ...result, modelContext: 'c'.repeat(64) }, { ...result, bytes: 0 },
+    { ...result, reopenRequired: false }, { ...result, sha256: 'bad' }]) {
+    assert.equal(validResult('saveLabModel', args, invalid), false);
+  }
+});

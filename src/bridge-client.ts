@@ -95,6 +95,11 @@ export function createBridgeClient(readToken = token, timeoutMs = 5000, port = 1
       }
       throw new BridgeError('INVALID_RESPONSE', 'Invalid bridge response envelope.');
     } catch (error) {
+      if (method === 'saveLabModel' && (!(error instanceof BridgeError) ||
+          !['SAVE_NOT_AUTHORIZED', 'MODEL_CONTEXT_CHANGED', 'INVALID_REQUEST',
+            'UNAUTHORIZED', 'SAVE_OUTCOME_UNKNOWN'].includes(error.code))) {
+        throw new BridgeError('SAVE_OUTCOME_UNKNOWN', 'Save outcome not confirmed. Inspect laboratory output; do not retry.');
+      }
       if (method === 'createPanelInBlock' && (!(error instanceof BridgeError) ||
           !['WRITE_NOT_AUTHORIZED', 'WRITE_ROLLED_BACK', 'MODEL_CONTEXT_CHANGED',
             'INVALID_REQUEST', 'UNAUTHORIZED', 'WRITE_OUTCOME_UNKNOWN'].includes(error.code))) {

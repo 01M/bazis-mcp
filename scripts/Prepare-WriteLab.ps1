@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)]
     [string] $SourceModel,
-    [switch] $Authorize
+    [switch] $Authorize,
+    [switch] $AuthorizeSave
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,10 +42,11 @@ if ((Get-FileHash -LiteralPath $model -Algorithm SHA256).Hash -cne $expected) {
     throw 'Copied fixture hash mismatch.'
 }
 
+$scope = if ($AuthorizeSave) { 'create-panel-in-block-and-save' } else { 'create-panel-in-block' }
 $grant = @{
     filename = $model
     sha256 = $expected.ToLowerInvariant()
-    scope = 'create-panel-in-block'
+    scope = $scope
     expiresAt = [DateTimeOffset]::UtcNow.AddMinutes(15).ToUnixTimeMilliseconds()
 } | ConvertTo-Json -Compress
 $repo = Split-Path -Parent $PSScriptRoot
@@ -65,4 +67,5 @@ try {
     ScriptPath = $script
     ExpiresInMinutes = 15
     AuthorizedAttempts = 1
+    AuthorizedSaveAttempts = [int]$AuthorizeSave.IsPresent
 }
