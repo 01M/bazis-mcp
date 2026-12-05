@@ -1,0 +1,247 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readFile, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
+import { test } from 'node:test';
+import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
+import { createBridgeClient } from '../dist/bridge-client.js';
+import { checker, syntheticModel } from '../fixtures/synthetic.mjs';
+
+const require = createRequire(import.meta.url);
+const execFileAsync = promisify(execFile);
+const secret = 'a'.repeat(64);
+const endpoint = 'http://127.0.0.1:18765/rpc';
+const request = (method, params = {}) => ({ version: 1, method, params });
+const client = createBridgeClient(async () => secret);
+
+async function rpc(value, authenticated = true) {
+  const headers = { 'content-type': 'application/json' };
+  if (authenticated) headers.authorization = 'Bearer ' + secret;
+  return fetch(endpoint, { method: 'POST', headers,
+    body: typeof value === 'string' ? value : JSON.stringify(value),
+    signal: AbortSignal.timeout(6000) });
+}
+
+test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
+  const script = await readFile(new URL('../bridge/bazis-bridge.js', import.meta.url), 'utf8');
+  const currentFileData = { model: syntheticModel(), filename: 'C:\\scratch\\synthetic.b3d' };
+  let listener;
+  let continued = 0;
+  let cancelled = 0;
+  const context = {
+    Buffer, TextDecoder, process, setTimeout, clearTimeout, console: { log() {}, error() {} },
+    require(name) {
+      if (name === 'fs') return { readFileSync: () => secret };
+      if (name === 'http') return { createServer(...args) {
+        listener = createServer(...args);
+        return listener;
+      } };
+      return require(name);
+    },
+    currentFileData, objectTypeChecker: checker,
+    apiVersion: { GetRealScriptApiVersion: () => 9 },
+    execution: { ContinueExecution() { continued++; }, CancelExecution() { cancelled++; } }
+  };
+  runInNewContext(script, context);
+  t.after(() => {
+    listener.closeAllConnections();
+    if (listener.listening) return new Promise(resolve => listener.close(resolve));
+  });
+  await once(listener, 'listening');
+
+  await t.test('lifecycle, instance guard and exclusive port binding', async () => {
+    assert.equal(continued, 1);
+    assert.throws(() => runInNewContext(script, context), /already active/);
+    const active = listener;
+    runInNewContext(script, { ...context, execution: {
+      ContinueExecution() {},
+      CancelExecution() { cancelled++; }
+    } });
+    const duplicate = listener;
+    listener = active;
+    const [error] = await once(duplicate, 'error');
+    assert.equal(error.code, 'EADDRINUSE');
+    assert.equal(cancelled, 1);
+    cancelled = 0;
+    assert.equal((await client('ping', {})).ready, true);
+    assert.equal((await client('environment', {})).api, 9);
+  });
+
+  await t.test('authentication, version, shapes, invalid JSON and body limit', async () => {
+    for (const [payload, auth, status, code] of [
+      [request('ping'), false, 401, 'UNAUTHORIZED'],
+      [{ ...request('ping'), version: 0 }, true, 409, 'PROTOCOL_MISMATCH'],
+      [request('tree', { limit: 101 }), true, 400, 'INVALID_REQUEST'],
+      [request('ping', { extra: true }), true, 400, 'INVALID_REQUEST'],
+      [request('object', { uid: 3 }), true, 400, 'INVALID_REQUEST'],
+      ['{', true, 400, 'INVALID_JSON'],
+      [' '.repeat(4097), true, 413, 'REQUEST_TOO_LARGE']
+    ]) {
+      const response = await rpc(payload, auth);
+      assert.equal(response.status, status);
+      assert.equal((await response.json()).error.code, code);
+    }
+    const chunks = new ReadableStream({ start(controller) {
+      controller.enqueue(new Uint8Array(3000));
+      controller.enqueue(new Uint8Array(2000));
+      controller.close();
+    } });
+    const response = await fetch(endpoint, {
+      method: 'POST', duplex: 'half', body: chunks,
+      headers: { authorization: 'Bearer ' + secret, 'content-type': 'application/json' }
+    });
+    assert.equal(response.status, 413);
+    await response.body.cancel();
+  });
+
+  await t.test('tree traversal, lookup, panel filtering and concurrent requests', async () => {
+    const [info, first, second, object, panels] = await Promise.all([
+      client('model', {}), client('tree', { limit: 2 }), client('tree', { offset: 2 }),
+      client('object', { uid: '3' }), client('panels', { offset: 1 })
+    ]);
+    assert.deepEqual(info, { filename: 'synthetic.b3d', rootObjects: 2 });
+    assert.deepEqual(first.items.map(item => [item.uid, item.parentUid]), [['1', null], ['2', '1']]);
+    assert.deepEqual(second.items.map(item => item.uid), ['3', '4']);
+    assert.equal(first.nextOffset, 2);
+    assert.equal(second.total, 4);
+    assert.equal(second.nextOffset, null);
+    assert.equal(object.panel.thickness, 16);
+    assert.equal(panels.total, 2);
+    assert.deepEqual(panels.items.map(item => item.uid), ['4']);
+    await assert.rejects(client('object', { uid: '99' }), { code: 'OBJECT_NOT_FOUND' });
+  });
+
+  await t.test('model resolved per request and native errors sanitized', async () => {
+    currentFileData.model = null;
+    await assert.rejects(client('tree', {}), { code: 'NO_MODEL' });
+    currentFileData.model = { Count: 0, Objects: [] };
+    assert.equal((await client('tree', {})).total, 0);
+    currentFileData.model = { get Count() { throw new Error('confidential'); } };
+    await assert.rejects(client('model', {}), { code: 'NATIVE_ERROR', message: 'A BAZIS API read failed.' });
+  });
+
+  await t.test('PowerShell token setup and native smoke script against synthetic data',
+    { skip: process.platform !== 'win32' }, async () => {
+      const profile = await mkdtemp(join(tmpdir(), 'bazis-mcp-pwsh-'));
+      const tokenPath = join(profile, '.bazis-mcp-token');
+      const run = (script, ...args) => execFileAsync('pwsh', [
+        '-NoProfile', '-File', 'scripts/' + script, ...args
+      ], { timeout: 8000, env: { ...process.env, USERPROFILE: profile } });
+      try {
+        await run('New-BridgeToken.ps1');
+        const generated = await readFile(tokenPath, 'utf8');
+        assert.ok(/^[0-9a-f]{64}$/.test(generated));
+        await run('New-BridgeToken.ps1');
+        assert.ok(generated === await readFile(tokenPath, 'utf8'));
+        await writeFile(tokenPath, secret);
+        currentFileData.model = syntheticModel();
+        const model = await run('Test-NativeBridge.ps1', '-ExpectedObjects', '4', '-ExpectedPanels', '2');
+        assert.match(model.stdout, /Model checks passed/);
+        currentFileData.model = null;
+        const noModel = await run('Test-NativeBridge.ps1', '-Mode', 'NoModel');
+        assert.match(noModel.stdout, /No-model handling passed/);
+      } finally {
+        const resolved = await realpath(profile);
+        assert.equal(dirname(resolved), await realpath(tmpdir()));
+        await rm(resolved, { recursive: true, force: true });
+      }
+    });
+
+  await t.test('shutdown and restart release the port', async () => {
+    for (let i = 1; i <= 2; i++) {
+      const closed = once(listener, 'close');
+      assert.deepEqual(await client('shutdown', {}), { stopping: true });
+      await closed;
+      await delay(0);
+      assert.equal(cancelled, i);
+      if (i === 1) {
+        runInNewContext(script, context);
+        await once(listener, 'listening');
+      }
+    }
+    await assert.rejects(client('ping', {}), { code: 'BRIDGE_UNAVAILABLE' });
+  });
+});
+
+test('TypeScript client and real MCP stdio process against a mock bridge', { timeout: 20000 }, async t => {
+  const send = (res, body, status = 200) => {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(body);
+  };
+  const mock = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const { method } = JSON.parse(Buffer.concat(chunks).toString());
+    if (req.headers.authorization !== 'Bearer ' + secret) return send(res, '{}', 401);
+    if (method === 'hang') return;
+    if (method === 'disconnect') return req.socket.destroy();
+    if (method === 'invalid') return send(res, '{');
+    if (method === 'large') return send(res, ' '.repeat(1024 * 1024 + 1));
+    if (method === 'version') return send(res, '{"version":99,"ok":true,"result":{}}');
+    send(res, JSON.stringify({ version: 1, ok: true, result: { ready: true } }));
+  });
+  mock.listen(18765, '127.0.0.1');
+  t.after(() => {
+    mock.closeAllConnections();
+    return new Promise(resolve => mock.close(resolve));
+  });
+  await once(mock, 'listening');
+
+  await t.test('timeout, disconnect, incompatible version, malformed and oversized response, auth', async () => {
+    await assert.rejects(createBridgeClient(async () => secret, 80)('hang', {}), { code: 'TIMEOUT' });
+    await assert.rejects(client('disconnect', {}), { code: 'BRIDGE_UNAVAILABLE' });
+    await assert.rejects(client('version', {}), { code: 'PROTOCOL_MISMATCH' });
+    await assert.rejects(client('invalid', {}), { code: 'INVALID_RESPONSE' });
+    await assert.rejects(client('large', {}), { code: 'INVALID_RESPONSE' });
+    await assert.rejects(createBridgeClient(async () => 'wrong')('ping', {}), { code: 'UNAUTHORIZED' });
+  });
+
+  await t.test('MCP legacy initialize, discovery and tool calls over real stdio', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'bazis-mcp-test-'));
+    await writeFile(join(home, '.bazis-mcp-token'), secret);
+    const child = spawn(process.execPath, ['dist/server.js'], {
+      env: { ...process.env, HOME: home, USERPROFILE: home }, stdio: ['pipe', 'pipe', 'pipe']
+    });
+    child.stderr.resume();
+    const exited = once(child, 'close');
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    let id = 0;
+    async function call(method, params = {}) {
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) + '\n');
+      const line = await lines.next();
+      assert.equal(line.done, false);
+      const reply = JSON.parse(line.value);
+      assert.equal(reply.id, id);
+      return reply;
+    }
+    const watchdog = setTimeout(() => child.kill(), 8000);
+    try {
+      const init = await call('initialize', { protocolVersion: '2025-11-25', capabilities: {},
+        clientInfo: { name: 'integration-test', version: '1' } });
+      assert.equal(init.result.protocolVersion, '2025-11-25');
+      child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+      const list = (await call('tools/list')).result.tools;
+      assert.deepEqual(list.map(tool => tool.name).sort(), [
+        'bazis_get_environment', 'bazis_get_model_info', 'bazis_get_model_tree',
+        'bazis_get_object', 'bazis_list_panels', 'bazis_ping'
+      ]);
+      const ping = await call('tools/call', { name: 'bazis_ping', arguments: {} });
+      assert.deepEqual(JSON.parse(ping.result.content[0].text), { ready: true });
+      const invalid = await call('tools/call', { name: 'bazis_get_model_tree', arguments: { limit: 999 } });
+      assert.ok(invalid.error || invalid.result.isError);
+    } finally {
+      clearTimeout(watchdog);
+      child.kill();
+      await exited;
+      await rm(join(home, '.bazis-mcp-token'), { force: true });
+      await rmdir(home);
+    }
+  });
+});

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.b3d
+*.log
+.env*
+.bazis-mcp-token
+fixtures/*
+!fixtures/synthetic.mjs
+artifacts/*
+!artifacts/.gitkeep

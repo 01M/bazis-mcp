@@ -1,0 +1,120 @@
+param(
+    [ValidateSet('Model', 'NoModel', 'Ping', 'Shutdown')]
+    [string] $Mode = 'Model',
+    [ValidateRange(0, 100000)]
+    [int] $ExpectedObjects,
+    [ValidateRange(0, 100000)]
+    [int] $ExpectedPanels
+)
+
+$ErrorActionPreference = 'Stop'
+$tokenPath = Join-Path $env:USERPROFILE '.bazis-mcp-token'
+$token = [IO.File]::ReadAllText($tokenPath).Trim()
+if ($token -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid local bridge token file.' }
+
+function Invoke-Bridge {
+    param([string] $Method, [hashtable] $Parameters = @{}, [switch] $Anonymous)
+    $headers = @{}
+    if (!$Anonymous) { $headers.Authorization = "Bearer $token" }
+    $body = ConvertTo-Json -Compress -Depth 4 @{ version = 1; method = $Method; params = $Parameters }
+    $response = Invoke-WebRequest -Method Post -Uri 'http://127.0.0.1:18765/rpc' -NoProxy -MaximumRedirection 0 `
+        -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 6 -SkipHttpErrorCheck
+    $payload = $response.Content | ConvertFrom-Json
+    if ($payload.version -ne 1) { throw 'Bridge protocol mismatch.' }
+    @{ Status = [int]$response.StatusCode; Payload = $payload }
+}
+
+function Get-Result {
+    param([string] $Method, [hashtable] $Parameters = @{})
+    $response = Invoke-Bridge $Method $Parameters
+    if ($response.Status -ne 200 -or !$response.Payload.ok) {
+        throw "$Method failed with HTTP $($response.Status) / $($response.Payload.error.code)."
+    }
+    $response.Payload.result
+}
+
+function Measure-PageResults {
+    param([string] $Method)
+    $offset = 0
+    $seen = [Collections.Generic.HashSet[string]]::new()
+    $firstUid = $null
+    $rootCount = 0
+    do {
+        $page = Get-Result $Method @{ offset = $offset; limit = 100 }
+        foreach ($item in $page.items) {
+            if (![string]$item.uid -or !$seen.Add([string]$item.uid)) { throw "$Method returned an empty or duplicate UID." }
+            if ($Method -eq 'panels' -and $item.kind -ne 'panel') { throw 'Panel filter returned another type.' }
+            if ($null -eq $item.parentUid) { $rootCount++ }
+            if ($null -eq $firstUid) { $firstUid = $item.uid }
+        }
+        if ($null -ne $page.nextOffset -and ($page.nextOffset -le $offset -or $page.nextOffset -ne $seen.Count)) {
+            throw "$Method returned an invalid continuation offset."
+        }
+        $offset = $page.nextOffset
+    } while ($null -ne $offset)
+    if ($page.total -ne $seen.Count) { throw "$Method total differs from the paged count." }
+    @{ Count = $seen.Count; FirstUid = $firstUid; Roots = $rootCount }
+}
+
+if ($Mode -eq 'Shutdown') {
+    if (!(Get-Result 'shutdown').stopping) { throw 'Shutdown was not acknowledged.' }
+    for ($attempt = 0; $attempt -lt 35; $attempt++) {
+        $socket = [Net.Sockets.TcpClient]::new()
+        try {
+            $socket.Connect('127.0.0.1', 18765)
+        } catch [Net.Sockets.SocketException] {
+            if ($_.Exception.SocketErrorCode -eq [Net.Sockets.SocketError]::ConnectionRefused) {
+                Write-Host 'Shutdown acknowledged and port released.'
+                return
+            }
+            throw
+        } finally {
+            $socket.Dispose()
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    throw 'Port remained occupied after shutdown.'
+}
+
+$anonymous = Invoke-Bridge 'ping' -Anonymous
+if ($anonymous.Status -ne 401 -or $anonymous.Payload.error.code -ne 'UNAUTHORIZED') {
+    throw 'Bridge did not reject an unauthenticated request.'
+}
+if (!(Get-Result 'ping').ready) { throw 'Bridge did not report readiness.' }
+$environment = Get-Result 'environment'
+if ($environment.api -ne 9 -or !$environment.readOnly) { throw 'Unexpected BAZIS environment.' }
+
+if ($Mode -eq 'NoModel') {
+    foreach ($method in @('model', 'tree', 'panels', 'object')) {
+        $parameters = if ($method -eq 'object') { @{ uid = '1' } } else { @{} }
+        $response = Invoke-Bridge $method $parameters
+        if ($response.Status -ne 409 -or $response.Payload.error.code -ne 'NO_MODEL') {
+            throw "$method did not report NO_MODEL. Check whether BAZIS kept an empty document active."
+        }
+    }
+    Write-Host 'No-model handling passed.'
+} elseif ($Mode -eq 'Model') {
+    $model = Get-Result 'model'
+    $tree = Measure-PageResults 'tree'
+    $panels = Measure-PageResults 'panels'
+    if ($tree.Roots -ne $model.rootObjects) { throw 'Root object count differs from the tree.' }
+    if ($tree.FirstUid) {
+        if ((Get-Result 'object' @{ uid = $tree.FirstUid }).uid -ne $tree.FirstUid) {
+            throw 'Object lookup returned a different UID.'
+        }
+    }
+    if ($panels.FirstUid) {
+        if ((Get-Result 'object' @{ uid = $panels.FirstUid }).kind -ne 'panel') {
+            throw 'Panel lookup returned a different type.'
+        }
+    }
+    if ($PSBoundParameters.ContainsKey('ExpectedObjects') -and $tree.Count -ne $ExpectedObjects) {
+        throw 'Model differs from the expected object count.'
+    }
+    if ($PSBoundParameters.ContainsKey('ExpectedPanels') -and $panels.Count -ne $ExpectedPanels) {
+        throw 'Model differs from the expected panel count.'
+    }
+    Write-Host "Model checks passed. Objects $($tree.Count), panels $($panels.Count)."
+}
+
+Write-Host "Authenticated requests passed. Script API $($environment.api), Node $($environment.node)."

@@ -1,0 +1,275 @@
+/* Open and run this entire file in the BAZIS script editor. */
+(() => {
+  'use strict';
+
+  const http = require('http');
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const crypto = require('crypto');
+
+  const version = 1;
+  const port = 18765;
+  const maxBody = 4096;
+  const instance = Symbol.for('bazis-mcp.bridge');
+  if (globalThis[instance]) throw new Error('BAZIS bridge already active in this runtime.');
+
+  let secret;
+  try {
+    secret = fs.readFileSync(path.join(os.homedir(), '.bazis-mcp-token'), 'utf8').trim();
+  } catch {
+    throw new Error('Cannot read the BAZIS bridge token file.');
+  }
+  if (!/^[0-9a-f]{64}$/.test(secret)) throw new Error('Invalid BAZIS bridge token file.');
+  const auth = Buffer.from('Bearer ' + secret);
+  const api = apiVersion.GetRealScriptApiVersion();
+  if (api !== 9) throw new Error('BAZIS bridge requires Script API v9.');
+
+  class BridgeError extends Error {
+    constructor(status, code, message) {
+      super(message);
+      this.status = status;
+      this.code = code;
+    }
+  }
+
+  function invalid() {
+    throw new BridgeError(400, 'INVALID_REQUEST', 'Invalid operation or parameters.');
+  }
+
+  function validate(request) {
+    if (!request || typeof request !== 'object' || Array.isArray(request)) invalid();
+    if (request.version !== version) {
+      throw new BridgeError(409, 'PROTOCOL_MISMATCH', 'Bridge protocol v1 required.');
+    }
+    const { method, params } = request;
+    if (Object.keys(request).length !== 3 ||
+        !params || typeof params !== 'object' || Array.isArray(params)) invalid();
+    const keys = Object.keys(params);
+    switch (method) {
+      case 'tree':
+      case 'panels':
+        if (keys.some(key => key !== 'offset' && key !== 'limit')) invalid();
+        if (params.offset !== undefined &&
+            (!Number.isInteger(params.offset) || params.offset < 0 || params.offset > 100000)) invalid();
+        if (params.limit !== undefined &&
+            (!Number.isInteger(params.limit) || params.limit < 1 || params.limit > 100)) invalid();
+        break;
+      case 'object':
+        if (keys.length !== 1 || typeof params.uid !== 'string' ||
+            !/^-?\d{1,20}$/.test(params.uid)) invalid();
+        break;
+      case 'ping':
+      case 'environment':
+      case 'model':
+      case 'shutdown':
+        if (keys.length) invalid();
+        break;
+      default:
+        invalid();
+    }
+    return { method, params };
+  }
+
+  function count(list) {
+    const value = list.Count;
+    if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid native count.');
+    return value;
+  }
+
+  function clip(value) {
+    return typeof value === 'string' ? value.slice(0, 256) : null;
+  }
+
+  function vector(value) {
+    return value ? { x: value.x, y: value.y, z: value.z } : null;
+  }
+
+  function uid(object) {
+    const value = object.UID;
+    if (Number.isSafeInteger(value) || typeof value === 'bigint' ||
+        (typeof value === 'string' && /^-?\d{1,20}$/.test(value))) return String(value);
+    throw new Error('Invalid native UID.');
+  }
+
+  function* walk(model) {
+    const stack = [{ list: model, index: 0, count: count(model), parentUid: null }];
+    const deadline = process.hrtime.bigint() + 1_000_000_000n;
+    let visited = 0;
+    while (stack.length) {
+      const frame = stack.at(-1);
+      if (frame.index === frame.count) {
+        stack.pop();
+        continue;
+      }
+      if (++visited > 100000 || stack.length > 128 || process.hrtime.bigint() > deadline) {
+        throw new BridgeError(422, 'MODEL_LIMIT', 'Traversal exceeded its work limit.');
+      }
+      const object = frame.list.Objects[frame.index++];
+      const id = uid(object);
+      const isList = Boolean(object.List);
+      yield { object, uid: id, parentUid: frame.parentUid, depth: stack.length - 1, isList };
+      if (isList) stack.push({ list: object, index: 0, count: count(object), parentUid: id });
+    }
+  }
+
+  function classify(object, isList) {
+    const check = objectTypeChecker;
+    if (check.ObjectIsPanel(object)) return 'panel';
+    if (check.ObjectIsLayer(object)) return 'layer';
+    if (check.ObjectIsFurnAsm(object)) return 'purchasedItem';
+    if (check.ObjectIsFastener(object)) return 'fastener';
+    if (check.ObjectIsLimits(object)) return 'dimensionalFrame';
+    if (check.ObjectIsExtrusionBody(object)) return 'extrusion';
+    if (check.ObjectIsBlock(object)) return 'block';
+    return isList ? 'list' : 'other';
+  }
+
+  function describe(entry, kind, detailed) {
+    const { object, uid: id, parentUid, depth, isList } = entry;
+    const result = { uid: id, parentUid, depth, kind, name: clip(object.Name), isList };
+    if (detailed) {
+      Object.assign(result, {
+        designation: clip(object.Designation), articlePosition: clip(object.ArtPos),
+        position: vector(object.Position), size: vector(object.GSize),
+        boundsMin: vector(object.GabMin), boundsMax: vector(object.GabMax),
+        isAssemblyUnit: Boolean(object.IsAssemblyUnit)
+      });
+      if (kind === 'panel') result.panel = {
+        material: clip(object.MaterialName), thickness: object.Thickness,
+        bent: object.Bent, textureOrientation: object.TextureOrientation,
+        contourElements: object.Contour.Count, edgeTreatments: object.Butts.Count,
+        cuts: object.Cuts.Count, plastics: object.Plastics.Count
+      };
+    }
+    return result;
+  }
+
+  function dispatch(method, params) {
+    if (method === 'ping') return { ready: true };
+    if (method === 'environment') return {
+      bridge: '0.1.0', protocol: version, api, node: process.version,
+      platform: process.platform, arch: process.arch, readOnly: true
+    };
+    if (method === 'shutdown') return { stopping: true };
+
+    const model = currentFileData.model;
+    if (!model) throw new BridgeError(409, 'NO_MODEL', 'No active BAZIS model.');
+    if (method === 'model') {
+      return {
+        filename: clip(path.win32.basename(currentFileData.filename || '')),
+        rootObjects: count(model)
+      };
+    }
+
+    const offset = params.offset ?? 0;
+    const limit = params.limit ?? 25;
+    const items = [];
+    let total = 0;
+    for (const entry of walk(model)) {
+      if (method === 'object' && entry.uid !== params.uid) continue;
+      if (method === 'panels' && !objectTypeChecker.ObjectIsPanel(entry.object)) continue;
+      if (total >= offset && items.length < limit) {
+        const kind = method === 'panels' ? 'panel' : classify(entry.object, entry.isList);
+        const item = describe(entry, kind, method !== 'tree');
+        if (method === 'object') return item;
+        items.push(item);
+      }
+      total++;
+    }
+    if (method === 'object') throw new BridgeError(404, 'OBJECT_NOT_FOUND', 'UID not found.');
+    return { offset, total, nextOffset: offset + items.length < total ? offset + items.length : null, items };
+  }
+
+  function send(res, status, payload) {
+    const body = JSON.stringify(payload);
+    res.writeHead(status, { 'Content-Type': 'application/json', Connection: 'close' });
+    res.end(body);
+  }
+
+  function fail(res, status, code, message) {
+    send(res, status, { version, ok: false, error: { code, message } });
+  }
+
+  let stopping = false;
+  const server = http.createServer({ maxHeaderSize: 4096, headersTimeout: 5000,
+    requestTimeout: 5000, connectionsCheckingInterval: 1000 }, (req, res) => {
+    res.on('error', () => req.destroy());
+    if (stopping) return fail(res, 503, 'STOPPING', 'Bridge is stopping.');
+    const supplied = Buffer.from(req.headers.authorization || '');
+    if (supplied.length !== auth.length || !crypto.timingSafeEqual(supplied, auth)) {
+      return fail(res, 401, 'UNAUTHORIZED', 'Authentication required.');
+    }
+    if (req.url !== '/rpc' || req.method !== 'POST') {
+      return fail(res, 404, 'NOT_FOUND', 'Use POST /rpc.');
+    }
+    if (req.headers['content-type'] !== 'application/json') {
+      return fail(res, 415, 'INVALID_CONTENT_TYPE', 'Expected application/json.');
+    }
+    if (Number(req.headers['content-length']) > maxBody) {
+      return fail(res, 413, 'REQUEST_TOO_LARGE', 'Request exceeds 4096 bytes.');
+    }
+
+    let size = 0;
+    let rejected = false;
+    const chunks = [];
+    const timer = setTimeout(() => {
+      if (rejected) return;
+      rejected = true;
+      fail(res, 408, 'REQUEST_TIMEOUT', 'Request body deadline exceeded.');
+    }, 4000);
+    res.once('close', () => clearTimeout(timer));
+    req.on('error', () => clearTimeout(timer));
+    req.on('data', chunk => {
+      if (rejected) return;
+      size += chunk.length;
+      if (size > maxBody) {
+        rejected = true;
+        fail(res, 413, 'REQUEST_TOO_LARGE', 'Request exceeds 4096 bytes.');
+      } else {
+        chunks.push(chunk);
+      }
+    });
+    req.on('end', () => {
+      clearTimeout(timer);
+      if (rejected) return;
+      if (stopping) return fail(res, 503, 'STOPPING', 'Bridge is stopping.');
+      try {
+        let request;
+        try {
+          request = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+        } catch {
+          throw new BridgeError(400, 'INVALID_JSON', 'Expected valid UTF-8 JSON.');
+        }
+        const { method, params } = validate(request);
+        // Keep this synchronous. Native wrappers exist only inside this request.
+        const result = dispatch(method, params);
+        send(res, 200, { version, ok: true, result });
+        if (method === 'shutdown') {
+          stopping = true;
+          server.close(() => {
+            delete globalThis[instance];
+            execution.CancelExecution();
+          });
+          const drain = setTimeout(() => server.closeAllConnections(), 5500);
+          server.once('close', () => clearTimeout(drain));
+        }
+      } catch (error) {
+        if (error instanceof BridgeError) fail(res, error.status, error.code, error.message);
+        else fail(res, 500, 'NATIVE_ERROR', 'A BAZIS API read failed.');
+      }
+    });
+  });
+  server.maxConnections = 16;
+  server.setTimeout(6000, socket => socket.destroy());
+  server.once('error', error => {
+    delete globalThis[instance];
+    console.error(error.code === 'EADDRINUSE' ? 'BAZIS bridge port already in use.' : 'BAZIS bridge listen failed.');
+    execution.CancelExecution();
+  });
+  globalThis[instance] = true;
+  execution.ContinueExecution();
+  server.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
+    console.log('BAZIS bridge ready at 127.0.0.1:18765');
+  });
+})();
