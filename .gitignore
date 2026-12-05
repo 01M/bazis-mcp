@@ -8,3 +8,24 @@ fixtures/*
 !fixtures/synthetic.mjs
 artifacts/*
 !artifacts/.gitkeep
+
+# Customer CAD, drawings, archives and local exports (case-insensitive patterns).
+*.[bB]3[dD]
+*.[fF][rR]3[dD]
+*.[lL][dD][wW]
+*.[sS][aA][lL][oO][nN]
+*.[mM]3[dD]
+*.[fF][rR][wW]
+*.[dD][xX][fF]
+*.[dD][wW][gG]
+*.[pP][dD][fF]
+*.[rR][aA][rR]
+*.[zZ][iI][pP]
+*.7[zZ]
+*.[fF][dD][bB]
+*.[gG][dD][bB]
+model-inspection*.json
+creation-probe*
+/customer-data/
+/local-data/
+/exports/

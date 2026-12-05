@@ -2,7 +2,7 @@
 
 Run these checks manually with BAZIS Script API 9 under the Windows profile used for the bridge token. Use two different saved disposable B3D models with independently known, distinguishable counts. Include a nested group and at least one panel. Keep customer originals closed and avoid unsaved edits during the run, including in other models. Record BAZIS version, check outcomes, and sanitized error codes locally.
 
-1. With the bridge stopped, run `npm ci`, `npm test`, and `pwsh -NoProfile -File .\scripts\New-BridgeToken.ps1` from the repository. Confirm no other listener is using the local bridge port.
+1. Before native acceptance, with the bridge stopped, run `npm ci`, `npm test`, and `pwsh -NoProfile -File .\scripts\New-BridgeToken.ps1` from the repository. Confirm no other listener is using the local bridge port.
 2. In BAZIS, open scratch model A and load the repository's `bridge/bazis-bridge.js` in the script editor. Run it once and wait for `BAZIS bridge ready at 127.0.0.1:18765`. Confirm the editor did not report script errors.
 3. Run the following in a separate PowerShell terminal. Replace the sample counts with those independently verified for A. This submits multiple sequential requests, checks unauthenticated rejection, pages through the real tree and panels, verifies unique UIDs and root count consistency, and exercises lookup.
 

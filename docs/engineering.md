@@ -30,6 +30,10 @@ Successful responses contain `version`, `ok: true`, and `result`. Errors contain
 
 Both page operations report `total`, `offset`, `items`, and nullable `nextOffset`. Totals exclude the model root. Panels are filtered before pagination. Each page rescans the current model. An edit, reload, or switch can invalidate paging and UID lookup. Names and other string metadata are capped at 256 UTF-16 code units. Coordinate vectors use native property semantics without conversion. A failure reading a native property fails the operation with `NATIVE_ERROR`.
 
+## Automated test isolation
+
+The synthetic VM intercepts the HTTP listener's port only in its test harness. The real BAZIS bridge remains bound to 127.0.0.1:18765. Tests allocate OS-assigned ports, inject those ports into the external client and MCP stdio harness, and pass an explicit test port to the PowerShell smoke script. The default production server does not read a port override from the environment. The smoke script defaults to 18765. CI exercises synthetic checks on Windows, not the native application.
+
 ## Compatibility and evidence
 
 - **Documented.** BAZIS documents the current model, object/list properties, type predicates, and lifecycle methods. `ContinueExecution()` keeps a script active after its main body returns. `FinishExecution()` saves unsaved changes as it ends execution. `CancelExecution()` ends execution and cancels unsaved changes. This bridge uses cancellation because it performs no script writes. The scope of cancellation and behavior after document switches need native verification. Start with saved disposable models and avoid unsaved edits while the bridge runs. [BAZIS API reference](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html) · [Vendor examples](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_examples.html)

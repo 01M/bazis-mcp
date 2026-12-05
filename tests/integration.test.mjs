@@ -17,11 +17,9 @@ import { checker, syntheticModel } from '../fixtures/synthetic.mjs';
 const require = createRequire(import.meta.url);
 const execFileAsync = promisify(execFile);
 const secret = 'a'.repeat(64);
-const endpoint = 'http://127.0.0.1:18765/rpc';
 const request = (method, params = {}) => ({ version: 1, method, params });
-const client = createBridgeClient(async () => secret);
 
-async function rpc(value, authenticated = true) {
+async function rpc(endpoint, value, authenticated = true) {
   const headers = { 'content-type': 'application/json' };
   if (authenticated) headers.authorization = 'Bearer ' + secret;
   return fetch(endpoint, { method: 'POST', headers,
@@ -33,6 +31,7 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
   const script = await readFile(new URL('../bridge/bazis-bridge.js', import.meta.url), 'utf8');
   const currentFileData = { model: syntheticModel(), filename: 'C:\\scratch\\synthetic.b3d' };
   let listener;
+  let testPort = 0;
   let continued = 0;
   let cancelled = 0;
   const context = {
@@ -41,6 +40,9 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
       if (name === 'fs') return { readFileSync: () => secret };
       if (name === 'http') return { createServer(...args) {
         listener = createServer(...args);
+        const nativeListen = listener.listen.bind(listener);
+        // Override only inside the synthetic VM; the actual bridge stays fixed at 18765.
+        listener.listen = (options, ...rest) => nativeListen({ ...options, port: testPort }, ...rest);
         return listener;
       } };
       return require(name);
@@ -55,6 +57,9 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
     if (listener.listening) return new Promise(resolve => listener.close(resolve));
   });
   await once(listener, 'listening');
+  testPort = listener.address().port;
+  const endpoint = `http://127.0.0.1:${testPort}/rpc`;
+  const client = createBridgeClient(async () => secret, 5000, testPort);
 
   await t.test('lifecycle, instance guard and exclusive port binding', async () => {
     assert.equal(continued, 1);
@@ -84,7 +89,7 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
       ['{', true, 400, 'INVALID_JSON'],
       [' '.repeat(4097), true, 413, 'REQUEST_TOO_LARGE']
     ]) {
-      const response = await rpc(payload, auth);
+      const response = await rpc(endpoint, payload, auth);
       assert.equal(response.status, status);
       assert.equal((await response.json()).error.code, code);
     }
@@ -142,10 +147,10 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
         assert.ok(generated === await readFile(tokenPath, 'utf8'));
         await writeFile(tokenPath, secret);
         currentFileData.model = syntheticModel();
-        const model = await run('Test-NativeBridge.ps1', '-ExpectedObjects', '4', '-ExpectedPanels', '2');
+        const model = await run('Test-NativeBridge.ps1', '-Port', String(testPort), '-ExpectedObjects', '4', '-ExpectedPanels', '2');
         assert.match(model.stdout, /Model checks passed/);
         currentFileData.model = null;
-        const noModel = await run('Test-NativeBridge.ps1', '-Mode', 'NoModel');
+        const noModel = await run('Test-NativeBridge.ps1', '-Port', String(testPort), '-Mode', 'NoModel');
         assert.match(noModel.stdout, /No-model handling passed/);
       } finally {
         const resolved = await realpath(profile);
@@ -187,26 +192,30 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
     if (method === 'version') return send(res, '{"version":99,"ok":true,"result":{}}');
     send(res, JSON.stringify({ version: 1, ok: true, result: { ready: true } }));
   });
-  mock.listen(18765, '127.0.0.1');
+  mock.listen(0, '127.0.0.1');
   t.after(() => {
     mock.closeAllConnections();
     return new Promise(resolve => mock.close(resolve));
   });
   await once(mock, 'listening');
+  const testPort = mock.address().port;
+  const client = createBridgeClient(async () => secret, 5000, testPort);
 
   await t.test('timeout, disconnect, incompatible version, malformed and oversized response, auth', async () => {
-    await assert.rejects(createBridgeClient(async () => secret, 80)('hang', {}), { code: 'TIMEOUT' });
+    await assert.rejects(createBridgeClient(async () => secret, 80, testPort)('hang', {}), { code: 'TIMEOUT' });
     await assert.rejects(client('disconnect', {}), { code: 'BRIDGE_UNAVAILABLE' });
     await assert.rejects(client('version', {}), { code: 'PROTOCOL_MISMATCH' });
     await assert.rejects(client('invalid', {}), { code: 'INVALID_RESPONSE' });
     await assert.rejects(client('large', {}), { code: 'INVALID_RESPONSE' });
-    await assert.rejects(createBridgeClient(async () => 'wrong')('ping', {}), { code: 'UNAUTHORIZED' });
+    await assert.rejects(createBridgeClient(async () => 'wrong', 5000, testPort)('ping', {}), { code: 'UNAUTHORIZED' });
   });
 
   await t.test('MCP legacy initialize, discovery and tool calls over real stdio', async () => {
     const home = await mkdtemp(join(tmpdir(), 'bazis-mcp-test-'));
     await writeFile(join(home, '.bazis-mcp-token'), secret);
-    const child = spawn(process.execPath, ['dist/server.js'], {
+    // Exercise real stdio with a test-only injected loopback port.
+    const launcher = `import { serveStdio } from '@modelcontextprotocol/server/stdio';\nimport { createServer } from './dist/mcp-server.js';\nimport { createBridgeClient } from './dist/bridge-client.js';\nawait serveStdio(() => createServer(createBridgeClient(undefined, 5000, ${testPort})));`;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', launcher], {
       env: { ...process.env, HOME: home, USERPROFILE: home }, stdio: ['pipe', 'pipe', 'pipe']
     });
     child.stderr.resume();

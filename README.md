@@ -14,7 +14,7 @@ npm test
 pwsh -NoProfile -File .\scripts\New-BridgeToken.ps1
 ```
 
-Run `npm test` before starting the native bridge because the automated tests use its port. The token initializer writes a random 256-bit token once to `.bazis-mcp-token` in your Windows user profile. Run both processes as the same Windows user. Keep inherited profile permissions private.
+Automated tests use OS-assigned loopback ports and synthetic tokens, independently of the actual BAZIS bridge. CI runs on Windows under Node.js 22.14.0 and 26.x. The token initializer writes a random 256-bit token once to `.bazis-mcp-token` in your Windows user profile. Run both processes as the same Windows user. Keep inherited profile permissions private.
 
 ## Start the bridge and connect Codex
 

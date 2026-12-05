@@ -27,10 +27,10 @@ async function token() {
   return value.trim();
 }
 
-function post(body: string, secret: string, signal: AbortSignal): Promise<IncomingMessage> {
+function post(body: string, secret: string, signal: AbortSignal, port: number): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const req = request({
-      host: '127.0.0.1', port: 18765, path: '/rpc', method: 'POST',
+      host: '127.0.0.1', port, path: '/rpc', method: 'POST',
       agent: loopbackAgent, signal,
       headers: {
         authorization: 'Bearer ' + secret, 'content-type': 'application/json',
@@ -60,13 +60,14 @@ async function readJson(response: IncomingMessage): Promise<unknown> {
   }
 }
 
-export function createBridgeClient(readToken = token, timeoutMs = 5000) {
+export function createBridgeClient(readToken = token, timeoutMs = 5000, port = 18765) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new RangeError('Invalid loopback port.');
   return async (method: string, params: object, cancellation?: AbortSignal) => {
     const secret = await readToken();
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout;
     try {
-      const response = await post(JSON.stringify({ version, method, params }), secret, signal);
+      const response = await post(JSON.stringify({ version, method, params }), secret, signal, port);
       if (response.statusCode === 401) {
         response.destroy();
         throw new BridgeError('UNAUTHORIZED', 'Bridge rejected the local token. Check both processes use the same token.');

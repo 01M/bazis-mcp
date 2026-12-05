@@ -1,6 +1,8 @@
 param(
     [ValidateSet('Model', 'NoModel', 'Ping', 'Shutdown')]
     [string] $Mode = 'Model',
+    [ValidateRange(1, 65535)]
+    [int] $Port = 18765,
     [ValidateRange(0, 100000)]
     [int] $ExpectedObjects,
     [ValidateRange(0, 100000)]
@@ -17,7 +19,7 @@ function Invoke-Bridge {
     $headers = @{}
     if (!$Anonymous) { $headers.Authorization = "Bearer $token" }
     $body = ConvertTo-Json -Compress -Depth 4 @{ version = 1; method = $Method; params = $Parameters }
-    $response = Invoke-WebRequest -Method Post -Uri 'http://127.0.0.1:18765/rpc' -NoProxy -MaximumRedirection 0 `
+    $response = Invoke-WebRequest -Method Post -Uri "http://127.0.0.1:${Port}/rpc" -NoProxy -MaximumRedirection 0 `
         -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 6 -SkipHttpErrorCheck
     $payload = $response.Content | ConvertFrom-Json
     if ($payload.version -ne 1) { throw 'Bridge protocol mismatch.' }
@@ -61,7 +63,7 @@ if ($Mode -eq 'Shutdown') {
     for ($attempt = 0; $attempt -lt 35; $attempt++) {
         $socket = [Net.Sockets.TcpClient]::new()
         try {
-            $socket.Connect('127.0.0.1', 18765)
+            $socket.Connect('127.0.0.1', $Port)
         } catch [Net.Sockets.SocketException] {
             if ($_.Exception.SocketErrorCode -eq [Net.Sockets.SocketError]::ConnectionRefused) {
                 Write-Host 'Shutdown acknowledged and port released.'
