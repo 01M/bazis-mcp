@@ -1,6 +1,6 @@
 # Safe Mutation API — staged design
 
-Status: positive creation and independent save/reopen passed; separate MCP save endpoint implemented, pending CI and native acceptance. Remaining negative native checks pending. Native evidence: [native-results.md](native-results.md).
+Status: positive native MCP creation, separately authorized save, publication and independent reopen passed at d9d030f. Remaining negative native checks pending. Native evidence: [native-results.md](native-results.md).
 
 ## Scope
 
