@@ -320,7 +320,7 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
       const list = (await call('tools/list')).result.tools;
       assert.deepEqual(list.map(tool => tool.name).sort(), [
         'bazis_create_panel_in_block', 'bazis_get_environment', 'bazis_get_model_info', 'bazis_get_model_tree',
-        'bazis_get_object', 'bazis_list_panels', 'bazis_ping', 'bazis_save_lab_model'
+        'bazis_get_object', 'bazis_list_panels', 'bazis_ping', 'bazis_plan_cabinet', 'bazis_save_lab_model'
       ]);
       const ping = await call('tools/call', { name: 'bazis_ping', arguments: {} });
       assert.deepEqual(JSON.parse(ping.result.content[0].text), { ready: true });

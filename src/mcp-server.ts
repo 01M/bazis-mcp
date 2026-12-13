@@ -1,6 +1,7 @@
 import { McpServer, type CallToolResult, type ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { BridgeError, createBridgeClient } from './bridge-client.js';
+import { CabinetGeometryError, cabinetSpecSchema, planCabinet } from './cabinet-plan.js';
 
 const empty = z.strictObject({});
 const modelContext = z.string().regex(/^[0-9a-f]{64}$/);
@@ -55,6 +56,19 @@ export function createServer(callBridge = createBridgeClient()) {
   register('bazis_list_panels', 'panels', 'Read a page of native panels in the script-owning document with dimensions, material and feature counts. Check geometrySemantics and readIssues before interpreting any geometry. Pass modelContext from model info.', page);
   register('bazis_create_panel_in_block', 'createPanelInBlock', 'EXPERIMENTAL: one locally authorized creation of a root block and its rectangular front-facing panel, with fixed synthetic MDF 16 mm and designation LAB.MUT.001, at origin. Width and height are integer mm. Commits native history only; never saves B3D. Requires a fresh operator-prepared laboratory session and current modelContext. Never retry after an uncertain result. Verify by reading the model again.', createPair);
   register('bazis_save_lab_model', 'saveLabModel', 'EXPERIMENTAL: save the verified committed laboratory creation in this same bridge session to a new B3D in the private run directory. Requires separate local -AuthorizeSave permission, fresh modelContext and one unused save attempt. No path argument; never overwrites source. Returns relative output path and SHA-256; independent reopen required. Never retry an uncertain result.', saveLab);
+  server.registerTool('bazis_plan_cabinet', {
+    description: 'Offline geometry draft for a rectangular cabinet in integer mm: full-height sides, top and bottom between the sides and evenly spaced full-width shelves. Returns nominal cuts and placements. No door, back, hardware, edge treatment or build authorization. Does not read or write BAZIS and does not create a B3D.',
+    inputSchema: cabinetSpecSchema,
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+  }, async (args): Promise<CallToolResult> => {
+    try {
+      return { content: [{ type: 'text', text: JSON.stringify(planCabinet(args)) }] };
+    } catch (error) {
+      if (!(error instanceof CabinetGeometryError)) throw error;
+      return { isError: true, content: [{ type: 'text',
+        text: JSON.stringify({ code: 'INVALID_CABINET_GEOMETRY', message: error.message }) }] };
+    }
+  });
   return server;
 }
 

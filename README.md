@@ -16,6 +16,26 @@ pwsh -NoProfile -File .\scripts\New-BridgeToken.ps1
 
 Automated tests use OS-assigned loopback ports and synthetic tokens, independently of the actual BAZIS bridge. CI runs on Windows under Node.js 22.14.0 and 26.x. The token initializer writes a random 256-bit token once to `.bazis-mcp-token` in your Windows user profile. Run both processes as the same Windows user. Keep inherited profile permissions private.
 
+## Offline cabinet layout
+
+`bazis_plan_cabinet` calculates a draft from explicit dimensions without opening BAZIS, reading a bridge token, or connecting to the bridge. Build the server as usual (`npm ci`, `npm run build`); the tool is available over the same MCP stdio connection even with BAZIS closed. Example arguments:
+
+```json
+{
+  "widthMm": 800,
+  "heightMm": 720,
+  "depthMm": 560,
+  "panelThicknessMm": 16,
+  "shelfCount": 2,
+  "shelfFrontInsetMm": 20
+}
+```
+
+- Full-height sides; top and bottom fit between them. The optional shelf front inset defaults to zero. Shelves touch both sides nominally and keep their back edges flush with the cabinet.
+- The example yields six parts: two sides 720 × 560 mm, two top/bottom pieces 768 × 560 mm and two shelves 768 × 540 mm, all 16 mm thick. Clear openings are 219, 219 and 218 mm from bottom to top. If gaps cannot be equal at whole-millimetre resolution, the lower gaps get the extra millimetres first, at most 1 mm each.
+- Part origins are minimum corners in a draft cabinet frame: X right, Y up, Z back from the lower-left front corner. These coordinates are not native BAZIS transforms. Cut dimensions are nominal face length × depth, not grain or manufacturing directions.
+- This is not a production cut list or a B3D export. Doors, back, plinth, clearances for fitting the shelves, edge banding, drilling, hardware, grain and nesting are out of scope. The native bridge and its authorization rules are unchanged.
+
 ## Experimental laboratory creation
 
 Stop the bridge, close any dirty scratch model without saving, then run `scripts/Prepare-WriteLab.ps1 -SourceModel <known synthetic B3D> -Authorize`. It only accepts the independently verified synthetic fixture bytes. Open the returned ModelPath in BAZIS and run ScriptPath within 15 minutes. A valid preparation logs `Local write-lab preflight passed; one compound creation attempt authorized.`. Do not edit the GUI during this session. The experimental `bazis_create_panel_in_block` tool uses current modelContext, blockName, panelName, width and height in integer mm. It creates a root block with one panel of synthetic MDF 16 mm and commits native history, but does not save. Use `Test-NativeBridge.ps1 -ExpectWritable -ExpectedObjects 3 -ExpectedPanels 1` before creation. A persistent marker consumes authorization before native calls. Never retry a failed or uncertain write; stop, inspect, and prepare a fresh scratch session. Ordinary bridges deny writes. See [mutation design](docs/mutation-design.md). The positive native Codex creation test passed (800 × 450 × 16 mm). Remaining negative native tests are pending. To additionally authorize a separate one-attempt MCP save, pass `-AuthorizeSave` along with `-Authorize` when preparing a fresh session. After verified creation, call `bazis_save_lab_model` with only the new modelContext. The bridge selects a unique private output directory; no arbitrary path is accepted. `readOnly` remains false while the separate save is available. The response includes relativePath, bytes, sha256 and reopenRequired; independently reopen and verify before relying on the result. The independent native save/reopen probe and the end-to-end MCP save/publication/reopen experiment both passed on synthetic fixtures. Never open tracked script files directly in the editor: it may rewrite formatting and BOM; use a temporary runtime copy.
@@ -57,7 +77,7 @@ Start a new local Codex session and invoke `bazis_ping`, then `bazis_get_environ
 | `bazis_create_panel_in_block` | Experimental one-attempt compound creation on authorized synthetic fixture; no save |
 | `bazis_save_lab_model` | Separately authorized save of the committed laboratory creation; no path parameter |
 
-Protocol v3 requires obtaining `modelContext` via `bazis_get_model_info` before tree, panel or UID requests. Pass that exact value to every request in the inspection. Tree and panel pages also accept `offset` and `limit` (default 25, max 100). Follow `nextOffset` until null. If `MODEL_CONTEXT_CHANGED` is returned, discard the previous results and start over. The context detects observed filename and structural changes, not all geometry edits or document reloads. Keep the saved script-owning model unchanged. Native observation showed that a request after an attempted document switch still returned the launch document. Treat the bridge as single-document: stop it, verify shutdown, activate the intended saved model, and start the bridge again. Verify the filename and expected counts before inspection. Changing the visible tab is not sufficient; modelContext is not a GUI-tab detector. Detailed objects and panels include `geometrySemantics` (mm; owner-local position, object-local size, global bounds) and `readIssues`. Null fields indicate unavailable data, not zero. Do not use partial geometry for manufacturing calculations. Restart the bridge after updating the server. Shutdown is deliberately available through the local smoke script so it remains under the operator's control.
+For native inspection, protocol v3 requires obtaining `modelContext` via `bazis_get_model_info` before tree, panel or UID requests. Pass that exact value to every request in the inspection. Tree and panel pages also accept `offset` and `limit` (default 25, max 100). Follow `nextOffset` until null. If `MODEL_CONTEXT_CHANGED` is returned, discard the previous results and start over. The context detects observed filename and structural changes, not all geometry edits or document reloads. Keep the saved script-owning model unchanged. Native observation showed that a request after an attempted document switch still returned the launch document. Treat the bridge as single-document: stop it, verify shutdown, activate the intended saved model, and start the bridge again. Verify the filename and expected counts before inspection. Changing the visible tab is not sufficient; modelContext is not a GUI-tab detector. Detailed objects and panels include `geometrySemantics` (mm; owner-local position, object-local size, global bounds) and `readIssues`. Null fields indicate unavailable data, not zero. Do not use partial geometry for manufacturing calculations. Restart the bridge after updating the server. Shutdown is deliberately available through the local smoke script so it remains under the operator's control.
 
 ```powershell
 pwsh -NoProfile -File .\scripts\Test-NativeBridge.ps1 -Mode Shutdown
