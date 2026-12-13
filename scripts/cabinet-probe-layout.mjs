@@ -1,0 +1,28 @@
+import { planCabinet } from '../dist/cabinet-plan.js';
+
+// Fixed, synthetic acceptance case, not an arbitrary production build request.
+// Identity cabinet-to-owner axes are intentional for this experiment only.
+export function cabinetProbeLayout() {
+  const spec = { widthMm: 800, heightMm: 720, depthMm: 560, panelThicknessMm: 16,
+    shelfCount: 2, shelfFrontInsetMm: 20, frontEdgeBandThicknessMm: 1,
+    carcassJoinery: 'dowel8x30' };
+  const plan = planCabinet(spec);
+  const blockOriginMm = [1000, 0, 0]; // Separate from the original fixture panel.
+  const placements = plan.panels.map(part => {
+    const { x, y, z } = part.originMm;
+    const { x: dx, y: dy, z: dz } = part.sizeMm;
+    const side = part.role === 'side';
+    return {
+      panelId: part.id,
+      faceSizeMm: side ? [dz, dy, dx] : [dx, dz, dy],
+      ownerOriginMm: side ? [x + dx, y, z] : [x, y, z + dz],
+      localX: side ? [0, 0, 1] : [1, 0, 0],
+      localY: side ? [0, 1, 0] : [0, 0, -1],
+      localZ: side ? [-1, 0, 0] : [0, 1, 0],
+      worldMinMm: [x + blockOriginMm[0], y, z],
+      worldMaxMm: [x + dx + blockOriginMm[0], y + dy, z + dz],
+      frontPlaneZ: z
+    };
+  });
+  return { stage: 'nominal-geometry-only', spec, plan, blockOriginMm, placements };
+}
