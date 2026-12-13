@@ -98,6 +98,14 @@ test('real MCP stdio builds an offline draft with no bridge token or files', asy
     assert.equal(listed.annotations.readOnlyHint, true);
     const result = await call('tools/call', { name: listed.name, arguments: spec });
     assert.deepEqual(JSON.parse(result.result.content[0].text), planCabinet(spec));
+    const draftSpec = { ...spec, frontEdgeBandThicknessMm: 1, carcassJoinery: 'dowel8x30' };
+    const toolDraft = await call('tools/call', { name: listed.name, arguments: draftSpec });
+    const draft = JSON.parse(toolDraft.result.content[0].text).fabricationDraft;
+    assert.equal(draft.frontBands.length, 6);
+    assert.equal(draft.dowelJoints.length, 8);
+    const invalidDowel = await call('tools/call', { name: listed.name,
+      arguments: { ...draftSpec, panelThicknessMm: 15 } });
+    assert.equal(invalidDowel.result.isError, true);
     const invalid = await call('tools/call', { name: listed.name, arguments: { ...spec, widthMm: 32 } });
     assert.equal(invalid.result.isError, true);
     assert.equal(JSON.parse(invalid.result.content[0].text).code, 'INVALID_CABINET_GEOMETRY');
@@ -110,4 +118,89 @@ test('real MCP stdio builds an offline draft with no bridge token or files', asy
     await done;
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test('front bands reduce core depths without changing the finished envelope, including inset shelves', () => {
+  const nominal = planCabinet(spec);
+  assert.equal(nominal.fabricationDraft, undefined);
+  for (const frontEdgeBandThicknessMm of [0.5, 1, 2]) {
+    const plan = planCabinet({ ...spec, frontEdgeBandThicknessMm });
+    const draft = plan.fabricationDraft;
+    assert.deepEqual(plan.panels, nominal.panels);
+    assert.deepEqual(plan.overallMm, nominal.overallMm);
+    assert.deepEqual(plan.cutList, nominal.cutList);
+    assert.deepEqual(draft.coreCutList.map(p => p.faceDepthMm),
+      [560, 560, 540].map(depth => depth - frontEdgeBandThicknessMm));
+    assert.deepEqual(draft.frontBands.map(b => b.lengthMm), [720, 720, 768, 768, 768, 768]);
+    assert.deepEqual(draft.dowelJoints, []);
+    for (const { id, originMm, sizeMm } of plan.panels) {
+      const band = draft.frontBands.find(b => b.panelId === id);
+      const core = draft.partCores.find(c => c.panelId === id);
+      assert.equal(band.widthMm, 16);
+      assert.equal(core.originMm.z, originMm.z + band.thicknessMm);
+      assert.equal(core.sizeMm.z, sizeMm.z - band.thicknessMm);
+      assert.equal(core.originMm.z + core.sizeMm.z, originMm.z + sizeMm.z);
+    }
+  }
+});
+
+test('each dowel has two coaxial blind holes entirely within the corresponding cores', () => {
+  const sample = planCabinet({ ...spec, carcassJoinery: 'dowel8x30', frontEdgeBandThicknessMm: 1 });
+  const first = sample.fabricationDraft.dowelJoints[0];
+  assert.deepEqual(first, { id: 'left-bottom-front', dowel: { diameterMm: 8, lengthMm: 30 }, holes: [
+    { panelId: 'side-left', entryMm: { x: 16, y: 8, z: 40 },
+      direction: { x: -1, y: 0, z: 0 }, diameterMm: 8, depthMm: 12 },
+    { panelId: 'bottom', entryMm: { x: 16, y: 8, z: 40 },
+      direction: { x: 1, y: 0, z: 0 }, diameterMm: 8, depthMm: 20 }
+  ]});
+  for (const t of [16, 17, 18, 38, 100]) {
+    const result = planCabinet({ widthMm: 2 * t + 44, heightMm: 4 * t + 10, depthMm: 120,
+      panelThicknessMm: t, shelfCount: 2, frontEdgeBandThicknessMm: 2, carcassJoinery: 'dowel8x30' });
+    const { partCores, dowelJoints } = result.fabricationDraft;
+    assert.equal(dowelJoints.length, 8);
+    assert.equal(new Set(dowelJoints.map(joint => joint.id)).size, 8);
+    const holeBoxes = [];
+    for (const { dowel, holes } of dowelJoints) {
+      const [a, b] = holes;
+      assert.deepEqual(a.entryMm, b.entryMm);
+      assert.equal(a.direction.x, -b.direction.x);
+      assert.equal(a.depthMm + b.depthMm - dowel.lengthMm, 2);
+      for (const h of holes) {
+        const panel = partCores.find(c => c.panelId === h.panelId);
+        assert.ok(panel && !h.panelId.startsWith('shelf'));
+        const r = h.diameterMm / 2;
+        const entry = h.entryMm.x;
+        const tip = entry + h.direction.x * h.depthMm;
+        const faceMin = panel.originMm.x;
+        const faceMax = faceMin + panel.sizeMm.x;
+        assert.equal(entry, h.direction.x === 1 ? faceMin : faceMax);
+        assert.ok(tip >= faceMin + 4 && tip <= faceMax - 4);
+        for (const axis of ['y', 'z']) {
+          assert.ok(h.entryMm[axis] - r >= panel.originMm[axis]);
+          assert.ok(h.entryMm[axis] + r <= panel.originMm[axis] + panel.sizeMm[axis]);
+        }
+        const lo = { x: Math.min(entry, tip), y: h.entryMm.y - r, z: h.entryMm.z - r };
+        const hi = { x: Math.max(entry, tip), y: h.entryMm.y + r, z: h.entryMm.z + r };
+        for (const box of holeBoxes.filter(box => box.panelId === h.panelId)) {
+          assert.ok(['x', 'y', 'z'].some(dim => box.hi[dim] <= lo[dim] || hi[dim] <= box.lo[dim]));
+        }
+        holeBoxes.push({ panelId: h.panelId, lo, hi });
+      }
+    }
+    assert.equal(holeBoxes.length, 16);
+  }
+  const noBand = planCabinet({ ...spec, carcassJoinery: 'dowel8x30' }).fabricationDraft;
+  assert.equal(noBand.frontBands.length, 0);
+  assert.equal(noBand.dowelJoints.length, 8);
+});
+
+test('rejects unsupported features and geometry too small for banding or blind holes', () => {
+  for (const overrides of [
+    { panelThicknessMm: 15 }, { widthMm: 75 }, { depthMm: 119, shelfFrontInsetMm: 0 }
+  ]) assert.throws(() => planCabinet({ ...spec, carcassJoinery: 'dowel8x30', ...overrides }), CabinetGeometryError);
+  assert.throws(() => planCabinet({ ...spec, shelfFrontInsetMm: 559, frontEdgeBandThicknessMm: 1 }),
+    CabinetGeometryError);
+  for (const overrides of [
+    { frontEdgeBandThicknessMm: 0 }, { frontEdgeBandThicknessMm: 1.5 }, { carcassJoinery: 'screw' }
+  ]) assert.throws(() => planCabinet({ ...spec, ...overrides }), { name: 'ZodError' });
 });

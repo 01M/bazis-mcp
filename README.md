@@ -34,7 +34,14 @@ Automated tests use OS-assigned loopback ports and synthetic tokens, independent
 - Full-height sides; top and bottom fit between them. The optional shelf front inset defaults to zero. Shelves touch both sides nominally and keep their back edges flush with the cabinet.
 - The example yields six parts: two sides 720 × 560 mm, two top/bottom pieces 768 × 560 mm and two shelves 768 × 540 mm, all 16 mm thick. Clear openings are 219, 219 and 218 mm from bottom to top. If gaps cannot be equal at whole-millimetre resolution, the lower gaps get the extra millimetres first, at most 1 mm each.
 - Part origins are minimum corners in a draft cabinet frame: X right, Y up, Z back from the lower-left front corner. These coordinates are not native BAZIS transforms. Cut dimensions are nominal face length × depth, not grain or manufacturing directions.
-- This is not a production cut list or a B3D export. Doors, back, plinth, clearances for fitting the shelves, edge banding, drilling, hardware, grain and nesting are out of scope. The native bridge and its authorization rules are unchanged.
+### Optional front edge treatment and test drilling
+
+Add `"frontEdgeBandThicknessMm": 1` and/or `"carcassJoinery": "dowel8x30"` to the input. Omit both to get the original geometry-only result.
+
+- Front banding covers the front edge of every panel, including recessed shelves. Available thicknesses are 0.5, 1 and 2 mm. The draft's `panels` and `cutList` retain finished nominal sizes; use `fabricationDraft.partCores` and `coreCutList` for pre-band geometry and `frontBands` for the nominal strips. With a 1 mm band the example's core depths are 559 mm for the carcass and 539 mm for the shelves; finished size is unchanged.
+- The synthetic D8×30 preset places two dowels at each side-to-top/bottom seam, 40 mm from front and back. Each pair has a Ø8 mm blind hole 12 mm deep in the side and 20 mm deep in the horizontal panel's end. It requires thickness ≥16 mm, width between sides ≥44 mm and depth ≥120 mm. No holes are added to loose shelves. Here that gives eight pairs, 16 holes total.
+- Hole centres and inward direction vectors use the same cabinet frame as the parts, even when a band shifts a core's front face. Coordinates and depth describe a draft fixture, not a CNC instruction, furniture strength certification, fastener vendor specification or tested native BAZIS transform.
+- This is not a production cut list or a B3D export. Doors, back, plinth, shelf fit allowances, actual hardware selection, grain and nesting are not modelled. The native bridge and its authorization rules are unchanged.
 
 ## Experimental laboratory creation
 
