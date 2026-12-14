@@ -61,3 +61,7 @@ Saved native elastic template reuse and sequential batch file lifecycle are **ob
 ## Stage 10 follow-up
 
 Persistent typed MCP product creation is **observed** through actual stdio MCP on the operator's Windows host. Two distinct submissions completed native save and semantic reload, with idempotent duplicate-ID status and an idle worker afterward. CI #71 passed. One manual worker launch now covers multiple separate requests within its local scope. Current limitations (one family, width range, eight-job budget, one-hour local grant, laboratory fixture) are implementation choices or unaccepted product capabilities, not proven limits of BAZIS. Next priority is clean production-oriented product templates and native manufacturing evidence, not another queue framework.
+
+## Stage 11 follow-up
+
+Fixture-free product generation is now observed through two separate native MCP requests, with verified saved/reloaded outputs. The next missing product evidence is the real native specification export, not another transport or geometry test. The XML reader has a synthetic regression case; actual export schema/options still require confirmation.

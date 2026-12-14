@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, mkdir, writeFile, rm} from 'node:fs/promises';
+import {mkdtemp, mkdir, writeFile, rm, readdir, readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -27,7 +27,13 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
     const args=['-NoProfile','-File','scripts/Read-MoventoSpecification.ps1','-SpecificationPath',xml,'-RunDirectory',dir];
     const {stdout}=await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}});
     assert.match(stdout,/NativeSpecificationCompared/);
-    assert.match(stdout,/ManufacturingBlankSizesVerified\s*:\s*False/);
+    const reports=(await readdir(dir)).filter(n=>/^native-specification-.*\.json$/.test(n));
+    assert.equal(reports.length,1);
+    const report=JSON.parse(await readFile(join(dir,reports[0]),'utf8'));
+    assert.equal(report.Summary.ManufacturingBlankSizesVerified,false);
+    assert.equal(report.Summary.EngineeringApproved,false);
+    assert.equal(report.Summary.PanelsWithNativeUncoatedDimensions,1);
+    assert.equal(report.Panels[0].UncoatedLengthMm,199);
     await writeFile(xml,'<!DOCTYPE x [<!ENTITY x SYSTEM "file:///etc/passwd">]><Проект>&x;</Проект>');
     await assert.rejects(exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}}));
   }finally{await rm(home,{recursive:true,force:true});}
