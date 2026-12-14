@@ -91,3 +91,7 @@ pwsh -NoProfile -File .\scripts\Test-NativeBridge.ps1 -Mode Shutdown
 ```
 
 See [native acceptance](docs/native-acceptance.md) for the full checklist and [engineering notes](docs/engineering.md) for protocol, evidence, and limitations.
+
+## Prepared cabinet MCP acceptance (experimental)
+
+Standalone roundtrip passed for the default synthetic cabinet. Use `node scripts/Prepare-CabinetProbe.mjs <fixture> --authorize --mcp-cabinet --authorize-save [--spec <JSON>]` to generate a private bridge for an exact locally approved plan. Open ModelPath and run ScriptPath. Point local Codex to this checkout's dist/server.js. Call model info, bazis_build_prepared_cabinet, then bazis_save_prepared_cabinet with the new context. Stop bridge, reopen OutputPath, run VerifierPath, and collect scripts/Get-CabinetAcceptance.ps1. Ordinary bridge denies both new methods. No customer data or arbitrary RPC paths. Native MCP roundtrip pending; see cabinet-native-transfer.md.

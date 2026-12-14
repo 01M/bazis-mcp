@@ -100,6 +100,12 @@ const schemas: Readonly<Record<string, z.ZodType>> = {
   object: objectItem,
   shutdown: z.strictObject({ stopping: z.literal(true) }),
   createPanelInBlock: z.strictObject({ modelContext, blockUid: uid, panel: panelItem, saved: z.literal(false) }),
+  buildPreparedCabinet: z.strictObject({modelContext,blockUid:uid,objects:count.min(16).max(24),
+    panelCount:count.min(5).max(13),bandsApplied:count.min(4).max(12),
+    totalBandLengthMm:coordinate.positive().max(36000),nativeCalculatedHoles:z.literal(16),saved:z.literal(false)}),
+  savePreparedCabinet: z.strictObject({modelContext,saved:z.literal(true),
+    relativePath:z.literal('export/result.b3d'),bytes:z.number().int().min(5).max(64*1024*1024),
+    sha256:z.string().regex(/^[0-9a-f]{64}$/),reopenRequired:z.literal(true)}),
   saveLabModel: z.strictObject({ modelContext, saved: z.literal(true),
     relativePath: z.string().regex(/^mcp-export-[A-Za-z0-9]{6}\/result\.b3d$/),
     bytes: z.number().int().min(4).max(64 * 1024 * 1024),
@@ -110,7 +116,12 @@ export function validResult(method: string, params: object, result: unknown): bo
   if (!Object.hasOwn(schemas, method)) return false;
   const schema = schemas[method];
   if (!schema?.safeParse(result).success) return false;
-  if (method === 'saveLabModel') {
+  if (method === 'buildPreparedCabinet') {
+    const d = result as {modelContext:string;objects:number;panelCount:number;bandsApplied:number};
+    return d.modelContext !== (params as {modelContext?:string}).modelContext &&
+      d.objects === d.panelCount+11 && d.bandsApplied === d.panelCount-1;
+  }
+  if (method === 'saveLabModel' || method === 'savePreparedCabinet') {
     return (result as { modelContext: string }).modelContext === (params as { modelContext?: string }).modelContext;
   }
   if (method === 'createPanelInBlock') {

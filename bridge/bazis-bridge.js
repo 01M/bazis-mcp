@@ -11,6 +11,7 @@
   // The operator's preparation script replaces this marker in a private runtime
   // copy only. Never expose a remote method that sets or refreshes it.
   const localGrant = null; // BAZIS_LOCAL_GRANT
+  const cabinetRuntime = null; // BAZIS_PREPARED_CABINET
   const fixtureSha256 = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
 
   const version = 3;
@@ -65,6 +66,8 @@
         if (params.limit !== undefined &&
             (!Number.isInteger(params.limit) || params.limit < 1 || params.limit > 100)) invalid();
         break;
+      case 'buildPreparedCabinet':
+      case 'savePreparedCabinet':
       case 'saveLabModel':
         if (keys.length !== 1 || !validContext(params.modelContext)) invalid();
         break;
@@ -310,6 +313,10 @@
   let committedContext = null;
   let preflightPassed = false;
   try {
+    if (cabinetRuntime) {
+      if (localGrant !== null) throw new Error('Conflicting grants.');
+      cabinetRuntime.preflight();
+    }
     preflightPassed = verifyLocalGrant();
     if (preflightPassed) {
       consumedPath = path.win32.join(path.win32.dirname(localGrant.filename), 'write-attempted');
@@ -518,14 +525,44 @@
     }
   }
 
+  let cabinetContext = null;
+  function buildPreparedCabinet() {
+    if (!cabinetRuntime?.canBuild()) mutationDenied();
+    try {
+      const r = cabinetRuntime.buildPrepared();
+      invalidateContext();
+      cabinetContext = dispatch('model',{}).modelContext;
+      return {modelContext:cabinetContext,blockUid:r.blockUid,objects:r.objects,panelCount:r.panelCount,
+        bandsApplied:r.bandsApplied,totalBandLengthMm:r.totalBandLengthMm,
+        nativeCalculatedHoles:r.nativeCalculatedHoles,saved:false};
+    } catch {
+      invalidateContext(); cabinetContext=null;
+      throw new BridgeError(500,'WRITE_OUTCOME_UNKNOWN','Inspect private cabinet reports; do not retry.');
+    }
+  }
+  function savePreparedCabinet(params) {
+    if (!cabinetRuntime?.canSave() || params.modelContext !== cabinetContext) saveDenied();
+    try {
+      const r = cabinetRuntime.savePrepared();
+      return {modelContext:cabinetContext,saved:true,relativePath:r.relativePath,bytes:r.bytes,
+        sha256:r.sha256,reopenRequired:true};
+    } catch {
+      invalidateContext(); cabinetContext=null;
+      throw new BridgeError(500,'SAVE_OUTCOME_UNKNOWN','Inspect private cabinet reports; do not retry.');
+    }
+  }
+
   function dispatch(method, params) {
     if (method === 'ping') return { ready: true };
     if (method === 'createPanelInBlock' && (!preflightPassed || writeAttempted)) mutationDenied();
     if (method === 'saveLabModel' && !saveAuthorized()) saveDenied();
+    if (method === 'buildPreparedCabinet' && !cabinetRuntime?.canBuild()) mutationDenied();
+    if (method === 'savePreparedCabinet' && !cabinetRuntime?.canSave()) saveDenied();
     if (method === 'environment') return {
       bridge: '0.1.0', protocol: version, api, node: process.version,
       platform: process.platform, arch: process.arch,
-      readOnly: (!preflightPassed || writeAttempted || Date.now() >= localGrant.expiresAt) && !saveAuthorized()
+      readOnly: (!preflightPassed || writeAttempted || Date.now() >= localGrant.expiresAt) &&
+        !saveAuthorized() && !cabinetRuntime?.canBuild() && !cabinetRuntime?.canSave()
     };
     if (method === 'shutdown') return { stopping: true };
 
@@ -584,6 +621,8 @@
         'Script model context changed. Get fresh model info and restart the inspection.');
     }
 
+    if (method === 'buildPreparedCabinet') return buildPreparedCabinet();
+    if (method === 'savePreparedCabinet') return savePreparedCabinet(params);
     if (method === 'createPanelInBlock') return createPanelInBlock(params);
     if (method === 'saveLabModel') return saveLabModel(params);
     if (method === 'object') {

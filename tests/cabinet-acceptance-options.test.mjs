@@ -10,3 +10,8 @@ test('save only available with explicit separate acceptance scope',()=>{
     ['model','--authorize','--authorize-save'],['model','--authorize','--drilled-cabinet','--authorize-save'],
     ['model','--authorize','--accept-cabinet','--authorize-save','--spec']]) assert.throws(()=>parse(args));
 });
+
+test('MCP cabinet scope requires explicit build and save authorization',()=>{
+  assert.equal(parse(['model','--authorize','--mcp-cabinet','--authorize-save']).stage,'mcp');
+  assert.throws(()=>parse(['model','--authorize','--mcp-cabinet']));
+});

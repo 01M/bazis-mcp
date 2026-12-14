@@ -26,7 +26,7 @@ export function createServer(callBridge = createBridgeClient()) {
   function register(
     name: string, method: string, description: string, inputSchema: typeof empty | typeof page | typeof object | typeof createPair | typeof saveLab
   ) {
-    const modifies = method === 'createPanelInBlock' || method === 'saveLabModel';
+    const modifies = ['createPanelInBlock','saveLabModel','buildPreparedCabinet','savePreparedCabinet'].includes(method);
     server.registerTool(name, {
       description, inputSchema,
       annotations: { readOnlyHint: !modifies,
@@ -38,9 +38,9 @@ export function createServer(callBridge = createBridgeClient()) {
       } catch (error) {
         const detail = error instanceof BridgeError
           ? { code: error.code, message: error.message }
-          : method === 'saveLabModel'
+          : (method === 'saveLabModel' || method === 'savePreparedCabinet')
             ? { code: 'SAVE_OUTCOME_UNKNOWN', message: 'Save outcome not confirmed. Inspect laboratory output; do not retry.' }
-            : method === 'createPanelInBlock'
+            : (method === 'createPanelInBlock' || method === 'buildPreparedCabinet')
             ? { code: 'WRITE_OUTCOME_UNKNOWN', message: 'Write outcome not confirmed. Inspect the scratch model; do not retry.' }
             : { code: 'INTERNAL_ERROR', message: 'Unexpected bridge client error.' };
         return { isError: true, content: [{ type: 'text', text: JSON.stringify(detail) }] };
@@ -56,6 +56,10 @@ export function createServer(callBridge = createBridgeClient()) {
   register('bazis_list_panels', 'panels', 'Read a page of native panels in the script-owning document with dimensions, material and feature counts. Check geometrySemantics and readIssues before interpreting any geometry. Pass modelContext from model info.', page);
   register('bazis_create_panel_in_block', 'createPanelInBlock', 'EXPERIMENTAL: one locally authorized creation of a root block and its rectangular front-facing panel, with fixed synthetic MDF 16 mm and designation LAB.MUT.001, at origin. Width and height are integer mm. Commits native history only; never saves B3D. Requires a fresh operator-prepared laboratory session and current modelContext. Never retry after an uncertain result. Verify by reading the model again.', createPair);
   register('bazis_save_lab_model', 'saveLabModel', 'EXPERIMENTAL: save the verified committed laboratory creation in this same bridge session to a new B3D in the private run directory. Requires separate local -AuthorizeSave permission, fresh modelContext and one unused save attempt. No path argument; never overwrites source. Returns relative output path and SHA-256; independent reopen required. Never retry an uncertain result.', saveLab);
+  register('bazis_build_prepared_cabinet','buildPreparedCabinet',
+    'Build the exact locally prepared synthetic cabinet plan once. Requires current modelContext and operator-prepared MCP cabinet session. No spec or path from RPC. Native panels, bands and calculated drillings verified before commit. No save. Never retry an uncertain build.',saveLab);
+  register('bazis_save_prepared_cabinet','savePreparedCabinet',
+    'Save the verified prepared cabinet once using the separately authorized local save scope in the same live session. Pass fresh post-build modelContext. No path argument. Independent reopen required. Never retry uncertain save.',saveLab);
   server.registerTool('bazis_plan_cabinet', {
     description: 'Offline geometry draft for a rectangular cabinet in integer mm: full-height sides, top and bottom between the sides and evenly spaced full-width shelves. Returns nominal cuts and placements; optional front bands and a synthetic 8×30 dowel pattern for the carcass only. No doors, back, hardware catalog or build authorization. Does not read or write BAZIS and does not create a B3D.',
     inputSchema: cabinetSpecSchema,

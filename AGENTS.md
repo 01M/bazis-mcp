@@ -13,3 +13,5 @@ This project connects Codex to BAZIS-Mebelshchik through MCP stdio and an authen
 - Use [native acceptance](docs/native-acceptance.md) and [observed results](docs/native-results.md) to distinguish supported single-document reads from pending lifecycle and mutation safety checks.
 
 - Prefer grouped native acceptance over one manual run per primitive. The standalone cabinet laboratory accepts only the known synthetic fixture and a bounded planner spec; a separately selected local save scope may publish one new private B3D after verified native commit. The independent reopen script is read-only and rechecks the published hash and actual geometry/edge/drilling semantics. No changes to the MCP grant model, main, or customer data. Record exactly which checks are native, offline, or pending.
+
+- Cabinet runtime is bundled from bridge/cabinet-runtime.js at local preparation; no dynamic RPC code or path. The prepared MCP cabinet scope is distinct from single-panel mutation and uses a locally fixed plan, separate one-attempt build/save calls, and no retained native wrappers. Default bridge stays read-only.

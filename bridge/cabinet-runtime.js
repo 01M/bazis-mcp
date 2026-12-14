@@ -1,0 +1,712 @@
+/* Operator-run synthetic geometry probe. Stop the bridge first.
+ * Only run the generated private runtime copy on its fresh prepared model.
+ * Laboratory native builder and acceptance verifier. No MCP writes.
+ * B3D save is permitted ONLY with the separately prepared save scope.
+ */
+function createCabinetRuntime(localGrant) {
+  'use strict';
+  const fs = require('fs');
+  const path = require('path').win32;
+  const crypto = require('crypto');
+  const fixture = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
+  const material = 'МДФ тестовый 16 мм\rLAB-MDF16';
+  const calibration = localGrant?.layout?.stage === 'edge-calibration';
+  const banded = localGrant?.layout?.stage === 'banded-cabinet';
+  const drilling = localGrant?.layout?.stage === 'drilling-calibration';
+  const fullDrilling = localGrant?.layout?.stage === 'drilled-cabinet';
+  const applyBands = calibration || banded || drilling || fullDrilling;
+  const blockName = fullDrilling ? 'DRILLED_CABINET_PROBE' : drilling ? 'DRILLING_CALIBRATION_PROBE' : calibration ? 'EDGE_CALIBRATION_PROBE' : banded ? 'BANDED_CABINET_PROBE' : 'CABINET_GEOMETRY_PROBE';
+  const check = (ok, message) => { if (!ok) throw new Error(message); };
+  const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+  const v = value => [value.x, value.y, value.z];
+  const vec = values => geometry3d.VectorMake(...values);
+  const near = (a, b) => Number.isFinite(a) && Math.abs(a - b) < 0.001;
+  const equalVec = (a, b) => a.length === b.length && a.every((n, i) => near(n, b[i]));
+  const add = (a, b) => a.map((n, i) => n + b[i]);
+
+  function assertCanonical(filename) {
+    check(path.isAbsolute(filename) && same(path.resolve(filename), filename), 'Invalid canonical path.');
+    for (let cursor = filename; ; cursor = path.dirname(cursor)) {
+      check(!fs.lstatSync(cursor).isSymbolicLink(), 'Link in laboratory path.');
+      if (path.dirname(cursor) === cursor) break;
+    }
+    check(same(fs.realpathSync(filename), filename), 'Noncanonical path.');
+  }
+
+  function verifySource() {
+    check(localGrant && process.platform === 'win32' && apiVersion.GetRealScriptApiVersion() === 9,
+      'Prepare an authorized probe on API 9.');
+    check(localGrant.mode === 'mcp' || !globalThis[Symbol.for('bazis-mcp.bridge')], 'Stop the bridge first.');
+    const filename = localGrant.filename;
+    const lab = path.join(process.env.LOCALAPPDATA || '', 'BazisMcpLab');
+    check(path.isAbsolute(lab) &&
+      same(path.resolve(filename), filename) && path.basename(filename).toLowerCase() === 'model.b3d' &&
+      same(path.dirname(path.dirname(filename)), lab) &&
+      /^cabinet-[a-f0-9]{32}$/i.test(path.basename(path.dirname(filename))), 'Wrong laboratory document.');
+    assertCanonical(filename);
+    const stat = fs.statSync(filename);
+    check(stat.isFile() && stat.nlink === 1 && stat.size === 31158 &&
+      crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex') === fixture,
+      'Source fixture changed.');
+    return filename;
+  }
+
+  function verifyDisk() {
+    const source = verifySource();
+    check(same(currentFileData.filename, source), 'Wrong laboratory document.');
+    return source;
+  }
+
+  function projection() {
+    const rows = [], seen = new Set();
+    function walk(list, parentUid) {
+      for (let i = 0; i < list.Count; i++) {
+        const o = list.Objects[i], uid = String(o.UID);
+        check(rows.length < (fullDrilling ? 24 : 10) && !seen.has(uid), 'Unexpected tree.');
+        seen.add(uid);
+        const row = { uid, parentUid, name: o.Name, list: Boolean(o.List),
+          kind: objectTypeChecker.ObjectIsPanel(o) ? 'panel' :
+            objectTypeChecker.ObjectIsBlock(o) ? 'block' :
+              objectTypeChecker.ObjectIsLimits(o) ? 'frame' :
+              objectTypeChecker.ObjectIsFastener(o) ? 'fastener' : 'other' };
+        if (row.kind === 'panel') row.panel = {
+          designation: o.Designation, articlePosition: o.ArtPos, material: o.MaterialName,
+          thickness: o.Thickness, size: v(o.GSize), position: v(o.Position),
+          min: v(o.GabMin), max: v(o.GabMax), bent: o.Bent,
+          texture: o.TextureOrientation, contour: o.Contour.Count, cuts: o.Cuts.Count,
+          edges: o.Butts.Count, plastics: o.Plastics.Count, assembly: o.IsAssemblyUnit
+        };
+        if (row.kind === 'fastener') row.holeCount = o.Holes.Count;
+        rows.push(row);
+        if (row.list) walk(o, uid);
+      }
+    }
+    walk(currentFileData.model, null);
+    return rows;
+  }
+
+  function validFullLayout(layout) {
+    const s = layout.spec;
+    if (!s || s.panelThicknessMm !== 16 || s.frontEdgeBandThicknessMm !== 1 ||
+        s.carcassJoinery !== 'dowel8x30' || !Number.isInteger(s.shelfCount) ||
+        s.shelfCount < 0 || s.shelfCount > 8 ||
+        ![s.widthMm,s.heightMm,s.depthMm].every(n=>Number.isInteger(n) && n>0 && n<=3000) ||
+        !Array.isArray(layout.placements) || !Array.isArray(layout.joints) ||
+        layout.placements.length !== 4 + s.shelfCount ||
+        layout.joints.length !== 8 || new Set(layout.joints.map(j=>j.id)).size !== 8 ||
+        !equalVec(layout.blockOriginMm,[1000,0,0])) return false;
+    const ids = ['side-left','side-right','bottom','top',
+      ...Array.from({length:s.shelfCount},(_,i)=>'shelf-'+(i+1))];
+    for (const [i,p] of layout.placements.entries()) {
+      if (p.panelId !== ids[i] || !p.faceSizeMm.every(n=>Number.isFinite(n) && n>0 && n<=3000) ||
+          p.faceSizeMm[2] !== 16 || !p.band || p.band.thicknessMm !== 1 || p.band.widthMm !== 16 ||
+          p.band.clipPanel !== true || p.band.lengthMm !== p.faceSizeMm[i<2 ? 1 : 0]) return false;
+    }
+    for (const joint of layout.joints) validateJoint(joint);
+    return true;
+  }
+
+  function preflight() {
+    const filename = verifyDisk();
+    const now = Date.now();
+    check(Number.isSafeInteger(localGrant.expiresAt) && localGrant.expiresAt > now &&
+      localGrant.expiresAt <= now + 15 * 60 * 1000, 'Probe authorization expired.');
+    const layout = localGrant.layout;
+    check(layout && ((layout.stage === 'nominal-geometry-only' && layout.placements.length === 6) ||
+      (calibration && layout.placements.length === 2 && layout.placements.every((p,i) =>
+        p.band && p.band.thicknessMm === 1 && p.band.widthMm === 16 && p.band.lengthMm === 720 &&
+        p.band.clipPanel === (i === 0))) ||
+      (banded && layout.placements.length === 6 && layout.placements.every(p =>
+        p.band && p.band.thicknessMm === 1 && p.band.widthMm === 16 && p.band.clipPanel === true &&
+        p.band.lengthMm === (p.panelId.startsWith('side-') ? 720 : 768))) ||
+      (fullDrilling && validFullLayout(layout)) ||
+      (drilling && layout.placements.length === 2 &&
+        layout.placements.map(p => p.panelId).join(',') === 'side-left,bottom' &&
+        layout.placements.every(p => p.band && p.band.clipPanel === true && p.band.thicknessMm === 1 && p.band.widthMm === 16) &&
+        layout.joint?.id === 'left-bottom-front' && layout.joint.holes.length === 2)), 'Wrong probe plan.');
+    check(localGrant.mode !== 'verify' &&
+      (localGrant.authorizeSave !== true || fullDrilling), 'Wrong build/save scope.');
+    if (localGrant.authorizeSave === true) {
+      for (const name of ['save-attempted','save-result.json','export','reopen-result.json','reopen-failure.json'])
+        check(!fs.existsSync(path.join(path.dirname(filename),name)), 'Save or verification already attempted.');
+    }
+    const marker = path.join(path.dirname(filename), fullDrilling ? 'drilled-cabinet-attempted' : drilling ? 'drilling-calibration-attempted' : calibration ? 'edge-calibration-attempted' : banded ? 'banded-cabinet-attempted' : 'geometry-attempted');
+    check(!fs.existsSync(marker), 'Probe already consumed.');
+    for (const name of ['probe-result.json', 'probe-failure.json'])
+      check(!fs.existsSync(path.join(path.dirname(filename), name)), 'Report already exists.');
+    const rows = projection(), p = rows.find(row => row.uid === '107');
+    check(currentFileData.model.Count === 2 && rows.length === 3 &&
+      rows.some(r => r.uid === '105' && r.kind === 'frame' && r.parentUid === null && !r.list &&
+        r.name === 'Габаритная рамка') &&
+      rows.some(r => r.uid === '106' && r.kind === 'block' && r.parentUid === null && r.list &&
+        r.name === 'BAZIS Lab') &&
+      p && p.kind === 'panel' && !p.list && p.parentUid === '106' && p.name === 'Тестовая панель',
+      'Wrong baseline tree.');
+    const a = p.panel;
+    check(a.designation === 'LAB.01.001' && a.material === material && a.thickness === 16 &&
+      equalVec(a.size, [600, 400, 16.5]) && equalVec(a.position, [0, 0, 0]) &&
+      equalVec(a.min, [0, 0, 0]) && equalVec(a.max, [600, 400, 16.5]) &&
+      a.contour === 4 && a.cuts === 0 && a.edges === 0 && a.plastics === 1 &&
+      a.bent === false && a.texture === 0 && a.assembly === false, 'Wrong baseline panel.');
+    return { marker, rows };
+  }
+
+  // Check all four actual undirected segments, not only their count or bbox.
+  function inspectContour(panel, placement) {
+    const [w, h] = placement.faceSizeMm;
+    const corners = [[0, 0], [w, 0], [w, h], [0, h]];
+    const required = new Set(['0:1', '1:2', '2:3', '0:3']);
+    const front = [];
+    const segments = [];
+    check(panel.Contour.Count === 4, 'Expected four contour elements.');
+    for (let i = 0; i < panel.Contour.Count; i++) {
+      const e = panel.Contour.Objects[i];
+      check(e.IsLine(), 'Nonlinear rectangular contour.');
+      const line = e.AsLine();
+      const a = [line.Pos1.x, line.Pos1.y], b = [line.Pos2.x, line.Pos2.y];
+      const ai = corners.findIndex(c => equalVec(a, c)), bi = corners.findIndex(c => equalVec(b, c));
+      check(ai >= 0 && bi >= 0 && required.delete([ai, bi].sort((x, y) => x - y).join(':')),
+        'Unexpected or duplicate contour segment.');
+      const ga = v(panel.ToGlobal(vec([...a, 0]))), gb = v(panel.ToGlobal(vec([...b, 0])));
+      if (near(ga[2], placement.frontPlaneZ) && near(gb[2], placement.frontPlaneZ)) front.push(i);
+      segments.push({ index: i, a, b, globalA: ga, globalB: gb });
+    }
+    check(required.size === 0 && front.length === 1, 'Front edge not uniquely identified.');
+    return { segments, frontElemIndex: front[0] };
+  }
+
+  function readback(panel, placement, blockOrigin, edgeCount = 0) {
+    const pos = add(blockOrigin, placement.ownerOriginMm);
+    check(equalVec(v(panel.ToGlobal(vec([0, 0, 0]))), pos), 'Wrong global panel origin.');
+    for (const [axis, local] of [[placement.localX, [1,0,0]], [placement.localY, [0,1,0]],
+      [placement.localZ, [0,0,1]]]) {
+      check(equalVec(v(panel.ToGlobal(vec(local))), add(pos, axis)), 'Wrong local basis.');
+    }
+    check(equalVec(v(panel.Position), placement.ownerOriginMm) &&
+      equalVec(v(panel.GSize), placement.faceSizeMm) &&
+      equalVec(v(panel.GabMin), placement.worldMinMm) && equalVec(v(panel.GabMax), placement.worldMaxMm),
+      'Wrong native geometry.');
+    check(panel.MaterialName === material && panel.Thickness === 16 && panel.Bent === false &&
+      panel.Butts.Count === edgeCount && panel.Cuts.Count === 0 && panel.Plastics.Count === 0,
+      'Unexpected panel features.');
+    return { panelId: placement.panelId, uid: String(panel.UID), position: v(panel.Position),
+      size: v(panel.GSize), boundsMin: v(panel.GabMin), boundsMax: v(panel.GabMax),
+      ...inspectContour(panel, placement) };
+  }
+
+  // Observe the rebuilt geometry without assuming which contour/size semantics
+  // BAZIS uses. Manufacturing blank dimensions still need independent GUI evidence.
+  function edgeReport(panel, placement, baseline) {
+    check(panel.Butts.Count === 1 && panel.Cuts.Count === 0 && panel.Plastics.Count === 0 &&
+      panel.Thickness === 16 && panel.MaterialName === material && !panel.Bent, 'Unexpected edge features.');
+    const b = panel.Butts.Butts[0];
+    const edge = { material: b.Material, thickness: b.Thickness, width: b.Width,
+      clipPanel: b.ClipPanel, allowance: b.Allowance, overhung: b.Overhung,
+      sign: b.Sign, elemIndex: b.ElemIndex, cutIndex: b.CutIndex };
+    check(edge.material === 'LAB PVC 1' && near(edge.thickness, 1) && near(edge.width, 16) &&
+      edge.clipPanel === placement.band.clipPanel && near(edge.allowance, 0) &&
+      near(edge.overhung, 0) && edge.sign === 'E1' &&
+      edge.elemIndex === baseline.frontElemIndex && edge.cutIndex === -1, 'Unexpected native edge data.');
+    check(panel.Contour.Count === 4, 'Unexpected rebuilt contour count.');
+    const segments = [];
+    for (let i = 0; i < panel.Contour.Count; i++) {
+      const e = panel.Contour.Objects[i];
+      check(e.IsLine(), 'Unexpected rebuilt contour type.');
+      const line = e.AsLine();
+      const a = [line.Pos1.x, line.Pos1.y], b = [line.Pos2.x, line.Pos2.y];
+      check([...a,...b].every(Number.isFinite), 'Nonfinite contour.');
+      segments.push({ index: i, a, b, globalA: v(panel.ToGlobal(vec([...a,0]))),
+        globalB: v(panel.ToGlobal(vec([...b,0]))) });
+    }
+    const size = v(panel.GSize), boundsMin = v(panel.GabMin), boundsMax = v(panel.GabMax);
+    check([...size,...boundsMin,...boundsMax].every(Number.isFinite), 'Nonfinite geometry.');
+    const attached = segments[edge.elemIndex];
+    const lengthMm = Math.hypot(attached.b[0] - attached.a[0], attached.b[1] - attached.a[1]);
+    check(near(lengthMm, placement.band.lengthMm) &&
+      near(attached.globalA[2], placement.frontPlaneZ) && near(attached.globalB[2], placement.frontPlaneZ),
+      'Band attached to wrong edge or wrong length.');
+    check(equalVec(v(panel.Position), baseline.position), 'Panel moved during banding.');
+    const nominalContour = inspectContour(panel, placement);
+    check(JSON.stringify(nominalContour.segments) === JSON.stringify(baseline.segments),
+      'Contour changed during banding.');
+    if (placement.band.clipPanel) {
+      check(equalVec(size, baseline.size) && equalVec(boundsMin, baseline.boundsMin) &&
+        equalVec(boundsMax, baseline.boundsMax), 'Clipped band changed finished envelope.');
+    }
+    return { panelId: placement.panelId, uid: String(panel.UID), edge: { ...edge, lengthMm },
+      before: baseline, after: { position: v(panel.Position), size, boundsMin, boundsMax, segments } };
+
+  }
+
+  // This is a synthetic drilling carrier, not a catalog dowel or a machined solid.
+  // Position/direction of THole and TDrilledHole are tested rather than assumed.
+  function validateJoint(joint) {
+    check(joint && /^(left|right)-(bottom|top)-(front|rear)$/.test(joint.id) &&
+      Array.isArray(joint.holes) && joint.holes.length === 2, 'Invalid joint.');
+    const [side, horizontal, depth] = joint.id.split('-');
+    const left = side === 'left';
+    const s = localGrant.layout.spec;
+    const entry = [left ? 16 : s.widthMm-16, horizontal === 'bottom' ? 8 : s.heightMm-8,
+      depth === 'front' ? 40 : s.depthMm-40];
+    const sign = left ? -1 : 1;
+    check(joint.holes.every((h,i) =>
+      equalVec([h.entryMm.x,h.entryMm.y,h.entryMm.z], entry) &&
+      h.panelId === ['side-' + side,horizontal][i] && h.diameterMm === 8 &&
+      h.depthMm === [12,20][i] &&
+      equalVec([h.direction.x,h.direction.y,h.direction.z], [[sign,0,0],[-sign,0,0]][i])),
+      'Wrong synthetic joint ' + joint.id);
+    return entry;
+  }
+
+  function createDrillingCarrier(block, joint) {
+    const expected = joint.holes;
+    const entry = validateJoint(joint);
+    const fastener = objects3d.NewFastener('LAB DRILLING CARRIER D8', block);
+    if (fullDrilling) fastener.Name = 'LAB.D8.' + joint.id;
+    fastener.Orient(vec([0,0,1]), vec([0,1,0]));
+    fastener.Position = vec(entry);
+    check(equalVec(v(fastener.ToGlobal(vec([0,0,0]))), add(localGrant.layout.blockOriginMm, entry)),
+      'Wrong carrier origin.');
+    for (const h of expected) {
+      const hole = fastener.Holes.NewHole();
+      hole.Position = vec([0,0,0]);
+      hole.Direction = vec([h.direction.x,h.direction.y,h.direction.z]);
+      hole.Diameter = h.diameterMm;
+      hole.Depth = h.depthMm;
+      hole.DrillMode = fastenerOperations.holeDrillMode.blind;
+    }
+    fastener.ReCalcGabarits();
+    fastener.Build();
+    return fastener;
+  }
+
+  function holeProjection(h) {
+    const row = { position: v(h.Position), direction: v(h.Direction),
+      diameterMm: h.Diameter, depthMm: h.Depth, drillMode: h.DrillMode };
+    check([...row.position,...row.direction,row.diameterMm,row.depthMm].every(Number.isFinite),
+      'Invalid hole projection.');
+    return row;
+  }
+
+  function drillingReport(fastener, created, originalPanel, joint) {
+    const inputHoles = [];
+    check(fastener.Holes.Count === 2, 'Wrong carrier hole count.');
+    for (let i=0; i<fastener.Holes.Count; i++) inputHoles.push(holeProjection(fastener.Holes.Items[i]));
+    const targets = created.map(({panel,placement}) => ({panel, panelId:placement.panelId}));
+    targets.push({panel:originalPanel,panelId:'original-fixture'});
+    const calc = fastenerOperations.NewHoleDrilling();
+    for (const {panel} of targets) calc.AddBody(panel);
+    calc.AddFastener(fastener);
+    calc.DrillHoles();
+    const bodies = targets.map(({panel,panelId}) => {
+      const info = calc.Bodies.FindBodyInfo(panel);
+      const holes = [];
+      if (info) {
+        check(info.Holes.Count <= 8, 'Unexpected drilled hole count.');
+        for (let i=0; i<info.Holes.Count; i++) {
+          const h = info.Holes.Items[i];
+          const raw = holeProjection(h);
+          const expected = joint.holes.find(h => h.panelId === panelId);
+          const candidates = [
+            {frame:'global',position:raw.position,direction:raw.direction},
+            {frame:'panel-local',position:v(panel.ToGlobal(vec(raw.position))),
+              direction:v(panel.NToGlobal(vec(raw.direction)))},
+            {frame:'fastener-local',position:v(fastener.ToGlobal(vec(raw.position))),
+              direction:v(fastener.NToGlobal(vec(raw.direction)))}
+          ];
+          const entry = expected && add(localGrant.layout.blockOriginMm,
+            [expected.entryMm.x,expected.entryMm.y,expected.entryMm.z]);
+          const direction = expected && [expected.direction.x,expected.direction.y,expected.direction.z];
+          const matchingFrames = expected ? candidates.filter(c =>
+            equalVec(c.position,entry) && equalVec(c.direction,direction)).map(c=>c.frame) : [];
+          holes.push({ ...raw, bodyUid:String(h.Body.UID), fastenerUid:String(h.Fastener.UID),
+            oldHole:holeProjection(h.OldHole), candidates, matchingFrames,
+            matchesExpected: Boolean(expected && matchingFrames.length === 1 &&
+              near(raw.diameterMm,expected.diameterMm) && near(raw.depthMm,expected.depthMm) &&
+              raw.drillMode === fastenerOperations.holeDrillMode.blind &&
+              String(h.Body.UID) === String(panel.UID) && String(h.Fastener.UID) === String(fastener.UID)) });
+        }
+      }
+      return { panelId, uid:String(panel.UID), hasInfo:Boolean(info), holes };
+    });
+    const inputMatches = inputHoles.every((h,i) => equalVec(h.position,[0,0,0]) &&
+      equalVec(h.direction, [joint.holes[i].direction.x,joint.holes[i].direction.y,joint.holes[i].direction.z]) &&
+      near(h.diameterMm,8) && near(h.depthMm,joint.holes[i].depthMm) &&
+      h.drillMode === fastenerOperations.holeDrillMode.blind);
+    const matched = inputMatches && bodies.every(b => b.panelId === 'original-fixture'
+      ? b.holes.length === 0 : b.holes.length === 1 && b.holes[0].matchesExpected);
+    return { jointId:joint.id, carrierUid:String(fastener.UID), expected:joint.holes, inputHoles,
+      bodies, matched, calculatedHoleCount:bodies.reduce((n,b)=>n+b.holes.length,0) };
+  }
+
+  // Register all bodies and all carriers in ONE native calculation. Match each
+  // result to exactly one expected (joint, target, global entry, axis, depth).
+  // This catches cross-drilling, duplicate results and missing holes.
+  function fullDrillingReport(carriers, created, originalPanel) {
+    const origin = localGrant.layout.blockOriginMm;
+    const targets = created.map(({panel,placement}) => ({panel,panelId:placement.panelId}));
+    targets.push({panel:originalPanel,panelId:'original-fixture'});
+    const expected = [], input = [];
+    const calc = fastenerOperations.NewHoleDrilling();
+    for (const {panel} of targets) calc.AddBody(panel);
+    for (const {joint,fastener} of carriers) {
+      const uid = String(fastener.UID), entry = validateJoint(joint);
+      check(fastener.Holes.Count === 2 &&
+        equalVec(v(fastener.ToGlobal(vec([0,0,0]))),add(origin,entry)), 'Wrong carrier geometry.');
+      const holes = [];
+      for (const [i,h] of joint.holes.entries()) {
+        const raw = holeProjection(fastener.Holes.Items[i]);
+        const direction = [h.direction.x,h.direction.y,h.direction.z];
+        check(equalVec(raw.position,[0,0,0]) && equalVec(raw.direction,direction) &&
+          equalVec(v(fastener.NToGlobal(vec(raw.direction))),direction) &&
+          near(raw.diameterMm,h.diameterMm) && near(raw.depthMm,h.depthMm) &&
+          raw.drillMode === fastenerOperations.holeDrillMode.blind, 'Wrong carrier hole.');
+        holes.push(raw);
+        expected.push({ jointId:joint.id, panelId:h.panelId, fastenerUid:uid,
+          position:add(origin,entry), direction, diameterMm:h.diameterMm,depthMm:h.depthMm,
+          drillMode:raw.drillMode, local:raw });
+      }
+      input.push({jointId:joint.id,uid,holes});
+      calc.AddFastener(fastener);
+    }
+    check(expected.length === 16 && new Set(input.map(c=>c.uid)).size === 8, 'Wrong carrier count.');
+    calc.DrillHoles();
+    const seen = new Set();
+    const bodies = targets.map(({panel,panelId}) => {
+      const info = calc.Bodies.FindBodyInfo(panel);
+      const holes = [];
+      if (info) {
+        check(info.Holes.Count <= 32, 'Unexpected number of drilled holes.');
+        for (let i=0;i<info.Holes.Count;i++) {
+          const h = info.Holes.Items[i], raw = holeProjection(h);
+          const fastenerUid = String(h.Fastener.UID), bodyUid = String(h.Body.UID);
+          const oldHole = holeProjection(h.OldHole);
+          const candidates = expected.filter(e => e.panelId === panelId && e.fastenerUid === fastenerUid &&
+            equalVec(e.position,raw.position) && equalVec(e.direction,raw.direction) &&
+            near(raw.diameterMm,e.diameterMm) && near(raw.depthMm,e.depthMm) &&
+            raw.drillMode === e.drillMode && bodyUid === String(panel.UID) &&
+            equalVec(oldHole.position,e.local.position) && equalVec(oldHole.direction,e.local.direction) &&
+            near(oldHole.diameterMm,e.local.diameterMm) && near(oldHole.depthMm,e.local.depthMm) &&
+            oldHole.drillMode === e.local.drillMode);
+          const key = candidates.length === 1 ? candidates[0].jointId + ':' + panelId : null;
+          const matchesExpected = key !== null && !seen.has(key);
+          if (matchesExpected) seen.add(key);
+          holes.push({...raw,bodyUid,fastenerUid,oldHole,jointId:candidates[0]?.jointId ?? null,matchesExpected});
+        }
+      }
+      holes.sort((a,b)=>String(a.jointId).localeCompare(String(b.jointId)) ||
+        a.fastenerUid.localeCompare(b.fastenerUid));
+      return {panelId,uid:String(panel.UID),hasInfo:Boolean(info),holes};
+    });
+    const calculatedHoleCount = bodies.reduce((n,b)=>n+b.holes.length,0);
+    const matched = calculatedHoleCount === 16 && seen.size === 16 && bodies.every(b =>
+      b.holes.length === expected.filter(e=>e.panelId===b.panelId).length &&
+      b.holes.every(h=>h.matchesExpected));
+    return { coordinateFrame:'global', input,expected,bodies,matched,calculatedHoleCount };
+  }
+
+  function writeReport(run, name, report) {
+    const fd = fs.openSync(path.join(run,name), 'wx');
+    try {
+      fs.writeFileSync(fd, JSON.stringify(report, null, 2), 'utf8');
+      fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
+  }
+
+  function publishReport(name, report) {
+    writeReport(path.dirname(verifyDisk()),name,report);
+  }
+
+  function outputDigest(filename) {
+    assertCanonical(filename);
+    const stat = fs.statSync(filename);
+    check(stat.isFile() && stat.nlink === 1 && stat.size > 4 &&
+      stat.size <= 64*1024*1024, 'Invalid laboratory output.');
+    const bytes = fs.readFileSync(filename);
+    check(bytes.length === stat.size && bytes.subarray(0,4).toString('ascii') === 'BZ85',
+      'Invalid B3D header or length.');
+    const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+    check(sha256 !== fixture, 'Output equals source fixture.');
+    return {bytes:bytes.length,sha256};
+  }
+
+  function saveCabinet(result, verifyCommitted) {
+    const source = verifyDisk(), run = path.dirname(source);
+    check(fullDrilling && ['build','mcp'].includes(localGrant.mode) && localGrant.authorizeSave === true &&
+      Date.now() < localGrant.expiresAt && result.drilling?.matched &&
+      result.nativeCalculatedHoles === 16, 'Separate save authorization required.');
+    const buildMarker = path.join(run,'drilled-cabinet-attempted');
+    assertCanonical(buildMarker);
+    const mark = fs.statSync(buildMarker);
+    check(mark.isFile() && mark.nlink === 1 && mark.size === 0, 'Invalid build marker.');
+    verifyCommitted();
+    const fd = fs.openSync(path.join(run,'save-attempted'),'wx');
+    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    const dir = path.join(run,'export');
+    fs.mkdirSync(dir);
+    assertCanonical(dir);
+    const pending = path.join(dir,'pending.b3d'), output = path.join(dir,'result.b3d');
+    check(!fs.existsSync(pending) && !fs.existsSync(output), 'Output already exists.');
+    modelIOOperations.SaveModelToFile(pending);
+    const digest = outputDigest(pending);
+    verifyDisk();
+    verifyCommitted();
+    fs.linkSync(pending,output);
+    fs.unlinkSync(pending);
+    const published = outputDigest(output);
+    check(JSON.stringify(published) === JSON.stringify(digest), 'Output changed during publication.');
+    const report = {status:'saved-reopen-required', saved:true, sourceUnchanged:true,
+      relativePath:'export/result.b3d', ...published};
+    publishReport('save-result.json',report);
+    return report;
+  }
+
+  // A fresh script on a manually reopened, hash-verified output. No history
+  // mutations, no save, no dependency on UIDs remaining stable across reopen.
+  function inspectCabinet() {
+      const layout = localGrant.layout, model=currentFileData.model, rows=projection();
+      const roots=Array.from({length:model.Count},(_,i)=>model.Objects[i]);
+      const one = (objects,predicate,message) => {
+        const matches=objects.filter(predicate); check(matches.length===1,message); return matches[0];
+      };
+      check(roots.length===3 && rows.length===4+layout.placements.length+layout.joints.length,
+        'Unexpected reopened tree.');
+      const frame=one(roots,o=>objectTypeChecker.ObjectIsLimits(o)&&o.Name==='Габаритная рамка','Missing frame.');
+      const original=one(roots,o=>objectTypeChecker.ObjectIsBlock(o)&&o.Name==='BAZIS Lab','Missing fixture block.');
+      const block=one(roots,o=>objectTypeChecker.ObjectIsBlock(o)&&o.Name===blockName,'Missing cabinet block.');
+      check(!frame.List && original.Count===1 && block.Count===layout.placements.length+layout.joints.length,
+        'Wrong reopened ownership.');
+      const fixturePanel=original.Objects[0];
+      check(objectTypeChecker.ObjectIsPanel(fixturePanel) && fixturePanel.Name==='Тестовая панель' &&
+        fixturePanel.Designation==='LAB.01.001' && fixturePanel.MaterialName===material &&
+        fixturePanel.Thickness===16 && equalVec(v(fixturePanel.Position),[0,0,0]) &&
+        equalVec(v(fixturePanel.GSize),[600,400,16.5]) &&
+        equalVec(v(fixturePanel.GabMin),[0,0,0]) && equalVec(v(fixturePanel.GabMax),[600,400,16.5]) &&
+        fixturePanel.Contour.Count===4 && fixturePanel.Butts.Count===0 &&
+        fixturePanel.Cuts.Count===0 && fixturePanel.Plastics.Count===1 &&
+        fixturePanel.Bent===false && fixturePanel.TextureOrientation===0,'Reopened fixture changed.');
+      check(equalVec(v(block.ToGlobal(vec([0,0,0]))),layout.blockOriginMm),'Wrong block origin.');
+      const children=Array.from({length:block.Count},(_,i)=>block.Objects[i]);
+      const created=layout.placements.map(placement=>({
+        placement,panel:one(children,o=>objectTypeChecker.ObjectIsPanel(o) &&
+          o.Name===placement.panelId && o.Designation==='LAB.CAB.'+placement.panelId,'Missing panel '+placement.panelId)
+      }));
+      const panels=created.map(({panel,placement})=>{
+        const baseline=readback(panel,placement,layout.blockOriginMm,1);
+        return edgeReport(panel,placement,baseline);
+      });
+      const carriers=layout.joints.map(joint=>({joint,fastener:one(children,
+        o=>objectTypeChecker.ObjectIsFastener(o)&&o.Name==='LAB.D8.'+joint.id,'Missing joint '+joint.id)}));
+      const drilling=fullDrillingReport(carriers,created,fixturePanel);
+      check(drilling.matched,'Reopened drilling mismatch.');
+      const totalBandLengthMm=panels.reduce((n,p)=>n+p.edge.lengthMm,0);
+      check(near(totalBandLengthMm,layout.plan.fabricationDraft.frontBands.reduce((n,b)=>n+b.lengthMm,0)),
+        'Reopened band length mismatch.');
+    return {objects:rows.length,panelCount:1+created.length,bandsApplied:panels.length,
+      totalBandLengthMm,nativeCalculatedHoles:drilling.calculatedHoleCount,panels,drilling,tree:rows};
+  }
+
+  function verifyReopened() {
+    check(fullDrilling && localGrant.mode === 'verify' && localGrant.authorizeSave === false &&
+      validFullLayout(localGrant.layout), 'Wrong read-only acceptance scope.');
+    const run = path.dirname(verifySource());
+    const output = path.join(run,'export','result.b3d');
+    check(same(currentFileData.filename,output), 'Open the published result.b3d first.');
+    const manifestPath = path.join(run,'save-result.json');
+    assertCanonical(manifestPath);
+    const stat=fs.statSync(manifestPath);
+    check(stat.isFile() && stat.nlink===1 && stat.size<=4096,'Invalid save manifest.');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath,'utf8'));
+    const digest = outputDigest(output);
+    check(manifest.status==='saved-reopen-required' && manifest.saved===true &&
+      manifest.relativePath==='export/result.b3d' && manifest.bytes===digest.bytes &&
+      manifest.sha256===digest.sha256,'Saved B3D hash mismatch.');
+    check(!fs.existsSync(path.join(run,'reopen-result.json')) &&
+      !fs.existsSync(path.join(run,'reopen-failure.json')), 'Verification already recorded.');
+    try {
+      const inspected = inspectCabinet();
+      verifySource();
+      check(same(currentFileData.filename,output) &&
+        JSON.stringify(outputDigest(output))===JSON.stringify(digest) &&
+        JSON.stringify(projection())===JSON.stringify(inspected.tree),'Readback changed file or model.');
+      writeReport(run,'reopen-result.json',{status:'reopened-verified',sourceUnchanged:true,
+        ...digest,...inspected,manufacturingBlankSizesVerified:false});
+    } catch (error) {
+      // Only after verified output and source. No native mutation or save here.
+      verifySource();
+      writeReport(run,'reopen-failure.json',{status:'verification-failed',message:String(error.message)});
+      throw error;
+    }
+  }
+
+  function build(initial, autoSave) {
+    const before = JSON.stringify(initial.rows);
+    let started = false, committing = false, saveStarted = false, drillingEvidence = null;
+    try {
+      const fresh = preflight();
+      check(JSON.stringify(fresh.rows) === before, 'Baseline changed.');
+      const fd = fs.openSync(fresh.marker, 'wx');
+      try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      started = true;
+      // This may change active material selection; not assumed to be reverted.
+      materialData.SetupActiveMaterial(material, 16, 0);
+      const layout = localGrant.layout;
+      const model = currentFileData.model;
+      const block = objects3d.NewBlock(blockName, model);
+      block.Position = vec(layout.blockOriginMm);
+      check(equalVec(v(block.ToGlobal(vec([0,0,0]))), layout.blockOriginMm), 'Wrong block origin.');
+      const created = layout.placements.map(p => {
+        const panel = objects3d.NewPanel(p.faceSizeMm[0], p.faceSizeMm[1],
+          objects3d.PanelOrientation.front, block);
+        panel.Name = p.panelId;
+        panel.Designation = 'LAB.CAB.' + p.panelId;
+        panel.Orient(vec(p.localZ), vec(p.localY));
+        panel.Position = vec(p.ownerOriginMm);
+        panel.Build();
+        return { panel, placement: p };
+      });
+      const report = () => created.map(({ panel, placement }) => {
+        check(panel.Name === placement.panelId && panel.Designation === 'LAB.CAB.' + placement.panelId,
+          'Wrong panel identity.');
+        return readback(panel, placement, layout.blockOriginMm);
+      });
+      const nominal = report();
+      if (applyBands) {
+        for (const [i, {panel, placement}] of created.entries()) {
+          const band = placement.band;
+          const data = materialData.CreateButtMaterialData('LAB PVC 1', band.thicknessMm,
+            band.widthMm, true, 'E1', 0, band.clipPanel, 0);
+          panelOperations.AddButt(panel, nominal[i].frontElemIndex, data);
+          panel.Build();
+        }
+      }
+      const resultReport = () => applyBands
+        ? created.map(({panel, placement}, i) => edgeReport(panel, placement, nominal[i]))
+        : report();
+      const actual = resultReport();
+      let carrier = null, carriers = [];
+      // Identify the fixture by verified UID, not by an unchecked traversal assumption.
+      let fixturePanel = null;
+      if (drilling || fullDrilling) {
+        for (let i=0;i<model.Count;i++) {
+          const o=model.Objects[i];
+          if (String(o.UID)==='106') fixturePanel=o.Objects[0];
+        }
+        check(fixturePanel && String(fixturePanel.UID)==='107', 'Original fixture unavailable.');
+        if (fullDrilling) {
+          carriers = layout.joints.map(joint => ({joint,fastener:createDrillingCarrier(block,joint)}));
+          drillingEvidence = fullDrillingReport(carriers,created,fixturePanel);
+        } else {
+          carrier = createDrillingCarrier(block, layout.joint);
+          drillingEvidence = drillingReport(carrier, created, fixturePanel, layout.joint);
+        }
+        check(drillingEvidence.matched, 'Native drilling did not match expected blind holes.');
+        check(JSON.stringify(resultReport()) === JSON.stringify(actual), 'Drilling changed panel geometry or bands.');
+      }
+      const after = projection();
+      const originalIds = new Set(initial.rows.map(r => r.uid));
+      const blockUid = String(block.UID);
+      check(model.Count === 3 && after.length === 4 + created.length + Number(drilling) + carriers.length &&
+        JSON.stringify(after.filter(r => originalIds.has(r.uid))) === before &&
+        after.some(r => r.uid === blockUid && r.kind === 'block' && r.parentUid === null &&
+          r.list && r.name === blockName) &&
+        (!drilling || after.some(r => r.uid === String(carrier.UID) && r.kind === 'fastener' &&
+          r.parentUid === blockUid && r.holeCount === 2)) &&
+        carriers.every(({fastener}) => after.some(r=>r.uid===String(fastener.UID) &&
+          r.kind==='fastener' && r.parentUid===blockUid && r.holeCount===2)) &&
+        actual.every(r => !originalIds.has(r.uid) &&
+          after.some(a => a.uid === r.uid && a.kind === 'panel' && a.parentUid === blockUid)),
+        'Unexpected assembly tree or baseline change.');
+      const totalBandLengthMm = applyBands ? actual.reduce((sum, p) => sum + p.edge.lengthMm, 0) : 0;
+      if (banded || fullDrilling) check(near(totalBandLengthMm,
+        layout.plan.fabricationDraft.frontBands.reduce((n,b)=>n+b.lengthMm,0)), 'Unexpected total band length.');
+      verifyDisk();
+      committing = true;
+      historyOperations.CommitCurrentChanges(fullDrilling ? 'BAZIS Lab: drilled cabinet' : drilling ? 'BAZIS Lab: drilling calibration' : calibration ? 'BAZIS Lab: edge calibration' :
+        banded ? 'BAZIS Lab: banded cabinet' : 'BAZIS Lab: cabinet nominal geometry');
+      check(JSON.stringify(projection()) === JSON.stringify(after) &&
+        JSON.stringify(resultReport()) === JSON.stringify(actual), 'Commit readback changed.');
+      if (drilling) check(JSON.stringify(drillingReport(carrier, created, fixturePanel, layout.joint)) ===
+        JSON.stringify(drillingEvidence), 'Drilling calculation changed after commit.');
+      if (fullDrilling) check(JSON.stringify(fullDrillingReport(carriers,created,fixturePanel)) ===
+        JSON.stringify(drillingEvidence), 'Full drilling calculation changed after commit.');
+      verifyDisk();
+      const result = { stage: layout.stage, status: 'committed-in-memory', sourceUnchanged: true,
+        blockUid, panels: actual, tree: after, objects: 4 + created.length + Number(drilling) + carriers.length, panelCount: 1 + created.length,
+        saved: false, bandsApplied: applyBands ? created.length : 0, totalBandLengthMm, holesApplied: 0,
+        drilling: drillingEvidence, nativeCalculatedHoles: drillingEvidence?.calculatedHoleCount ?? 0,
+        manufacturingBlankSizesVerified: false };
+      publishReport('probe-result.json', result);
+      if (autoSave && localGrant.authorizeSave === true) {
+        saveStarted = true;
+        saveCabinet(result, () => {
+          check(JSON.stringify(projection()) === JSON.stringify(after) &&
+            JSON.stringify(resultReport()) === JSON.stringify(actual) &&
+            JSON.stringify(fullDrillingReport(carriers,created,fixturePanel)) === JSON.stringify(drillingEvidence),
+            'Committed cabinet changed before/after save.');
+        });
+      }
+      console.log('[PROBE RESULT]', JSON.stringify(result));
+      console.log('[SOURCE UNCHANGED] true');
+      console.log('[COMMITTED IN MEMORY; INDEPENDENT READ REQUIRED]');
+      return result;
+    } catch (error) {
+      console.error('[PROBE ERROR]', error.message);
+      let rollbackProjection = null;
+      if (started && !committing) {
+        try {
+          historyOperations.RevertCurrentChanges();
+          rollbackProjection = JSON.stringify(projection()) === before;
+          console.log('[ROLLBACK PROJECTION]', rollbackProjection);
+        } catch { console.error('[ROLLBACK UNCONFIRMED]'); }
+      } else if (committing) console.error('[COMMIT OUTCOME UNKNOWN; DO NOT RETRY]');
+      // Only publish after a local attempt began and the exact source still passes
+      // verification. No error report is worth bypassing the document guard.
+      if (started) {
+        try {
+          publishReport('probe-failure.json', {
+            stage: localGrant.layout.stage, status: saveStarted ? 'save-outcome-unknown' : committing ? 'commit-outcome-unknown' : 'failed',
+            message: String(error.message), rollbackProjection, drilling: drillingEvidence, saved: saveStarted ? null : false, retryAllowed: false
+          });
+        } catch (reportError) { console.error('[FAILURE REPORT UNAVAILABLE]', reportError.message); }
+      }
+      throw error;
+    }
+  }
+
+  // MCP state holds only JSON snapshots, never native wrappers.
+  let committed = null, snapshot = null, attempted = false, saveAttempted = false;
+  function canBuild() {
+    return localGrant?.mode === 'mcp' && !attempted && Date.now() < localGrant.expiresAt;
+  }
+  function canSave() {
+    return localGrant?.mode === 'mcp' && localGrant.authorizeSave === true &&
+      committed !== null && !saveAttempted && Date.now() < localGrant.expiresAt;
+  }
+  function buildPrepared() {
+    check(canBuild(), 'Build not authorized.');
+    attempted = true;
+    const initial = preflight();
+    const result = build(initial,false);
+    snapshot = JSON.stringify(inspectCabinet());
+    committed = result;
+    return result;
+  }
+  function savePrepared() {
+    check(canSave(), 'Save not authorized.');
+    saveAttempted = true;
+    return saveCabinet(committed, () => {
+      check(JSON.stringify(inspectCabinet()) === snapshot, 'Committed cabinet changed.');
+    });
+  }
+  function runStandalone() {
+    if (localGrant?.mode === 'verify') return verifyReopened();
+    const initial = preflight();
+    execution.ContinueExecution();
+    setTimeout(() => {
+      try { build(initial,true); } catch { /* diagnostic report already attempted */ }
+      finally { execution.CancelExecution(); }
+    },50);
+  }
+  return {preflight,canBuild,canSave,buildPrepared,savePrepared,runStandalone};
+}

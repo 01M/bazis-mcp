@@ -35,7 +35,7 @@ if (specPath) {
   check(stat.isFile() && stat.size <= 16384, 'Invalid spec file.');
   spec = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 }
-const layout = stage === 'acceptance' ? cabinetAcceptanceLayout(spec) :
+const layout = ['acceptance','mcp'].includes(stage) ? cabinetAcceptanceLayout(spec) :
   stage === '--drilled-cabinet' ? drilledCabinetLayout() :
   stage === '--drilling-calibration' ? drillingCalibrationLayout() :
   stage === '--banded-cabinet' ? bandedCabinetLayout() :
@@ -54,14 +54,24 @@ const filename = path.join(run, 'model.b3d');
 fs.copyFileSync(path.resolve(source), filename, fs.constants.COPYFILE_EXCL);
 checkFixture(filename);
 
-const template = fs.readFileSync(new URL('../bridge/probes/09-cabinet-layout.js', import.meta.url), 'utf8');
+const runtime = fs.readFileSync(new URL('../bridge/cabinet-runtime.js', import.meta.url), 'utf8');
+const template = runtime + '\n' + fs.readFileSync(new URL('../bridge/probes/09-cabinet-layout.js', import.meta.url), 'utf8');
 const marker = 'const localGrant = null; // BAZIS_CABINET_PROBE_GRANT';
 check(template.split(marker).length === 2, 'Unexpected probe template.');
 const grant = { filename, expiresAt: Date.now() + 15 * 60 * 1000, layout,
   mode: 'build', authorizeSave };
-const scriptPath = path.join(run, 'probe.js');
-fs.writeFileSync(scriptPath, template.replace(marker, () => 'const localGrant = ' + JSON.stringify(grant) +
-  '; // BAZIS_CABINET_PROBE_GRANT'), { flag: 'wx' });
+const scriptPath = path.join(run, stage === 'mcp' ? 'bridge.js' : 'probe.js');
+if (stage === 'mcp') {
+  const bridge = fs.readFileSync(new URL('../bridge/bazis-bridge.js', import.meta.url),'utf8');
+  const slot = 'const cabinetRuntime = null; // BAZIS_PREPARED_CABINET';
+  check(bridge.split(slot).length === 2,'Unexpected bridge slot.');
+  fs.writeFileSync(scriptPath,runtime+'\n'+bridge.replace(slot,()=>
+    'const cabinetRuntime = createCabinetRuntime('+JSON.stringify({...grant,mode:'mcp'})+'); // BAZIS_PREPARED_CABINET'),
+    {flag:'wx'});
+} else {
+  fs.writeFileSync(scriptPath, template.replace(marker, () => 'const localGrant = ' + JSON.stringify(grant) +
+    '; // BAZIS_CABINET_PROBE_GRANT'), { flag: 'wx' });
+}
 let verifierPath = null;
 if (authorizeSave) {
   verifierPath = path.join(run, 'verify-reopened.js');
@@ -76,6 +86,6 @@ console.log(JSON.stringify({ ModelPath: filename, ScriptPath: scriptPath, PlanPa
   VerifierPath: verifierPath, OutputPath: authorizeSave ? path.join(run,'export','result.b3d') : null,
   SaveReportPath: authorizeSave ? path.join(run,'save-result.json') : null,
   ReopenReportPath: authorizeSave ? path.join(run,'reopen-result.json') : null,
-  ExpiresInMinutes: 15, Stage: layout.stage, ExpectedObjects: 4 + layout.placements.length + (layout.joints?.length ?? Number(layout.stage === 'drilling-calibration')),
+  ExpiresInMinutes: 15, Stage: stage === 'mcp' ? 'mcp-cabinet' : layout.stage, ExpectedObjects: 4 + layout.placements.length + (layout.joints?.length ?? Number(layout.stage === 'drilling-calibration')),
   ExpectedPanels: 1 + layout.placements.length, ExpectedBands: layout.placements.filter(p => p.band).length,
   ExpectedDrilledHoles: layout.joints ? layout.joints.length * 2 : layout.stage === 'drilling-calibration' ? 2 : 0, SavesAuthorized: Number(authorizeSave) }));

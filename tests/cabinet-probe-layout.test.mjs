@@ -36,7 +36,8 @@ test('native probe layout uses the existing planner and maps all eight corners',
 });
 
 test('unprepared native probe stops before touching any native APIs or files', () => {
-  const script = readFileSync(new URL('../bridge/probes/09-cabinet-layout.js', import.meta.url), 'utf8');
+  const script = readFileSync(new URL('../bridge/cabinet-runtime.js',import.meta.url),'utf8') +
+    '\n' + readFileSync(new URL('../bridge/probes/09-cabinet-layout.js', import.meta.url), 'utf8');
   assert.throws(() => runInNewContext(script, { require: () => ({}) }), /Prepare an authorized probe/);
 });
 

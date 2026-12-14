@@ -90,3 +90,15 @@ test('save response validates same context, bounded bytes and private relative p
     assert.equal(validResult('saveLabModel', args, invalid), false);
   }
 });
+
+test('prepared cabinet result checks fresh context, counts and fixed output path',()=>{
+  const args={modelContext};
+  const b={modelContext:'b'.repeat(64),blockUid:'108',objects:18,panelCount:7,bandsApplied:6,
+    totalBandLengthMm:4512,nativeCalculatedHoles:16,saved:false};
+  assert.equal(validResult('buildPreparedCabinet',args,b),true);
+  for(const x of [{...b,modelContext},{...b,objects:17},{...b,bandsApplied:5},{...b,nativeCalculatedHoles:15}])
+    assert.equal(validResult('buildPreparedCabinet',args,x),false);
+  const s={modelContext,saved:true,relativePath:'export/result.b3d',bytes:40000,sha256:'c'.repeat(64),reopenRequired:true};
+  assert.equal(validResult('savePreparedCabinet',args,s),true);
+  assert.equal(validResult('savePreparedCabinet',args,{...s,relativePath:'../result.b3d'}),false);
+});
