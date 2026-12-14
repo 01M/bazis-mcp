@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {compileMoventoUnit,planTemplateBatch,equivalent} from './reference-plan.mjs';
+import {bundleProductWorker} from './product-worker-bundle.mjs';
 const check=(ok,message)=>{if(!ok)throw Error(message);};
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -67,16 +68,10 @@ if(workerMode){
   fs.writeFileSync(initialModel,source,{flag:'wx'});fs.mkdirSync(path.join(dir,'jobs'));
   const grant={directory:dir,initialModel,templatePath,file:build.file,seed,base,inspection:reopen.inspection,catalog,
     minWidthMm:Math.min(...widths),maxWidthMm:Math.max(...widths),maxJobs:8,expiresAt:Date.now()+3600000};
-  const planner=fs.readFileSync(new URL('./reference-plan.mjs',import.meta.url),'utf8').replace(/^export /gm,'');
-  const entry=runtime.lastIndexOf('(() => {\n  const grant=null; // BAZIS_MOVENTO_GRANT');
-  check(entry>0,'Missing standalone runtime entry.');
-  const core=runtime.slice(0,entry);
+  const planner=fs.readFileSync(new URL('./reference-plan.mjs',import.meta.url),'utf8');
   const worker=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
   const bridge=fs.readFileSync(new URL('../bridge/bazis-bridge.js',import.meta.url),'utf8');
-  const marker='const productGrant = null; // BAZIS_PRODUCT_WORKER';
-  check(bridge.split(marker).length===2,'Missing worker grant marker.');
-  fs.writeFileSync(script,'const productPlanner=(()=>{\n'+planner+'\nreturn {planTemplateBatch,equivalent};})();\n'+
-    core+'\n'+worker+'\n'+bridge.replace(marker,()=> 'const productGrant = '+JSON.stringify(grant)+'; // BAZIS_PRODUCT_WORKER'),{flag:'wx'});
+  fs.writeFileSync(script,bundleProductWorker({runtime,planner,worker,bridge,grant}),{flag:'wx'});
   const session={RunDirectory:dir,ModelPath:initialModel,ScriptPath:script,TemplateWidthMm:seed.carcassSizeMm[0],
     WidthsMm:widths,ExpiresInMinutes:60,MaxJobs:8};
   fs.writeFileSync(path.join(dir,'session.json'),JSON.stringify(session,null,2),{flag:'wx'});

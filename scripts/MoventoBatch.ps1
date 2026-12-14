@@ -59,7 +59,7 @@ if ($Action -eq 'Prepare') {
     return
 }
 if($Worker -and $Action -eq 'Test'){
-    & node (Join-Path $PSScriptRoot 'Test-ProductWorker.mjs')
+    & node (Join-Path $PSScriptRoot 'Run-ProductWorkerAcceptance.mjs')
     if($LASTEXITCODE -ne 0){throw 'MCP worker acceptance failed.'}
     return
 }
