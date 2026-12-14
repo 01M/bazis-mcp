@@ -383,6 +383,7 @@ function runNativeComposition(g,io){
       const c=capture([model],[zero],false)[0];
       check(c.panels===s.panels&&c.bores.length===s.calculatedHoles&&c.rows.filter(r=>r.parent===null).length===s.roots,
         'Accepted source inventory differs: '+s.family);
+      productPlanner.verifyCompositionSource(c,s);
       originals.push(c);
     }
     const layout=compositionLayout(originals.map(c=>c.envelope),g.plan.gapMm);

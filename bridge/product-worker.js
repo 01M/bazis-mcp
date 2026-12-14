@@ -242,7 +242,7 @@ function createNativeProjectWorker(grant,ErrorType){
       path.basename(s.path)==='result.b3d'&&path.basename(path.dirname(s.path))==='export'&&
       new RegExp('^'+s.family+'-[a-f0-9]{32}$','i').test(path.basename(path.dirname(path.dirname(s.path))))&&
       Number.isInteger(s.panels)&&s.panels>0&&Number.isInteger(s.calculatedHoles)&&s.calculatedHoles>0&&
-      Number.isInteger(s.roots)&&s.roots>0)&&
+      Number.isInteger(s.roots)&&s.roots>0&&s.sourceEvidence?.plan&&s.sourceEvidence?.inspection)&&
     Array.isArray(grant.projectPlans)&&grant.projectPlans.length===2&&new Set(grant.projectPlans.map(p=>p.projectId)).size===2&&
     same(grant.initialModel,path.join(dir,'model.b3d'))&&same(currentFileData.filename,grant.initialModel),'Wrong project grant.');
   const resolved=grant.projectPlans.map(p=>productPlanner.resolveProjectPlan(p,grant.sources));

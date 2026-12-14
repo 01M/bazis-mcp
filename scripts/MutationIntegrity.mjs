@@ -15,6 +15,7 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ['skip-source-oracle',comp,project,'native composition rejects a consistently wrong source before import or publication',[["      productPlanner.verifyCompositionSource(c,s);","      // independent gate disabled"]]],
  ['composition-noop',comp,project,compositionSuccess,[["function runNativeComposition(g,io){","function runNativeComposition(g,io){ return {file:null,inspection:null};"]]],
  ['skip-import',comp,project,compositionSuccess,[["check(modelIOOperations.LoadFileIntoCurrentModel(g.sources[importIndex].copy,model)","if(false)check(modelIOOperations.LoadFileIntoCurrentModel(g.sources[importIndex].copy,model)"]]],
  ['skip-reload',comp,project,compositionSuccess,[["check(modelIOOperations.LoadModelFromFile(filename),'Composition native reload failed.');","if(false)check(modelIOOperations.LoadModelFromFile(filename),'Composition native reload failed.');"]]],

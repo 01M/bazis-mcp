@@ -613,3 +613,128 @@ export function resolveProjectPlan(p,sources){
     p.panels===selected.reduce((n,s)=>n+s.panels,0)&&p.calculatedHoles===selected.reduce((n,s)=>n+s.calculatedHoles,0),'Project inventory differs from registered assets.');
   return selected;
 }
+
+// Independent source-plan gate for native composition. Snapshot equality after
+// import is a separate requirement; a consistently wrong source is not valid.
+// Only the fields established by the original product recipe/inspection are
+// projected here. Native mesh/hierarchy/other metadata still use the full
+// strict composition comparator before and after each native operation.
+export function verifyCompositionSource(snapshot,source){
+  const fail=(ok,field)=>check(ok,'Registered '+source.family+' source differs: '+field);
+  const proof=source.sourceEvidence,plan=proof?.plan,inspection=proof?.inspection;
+  fail(plan&&inspection&&inspection.fixtureFree===true&&inspection.positionsVerified===true,'missing accepted plan/readback');
+  fail(Array.isArray(snapshot?.rows)&&Array.isArray(snapshot.bores)&&snapshot.panels===source.panels&&
+    snapshot.bores.length===source.calculatedHoles&&snapshot.rows.length===inspection.objects,'inventory');
+  const rows=snapshot.rows,byId=new Map(rows.map(r=>[r.id,r]));
+  fail(byId.size===rows.length&&rows.filter(r=>r.parent===null).length===source.roots,'hierarchy');
+  const multi=(a,b,eq=equivalent)=>{
+    if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;
+    const left=b.slice();
+    for(const x of a){const i=left.findIndex(y=>eq(x,y));if(i<0)return false;left.splice(i,1);}
+    return !left.length;
+  };
+  const edgeEq=(a,b)=>equivalent(a,b)||(Array.isArray(b)&&b.length===2&&equivalent(a,[b[1],b[0]]));
+  const select=(predicate,field)=>{const a=rows.filter(predicate);fail(a.length===1,field);return a[0];};
+  const axes=r=>r.pose.slice(1).map(p=>sub(p,r.pose[0]));
+  const world=(r,p)=>{const [x,y]=axes(r);return add(add(r.pose[0],scale(x,p[0])),scale(y,p[1]));};
+  const edges=r=>{
+    fail(Array.isArray(r.panel?.contour)&&r.panel.contour.length===4&&r.panel.contour.every(e=>e.type==='line'),'rectangular contour '+r.id);
+    return r.panel.contour.map(e=>[e.start,e.end]);
+  };
+  const selectFields=(o,keys)=>Object.fromEntries(keys.map(k=>[k,o[k]]));
+  const bandFields=['Material','Thickness','Width','CutIndex','ClipPanel','Allowance','Overhung','Sign'];
+  const veneerFields=['Material','Thickness','Side','TextureOrientation'];
+  const panelBase=(r,p)=>{
+    fail(r.kind==='panel'&&r.name===p.name&&r.panel&&!r.panel.bent&&Array.isArray(r.panel.cuts)&&!r.panel.cuts.length&&
+      r.panel.material===p.material&&equivalent(r.panel.thickness,p.thickness)&&
+      r.panel.face===p.frontFace&&r.panel.texture===p.textureOrientation,'panel material/finish '+p.id);
+  };
+  const boreFields=['position','direction','diameterMm','depthMm','drillMode'];
+  const boreBase=h=>selectFields(h,boreFields);
+  const isBlock=r=>r.kind==='block'||r.kind==='purchasedAssembly';
+  const actualKind=r=>isBlock(r)?'block':r.kind;
+  const panelIds=new Map(),fittingIds=new Map();
+  if(source.family==='hinged'){
+    validateHingedDraft(plan);
+    fail(equivalent(inspection.carcassSizeMm,plan.carcassSizeMm),'accepted dimensions');
+    const normal=rows.filter(r=>r.kind!=='frame'),semantic=new Map();
+    fail(normal.length===plan.rows.length,'hinged row count');
+    for(const r of normal){
+      const id=r.identity?.[1];
+      fail(typeof id==='string'&&!semantic.has(id),'hinged semantic identity');
+      semantic.set(id,r);
+    }
+    const root=semantic.get(plan.rootId);
+    fail(root&&root.parent===null&&equivalent(root.elastic,inspection.elastic),'hinged root/elastic evidence');
+    const frames=rows.filter(r=>r.kind==='frame');
+    fail(frames.length===1&&frames[0].parent===root.id&&frames[0].name==='Hinged elastic frame','hinged elastic frame');
+    for(const p of plan.rows){
+      const r=semantic.get(p.id);
+      fail(r&&actualKind(r)===p.kind&&r.name===p.name&&
+        (r.parent===null?null:byId.get(r.parent)?.identity?.[1])===p.parentId&&
+        equivalent(r.bounds,p.bounds)&&equivalent(r.flags,p.flags)&&equivalent(r.additional,p.additionalMaterials),'hinged object '+p.id);
+      if(p.kind==='panel'){
+        panelIds.set(r.id,p.id);panelBase(r,p);
+        const c=edges(r).map(e=>e.map(v=>world(r,v)));
+        const bands=r.panel.bands.map(b=>({edge:c[b.ElemIndex],attrs:selectFields(b,bandFields)}));
+        fail(equivalent(r.size,p.size)&&equivalent(axes(r),p.axes)&&multi(c,p.edges,edgeEq)&&
+          multi(bands,p.bands,(a,b)=>edgeEq(a.edge,b.edge)&&equivalent(a.attrs,b.attrs))&&
+          multi(r.panel.plastics,p.plastics),'hinged panel geometry/edge/veneer '+p.id);
+      }else if(p.kind==='fastener'){
+        fittingIds.set(r.id,p.id);
+        fail(equivalent(r.size,p.size)&&equivalent(r.pose,p.pose)&&equivalent(r.holes,p.holeDefinitions)&&r.datumMode===p.datumMode,'hinged fitting '+p.id);
+      }else fail(r.datumMode===p.datumMode,'hinged datum '+p.id);
+    }
+    const bores=snapshot.bores.map(h=>({panelId:panelIds.get(h.panel),fittingId:fittingIds.get(h.fitting),...boreBase(h)}));
+    fail(bores.every(h=>h.panelId!==undefined&&h.fittingId!==undefined)&&multi(bores,plan.bores),'hinged calculated bores');
+  }else{
+    fail(source.family==='movento'&&plan.purpose==='reference-derived-movento-module-draft'&&
+      Array.isArray(plan.walls)&&Array.isArray(plan.drawer?.panels)&&Array.isArray(plan.joinery),'MOVENTO plan');
+    const carcass=select(r=>r.parent===null&&isBlock(r)&&r.name==='MOVENTO reference carcass','carcass root');
+    const drawer=select(r=>r.parent===null&&isBlock(r)&&r.name===plan.drawer.name,'drawer root');
+    const runner=select(r=>r.parent===null&&isBlock(r)&&r.identity?.[0]==='DRAFT.MOVENTO.RUNNER','runner root');
+    fail(equivalent(runner.pose[0],plan.runner.position)&&equivalent([carcass.elastic,drawer.elastic],inspection.elastic),'MOVENTO runner position/elastic evidence');
+    const identified=(key,kind,owner)=>select(r=>r.identity?.[0]===key&&r.kind===kind&&r.parent===owner.id,key);
+    for(const [ps,owner] of [[plan.walls,carcass],[plan.drawer.panels,drawer]])for(const p of ps){
+      const r=identified('DRAFT.WALL.'+p.id,'panel',owner);panelIds.set(r.id,p.id);panelBase(r,p);
+      const c=edges(r),expected=[[[0,0],[p.width,0]],[[p.width,0],[p.width,p.height]],[[p.width,p.height],[0,p.height]],[[0,p.height],[0,0]]];
+      fail(equivalent(r.pose[0],p.position)&&equivalent(r.bounds,p.expectedBounds)&&equivalent(r.size,p.expectedSize)&&
+        equivalent(axes(r).slice(1),[p.localY,p.localZ])&&multi(c,expected,edgeEq),'MOVENTO panel geometry '+p.id);
+      const bands=r.panel.bands.map(b=>({edge:c[b.ElemIndex],attrs:selectFields(b,bandFields)}));
+      fail(multi(bands,p.bands.map(b=>({edge:[b.start,b.end],attrs:selectFields(b,bandFields)})),
+        (a,b)=>edgeEq(a.edge,b.edge)&&equivalent(a.attrs,b.attrs))&&
+        multi(r.panel.plastics.map(v=>selectFields(v,veneerFields)),p.plastics.map(v=>selectFields(v,veneerFields))),'MOVENTO edge/veneer '+p.id);
+      // The v2 accepted readback additionally contains native veneer width,
+      // which was not an independent construction rule in the original plan.
+      if(inspection.evidenceVersion===2){
+        const prev=inspection.panels.find(a=>a.id===p.id);
+        fail(prev&&multi(r.panel.plastics,prev.veneerDetails),'MOVENTO accepted veneer width '+p.id);
+      }
+    }
+    for(const p of plan.joinery){
+      const r=identified('DRAFT.FITTING.'+p.id,'fastener',p.group==='carcass'?carcass:drawer);
+      fittingIds.set(r.id,p.id);
+      fail(r.name===p.name&&equivalent(r.pose[0],p.position)&&equivalent(axes(r).slice(1),[p.localY,p.localZ])&&
+        equivalent(r.size,p.size)&&equivalent(r.bounds,p.expectedBounds)&&equivalent(r.holes,p.holeDefinitions),'MOVENTO fitting '+p.id);
+    }
+    const runnerRows=new Set();
+    for(const r of rows)if(r.parent===runner.id||runnerRows.has(r.parent))runnerRows.add(r.id);
+    const geometry=rows.filter(r=>runnerRows.has(r.id)).map(r=>({name:r.name,kind:['panel','fastener','frame'].includes(r.kind)?r.kind:'other',pose:r.pose,bounds:r.bounds}));
+    fail(multi(geometry,inspection.runnerGeometry)&&multi(geometry.filter(r=>r.name.includes('\r')).map(r=>r.name),inspection.runnerArticles),'MOVENTO accepted runner geometry');
+    const groupFrames=rows.filter(r=>r.kind==='frame'&&(r.parent===carcass.id||r.parent===drawer.id));
+    fail(groupFrames.length===2&&groupFrames.every(r=>r.name==='DRAFT elastic frame')&&
+      new Set(groupFrames.map(r=>r.parent)).size===2,'MOVENTO elastic frames');
+    const accounted=new Set([carcass.id,drawer.id,runner.id,...panelIds.keys(),...fittingIds.keys(),...runnerRows,...groupFrames.map(r=>r.id)]);
+    fail(accounted.size===rows.length&&rows.every(r=>accounted.has(r.id)),'unexpected MOVENTO object');
+    const joinery=[],runnerBores=[];
+    for(const h of snapshot.bores){
+      const panelId=panelIds.get(h.panel),fittingId=fittingIds.get(h.fitting);
+      fail(panelId!==undefined,'MOVENTO bore panel identity');
+      if(fittingId!==undefined)joinery.push({panelId,fittingId,...boreBase(h)});
+      else{fail(runnerRows.has(h.fitting)&&byId.get(h.fitting)?.kind==='fastener','MOVENTO bore fitting identity');runnerBores.push({panelId,...boreBase(h)});}
+    }
+    fail(multi(joinery,plan.expectedJoineryHoles)&&multi(runnerBores,plan.expectedRunnerHoles),'MOVENTO calculated bores');
+  }
+  fail(panelIds.size===source.panels,'semantic panel inventory');
+  return true;
+}

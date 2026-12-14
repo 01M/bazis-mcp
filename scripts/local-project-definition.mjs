@@ -100,7 +100,7 @@ export function localProjectLibrary(lab){
         j.sha256===file.sha256&&j.bytes===file.bytes,'Component lacks durable verified job evidence.');
     }
     return {family,path:filename,file,panels,calculatedHoles,roots:family==='hinged'?1:3,nominalSizeMm,
-      evidence:records.length?'worker-verified-record':'historical-native-reload'};
+      evidence:records.length?'worker-verified-record':'historical-native-reload',sourceEvidence:{plan,inspection:reopen.inspection}};
   }
   function candidates(family){
     return fs.readdirSync(lab,{withFileTypes:true}).filter(e=>e.isDirectory()&&

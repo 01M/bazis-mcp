@@ -50,7 +50,7 @@ function launch(family,fault='',second=false,custom=false){
   if(family==='project'){
     const sources=['hinged','movento'].map((family,i)=>{
       const filename=p.join(lab,family+'-'+String(i+1).repeat(32),'export','result.b3d');
-      files.set(filename,data);return {family,path:filename,file:sha(data),panels:1,calculatedHoles:1,roots:1};
+      files.set(filename,data);return {family,path:filename,file:sha(data),panels:1,calculatedHoles:1,roots:1,sourceEvidence:{plan:{synthetic:true},inspection:{synthetic:true}}};
     });
     const components=sources.map(s=>({id:s.family,family:s.family,componentId:s.file.sha256}));
     grant={mode:'project',directory:dir,initialModel,sources,maxJobs:2,expiresAt:Date.now()+60000,

@@ -53,7 +53,7 @@ export function nativeProjectFixture(source,fault='',families=['hinged','movento
   const sources=families.map((family,i)=>{
     const copy=i===baseIndex?base:p.join(dir,'component-'+i+'.b3d');
     files.set(copy,data(component(label(family))));
-    return {family,id:'section-'+(i+1),copy,file:digest(files.get(copy)),panels:1,calculatedHoles:1,roots:1};
+    return {family,id:'section-'+(i+1),copy,file:digest(files.get(copy)),panels:1,calculatedHoles:1,roots:1,sourceEvidence:{panelSize:[100,100,16]}};
   });
   const native={filename:base,model:root(component(label(families[baseIndex])))};
   function bytes(f,e){const b=files.get(f);assert.ok(b,'missing '+f);assert.deepEqual(digest(b),JSON.parse(JSON.stringify(e)));return b;}
@@ -71,7 +71,12 @@ export function nativeProjectFixture(source,fault='',families=['hinged','movento
   const checker={ObjectIsPanel:o=>o.kind==='panel',ObjectIsFastener:o=>o.kind==='fastener',ObjectIsFurnAsm:()=>false,ObjectIsLimits:()=>false,
     ObjectIsBlock:o=>o.kind==='block',ObjectIsExtrusionBody:()=>false};
   const ctx={require:n=>n==='fs'?fs:n==='path'?path:n==='crypto'?crypto:null,process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Lab'}},
-    productPlanner:{equivalent,projectBaseIndex},apiVersion:{GetRealScriptApiVersion:()=>9},currentFileData:native,
+    productPlanner:{equivalent,projectBaseIndex,verifyCompositionSource(snapshot,source){
+      // Generic lifecycle double, not a family recipe. Verify the independently
+      // specified source size before accepting the source baseline.
+      assert.deepEqual(JSON.parse(JSON.stringify(snapshot.rows.find(r=>r.kind==='panel').size)),source.sourceEvidence.panelSize,'source oracle');
+      return true;
+    }},apiVersion:{GetRealScriptApiVersion:()=>9},currentFileData:native,
     geometry3d:{VectorMake:vec},objectTypeChecker:checker,objectData:{GetObjectAdditionalMaterials:()=>[],GetObjectUserProperties:()=>new Map()},
     elasticTransformation:{ObjectIsElasticBlock:()=>false},arrangePositions:{},
     nativeMoventoArrange(_api,model,mode){events.push('arrange:'+mode);if(mode==='allObjects'){numbered=true;for(const o of descendants(model))if(o.kind==='panel')o.ArtPos='P'+o.Name;}
@@ -89,7 +94,7 @@ export function nativeProjectFixture(source,fault='',families=['hinged','movento
       if(f===output&&fault==='published-load')return false;
       native.filename=f;native.model=root(JSON.parse(files.get(f).toString()));
       if(f.endsWith('recovery.b3d'))recovered=true;
-      if(f===candidate&&fault==='candidate-corrupt')corrupt(native.model);
+      if((f===candidate&&fault==='candidate-corrupt')||(f===base&&fault==='source-corrupt'&&!importedOnce))corrupt(native.model);
       if(f===candidate&&fault==='mesh-corrupt')descendants(native.model).find(o=>o.kind==='fastener').mesh[1][0]=1;
       return true;},
       LoadFileIntoCurrentModel(f,owner){events.push('import:'+p.basename(f));importedOnce=true;if(fault==='import')return false;

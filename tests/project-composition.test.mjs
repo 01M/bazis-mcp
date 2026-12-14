@@ -171,3 +171,13 @@ test('native mesh fingerprint rejects changed vertices with identical envelope a
   assert.throws(()=>read([tri(a,v(NaN,0,0),c)]),/coordinate/);
   assert.throws(()=>sandbox.compositionMeshEvidence({TriListsCount:1,TriCount:()=>2,TriLists:[{Count:1,Material:material,Triangles:[tri(a,b,c)]}]},digest),/total/);
 });
+
+
+test('native composition rejects a consistently wrong source before import or publication',()=>{
+  const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
+  const f=nativeProjectFixture(runtime,'source-corrupt');
+  assert.throws(()=>f.run(),/source oracle/);
+  assert.equal(f.reports.get('composition-failure.json').stage,'source-snapshots');
+  assert.equal(f.events.some(e=>e.startsWith('import:')),false);
+  assert.equal(f.files.has(f.output),false);
+});
