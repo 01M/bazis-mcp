@@ -65,3 +65,7 @@ Persistent typed MCP product creation is **observed** through actual stdio MCP o
 ## Stage 11 follow-up
 
 Fixture-free product generation is now observed through two separate native MCP requests, with verified saved/reloaded outputs. The next missing product evidence is the real native specification export, not another transport or geometry test. The XML reader has a synthetic regression case; actual export schema/options still require confirmation.
+
+## Stage 13 follow-up
+
+Native production numbering and check with a separate durable internal identity, reference-derived production flags and clean-template reuse are **observed** through two successful MCP product requests. CI #78 passed. Drawing flags are prepared and verified, but native drawing export and material DB binding remain distinct tasks. Expand the actual construction library now rather than repeating accepted primitives.

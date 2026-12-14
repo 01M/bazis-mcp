@@ -1,24 +1,33 @@
 # Current development handoff
 
-Updated after Stage 11 native clean product acceptance (2026-12-14).
+Updated after Stage 13 native production positioning acceptance, 2026-12-14.
 
-- Branch: `feat/offline-cabinet-plan`. Stage 10 accepted persistent native MCP at 25bc2ae (CI #71). Stage 11 accepted two fixture-free native MCP products at 6e8804a (875/825 mm, 13 product panels, 76 joinery objects, 174 calculated holes per plan, verified saved/reloaded output, worker idle with six unused slots). No more primitive or duplicate worker acceptance runs required.
-- CI #73 passed. #74 failed on a colored PowerShell display assertion, although the synthetic XML reader returned NativeSpecificationCompared. Corrected regression test asserts JSON fields. Check exact revision CI.
-- EngineeringApproved=False and ManufacturingBlankSizesVerified=False. Actual export and clean-template reuse remain pending. The accepted 900 mm template still contains the original fixture; resulting 875/825 mm products do not.
-- Private files stay local. User worktree detached by design. See docs/cabinet-native-transfer.md and docs/capability-audit.md for prior evidence.
+## Accepted baseline
 
-## Next action: one real native specification export
+- Branch: `feat/offline-cabinet-plan`; accepted Stage 13 implementation `b7855a368aa54e8cffcfc477de183f257d66c5b7`; CI #78 passed. Native environment BAZIS-Mebelshchik 2026.12.3, Script API 9.
+- Stage 10: persistent typed stdio MCP constructor; Stage 11: fixture-free output; Stage 12: genuine native XML, independently matched 13 panels and 174 local-coordinate bore entries, 40 bands, 16 veneers by count; native uncoated dimensions present for all 13 panels.
+- Stage 13: 850 and 800 mm products from saved clean 875 mm template. Both verified, fixtureFree=true, positionsVerified=true, worker idle, remainingJobs=6, aggregate McpNumberedProductWorkerVerified. Native arrangement/check, durable internal identity and production flags survived native save/reload; clean template reuse accepted. A previously numbered template has not yet been exercised as seed.
+- EngineeringApproved=False, ManufacturingBlankSizesVerified=False. Actual document files from the numbered output, material DB binding and procurement quantities not approved. Drawing flags are preparation, not generated drawings. No repeat of prior worker/numbering/export primitives required.
+- Private files stay local; original reference report, B3D, XML and saved templates already exist. Never commit customer geometry or ask for duplicate exports. Detached worktree is intentional. Evidence in docs/cabinet-native-transfer.md and docs/native-specification.md.
 
-Follow docs/native-specification.md. Use the last accepted clean 825 mm product or explicitly select its verified session. Stop the idle worker before any UI document modification if necessary. Export one product using native BAZIS XML specification command. Do not overwrite the accepted B3D. Run scripts/Read-MoventoSpecification.ps1 with the XML path and optionally explicit RunDirectory. Compare actual schema/options, finished dimensions, materials, quantities, uncoated dimensions and hole inventory. If native schema differs, update reader with actual local evidence; do not make user repeat native worker tests. Distinguish presence of uncoated sizes from verified stock allowances and engineering approval. Native drawing generation and procurement quantities remain separate.
+## Next feature: expand the real construction library
 
-Once native specification evidence is accepted, prioritize usable construction families, genuine assembly/production metadata and width/height/depth variants with actual engineering constraints. Keep using native BAZIS capabilities rather than implementing a separate CAD engine. Group code/tests/docs, check exact CI, minimize operator handoffs. No customer data in Git; no arbitrary scripts, overwrite, uncertain retry or production claims.
+The existing MOVENTO path is already end-to-end. Work on furniture capabilities instead of another queue, bridge or diagnostic framework.
 
+- Inspect the local historical reference inventory and prior accepted hinged-cabinet code. Select a second useful native construction family based on actual available source geometry/hardware, preferably a hinged storage module with native shelf and door joinery. Reuse authorized template/import and geometry/drilling inspection rather than generalizing by guessing hardware positions.
+- Add a typed family/recipe selector and explicit dimension parameters to the existing planner/worker where justified by the reference. Keep MOVENTO backward compatible; no arbitrary script execution. A width-only second family is a valid feature increment; height/depth must have explicit panel/fitting anchoring rules and native verification before claiming support.
+- Use native elastic resizing, native catalog hardware/connection schemes, stable user-property identities, production profile and native arrangement/check wherever supported. Preserve genuine assembly hierarchy and material/finish semantics. Prefer the shortest integrated route from a verified local source to two useful new products, with one grouped operator acceptance.
+- Establish clean product template reuse across numbered outputs in the course of the next family/dimension feature, not as a separate repeated test. Avoid changing already accepted files. Use independently checked geometry and drilling oracle, source hash, exclusive output and save/reload.
+- Investigate native material DB binding and actual drawing/specification export along the way where supported; no invented API or approval. A supported native UI export remains acceptable while direct automation is unproven. Treat production readiness as a separate factory review.
 
-## Actual XML evidence received
+## Source map
 
-Stage 12 actual native export is available and matched independently offline to the adapted historical module (13/13 panels and 174/174 local-coordinate bore entries, 40 bands, 16 veneers by count, native uncoated sizes for all panels). The reader is corrected for the native distinction between through and blind holes. Next implement native position arrangement using documented ObjectArranger, with geometry identity kept independent of mutable manufacturing designation; do not casually clear DRAFT tags used by current inspection. Use genuine assembly/procurement semantics and configured native output. No repeated export or worker acceptance until a new functional change requires it. Engineering and stock allowance approval remain false.
+- `scripts/reference-plan.mjs`: compiler, width oracle, template batch, production profile.
+- `bridge/build-reference-movento.js`: accepted native build, elastic template reuse, fixture removal, internal identity property, native position arrangement and semantic save/reload.
+- `bridge/product-worker.js`, `src/mcp-server.ts`, `src/response-contract.ts`: accepted bounded worker and typed MCP tools.
+- `bridge/probes/10-catalog-hinges.js`, `scripts/FurnitureAcceptance.ps1`, `scripts/Prepare-FurnitureAcceptance.mjs`: previous native hinge acceptance.
+- `scripts/Prepare-MoventoBatch.mjs`, `scripts/MoventoBatch.ps1`, `scripts/Run-ProductWorkerAcceptance.mjs`: existing local preparation/acceptance pattern.
+- `scripts/Read-MoventoSpecification.ps1`, `docs/native-specification.md`: native XML evidence.
+- `docs/capability-audit.md`: native underused capabilities.
 
-
-## Stage 13 implementation checkpoint
-
-Native production position arrangement, stable identity properties and reference-derived production flags implemented, including drawing flags for the two reference assembly units. Real MCP acceptance must return `McpNumberedProductWorkerVerified` and `positionsVerified=true`, with full semantic save/reload preserved. XML evidence now retains material IDs and native hierarchy. Direct document export and material DB resolution remain pending; do not infer procurement or CNC readiness. The prior 825 mm XML export need not be repeated unless verifying the new numbered output.
+Complete a functional increment with tests, exact revision CI and minimal operator actions. Protect original data; no overwrite, uncertain retry, arbitrary writes or production claims. Update checkpoint after acceptance.
