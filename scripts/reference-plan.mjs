@@ -101,7 +101,7 @@ function normalizedPanel(r,shift){
 }
 const nameOnly=p=>p.split(/[\\/]/).at(-1);
 function catalogFile(ref,name){
-  const found=ref.catalogCandidates.filter(p=>nameOnly(p)===name+'.fr3d');
+  const found=ref.catalogCandidates.filter(p=>p.split(/[\\/]/)[0]==='MOVENTO'&&nameOnly(p)===name+'.fr3d');
   check(found.length===1,'Missing or ambiguous local catalog fragment: '+name);
   return found[0];
 }
@@ -143,11 +143,12 @@ export function compileMoventoUnit(ref,index=0){
   const section=(r,f)=>({name:r.name,relativeCatalogFile:catalogFile(ref,r.name.split('\r')[0]),
     position:add(r.worldPose[0],shift),boxSize:f.localSize,expectedFrameSize:f.localSize});
   const runnerSection=section(runner,runnerFrame);
-  const drawerSection=section(drawer,frame);
+  const drawerSection={name:drawer.name,position:add(drawer.worldPose[0],shift),boxSize:frame.localSize,
+    panels:parts.map(r=>normalizedPanel(r,shift))};
   const walls=i.direct(cabinet).filter(r=>r.kind==='panel').map(r=>normalizedPanel(r,shift));
   const article=runner.name.split('\r')[1];
   const targetFasteners=new Set(i.descendants(runner).filter(r=>r.kind==='fastener').map(r=>r.uid));
-  const runnerHoles=walls.flatMap(p=>i.holes.get(p.id).filter(h=>targetFasteners.has(h.fastenerUid)).map(h=>({
+  const runnerHoles=[...walls,...drawerSection.panels].flatMap(p=>i.holes.get(p.id).filter(h=>targetFasteners.has(h.fastenerUid)).map(h=>({
     panelId:p.id,position:add(h.position,shift),direction:h.direction,diameterMm:h.diameterMm,depthMm:h.depthMm,drillMode:h.drillMode
   })));
   check(runnerHoles.length>0,'Missing observed runner drilling.');
@@ -156,9 +157,9 @@ export function compileMoventoUnit(ref,index=0){
     carcassSizeMm:size(cabinet).map(round),walls,drawer:drawerSection,runner:runnerSection,
     referenceDrawerParts:parts.map(r=>({name:r.name,sizeMm:r.localSize.map(round),thickness:r.thickness,
       bands:r.bandCount,veneers:r.plasticCount,holes:i.holes.get(r.uid).length})),
-    decorativeFront:normalizedPanel(front,shift),
+    referenceJoinery:count([...i.descendants(cabinet),...i.descendants(drawer)].filter(r=>r.kind==='fastener').map(r=>r.name)),
     expectedRunnerArticle:article,expectedRunnerHoles:runnerHoles,
     // Catalog section dimensions are observed inputs; catalog-generated
     // drawer panels and finishing are compared, not assumed to be identical.
-    exclusions:['carcass joinery','drawer customization and finishing','engineering approval','production documents']};
+    exclusions:['carcass and drawer joinery installation','engineering approval','production documents']};
 }
