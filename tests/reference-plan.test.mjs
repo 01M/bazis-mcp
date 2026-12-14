@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
-import {compileMoventoUnit,summarizeReference,resizeMoventoWidth,planTemplateBatch,compileProductionProfile,compileHingedUnit,resizeHingedWidth,planHingedSeedWidth} from '../scripts/reference-plan.mjs';
+import {compileMoventoUnit,summarizeReference,resizeMoventoWidth,planTemplateBatch,planTemplateWidth,compileProductionProfile,compileHingedUnit,resizeHingedWidth,planHingedSeedWidth} from '../scripts/reference-plan.mjs';
 
 function reference(){
   const rows=[],calculatedDrilling=[];
@@ -134,11 +134,14 @@ test('batch plans are independent absolute oracles with equivalent incremental t
   assert.deepEqual(jobs.map(j=>j.transition.deltaMm),[-50,-100]);
   assert.deepEqual(jobs[0].transition.planesWorldX,[1250,1650]);
   assert.deepEqual(jobs[1].plan,resizeMoventoWidth(base,800));
+  for(const [i,width] of [850,800].entries())assert.deepEqual(planTemplateWidth(base,seed,width),jobs[i]);
+  for(const width of [900,799,NaN])assert.throws(()=>planTemplateWidth(base,seed,width));
   assert.equal(JSON.stringify(seed),before);
   for(const widths of [[850],[850,850],[850,900],[850,799]])
     assert.throws(()=>planTemplateBatch(base,seed,widths));
   const corrupted=JSON.parse(before);corrupted.walls[0].position[0]+=1;
   assert.throws(()=>planTemplateBatch(base,corrupted,[850,800]),/differs from reference/);
+  assert.throws(()=>planTemplateWidth(base,corrupted,850),/differs from reference/);
 });
 test('batch dispatcher loads next document only after verified preceding job, stops without retry',()=>{
   const source=fs.readFileSync(new URL('../bridge/build-reference-movento.js',import.meta.url),'utf8');

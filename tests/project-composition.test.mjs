@@ -130,7 +130,7 @@ test('native composition executes ownership, import, placement, drilling, number
 });
 test('native composition faults fail closed and recover a nonempty verified base; no failed output is published',()=>{
   const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
-  for(const fault of ['import','import-corrupt','numbering','commit-corrupt','save','candidate-load','candidate-corrupt','mesh-corrupt','published-load']){
+  for(const fault of ['import','import-corrupt','numbering','commit-corrupt','save','candidate-load','candidate-corrupt','mesh-corrupt','published-load','report']){
     const f=nativeProjectFixture(runtime,fault);
     assert.throws(()=>f.run(),undefined,fault);
     assert.equal(f.files.has(f.output),false,fault);
@@ -139,7 +139,8 @@ test('native composition faults fail closed and recover a nonempty verified base
     assert.equal(r.retryAllowed,false,fault);assert.equal(r.recovery.status,'reopened-base-verified',fault);
     assert.equal(f.facts().recovered,true,fault);assert.equal(f.native.model.Count,1,fault);
     assert.equal(f.native.model.Objects[0].Name,'MOVENTO',fault);f.io.verifyInput();
-    if(fault!=='published-load')assert.equal(f.events.includes('publish'),false,fault);
+    if(!['published-load','report'].includes(fault))assert.equal(f.events.includes('publish'),false,fault);
+    if(fault==='report')assert.equal(r.publication,'unverified-output-removed');
   }
 });
 

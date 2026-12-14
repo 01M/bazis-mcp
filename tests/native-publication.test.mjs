@@ -17,6 +17,7 @@ function fixture(fault){
    assert.equal(createHash('sha256').update(b).digest('hex'),e.sha256);return b;
  },reopen(f){events.push('reopen:'+path.basename(f));if(f===candidate)assert.equal(fs.existsSync(output),false);
    if(fault===path.basename(f))throw Error('native reload failed');return {panels:2};},
+ complete(actual){if(fault==='report')throw Error('report write failed');return actual;},
  recover(){events.push('recover');return {status:'verified'};}};
  return {candidate,output,file,events,run:()=>sandbox.nativeCandidatePublication(candidate,output,file,io),
    close:()=>fs.rmSync(dir,{recursive:true,force:true})};
@@ -28,7 +29,7 @@ test('candidate publication opens and validates both documents in order without 
  }finally{f.close();}
 });
 test('candidate and published reload failures recover, retain candidate and leave no accepted file',()=>{
- for(const fault of ['candidate.b3d','result.b3d']){
+ for(const fault of ['candidate.b3d','result.b3d','report']){
    const f=fixture(fault);try{
      assert.throws(f.run,e=>e.recovery.status==='verified'&&e.publication===(fault==='candidate.b3d'?'not-published':'unverified-output-removed'));
      assert.equal(fs.existsSync(f.output),false);assert.equal(fs.existsSync(f.candidate),true);

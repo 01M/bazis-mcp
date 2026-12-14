@@ -312,7 +312,7 @@ function runNativeComposition(g,io){
       bores:c.bores.map(h=>({...h,position:shift(h.position)})).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))};
   }
   const dir=path.dirname(g.filename),report=(name,data)=>io.write(path.join(dir,name),data);
-  let stage='preflight',committing=false,diagnostic=null,published=false,publishedFile=null;
+  let stage='preflight',committing=false,diagnostic=null,envelopeReported=false;
   const candidate=path.join(dir,'candidate.b3d');
   const originals=[],derivedEnvelopeDifferences=[];
   function compare(actual,expected,components=g.sources){
@@ -339,6 +339,35 @@ function runNativeComposition(g,io){
   check(g.sources[baseIndex].family==='movento'&&g.sources[importIndex].family==='hinged','Wrong native composition source roles.');
   verify(g.filename,g.sources[baseIndex].file);
   check(g.sources.length===2&&!fs.existsSync(path.join(dir,'attempted'))&&!fs.existsSync(path.dirname(g.output)),'Composition already consumed.');
+  function recoverBase(){
+    // Do not call history rollback across document loads/imports. The failed
+    // worker remains faulted. Reopen a new immutable base copy, never retry.
+    let recovery={status:'not-attempted'};
+    try{
+      const current=currentFileData.filename;
+      check(typeof current==='string'&&[...g.sources.map(s=>s.copy),candidate,g.output].some(p=>same(p,current)),
+        'Document outside failed job scope; do not replace it.');
+      check(originals[baseIndex],'Base snapshot unavailable for independent recovery.');
+      io.verifyInput();
+      const f=path.join(dir,'recovery.b3d'),data=io.bytes(g.filename,g.sources[baseIndex].file);
+      fs.writeFileSync(f,data,{flag:'wx'});io.bytes(f,g.sources[baseIndex].file);
+      check(modelIOOperations.LoadModelFromFile(f)&&same(currentFileData.filename,f),'Native recovery load failed.');
+      const model=currentFileData.model;
+      const restored=capture([model],[zero],false)[0];
+      check(!compareCompositionComponent(originals[baseIndex],restored,eq),'Recovered base semantics differ.');
+      nativeMoventoArrange(arrangePositions,model,'check');
+      check(!compareCompositionComponent(originals[baseIndex],capture([model],[zero],false)[0],eq),'Recovered base numbering check changed semantics.');
+      io.bytes(f,g.sources[baseIndex].file);io.verifyInput();
+      recovery={status:'reopened-base-verified',file:'recovery.b3d',rootObjects:model.Count,panels:restored.panels,calculatedHoles:restored.bores.length};
+    }catch(recoveryError){recovery={status:'not-verified',message:String(recoveryError.message).slice(0,256)};}
+    return recovery;
+  }
+  function reportEnvelope(){
+    if(envelopeReported)return;
+    report('composition-envelope-evidence.json',{schemaVersion:1,method:'native-extrusion-contour-depth-pose-and-analytic-bounds',differences:derivedEnvelopeDifferences,
+      renderedMeshEquivalenceVerified:false});
+    envelopeReported=true;
+  }
   fs.writeFileSync(path.join(dir,'attempted'),'1',{flag:'wx'});
   try{
     stage='source-snapshots';
@@ -418,60 +447,30 @@ function runNativeComposition(g,io){
       verify(filename,file);
       return readback;
     }
-    stage='candidate-reload';
-    reopenAndInspect(candidate);
-    // Only the independently reopened candidate may be published. Keep the
-    // candidate for diagnosis and never overwrite a previous result.
-    stage='publication';
-    const folder=path.dirname(g.output);fs.mkdirSync(folder);io.canonical(folder);
-    const pending=path.join(folder,'pending.b3d');
-    fs.writeFileSync(pending,io.bytes(candidate,file),{flag:'wx'});
-    io.bytes(pending,file);
-    fs.linkSync(pending,g.output);published=true;publishedFile=file;
-    fs.unlinkSync(pending);io.bytes(g.output,file);
-    stage='published-reload';
-    const readback=reopenAndInspect(g.output);
-    const inspection={components:2,panels:readback.reduce((n,c)=>n+c.panels,0),
-      calculatedHoles:readback.reduce((n,c)=>n+c.bores.length,0),sizeMm:layout.size,
-      fixtureFree:true,positionsVerified:true,interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false};
-    check(inspection.panels===g.plan.panels&&inspection.calculatedHoles===g.plan.calculatedHoles,'Final project inventory differs from plan.');
-    report('build-result.json',{status:'saved-draft',file,inspection:numbered});
-    report('composition-envelope-evidence.json',{schemaVersion:1,method:'native-extrusion-contour-depth-pose-and-analytic-bounds',differences:derivedEnvelopeDifferences,
-      renderedMeshEquivalenceVerified:false});
-    report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection,components:readback});
-    return {file,inspection};
+    return nativeCandidatePublication(candidate,g.output,file,{
+      canonical:io.canonical,bytes:io.bytes,recover:recoverBase,
+      reopen(filename){
+        stage=filename===candidate?'candidate-reload':'published-reload';
+        const actual=reopenAndInspect(filename);
+        if(filename===candidate)stage='publication';
+        return actual;
+      },
+      complete(readback){
+        const inspection={components:2,panels:readback.reduce((n,c)=>n+c.panels,0),
+          calculatedHoles:readback.reduce((n,c)=>n+c.bores.length,0),sizeMm:layout.size,
+          fixtureFree:true,positionsVerified:true,interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false};
+        check(inspection.panels===g.plan.panels&&inspection.calculatedHoles===g.plan.calculatedHoles,'Final project inventory differs from plan.');
+        report('build-result.json',{status:'saved-draft',file,inspection:numbered});
+        reportEnvelope();
+        report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection,components:readback});
+        return {file,inspection};
+      }
+    });
   }catch(error){
-    // Do not call history rollback across document loads/imports. The failed
-    // worker remains faulted. Reopen a new immutable base copy, never retry.
-    let recovery={status:'not-attempted'};
-    try{
-      const current=currentFileData.filename;
-      check(typeof current==='string'&&[...g.sources.map(s=>s.copy),candidate,g.output].some(p=>same(p,current)),
-        'Document outside failed job scope; do not replace it.');
-      check(originals[baseIndex],'Base snapshot unavailable for independent recovery.');
-      io.verifyInput();
-      const f=path.join(dir,'recovery.b3d'),data=io.bytes(g.filename,g.sources[baseIndex].file);
-      fs.writeFileSync(f,data,{flag:'wx'});io.bytes(f,g.sources[baseIndex].file);
-      check(modelIOOperations.LoadModelFromFile(f)&&same(currentFileData.filename,f),'Native recovery load failed.');
-      const model=currentFileData.model;
-      const restored=capture([model],[zero],false)[0];
-      check(!compareCompositionComponent(originals[baseIndex],restored,eq),'Recovered base semantics differ.');
-      nativeMoventoArrange(arrangePositions,model,'check');
-      check(!compareCompositionComponent(originals[baseIndex],capture([model],[zero],false)[0],eq),'Recovered base numbering check changed semantics.');
-      io.bytes(f,g.sources[baseIndex].file);io.verifyInput();
-      recovery={status:'reopened-base-verified',file:'recovery.b3d',rootObjects:model.Count,panels:restored.panels,calculatedHoles:restored.bores.length};
-    }catch(recoveryError){recovery={status:'not-verified',message:String(recoveryError.message).slice(0,256)};}
-    report('composition-envelope-evidence.json',{schemaVersion:1,method:'native-extrusion-contour-depth-pose-and-analytic-bounds',differences:derivedEnvelopeDifferences,
-      renderedMeshEquivalenceVerified:false});
-    let publication=published?'unverified-output-retained':'not-published';
-    if(published&&publishedFile){
-      try{
-        io.bytes(g.output,publishedFile);
-        fs.unlinkSync(g.output);
-        publication='unverified-output-removed';
-      }catch(cleanupError){publication='unverified-output-retained: '+String(cleanupError.message).slice(0,120);}
-    }
-    report('composition-failure.json',{stage,message:String(error.message),diagnostic,committing,recovery,publication,retryAllowed:false});
+    const recovery=error.recovery??recoverBase();
+    reportEnvelope();
+    report('composition-failure.json',{stage,message:String(error.message),diagnostic,committing,recovery,
+      publication:error.publication??'not-published',retryAllowed:false});
     throw error;
   }
 }

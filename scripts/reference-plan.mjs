@@ -276,6 +276,14 @@ export function resizeMoventoWidth(base,targetWidthMm,planeOverride){
 export function planTemplateBatch(base,seed,widths){
   check(Array.isArray(widths)&&widths.length>=2&&widths.length<=8&&
     new Set(widths).size===widths.length,'Batch requires 2–8 distinct widths.');
+  return planTemplateWidths(base,seed,widths);
+}
+
+export function planTemplateWidth(base,seed,width){
+  return planTemplateWidths(base,seed,[width])[0];
+}
+
+function planTemplateWidths(base,seed,widths){
   const seedWidth=seed.carcassSizeMm[0];
   check(seed.widthAdaptation&&seedWidth<base.carcassSizeMm[0],'Expected a resized elastic template.');
   check(equivalent(seed,resizeMoventoWidth(base,seedWidth)),'Template recipe differs from reference oracle.');

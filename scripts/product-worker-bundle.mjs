@@ -13,7 +13,7 @@ export function bundleProductWorker({runtime,planner,worker,bridge,grant,hingedR
   bridge=lf(bridge);
   if(bridge.split(marker).length!==2)throw Error('Missing or ambiguous worker grant marker.');
   return 'const productPlanner=(()=>{\n'+lf(planner).replace(/^export /gm,'')+
-    '\nreturn {planTemplateBatch,equivalent,resizeHingedWidth,resizeHingedDepth,planHingedSeedDimensions};})();\n'+core+'\n'+lf(hingedRuntime)+'\n'+lf(compositionRuntime)+'\n'+lf(worker)+'\n'+
+    '\nreturn {planTemplateWidth,equivalent,resizeHingedWidth,resizeHingedDepth,planHingedSeedDimensions};})();\n'+core+'\n'+lf(hingedRuntime)+'\n'+lf(compositionRuntime)+'\n'+lf(worker)+'\n'+
     bridge.replace(marker,()=> 'const productGrant = '+JSON.stringify(grant)+'; // BAZIS_PRODUCT_WORKER');
 }
 

@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
 import {equivalent} from '../scripts/reference-plan.mjs';
 const p=path.win32,vec=(x,y,z)=>({x,y,z}),arr=v=>[v.x,v.y,v.z],add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]);
 export function nativeProjectFixture(source,fault=''){
@@ -57,7 +58,10 @@ export function nativeProjectFixture(source,fault=''){
     mkdirSync:f=>{assert.ok(!folders.has(f));folders.add(f);},linkSync(a,b){assert.ok(!files.has(b));files.set(b,files.get(a));events.push('publish');},
     unlinkSync:f=>{assert.ok(files.delete(f));}};
   const io={canonical:()=>{},bytes,verifyInput:()=>sources.forEach(s=>bytes(s.copy,s.file)),
-    write(f,v){assert.ok(!reports.has(p.basename(f)));reports.set(p.basename(f),JSON.parse(JSON.stringify(v)));}};
+    write(f,v){
+      if(fault==='report'&&p.basename(f)==='reopen-result.json')throw Error('report write failed');
+      assert.ok(!reports.has(p.basename(f)));reports.set(p.basename(f),JSON.parse(JSON.stringify(v)));
+    }};
   const descendants=o=>[o,...o.Objects.flatMap(descendants)];
   function corrupt(model){const panel=descendants(model).find(x=>x.kind==='panel');panel.size[0]+=5;}
   const checker={ObjectIsPanel:o=>o.kind==='panel',ObjectIsFastener:o=>o.kind==='fastener',ObjectIsFurnAsm:()=>false,ObjectIsLimits:()=>false,
@@ -90,6 +94,10 @@ export function nativeProjectFixture(source,fault=''){
       SaveModelToFile(f){events.push('save:'+p.basename(f));if(fault==='save')throw Error('save failed');fs.writeFileSync(f,data(native.model.Objects.map(snapshot)),{flag:'wx'});}}
   };
   ctx[Symbol.for('bazis-mcp.bridge')]=Symbol.for('bazis-mcp.product-worker');
+  const core=readFileSync(new URL('../bridge/build-reference-movento.js',import.meta.url),'utf8');
+  const arranger=ctx.nativeMoventoArrange;
+  vm.runInNewContext(core.slice(0,core.lastIndexOf('(() => {')),ctx);
+  ctx.nativeMoventoArrange=arranger;
   vm.runInNewContext(source,ctx);
   const grant={filename:base,output,sources,plan:{projectId:'layout-'+'b'.repeat(32),gapMm:20,panels:2,calculatedHoles:2},expiresAt:Date.now()+60000};
   return {run:()=>ctx.runNativeComposition(grant,io),files,reports,events,output,candidate,native,sources,io,

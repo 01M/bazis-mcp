@@ -34,7 +34,7 @@ function launch(family,fault=''){
   const moventoPlan=w=>({carcassSizeMm:[w,600,400],openingWidthMm:w-32,walls:[{}],drawer:{panels:[{}]},joinery:[{}],expectedJoineryHoles:[{}],expectedRunnerHoles:[{}]});
   const ctx={require:n=>n==='fs'?ffs:n==='path'?path:n==='crypto'?crypto:null,
     process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Lab'}},currentFileData:native,console:{error(...args){errors.push(args.join(' '));}},setTimeout:f=>scheduled.push(f),
-    productPlanner:{equivalent,resizeHingedWidth:(_base,w)=>hingedPlan(w),planTemplateBatch:(_base,_seed,widths)=>widths.map(w=>({plan:moventoPlan(w),transition:{}}))},
+    productPlanner:{equivalent,resizeHingedWidth:(_base,w)=>hingedPlan(w),planTemplateWidth:(_base,_seed,w)=>({plan:moventoPlan(w),transition:{}})},
     modelIOOperations:{LoadModelFromFile(f){calls.push('load');native.filename=f;return files.has(f);}},
     runHingedProduct(g){calls.push({kind:'hinged',plan:g.plan});return writeOutput(g.output,inspection(g.plan,{carcassSizeMm:g.plan.carcassSizeMm,panels:1,calculatedHoles:1}));},
     runNativeComposition(g){calls.push({kind:'project',plan:g.plan});return writeOutput(g.output,inspection(g.plan,{components:2,panels:g.plan.panels,calculatedHoles:g.plan.calculatedHoles}));},

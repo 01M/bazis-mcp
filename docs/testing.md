@@ -73,3 +73,5 @@ Provenance is from a trusted local operator, not remote authentication of the sc
 - Fresh native acceptance for hardened implementations, actual numbered XML export and manufacturing/engineering evidence. See [status](status.md) and [roadmap](native-first-roadmap.md).
 
 Do not treat passing tests, a matching SHA, count or screenshot as manufacturing approval. Engineering and blank sizes remain unapproved.
+
+Shared publication now also encloses completion reports, including composition; failure to write final evidence triggers the same recovery and hash-checked output cleanup as a final native reload failure. Existing mutation targets remain; synthetic report-failure cases and single-width/batch-oracle equivalence cover the simplification. No new native acceptance.

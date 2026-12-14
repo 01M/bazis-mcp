@@ -69,7 +69,7 @@ function nativeCandidatePublication(candidate,output,file,io){
     fs.linkSync(staging,output);published=true;
     fs.unlinkSync(staging);io.bytes(output,file);
     const actual=io.reopen(output);io.bytes(output,file);
-    return actual;
+    return io.complete(actual);
   }catch(error){
     let recovery={status:'not-attempted'},publication=published?'unverified-output-retained':'not-published';
     try{recovery=io.recover();}catch(e){recovery={status:'not-verified',message:String(e.message).slice(0,256)};}
@@ -632,7 +632,7 @@ function runMovento(grant,inline){
         modelIOOperations.SaveModelToFile(candidate);
         const file=digest(candidate);check(file.sha256!==template.file.sha256,'Output equals template.');
         verifyDisk();check(comparable(inspection,inspect()),'Candidate save changed module.');
-        const actual=nativeCandidatePublication(candidate,resultPath,file,{
+        return nativeCandidatePublication(candidate,resultPath,file,{
           canonical,bytes:checkedBytes,recover:recoverTemplate,
           reopen(filename){
             check(Date.now()<grant.expiresAt&&modelIOOperations.LoadModelFromFile(filename),'Native candidate/output reload failed.');
@@ -640,11 +640,13 @@ function runMovento(grant,inline){
             const readback=inspect();check(comparable(inspection,readback),'Reopened module differs.');
             nativeMoventoArrange(arrangePositions,model,'check');check(comparable(readback,inspect()),'Position check changed saved module.');
             verifyDisk(filename);return readback;
+          },
+          complete(actual){
+            report('build-result.json',{status:'saved-draft',file,inspection,buildMethod,elasticDiagnostic});
+            report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection:actual});
+            return true;
           }
         });
-        report('build-result.json',{status:'saved-draft',file,inspection,buildMethod,elasticDiagnostic});
-        report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection:actual});
-        return true;
       }
       // Legacy operator-reopen lab path remains an explicitly unaccepted draft.
       const folder=path.dirname(resultPath);fs.mkdirSync(folder);canonical(folder);

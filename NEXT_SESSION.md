@@ -12,6 +12,10 @@ Updated 2026-12-14. **Start here, then read [status](docs/status.md), [AGENTS](A
 
 Shared local preparation, PowerShell operator helpers and native worker file-integrity helpers are consolidated without removing existing commands or changing accepted feature scope. This is a code reduction increment, not a new native acceptance. Verify exact revision CI and preserve the existing integrity/native blockers.
 
+## Simplification decisions
+
+CI #102 passed the shared preparer/operator refactors. All three native worker families now use one candidate-publication operation including durable completion reports, with cleanup on report failure. Single MOVENTO jobs use the single-width oracle without inventing a second dimension; legacy batches retain their distinct-width contract. Do not remove independent plan vs native checks, private input/output checks or accepted diagnostic workflows just to reduce LOC. Native revalidation is still pending.
+
 ## Immediate implementation queue
 
 1. Close the remaining test integrity gaps in [testing](docs/testing.md): exercise positive hinged and MOVENTO native-runtime control flow with stateful doubles (not just adapter stubs); bind composition source snapshots to independently registered plan/accepted evidence rather than solely fresh self-comparison; validate full elastic plane positions, weights and ranges against expectations; compare finish placement/identity and strengthen fault/mutation cases. Retain the 19-mutation gate and add targeted tests for new defect classes.

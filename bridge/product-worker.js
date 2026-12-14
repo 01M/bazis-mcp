@@ -152,8 +152,7 @@ function createProductWorker(grant,ErrorType){
     if(seedDepth)return {plan:width===grant.seed.carcassSizeMm[0]?productPlanner.resizeHingedDepth(grant.seed,depth):
       productPlanner.planHingedSeedDimensions(grant.base,grant.seed,width,depth)};
     if(hinged)return {plan:productPlanner.resizeHingedWidth(grant.base,width)};
-    const other=width===grant.minWidthMm?grant.maxWidthMm:grant.minWidthMm;
-    return productPlanner.planTemplateBatch(grant.base,grant.seed,[width,other])[0];
+    return productPlanner.planTemplateWidth(grant.base,grant.seed,width);
   }
   plan(grant.minWidthMm,grant.minDepthMm);plan(grant.maxWidthMm,grant.maxDepthMm);
   return createProductQueue(scope,{

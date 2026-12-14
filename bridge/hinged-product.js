@@ -271,7 +271,7 @@ function runHingedProduct(g,io){
     const st=fs.statSync(candidate),file={bytes:st.size,sha256:crypto.createHash('sha256').update(fs.readFileSync(candidate)).digest('hex')};
     io.bytes(candidate,file);verifyScope();check(eq(inspection,inspect(g.plan,true,true)),'Save changed hinged product.');
     stage='candidate-publication';
-    const reopened=nativeCandidatePublication(candidate,g.output,file,{
+    return nativeCandidatePublication(candidate,g.output,file,{
       canonical:io.canonical,bytes:io.bytes,recover:recoverBase,
       reopen(filename){
         check(Date.now()<g.expiresAt&&modelIOOperations.LoadModelFromFile(filename),'Hinged native reload failed.');
@@ -279,11 +279,13 @@ function runHingedProduct(g,io){
         const actual=inspect(g.plan,true,true);check(eq(inspection,actual),'Hinged reopened semantics differ.');
         nativeMoventoArrange(arrangePositions,model,'check');check(eq(actual,inspect(g.plan,true,true)),'Reopened numbering changed.');
         io.bytes(filename,file);return actual;
+      },
+      complete(reopened){
+        report('build-result.json',{status:'saved-draft',buildMethod:g.seedInspection?(g.plan.widthTransition?'native-elastic-hinged-seed-width-depth':'native-elastic-hinged-seed-depth'):'native-elastic-hinged',file,inspection});
+        report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection:reopened});
+        return {file,inspection:reopened};
       }
     });
-    report('build-result.json',{status:'saved-draft',buildMethod:g.seedInspection?(g.plan.widthTransition?'native-elastic-hinged-seed-width-depth':'native-elastic-hinged-seed-depth'):'native-elastic-hinged',file,inspection});
-    report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection:reopened});
-    return {file,inspection:reopened};
   }catch(error){
     recovery=error.recovery??recoverBase();
     report('hinged-failure.json',{stage,message:String(error.message),committed,committing,recovery,

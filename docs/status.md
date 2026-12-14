@@ -67,3 +67,5 @@ The earlier experimental profile-envelope exception at 701d9d8 is **superseded**
 See [testing](testing.md) for exact gates, [native acceptance](native-acceptance.md) for required fresh evidence, and [roadmap](native-first-roadmap.md) for all remaining scope.
 
 Maintenance after CI #99: consolidated duplicate local preparer helpers, worker session assembly and native worker file checks. Existing command entrypoints, worker scopes and native acceptance statuses are preserved. See [testing](testing.md); no new native run.
+
+CI #102 passed the PowerShell helper refactor. Further simplification unifies worker candidate publication and report completion for all three families and removes the artificial second-width request for single MOVENTO jobs. Native scope, tolerances and blockers remain unchanged; exact revision CI is required.
