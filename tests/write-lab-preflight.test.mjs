@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
@@ -306,4 +307,46 @@ test('native save and publication failures consume permission without retry', ()
     assert.equal(s.saveState().saves, 1);
     assert.equal(s.state().commits, 1);
   }
+});
+
+test('property: laboratory construction and separate save permissions are consumed exactly once, including failures',()=>{
+  property('lab-one-shot',64,r=>{
+    const scenario=r.pick(['success','create-only','expired','rollback','rollback-unknown','commit-unknown','save-unknown']);
+    const save=scenario!=='create-only',options={...(save?{grant:saveGrant}:{}),
+      ...(scenario==='rollback'?{failCreate:true}:scenario==='rollback-unknown'?{failCreate:true,failRollback:true}:
+        scenario==='commit-unknown'?{failCommit:true}:scenario==='save-unknown'?r.pick([{failSave:true},{badHeader:true},{failPublish:true}]):{})};
+    const s=launch(options);assert.equal(s.started,true);
+    const input=args(s,{width:r.int(100,1200),height:r.int(100,1200)});
+    for(let i=0,n=r.int(1,4);i<n;i++){
+      assert.equal(s.rpc('saveLabModel',{modelContext:input.modelContext}).error.code,'SAVE_NOT_AUTHORIZED');
+      assert.deepEqual(s.state(),{consumed:false,commits:0,rollbacks:0,roots:2});
+    }
+    if(scenario==='expired')s.setClock(now+600000+r.int(1,10000));
+    const reply=s.rpc('createPanelInBlock',input);
+    if(['expired','rollback','rollback-unknown','commit-unknown'].includes(scenario)){
+      assert.equal(reply.error.code,scenario==='expired'?'WRITE_NOT_AUTHORIZED':scenario==='rollback'?'WRITE_ROLLED_BACK':'WRITE_OUTCOME_UNKNOWN');
+      const observed=s.state();
+      assert.equal(observed.consumed,scenario!=='expired');
+      assert.equal(observed.commits,Number(scenario==='commit-unknown'));
+      assert.equal(observed.rollbacks,Number(scenario.startsWith('rollback')));
+      for(let i=0,n=r.int(1,4);i<n;i++)assert.equal(s.rpc('createPanelInBlock',args(s)).error.code,'WRITE_NOT_AUTHORIZED');
+      assert.deepEqual(s.state(),observed);assert.equal(s.saveState().saves,0);return;
+    }
+    assert.equal(reply.status,200,JSON.stringify(reply));assert.equal(validResult('createPanelInBlock',input,reply.result),true);
+    assert.deepEqual(s.state(),{consumed:true,commits:1,rollbacks:0,roots:3});
+    assert.notEqual(reply.result.modelContext,input.modelContext);
+    const current={modelContext:reply.result.modelContext};
+    assert.equal(s.rpc('createPanelInBlock',args(s)).error.code,'WRITE_NOT_AUTHORIZED');
+    if(save)assert.equal(s.rpc('saveLabModel',{modelContext:input.modelContext}).error.code,'MODEL_CONTEXT_CHANGED');
+    assert.equal(s.saveState().saves,0);
+    const result=s.rpc('saveLabModel',current);
+    if(scenario==='success'){
+      assert.equal(result.status,200);assert.equal(validResult('saveLabModel',current,result.result),true);
+      assert.equal(s.saveState().files.length,1);
+    }else assert.equal(result.error.code,save?'SAVE_OUTCOME_UNKNOWN':'SAVE_NOT_AUTHORIZED');
+    const before=s.saveState();
+    assert.equal(before.saveConsumed,save);assert.equal(before.saves,Number(save));
+    for(let i=0,n=r.int(1,6);i<n;i++)assert.equal(s.rpc('saveLabModel',current).error.code,'SAVE_NOT_AUTHORIZED');
+    assert.deepEqual(s.saveState(),before);assert.equal(s.state().commits,1);
+  });
 });

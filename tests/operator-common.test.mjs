@@ -111,3 +111,100 @@ test('property: generated dimension vectors serialize identically under operator
  const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
  assert.ifError(result.error);assert.equal(result.status,0,result.stdout+'\n'+result.stderr);assert.match(result.stdout,/property-decimals-ok/);
 });
+
+test('property: report and ready-host selection respect exact revision, evidence and recency',{skip:process.platform!=='win32'},()=>{
+ const cases=[];
+ property('operator-selection',12,r=>{
+   const rows=Array.from({length:6},(_,i)=>({id:String(i+1).repeat(32),rank:i,hash:r.pick(['a','b','c']),
+     revision:r.pick(['r1','r2']),report:r.pick([true,false]),ready:r.pick([true,false]),stopped:r.pick([true,false])}));
+   const eligible=rows.filter(x=>x.report),hosts=rows.filter(x=>x.ready&&!x.stopped&&x.revision==='r1');
+   cases.push({rows,latest:eligible.at(-1)?.id??'',hashed:eligible.filter(x=>x.hash==='b').at(-1)?.id??'',host:hosts.at(-1)?.id??''});
+ });
+ const data=Buffer.from(JSON.stringify(cases)).toString('base64'),quote=s=>"'"+s.replaceAll("'","''")+"'";
+ const ps=String.raw`
+$ErrorActionPreference='Stop'
+. `+quote(helper)+String.raw`
+$cases=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('`+data+String.raw`'))|ConvertFrom-Json
+$lab=Join-Path ([IO.Path]::GetTempPath()) ('bazis-property-selection-'+[guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory $lab)
+try{
+ $i=0
+ foreach($c in $cases){
+   $root=Join-Path $lab ([string]$i);$i++
+   [void](New-Item -ItemType Directory $root)
+   foreach($row in $c.rows){
+     $ref=Join-Path $root ('reference-'+$row.id)
+     $hostDir=Join-Path $root ('host-'+$row.id)
+     [void](New-Item -ItemType Directory $ref)
+     [void](New-Item -ItemType Directory $hostDir)
+     $stamp=[datetime]::UtcNow.AddDays(-1).AddMinutes($row.rank)
+     if($row.report){
+       $p=Join-Path $ref 'reference.json'
+       @{source=@{sha256=$row.hash}}|ConvertTo-Json -Compress|Set-Content -LiteralPath $p
+       (Get-Item -LiteralPath $p).LastWriteTimeUtc=$stamp
+     }
+     if($row.ready){@{revision=$row.revision}|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $hostDir 'host-ready.json')}
+     if($row.stopped){'{}'|Set-Content -LiteralPath (Join-Path $hostDir 'host-stopped.json')}
+     (Get-Item -LiteralPath $hostDir).CreationTimeUtc=$stamp
+   }
+   $actual=Get-LatestReference $root
+   $hashed=Get-LatestReference $root 'b'
+   $hostPath=Get-ReadyResidentHost $root 'r1'
+   $expected=if($c.latest){Join-Path (Join-Path $root ('reference-'+$c.latest)) 'reference.json'}
+   $expectedHash=if($c.hashed){Join-Path (Join-Path $root ('reference-'+$c.hashed)) 'reference.json'}
+   $expectedHost=if($c.host){Join-Path $root ('host-'+$c.host)}
+   if([string]$actual.FullName -ne [string]$expected -or [string]$hashed.FullName -ne [string]$expectedHash -or [string]$hostPath -ne [string]$expectedHost){throw "Selection property failed at case $($i-1)"}
+ }
+ 'property-selection-ok'
+}finally{Remove-Item -LiteralPath $lab -Recurse -Force}
+`;
+ const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
+ assert.ifError(result.error);assert.equal(result.status,0,result.stdout+'\n'+result.stderr);assert.match(result.stdout,/property-selection-ok/);
+});
+
+test('property: dedicated launcher requires all local startup preconditions before its single simulated launch',{skip:process.platform!=='win32'},()=>{
+ const cases=[];
+ property('operator-launch-preconditions',24,r=>{
+   const authorized=r.pick([true,false]),changed=r.pick([true,false]),running=r.pick([true,false]),alreadyReady=r.pick([true,false]);
+   cases.push({authorized,changed,running,alreadyReady,expected:authorized&&!changed&&!running&&!alreadyReady});
+ });
+ // Include the positive path regardless of the generated sample.
+ cases.push({authorized:true,changed:false,running:false,alreadyReady:false,expected:true});
+ const data=Buffer.from(JSON.stringify(cases)).toString('base64'),quote=s=>"'"+s.replaceAll("'","''")+"'";
+ const ps=String.raw`
+$ErrorActionPreference='Stop'
+. `+quote(helper)+String.raw`
+$cases=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('`+data+String.raw`'))|ConvertFrom-Json
+$lab=Join-Path ([IO.Path]::GetTempPath()) ('bazis-property-launch-'+[guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory $lab)
+function Get-Process {param($Name,$ErrorAction) if($script:running){[pscustomobject]@{Id=1}}}
+function Start-Process {param($FilePath,$ArgumentList,$WorkingDirectory,[switch]$PassThru)
+  if($FilePath -ne $script:exe -or $ArgumentList -cne ('"'+$script:session.ScriptPath+'"') -or !$PassThru){throw 'unexpected simulated launch arguments'}
+  $script:launches++
+  @{revision=$script:session.Revision}|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $script:session.RunDirectory 'host-ready.json')
+  $obj=[pscustomobject]@{HasExited=$false}
+  $obj|Add-Member -MemberType ScriptMethod -Name Refresh -Value {}
+  return $obj
+}
+try{
+ $i=0
+ foreach($c in $cases){
+   $root=Join-Path $lab ([string]$i);$i++
+   [void](New-Item -ItemType Directory $root)
+   $script:exe=Join-Path $root 'SyntheticBazis.exe';$file=Join-Path $root 'host.js'
+   'not executable'|Set-Content -LiteralPath $script:exe
+   'trusted host'|Set-Content -LiteralPath $file
+   $script:session=[pscustomobject]@{LaunchEmptyAuthorized=$c.authorized;ScriptPath=$file;ScriptSha256=(Get-FileHash $file).Hash;RunDirectory=$root;Revision='synthetic'}
+   if($c.changed){'changed'|Set-Content -LiteralPath $file}
+   if($c.alreadyReady){'{}'|Set-Content -LiteralPath (Join-Path $root 'host-ready.json')}
+   $script:running=$c.running;$script:launches=0;$accepted=$false;$failure=''
+   try{Start-PrivateBazisHost $script:session $script:exe;$accepted=$true}catch{$failure=$_.Exception.Message}
+   $reason=if(!$c.authorized){'not prepared'}elseif($c.changed){'evidence differs'}elseif($c.running){'already running'}elseif($c.alreadyReady){'already attempted'}else{''}
+   if($accepted -ne $c.expected -or $script:launches -ne [int]$c.expected -or (!$c.expected -and $failure -notmatch $reason)){throw "Launch property failed at case $($i-1): $failure"}
+ }
+ 'property-launch-ok'
+}finally{Remove-Item -LiteralPath $lab -Recurse -Force}
+`;
+ const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
+ assert.ifError(result.error);assert.equal(result.status,0,result.stdout+'\n'+result.stderr);assert.match(result.stdout,/property-launch-ok/);
+});

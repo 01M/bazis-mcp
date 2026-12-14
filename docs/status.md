@@ -102,3 +102,5 @@ Full 20b4cca probe now completed: three exact whole-component matches through pr
 ### Calibrated mixed composition implementation (native acceptance pending)
 
 Explicit locally authorized `-CalibratedFine` project workflow, strict fine-accuracy snapshot gates, original-setting restoration/reload, scoped quality report and MCP job evidence. Existing ordinary project behavior is unchanged. Only two mixed sections at the experimentally calibrated original accuracy are eligible. Original-setting representation and production are not certified. New synthetic tests and mutation gates require exact CI; no new native evidence yet.
+
+Historical property regression work: CI #134 on 4e37053 passed on Windows Node 22.14 and 26 with 177 tests confirmed on Node 22.14 and 22/22 targeted mutations on both. The third increment addresses the remaining identified offline repair families in [historical property coverage](historical-property-coverage.md); exact new CI pending. No new native evidence, no production approval.

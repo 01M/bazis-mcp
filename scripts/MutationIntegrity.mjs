@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {applyMutationEdits,mutationTestEnvironment,assertMutationKilled} from './mutation-evidence.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),temp=mkdtempSync(join(tmpdir(),'bazis-mutation-'));
 const project='tests/project-composition.test.mjs',queue='tests/product-worker.test.mjs',adapters='tests/native-worker-adapters.test.mjs',
   depth='tests/hinged-depth.test.mjs',hinge='tests/hinged-source.test.mjs',positions='tests/production-positions.test.mjs';
@@ -15,6 +16,8 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ['catalog-word-boundary','bridge/probes/10-catalog-hinges.js','tests/hardware-lab.test.mjs','property: calibrated hinge articles must occur exactly once at word boundaries',[["/\\b71B3550\\b/.test(name)","/71B3550/.test(name)"]]],
+ ['catalog-skip-final-pin','bridge/probes/10-catalog-hinges.js','tests/hardware-lab.test.mjs','property: catalog fallback accepts only the pinned fragment and rechecks it before construction',[["if(!same(info.FileName,catalog.filename)||info.FindDatumMode()!==catalog.datumMode)","if(false)"]]],
   ['skip-calibrated-detail',comp,project,'calibrated mixed composition verifies full fine snapshots and restores original accuracy before completion',[["setAccuracy(verificationAccuracy);","/* disabled calibrated detail */"]]],
   ['skip-calibrated-restoration',comp,project,'calibrated mixed composition verifies full fine snapshots and restores original accuracy before completion',[["          setAccuracy(originalAccuracy);","          /* disabled restoration */"]]],
  ['skip-source-oracle',comp,project,'native composition rejects a consistently wrong source before import or publication',[["      productPlanner.verifyCompositionSource(c,s);","      // independent gate disabled"]]],
@@ -39,7 +42,7 @@ const mutations=[
  ['disable-position-comparisons',movento,positions,'native arranger loads installed settings, compares finish and drilling, rejects native errors',[["'compareMaterialAttendance'])o[k]=true;","'compareMaterialAttendance'])o[k]=(k==='comparePanelHoles');"]]]
 ];
 function run(file){
- const env={...process.env,NO_COLOR:'1'};delete env.NODE_TEST_CONTEXT;
+ const env=mutationTestEnvironment(process.env);
  const r=spawnSync(process.execPath,['--test','--test-reporter=tap',file],{cwd:temp,encoding:'utf8',timeout:30000,env});
  if(r.error||r.signal)throw Error('Test execution failed: '+(r.error??r.signal));
  return {status:r.status,log:r.stdout+'\n'+r.stderr};
@@ -51,16 +54,10 @@ try{
  }
  let killed=0;
  for(const [name,file,target,expected,edits] of mutations){
-   const filename=join(temp,file),original=readFileSync(filename,'utf8');let mutated=original.replace(/\r\n/g,'\n');
+   const filename=join(temp,file),original=readFileSync(filename,'utf8');
    try{
-     for(const [before,after] of edits){
-       // A changed target must be deliberately reviewed; do not silently skip.
-       if(mutated.split(before).length!==2)throw Error('Missing/ambiguous mutation target '+name);
-       mutated=mutated.replace(before,()=>after);
-     }
-     writeFileSync(filename,mutated);
-     const r=run(target),namedFailure=r.log.split(/\r?\n/).some(l=>l.startsWith('not ok ')&&l.includes(' - '+expected));
-     if(r.status!==1||!namedFailure)throw Error('Mutation survived or failed for wrong reason: '+name+'\n'+r.log);
+     writeFileSync(filename,applyMutationEdits(original,edits,name));
+     assertMutationKilled(run(target),expected,name);
      killed++;console.log('KILLED '+name);
    }finally{writeFileSync(filename,original);}
  }

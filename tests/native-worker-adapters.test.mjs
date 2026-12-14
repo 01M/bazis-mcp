@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,7 +10,7 @@ const source=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.u
 const p=path.win32;
 const sha=b=>({bytes:b.length,sha256:crypto.createHash('sha256').update(b).digest('hex')});
 class E extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
-function launch(family,fault='',second=false,custom=false){
+function launch(family,fault='',second=false,custom=false,widths=[850,800]){
   const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'movento-worker-'+'a'.repeat(32)),initialModel=p.join(dir,'model.b3d'),
     files=new Map(),folders=new Set([dir,p.join(dir,'jobs')]),scheduled=[],calls=[],errors=[];
   const data=Buffer.from('synthetic immutable component');
@@ -65,7 +66,7 @@ function launch(family,fault='',second=false,custom=false){
   }
   vm.runInNewContext(source,ctx);
   const q=ctx.createProductWorker(grant,E);
-  const args=family==='project'?{projectId:grant.projectPlans[0].projectId,jobId:'one'}:{widthMm:850,jobId:'one'};
+  const args=family==='project'?{projectId:grant.projectPlans[0].projectId,jobId:'one'}:{widthMm:widths[0],jobId:'one'};
   const method=family==='project'?'submitProject':'submitProduct';
   q.dispatch(method,args);
   if(fault==='context-before')native.filename=p.join(dir,'other.b3d');
@@ -73,7 +74,7 @@ function launch(family,fault='',second=false,custom=false){
   const job=q.dispatch('productJob',{jobId:'one'});
   let next;
   if(second){
-    q.dispatch(method,family==='project'?{projectId:grant.projectPlans[1].projectId,jobId:'two'}:{widthMm:800,jobId:'two'});
+    q.dispatch(method,family==='project'?{projectId:grant.projectPlans[1].projectId,jobId:'two'}:{widthMm:widths[1],jobId:'two'});
     scheduled.shift()();next=q.dispatch('productJob',{jobId:'two'});
   }
   return {job,next,calls,errors,files,worker:q.dispatch('productWorker',{}),grant};
@@ -120,4 +121,19 @@ test('project worker resolves each ordered instance to its registered asset and 
  assert.equal(a.baseIndex,2);assert.equal(b.baseIndex,0);
  assert.equal(new Set(a.sources.map(s=>s.copy)).size,4);
  assert.equal(a.sources[0].file.sha256,a.sources[1].file.sha256);
+});
+
+test('property: independent adapter jobs keep exact widths and distinct scratch outputs, faults never verify',()=>{
+  property('adapter-dispatch',48,r=>{
+    const family=r.pick(['hinged','movento','project']),widths=r.shuffle([r.int(800,824),r.int(825,850)]),custom=family==='project'&&r.pick([true,false]);
+    const f=launch(family,'',true,custom,widths);
+    assert.equal(f.job.state,'verified');assert.equal(f.next.state,'verified');
+    assert.notEqual(f.job.outputRelativePath,f.next.outputRelativePath);
+    const calls=f.calls.filter(c=>c.kind===family);
+    assert.equal(calls.length,2);
+    if(family!=='project')assert.deepEqual(calls.map(c=>c.plan.carcassSizeMm[0]),widths);
+    else assert.deepEqual(calls.map(c=>c.plan.projectId),f.grant.projectPlans.map(p=>p.projectId));
+    const bad=launch(family,r.pick(['bad-inspection','no-file','wrong-context','context-before','source-changed']),false,custom,widths);
+    assert.equal(bad.job.state,'failed');assert.equal(bad.worker.state,'faulted');assert.equal(bad.job.outputRelativePath,null);
+  });
 });

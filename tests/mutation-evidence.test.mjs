@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {property} from '../fixtures/property.mjs';
+import {applyMutationEdits,mutationTestEnvironment,assertMutationKilled} from '../scripts/mutation-evidence.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {tmpdir} from 'node:os';
+import {spawnSync} from 'node:child_process';
+test('property: mutation edits require one exact target, preserve unrelated source and do not silently survive',()=>{
+ property('mutation-target',96,r=>{
+   const target='unique-'+r.int(1,100000),replacement='changed-'+r.int(1,100000),nl=r.pick(['\n','\r\n']);
+   const source=['prefix',target,'suffix'].join(nl);
+   assert.equal(applyMutationEdits(source,[[target,replacement]],'case'),['prefix',replacement,'suffix'].join('\n'));
+   assert.throws(()=>applyMutationEdits(source,[[target,target]],'case'),/target/);
+   assert.throws(()=>applyMutationEdits(source,[[target+'x',replacement]],'case'),/target/);
+   assert.throws(()=>applyMutationEdits(source+nl+target,[[target,replacement]],'case'),/target/);
+ });
+});
+test('property: mutation gate rejects unrelated TAP failures and preserves parent test environment',()=>{
+ property('mutation-verdict',96,r=>{
+   const name='regression '+r.int(1,100000),index=r.int(1,200),nl=r.pick(['\n','\r\n']);
+   const valid='TAP version 13'+nl+'not ok '+index+' - '+name+nl;
+   assert.doesNotThrow(()=>assertMutationKilled({status:1,log:valid},name,'case'));
+   for(const result of [{status:0,log:valid},{status:2,log:valid},{status:1,log:valid.replace(name,name+' unrelated')},
+     {status:1,log:valid.replace('not ok','ok')},{status:1,log:'SyntaxError: '+name}])
+     assert.throws(()=>assertMutationKilled(result,name,'case'),/wrong reason/);
+   const env={NODE_TEST_CONTEXT:'child-'+index,BAZIS_PROPERTY_SEED:String(index),OTHER:name,NO_COLOR:'0'},before={...env};
+   assert.deepEqual(mutationTestEnvironment(env),{BAZIS_PROPERTY_SEED:String(index),OTHER:name,NO_COLOR:'1'});
+   assert.deepEqual(env,before);
+ });
+});
+test('native acceptance and mutation executables remain outside default Node test discovery',()=>{
+ const root=fs.mkdtempSync(path.join(tmpdir(),'bazis-discovery-'));
+ try{
+   fs.mkdirSync(path.join(root,'scripts'));fs.mkdirSync(path.join(root,'tests'));
+   for(const name of ['MutationIntegrity.mjs','Run-ProductWorkerAcceptance.mjs','Run-ResidentSession.mjs'])
+     fs.writeFileSync(path.join(root,'scripts',name),'throw Error("must not be discovered");');
+   fs.writeFileSync(path.join(root,'tests','example.test.mjs'),"import test from 'node:test';test('expected discovery',()=>{});");
+   const result=spawnSync(process.execPath,['--test','--test-reporter=tap'],{cwd:root,env:mutationTestEnvironment(process.env),encoding:'utf8',timeout:15000});
+   assert.ifError(result.error);assert.equal(result.status,0,result.stdout+'\n'+result.stderr);assert.match(result.stdout,/ok 1 - expected discovery/);
+   for(const name of ['MutationIntegrity.mjs','Run-ProductWorkerAcceptance.mjs','Run-ResidentSession.mjs'])
+     assert.ok(fs.existsSync(new URL('../scripts/'+name,import.meta.url)));
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});

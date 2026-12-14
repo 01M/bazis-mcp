@@ -93,3 +93,7 @@ Independent composition source gate: registered local assets now carry the accep
 See [historical property coverage](historical-property-coverage.md). Keep minimized fixed regressions and mutation gates. Each new bug fix must add a generated invariant where the defect can be modeled offline, or explicitly record the native-only reproducer, evidence gap and planned native acceptance. Replay with `$env:BAZIS_PROPERTY_SEED='12648430'; npm test`. This runner is deterministic and dependency-free; it does not shrink failing cases automatically. CI is not evidence of licensed native BAZIS behavior.
 
 CI #133 on aced869 passed 167 tests and 22 targeted mutations on Windows Node 22.14 and 26. The next increment adds generated resident sequences, artifact bytes, source association, catalog matching, exact depth admission, calibrated lifecycle, PowerShell XML and locale checks. Exact new revision CI is required; no fresh native BAZIS evidence.
+
+CI #134 on 4e37053 passed 177 tests (Node 22.14 log), both Windows runtimes and 22/22 targeted mutations. Third increment covers one-shot lab sequences, local registry/report selection, catalog fallback, XML mutations, numbering settings, adapter dispatch and mutation-runner integrity. Two new catalog mutation targets exercise the generated invariants directly. New exact CI is required; native acceptance remains separate.
+
+The generated startup and prepared cabinet route tests exercise the real local gates with simulated processes/fixtures only. They do not establish native direct startup compatibility.

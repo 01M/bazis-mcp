@@ -368,7 +368,7 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
   });
 });
 
-test('prepared cabinet bridge routing requires fresh context and separate one-shot save', {timeout:10000}, async t=>{
+async function preparedCabinetBridge(){
   // Adapter contract test: the runtime stub intentionally does NOT emulate
   // native panel, band, drilling or filesystem operations.
   const source=await readFile(new URL('../bridge/bazis-bridge.js',import.meta.url),'utf8');
@@ -399,23 +399,56 @@ test('prepared cabinet bridge routing requires fresh context and separate one-sh
     objectTypeChecker:checker,apiVersion:{GetRealScriptApiVersion:()=>9},
     execution:{ContinueExecution(){},CancelExecution(){}}
   });
-  t.after(()=>{listener.closeAllConnections();if(listener.listening)return new Promise(resolve=>listener.close(resolve))});
   await once(listener,'listening');
   const client=createBridgeClient(async()=>secret,5000,listener.address().port);
-  assert.equal(preflights,1);
+  const close=()=>{listener.closeAllConnections();if(listener.listening)return new Promise(resolve=>listener.close(resolve));};
+  return {client,close,state:()=>({built,saved,preflights})};
+}
+test('prepared cabinet bridge routing requires fresh context and separate one-shot save', {timeout:10000}, async t=>{
+  const f=await preparedCabinetBridge(),{client}=f;
+  t.after(f.close);
+  assert.equal(f.state().preflights,1);
   assert.equal((await client('environment',{})).readOnly,false);
   const old=(await client('model',{})).modelContext;
   await assert.rejects(client('savePreparedCabinet',{modelContext:old}),{code:'SAVE_NOT_AUTHORIZED'});
   await assert.rejects(client('buildPreparedCabinet',{modelContext:'f'.repeat(64)}),{code:'MODEL_CONTEXT_CHANGED'});
-  assert.equal(built,0);
+  assert.equal(f.state().built,0);
   const build=await client('buildPreparedCabinet',{modelContext:old});
   assert.equal(build.nativeCalculatedHoles,16);
   assert.notEqual(build.modelContext,old);
   await assert.rejects(client('buildPreparedCabinet',{modelContext:build.modelContext}),{code:'WRITE_NOT_AUTHORIZED'});
   await assert.rejects(client('savePreparedCabinet',{modelContext:old}),{code:'MODEL_CONTEXT_CHANGED'});
-  assert.equal(saved,0);
+  assert.equal(f.state().saved,0);
   assert.equal((await client('savePreparedCabinet',{modelContext:build.modelContext})).relativePath,'export/result.b3d');
-  assert.equal(built,1);assert.equal(saved,1);
+  assert.equal(f.state().built,1);assert.equal(f.state().saved,1);
   await assert.rejects(client('savePreparedCabinet',{modelContext:build.modelContext}),{code:'SAVE_NOT_AUTHORIZED'});
   assert.equal((await client('environment',{})).readOnly,true);
+});
+
+test('property: prepared cabinet routing follows a separate build/save state machine',{timeout:30000},async()=>{
+  await propertyAsync('prepared-cabinet-sequence',16,async r=>{
+    const f=await preparedCabinetBridge(),{client}=f;
+    try{
+      const original=(await client('model',{})).modelContext;
+      let current=original,built=0,saved=0;
+      const commands=Array.from({length:r.int(3,10)},()=>r.pick(['build','save','stale-build','stale-save','read']));
+      commands.push('build','save','build','save');
+      for(const cmd of commands){
+        if(cmd==='read'){assert.equal((await client('model',{})).modelContext,current);continue;}
+        const method=cmd.endsWith('build')?'buildPreparedCabinet':'savePreparedCabinet';
+        const stale=cmd.startsWith('stale'),context=stale?'f'.repeat(64):current;
+        assert.notEqual(current,'f'.repeat(64));
+        const denied=method==='buildPreparedCabinet'?(built?'WRITE_NOT_AUTHORIZED':stale?'MODEL_CONTEXT_CHANGED':null):
+          (!built||saved?'SAVE_NOT_AUTHORIZED':stale?'MODEL_CONTEXT_CHANGED':null);
+        if(denied)await assert.rejects(client(method,{modelContext:context}),{code:denied});
+        else{
+          const reply=await client(method,{modelContext:context});
+          if(method==='buildPreparedCabinet'){built++;assert.notEqual(reply.modelContext,original);assert.equal(reply.saved,false);current=reply.modelContext;}
+          else{saved++;assert.equal(reply.modelContext,current);assert.equal(reply.saved,true);assert.equal(reply.reopenRequired,true);}
+        }
+        assert.deepEqual(f.state(),{built,saved,preflights:1});
+      }
+      assert.equal(built,1);assert.equal(saved,1);assert.equal((await client('environment',{})).readOnly,true);
+    }finally{await f.close();}
+  });
 });

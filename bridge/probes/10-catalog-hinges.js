@@ -35,6 +35,31 @@ function calibratedHingeArticlesMatch(names){
   return names.filter(name=>/\b71B3550\b/.test(name)).length===1&&
     names.filter(name=>/\b173L6100\b/.test(name)).length===1;
 }
+// Select only the locally verified catalog fragment in integrated mode.
+// The filename attempt is optional; cancellation and errors are resolved
+// before any native construction. Keep the final independent pin check.
+function chooseCalibratedFurniture(api,verifyCatalog,same,log){
+  let info=null,selectionMethod='chooser';
+  if(verifyCatalog){
+    const catalog=verifyCatalog();
+    try{
+      const candidate=api.CreateFurnitureInfo(catalog.filename);
+      if(candidate&&same(candidate.FileName,catalog.filename)&&candidate.FindDatumMode()===catalog.datumMode){
+        info=candidate;selectionMethod='filename';
+      }
+    }catch(error){log(String(error.message));}
+  }
+  if(!info){
+    info=api.CreateFurnitureInfo();
+    if(!api.ChooseFurnitureInfo(info,api.PARAM_FASTENER_FILTER_ALL,api.DATUM_MODE_FILTER_ALL))return null;
+  }
+  if(verifyCatalog){
+    const catalog=verifyCatalog();
+    if(!same(info.FileName,catalog.filename)||info.FindDatumMode()!==catalog.datumMode)
+      throw Error('Select the previously calibrated Blum fragment, not a different fitting.');
+  }
+  return {info,selectionMethod};
+}
 // Shared catalog mounting laboratory and integrated furniture acceptance.
 (() => {
   'use strict';
@@ -321,30 +346,10 @@ function calibratedHingeArticlesMatch(names){
   const beforeTree=JSON.stringify(before.map(e=>e.row));
   const attempts=[];let selected=null,started=false,committing=false,saving=false;
   try{
-    let info=null,selectionMethod='chooser';
-    if(integrated){
-      const catalog=verifyCatalog();
-      // Documented CreateFurnitureInfo(filename). Native loading by filename
-      // is new; fall back to the same pinned fragment via chooser BEFORE mutation.
-      try{
-        const candidate=fastenerOperations.CreateFurnitureInfo(catalog.filename);
-        if(candidate&&same(candidate.FileName,catalog.filename)&&candidate.FindDatumMode()===catalog.datumMode){
-          info=candidate;selectionMethod='filename';
-        }
-      }catch(error){console.log('[CATALOG FILENAME LOAD UNAVAILABLE]',String(error.message));}
-    }
-    if(!info){
-      info=fastenerOperations.CreateFurnitureInfo();
-      if(!fastenerOperations.ChooseFurnitureInfo(info,fastenerOperations.PARAM_FASTENER_FILTER_ALL,
-        fastenerOperations.DATUM_MODE_FILTER_ALL)){
-        report('hardware-result.json',{status:'selection-cancelled',saved:false,mounts:[]});return;
-      }
-    }
-    if(integrated){
-      const catalog=verifyCatalog();
-      check(same(info.FileName,catalog.filename)&&info.FindDatumMode()===catalog.datumMode,
-        'Select the previously calibrated Blum fragment, not a different fitting.');
-    }
+    const choice=chooseCalibratedFurniture(fastenerOperations,integrated?verifyCatalog:null,same,
+      message=>console.log('[CATALOG FILENAME LOAD UNAVAILABLE]',message));
+    if(!choice){report('hardware-result.json',{status:'selection-cancelled',saved:false,mounts:[]});return;}
+    const {info,selectionMethod}=choice;
     const mode=info.FindDatumMode(),dm=fastenerOperations.datumMode;
     const optional=fn=>{try{return fn()??null;}catch{return null;}};
     selected={filename:optional(()=>info.FileName),name:optional(()=>info.Params.Name),

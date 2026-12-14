@@ -9,7 +9,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const exec=promisify(execFile);
 test('native XML evidence compares finished dimensions, quantities and bores without approving blanks',
-  {skip:process.platform!=='win32',timeout:60000},async()=>{
+  {skip:process.platform!=='win32',timeout:90000},async()=>{
   const home=await mkdtemp(join(tmpdir(),'bazis-spec-'));
   try{
     const dir=join(home,'BazisMcpLab','movento-'+'a'.repeat(32)),out=join(dir,'export');
@@ -76,9 +76,17 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
       assert.equal(generatedReport.Summary.LocalHoleGeometryVerified,true);
       assert.equal(generatedReport.NativeItems[1].Children[0].ExpandedQuantity,parentQty*childQty);
       assert.equal(generatedReport.NativeItems[1].Children[0].HoleOnly,true);assert.equal(generatedReport.ProcurementApproved,false);
-      const broken=generated.replace('<Глубина>'+blind.depthMm+'</Глубина>','<Глубина>'+(blind.depthMm+1)+'</Глубина>');
-      await writeFile(xml,broken);
-      assert.match((await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}})).stdout,/NativeSpecificationNeedsReview/);
+      for(const broken of [
+        generated.replace('<Глубина>'+blind.depthMm+'</Глубина>','<Глубина>'+(blind.depthMm+r.int(1,3))+'</Глубина>'),
+        generated.replace('<ПозицияX>'+blind.localEntry[0]+'</ПозицияX>','<ПозицияX>'+(blind.localEntry[0]+r.int(1,5))+'</ПозицияX>'),
+        generated.replace('<НаправлениеZ>1</НаправлениеZ>','<НаправлениеZ>-1</НаправлениеZ>'),
+        generated.replace('<Код>'+code+'</Код>','<Код>'+code+'x</Код>'),
+        generated.replace('</Отверстия>','</Отверстия><СписокКромок1><Кромка/></СписокКромок1>')
+      ]){
+        assert.notEqual(broken,generated);
+        await writeFile(xml,broken);
+        assert.match((await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}})).stdout,/NativeSpecificationNeedsReview/);
+      }
       assert.equal(createHash('sha256').update(await readFile(model)).digest('hex'),file.sha256);
     });
     await writeFile(xml,'<!DOCTYPE x [<!ENTITY x SYSTEM "file:///etc/passwd">]><Проект>&x;</Проект>');

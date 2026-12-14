@@ -40,3 +40,21 @@ test('property: native numbering never substitutes production designation for du
     m.set('bazis-mcp.identity','invalid-'+r.int(1,10000));assert.throws(()=>sandbox.moventoIdentity(o,api,true));
   });
 });
+
+test('property: numbering overrides arbitrary installed comparison settings without masking native failure',()=>{
+  const keys=['arrangeAssemblies','arrangeFasteners','comparePanelButts','comparePanelButtOrder','comparePanelCuts',
+    'comparePanelFaceType','comparePanelHoles','comparePanelNames','comparePanelPlastics','comparePanelTexture',
+    'comparePanelThickness','compareThroughHolesDir','compareMaterialAttendance'];
+  property('numbering-options',64,r=>{
+    const model={},settings=Object.fromEntries([...keys,'compareUserProperties'].map(k=>[k,r.pick([true,false])]));
+    const options={LoadFromSettings(){Object.assign(this,settings);}},parameters={options},mode=r.pick(['allObjects','check']),
+      success=r.pick([true,false]),errors=r.pick([[],[{message:'synthetic conflict'}]]);
+    const arranger={parameters,errors,ArrangeObjects(){return success;}};
+    const api={NewArranger:()=>arranger,ArrangeMode:{allObjects:1,check:2},ArrangeAccuarcy:{thousandth:3}};
+    if(success&&errors.length===0)assert.doesNotThrow(()=>sandbox.nativeMoventoArrange(api,model,mode));
+    else assert.throws(()=>sandbox.nativeMoventoArrange(api,model,mode));
+    assert.equal(parameters.list,model);assert.equal(parameters.arrangeMode,api.ArrangeMode[mode]);assert.equal(parameters.selectedOnly,false);
+    for(const k of keys)assert.equal(options[k],true,k);
+    assert.equal(options.compareUserProperties,false);assert.equal(options.comparisonAccuracyType,3);
+  });
+});

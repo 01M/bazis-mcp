@@ -31,15 +31,23 @@ Audit boundary: main at 81b6a7f, first-parent-visible GitHub commit listing, 126
 | 505b3df, ee42a44, 94707d2 | local-bytes, artifact-bytes, operator-invariant-decimals: bounded reads, links, exact bytes and receipts, decimal localization | temporary files and actual PowerShell helper |
 | 699e253, 81b6a7f | calibrated-lifecycle: both section orders, strict fine evidence, restored original setting and fault paths | synthetic setting-dependent mesh, not native tessellation |
 
-## Remaining repair families not yet promoted to generated properties
+## Third increment: remaining identified offline repair families
 
-- 61f9e73, e2494a8: actual native catalog selection and chooser fallback. Article boundary regression now has a generated predicate test.
-- XML direction/finish mutations remain fixed regression cases; generated XML now exercises material identity, through/blind mode, blind depth and native hierarchy. Actual native export remains a separate acceptance.
-- 89b96d6, 27ef3dd: mutation runner discovery and full mutation-catalog integrity; retain mutation gate, add standalone generator coverage for runner.
-- 77e70ca, 9f2b825: explicit startup flag and actual native startup remain fixed tests/native-only; generated resident sequence now covers receipt and anchor state.
-- 3f41479: registry eligibility and operator report selection remain fixed temporary-file cases; generated reads/bytes/receipt/decimal properties cover adjacent repairs.
-- 99f7340, d9d030f, c3e5fc1: one-shot lab authorization, native transaction/save and independent reopen; fixed integration cases; needs generated command sequences.
-- Full native hinged/MOVENTO subtree mounting, customized drawer and native history/elasticity are not simulated by the generated association and catalog invariants. Positive full native product simulations and native acceptance remain needed.
-- Mixed TIP-ON BLUMOTION shaft tessellation: full native probe at 20b4cca, calibrated policy implementation; actual setting-dependent native behavior cannot be reproduced by a property runner. Do not repeat diagnostic or claim universal equivalence.
+| Historical repair/evidence | Generated invariant | Scope |
+|---|---|---|
+| 61f9e73, e2494a8 | catalog-choice: exact filename, datum mode, native filename failure/cancellation, guarded chooser and independent recheck | existing selection logic extracted without changing native mount; actual vendor calls still require BAZIS |
+| 89b96d6, 27ef3dd | mutation-target, mutation-verdict, adapter-dispatch: exact unique edit, named failure, sanitized child environment; default discovery regression | actual mutation runner uses the tested helpers; two historical catalog mutations added |
+| 3f41479, ee42a44, 9f2b825, c009954 | registry-eligibility, operator-selection, operator-launch-preconditions: immutable native evidence, durable receipts, most recent eligible local reports, exact revision, launch opt-in and preconditions | real temporary filesystem and actual PowerShell helpers with mocked process startup |
+| 99f7340, d9d030f, c3e5fc1 | lab-one-shot, prepared-cabinet-sequence: generated dimensions, permission consumption, expiry, rollback/commit ambiguity, separate save and no retry, generated command sequences | real bridge code in synthetic model/filesystem and loopback adapter; not actual BAZIS |
+| 9d88f3a, b7855a3 | numbering-options: generated installed settings, strict overrides and native error handling | actual numbering wrapper with synthetic arranger |
+| 4aaf1b3, 59aa8d9 | native-xml-through-blind-hierarchy extended with generated local coordinate, direction, material and finish corruption | real PowerShell XML reader |
+| b3e28a2, 20b4cca | diagnostic-bundle: generated config, syntax and exact entrypoint | diagnostic preparation only |
 
-The list above is an open backlog, not complete coverage. Use exact commit diffs and source evidence to expand the inventory, and require every future defect fix to add a property or explicit native-only evidence. Seed replay: `BAZIS_PROPERTY_SEED=12648430` (PowerShell: `$env:BAZIS_PROPERTY_SEED='12648430'`); run `npm test`. Each named property uses independent deterministic cases; failing case index and seed are reported. No automatic shrinking. Keep the existing mutation gate.
+## Explicit remaining native/evidence boundaries
+
+- Actual direct application startup (77e70ca / c009954) is not accepted. Generated local startup admission, host selection and session sequences now check the surrounding logic; no actual vendor process is launched in CI. Do not retry the already failed native direct startup without new evidence.
+- Full native hinged/MOVENTO subtree mounting, customized drawer, native history, ownership, clipping, elasticity, and native number/specification generation are not recreated by the pure contracts or stateful doubles. Keep historical native reports and require grouped acceptance when changing those operations.
+- Mixed TIP-ON BLUMOTION shaft tessellation: full native probe at 20b4cca; calibrated policy implementation has synthetic generated cases, but actual native representation at both accuracy settings still requires one grouped acceptance. No repeat diagnostic or universal mesh equivalence claim.
+- This inventory maps identified repair families, not every undocumented bug or every possible input. The original audit inspected history titles/current tests and selected diffs; unclassified historical changes may remain. Do not report 100% bug coverage.
+
+Seed replay: `BAZIS_PROPERTY_SEED=12648430` (PowerShell: `$env:BAZIS_PROPERTY_SEED='12648430'`); run `npm test`. Each named property uses independent deterministic cases; failing case index and seed are reported. No automatic shrinking. Keep the minimized fixed regressions and mutation gate. New offline defect fixes must include a generated invariant; native-only defects must retain a precise native reproducer and explicit evidence boundary.
