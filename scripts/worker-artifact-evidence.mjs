@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual as exact} from 'node:util';
-import {equivalent} from './reference-plan.mjs';
+import {equivalent,resolveProjectPlan} from './reference-plan.mjs';
 const check=(ok,message)=>{if(!ok)throw Error(message);};
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();
 const read=f=>{
@@ -59,11 +59,26 @@ export function verifyWorkerArtifact(lab,worker,job,plan){
   const ins=reopened.inspection,counts=inventory(ins);
   check(counts.panels===plan.panels&&counts.calculatedHoles===plan.calculatedHoles,'Artifact inventory differs from MCP plan.');
   if(family==='project'){
-    check(equivalent(saved.inspection,reopened.components)&&ins.components===2&&reopened.components.length===2,'Project readback component evidence differs.');
-    const [a,b]=reopened.components;
-    check(a.rows.filter(r=>r.kind==='panel').length===a.panels&&b.rows.filter(r=>r.kind==='panel').length===b.panels&&
-      a.panels+b.panels===plan.panels&&a.bores.length+b.bores.length===plan.calculatedHoles&&
-      equivalent(b.envelope.min[0]-a.envelope.max[0],plan.gapMm),'Project placement or detailed inventory differs.');
+    const wd=path.join(lab,worker.workerId);
+    const plans=json(path.join(wd,'projects.json')),catalog=json(path.join(wd,'components.json'));
+    check(catalog.schemaVersion===1&&exact(plans.find(p=>p.projectId===plan.projectId),plan),'Project was not locally registered.');
+    const selected=resolveProjectPlan(plan,catalog.components),n=selected.length;
+    const sections=reopened.components;
+    check(equivalent(saved.inspection,sections)&&ins.components===n&&sections.length===n,'Project readback component evidence differs.');
+    for(let i=0;i<n;i++){
+      const a=sections[i],s=selected[i],b=a.envelope;
+      const base=path.join(lab,path.basename(path.dirname(path.dirname(s.path))),'export','result.b3d');
+      check(same(s.path,base)&&new RegExp('^'+s.family+'-[a-f0-9]{32}$').test(path.basename(path.dirname(path.dirname(base))))&&exact(hash(base),s.file),'Registered component file differs.');
+      check(a.sectionId===s.id&&a.componentId===s.file.sha256&&a.panels===s.panels&&a.bores.length===s.calculatedHoles&&
+        a.rows.filter(r=>r.kind==='panel').length===a.panels&&
+        Array.isArray(b.min)&&Array.isArray(b.max)&&b.min.length===3&&b.max.length===3&&
+        b.max.every((x,j)=>Number.isFinite(x)&&Number.isFinite(b.min[j])&&x>b.min[j])&&
+        equivalent(b.min[1],0)&&equivalent(b.min[2],0)&&
+        (i===0?equivalent(b.min[0],0):equivalent(b.min[0]-sections[i-1].envelope.max[0],plan.gapMm)),
+        'Project section identity, placement or detailed inventory differs.');
+    }
+    check(equivalent(ins.sizeMm,[sections[n-1].envelope.max[0],Math.max(...sections.map(a=>a.envelope.max[1])),Math.max(...sections.map(a=>a.envelope.max[2]))]),
+      'Project overall envelope differs.');
   }else{
     check(equivalent(saved.inspection,reopened.inspection),'Saved and reopened product evidence differs.');
     if(family==='hinged')check(equivalent(ins.carcassSizeMm,localPlan.carcassSizeMm),'Reopened hinged dimensions differ.');

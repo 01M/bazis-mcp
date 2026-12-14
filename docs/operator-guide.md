@@ -71,6 +71,30 @@ Preparation outputs RunDirectory, ModelPath and ScriptPath, and copies ModelPath
 
 Use `-RunDirectory '<exact prepared worker directory>'` for Script/Test/Summary when more than one session exists; otherwise these select the latest matching worker session. Load worker.js in the editor and run it once, without editing the model or switching tabs.
 
+### Custom local row layout (version 2; native acceptance pending)
+
+Supply a private JSON file outside Git with two distinct layouts, each 2–4 ordered sections, gapMm 10–100, and 1–8 existing accepted asset directories. Every asset must be used. Sections may repeat a registered asset. Example (replace directories with actual accepted local run directories):
+
+```json
+{
+  "schemaVersion": 1,
+  "assets": [
+    {"id": "tall", "family": "hinged", "runDirectory": "C:/private/BazisMcpLab/hinged-<actual-id>"},
+    {"id": "drawer", "family": "movento", "runDirectory": "C:/private/BazisMcpLab/movento-<actual-id>"}
+  ],
+  "layouts": [
+    {"sections": ["tall", "drawer", "tall"], "gapMm": 20},
+    {"sections": ["drawer", "tall"], "gapMm": 35}
+  ]
+}
+```
+
+```powershell
+.\scripts\MoventoBatch.ps1 -Action Prepare -Worker -Family project -ProjectDefinition 'C:\private\project.json'
+```
+
+The definition is local authorization, not a remote MCP path parameter. The worker exposes only prepared IDs and component digests; existing Plan/Build/Job methods and two-job budget remain. No automatic hardware resizing, shared walls or new joints. The MOVENTO profile discrepancy is still a native blocker. Use this only for an explicitly scheduled diagnostic/acceptance run after exact CI.
+
 ## 4. Submit and verify
 
 ```powershell

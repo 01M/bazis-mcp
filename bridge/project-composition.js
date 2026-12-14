@@ -1,18 +1,19 @@
 /* Native composition of immutable accepted modules in an isolated scratch model.
- * First supported scope: two independent, non-contact modules, no new joints.
+ * Bounded row of 2–4 independent, non-contact modules, no new joints.
  * All drilling is recalculated jointly; cross-module drilling is forbidden.
  */
 function compositionLayout(bounds,gapMm){
-  if(!Array.isArray(bounds)||bounds.length!==2||!Number.isFinite(gapMm)||gapMm<10||gapMm>100)
+  if(!Array.isArray(bounds)||(bounds.length<2||bounds.length>4)||!Number.isFinite(gapMm)||gapMm<10||gapMm>100)
     throw Error('Unsupported composition layout.');
   const sizes=bounds.map(b=>{
     if(!b||!Array.isArray(b.min)||!Array.isArray(b.max)||b.min.length!==3||b.max.length!==3||
       ![...b.min,...b.max].every(Number.isFinite)||!b.max.every((x,i)=>x>b.min[i]))throw Error('Invalid component envelope.');
     return b.max.map((x,i)=>x-b.min[i]);
   });
-  const targets=[[0,0,0],[sizes[0][0]+gapMm,0,0]];
+  let x=0;
+  const targets=sizes.map(s=>{const p=[x,0,0];x+=s[0]+gapMm;return p;});
   return {shifts:targets.map((p,j)=>p.map((x,i)=>x-bounds[j].min[i])),
-    size:[sizes[0][0]+gapMm+sizes[1][0],Math.max(sizes[0][1],sizes[1][1]),Math.max(sizes[0][2],sizes[1][2])]};
+    size:[x-gapMm,Math.max(...sizes.map(s=>s[1])),Math.max(...sizes.map(s=>s[2]))]};
 }
 
 // Structural order is not native object identity. Require a bijection of
@@ -320,7 +321,7 @@ function runNativeComposition(g,io){
     for(let i=0;i<expected.length;i++){
       const difference=compareCompositionComponent(expected[i],actual[i],eq,d=>derivedEnvelopeDifferences.push({stage,component:components[i].family,...d}));
       if(difference){
-        diagnostic={component:components[i].family,...difference};
+        diagnostic={component:components[i].family,sectionId:components[i].id,...difference};
         report('composition-mismatch.json',{stage,diagnostic,expected:expected[i],actual:actual[i]});
         throw Error('Native composition mismatch: '+diagnostic.component+' '+diagnostic.field);
       }
@@ -335,10 +336,13 @@ function runNativeComposition(g,io){
       'Wrong composition document or expired grant.');
     io.canonical(dir);io.verifyInput();io.bytes(expected,file);
   }
-  const zero=[0,0,0],baseIndex=1,importIndex=0;
-  check(g.sources[baseIndex].family==='movento'&&g.sources[importIndex].family==='hinged','Wrong native composition source roles.');
+  const zero=[0,0,0],baseIndex=g.baseIndex,count=g.sources.length;
+  check(count>=2&&count<=4&&baseIndex===productPlanner.projectBaseIndex(g.sources)&&
+    g.sources[baseIndex].copy===g.filename&&new Set(g.sources.map(s=>s.copy)).size===count&&
+    g.plan.components.length===count&&g.sources.every((s,i)=>s.id===g.plan.components[i].id&&s.family===g.plan.components[i].family&&s.file.sha256===g.plan.components[i].componentId),
+    'Wrong native composition source roles.');
   verify(g.filename,g.sources[baseIndex].file);
-  check(g.sources.length===2&&!fs.existsSync(path.join(dir,'attempted'))&&!fs.existsSync(path.dirname(g.output)),'Composition already consumed.');
+  check(!fs.existsSync(path.join(dir,'attempted'))&&!fs.existsSync(path.dirname(g.output)),'Composition already consumed.');
   function recoverBase(){
     // Do not call history rollback across document loads/imports. The failed
     // worker remains faulted. Reopen a new immutable base copy, never retry.
@@ -384,66 +388,74 @@ function runNativeComposition(g,io){
     const layout=compositionLayout(originals.map(c=>c.envelope),g.plan.gapMm);
     const expected=originals.map((c,i)=>shiftSnapshot(c,layout.shifts[i]));
     report('composition-plan.json',{schemaVersion:1,projectId:g.plan.projectId,layout,expected});
-    // Native import changed the reported size of an internal MOVENTO
-    // child. Keep MOVENTO as the actual document, and import the hinged
-    // assembly instead. Layout order remains independent.
-    stage='reload-movento-base';
-    check(modelIOOperations.LoadModelFromFile(g.filename)&&same(currentFileData.filename,g.filename),'Cannot reload MOVENTO scratch component.');
+    // Prefer MOVENTO as the physical base if present; never infer that
+    // changing import order fixes native shape changes. Logical row order is independent.
+    stage='reload-base';
+    check(modelIOOperations.LoadModelFromFile(g.filename)&&same(currentFileData.filename,g.filename),'Cannot reload base scratch component.');
     verify(g.filename,g.sources[baseIndex].file);
     let model=currentFileData.model;
     compare(capture([model],[zero],false),[originals[baseIndex]],[g.sources[baseIndex]]);
     const roots=list(model.Count,i=>model.Objects[i]);
-    const wrappers=g.sources.map(s=>{const b=objects3d.NewBlock('Project section '+s.family,model);b.Position=vec(zero);b.IsAssemblyUnit=false;return b;});
+    const wrappers=g.sources.map(s=>{const b=objects3d.NewBlock('Project section '+s.id,model);b.Position=vec(zero);b.IsAssemblyUnit=false;return b;});
     function transfer(objects,wrapper){
       for(const o of objects){
         historyOperations.RegisterObjectChanging(o,true);
         const old=o.Owner;o.Owner=wrapper;o.ReTransform(old,wrapper);
       }
     }
-    stage='movento-owner-transfer';
+    const installed=[baseIndex];
+    function verifyInstalled(){
+      for(const i of installed)compare(capture([wrappers[i]],[zero],false),[originals[i]],[g.sources[i]]);
+    }
+    stage='base-owner-transfer';
     transfer(roots,wrappers[baseIndex]);
-    check(model.Count===2,'Unexpected roots after MOVENTO transfer.');
-    compare(capture([wrappers[baseIndex]],[zero],false),[originals[baseIndex]],[g.sources[baseIndex]]);
-    stage='hinged-root-import';
-    const oldRoots=new Set(list(model.Count,i=>String(model.Objects[i].UID)));
-    check(modelIOOperations.LoadFileIntoCurrentModel(g.sources[importIndex].copy,model),'Native hinged root import failed.');
-    const importedRoots=list(model.Count,i=>model.Objects[i]).filter(o=>!oldRoots.has(String(o.UID)));
-    check(importedRoots.length===g.sources[importIndex].roots&&model.Count===oldRoots.size+importedRoots.length,'Unexpected imported root inventory.');
-    compare(capture([{Count:importedRoots.length,Objects:importedRoots}],[zero],false),[originals[importIndex]],[g.sources[importIndex]]);
-    stage='hinged-owner-transfer';
-    transfer(importedRoots,wrappers[importIndex]);
-    check(model.Count===2,'Unexpected composition root inventory.');
-    compare(wrappers.map(o=>capture([o],[zero],false)[0]),originals);
+    check(model.Count===count,'Unexpected roots after base transfer.');verifyInstalled();
+    for(let importIndex=0;importIndex<count;importIndex++){
+      if(importIndex===baseIndex)continue;
+      const source=g.sources[importIndex];
+      stage=source.id+'-root-import';
+      const oldRoots=new Set(list(model.Count,i=>String(model.Objects[i].UID)));
+      check(modelIOOperations.LoadFileIntoCurrentModel(g.sources[importIndex].copy,model),'Native component root import failed.');
+      const importedRoots=list(model.Count,i=>model.Objects[i]).filter(o=>!oldRoots.has(String(o.UID)));
+      check(importedRoots.length===source.roots&&model.Count===oldRoots.size+importedRoots.length,'Unexpected imported root inventory.');
+      // Verify previously installed components immediately after the import,
+      // before owner transfer, so a change can be attributed to the right operation.
+      verifyInstalled();
+      compare(capture([{Count:importedRoots.length,Objects:importedRoots}],[zero],false),[originals[importIndex]],[source]);
+      stage=source.id+'-owner-transfer';
+      transfer(importedRoots,wrappers[importIndex]);installed.push(importIndex);
+      check(model.Count===count,'Unexpected composition root inventory.');verifyInstalled();
+    }
     stage='placement';
     wrappers.forEach((o,i)=>{historyOperations.RegisterObjectChanging(o,true);o.Position=vec(layout.shifts[i]);});
-    const actual=capture(wrappers,[zero,zero],false);
+    const shifts=wrappers.map(()=>zero),actual=capture(wrappers,shifts,false);
     compare(actual,expected);
-    check(actual[1].envelope.min[0]-actual[0].envelope.max[0]>=g.plan.gapMm-0.001,'Sections overlap.');
+    check(actual.every((r,i)=>i===0||eq(r.envelope.min[0]-actual[i-1].envelope.max[0],g.plan.gapMm)),'Sections overlap or gap differs.');
     stage='numbering';
     nativeMoventoArrange(arrangePositions,model,'allObjects');nativeMoventoArrange(arrangePositions,model,'check');
-    compare(capture(wrappers,[zero,zero],false),expected);
-    const numbered=capture(wrappers,[zero,zero],true);
+    compare(capture(wrappers,shifts,false),expected);
+    const numbered=capture(wrappers,shifts,true);
     verify(g.filename,g.sources[baseIndex].file);
-    stage='commit';committing=true;historyOperations.CommitCurrentChanges('Native two-section project draft');
-    compare(capture(wrappers,[zero,zero],true),numbered);
+    stage='commit';committing=true;historyOperations.CommitCurrentChanges('Native independent-section project draft');
+    compare(capture(wrappers,shifts,true),numbered);
     stage='save';verify(g.filename,g.sources[baseIndex].file);
     fs.writeFileSync(path.join(dir,'save-attempted'),'1',{flag:'wx'});
     check(!fs.existsSync(candidate),'Candidate already exists.');
     modelIOOperations.SaveModelToFile(candidate);
     const file={bytes:fs.statSync(candidate).size,sha256:crypto.createHash('sha256').update(fs.readFileSync(candidate)).digest('hex')};
     io.bytes(candidate,file);io.verifyInput();
-    compare(capture(wrappers,[zero,zero],true),numbered);
+    compare(capture(wrappers,shifts,true),numbered);
     function reopenAndInspect(filename){
       check(modelIOOperations.LoadModelFromFile(filename),'Composition native reload failed.');verify(filename,file);
-      model=currentFileData.model;check(model.Count===2,'Reopened component count differs.');
+      model=currentFileData.model;check(model.Count===count,'Reopened component count differs.');
       const reopened=g.sources.map(s=>{
-        const a=list(model.Count,i=>model.Objects[i]).filter(o=>o.Name==='Project section '+s.family);
+        const a=list(model.Count,i=>model.Objects[i]).filter(o=>o.Name==='Project section '+s.id);
         check(a.length===1&&a[0].List&&!a[0].IsAssemblyUnit,'Reopened section identity differs.');return a[0];
       });
-      const readback=capture(reopened,[zero,zero],true);
+      const readback=capture(reopened,shifts,true);
       compare(readback,numbered);
       nativeMoventoArrange(arrangePositions,model,'check');
-      compare(capture(reopened,[zero,zero],true),numbered);
+      compare(capture(reopened,shifts,true),numbered);
       verify(filename,file);
       return readback;
     }
@@ -456,13 +468,14 @@ function runNativeComposition(g,io){
         return actual;
       },
       complete(readback){
-        const inspection={components:2,panels:readback.reduce((n,c)=>n+c.panels,0),
+        const inspection={components:count,panels:readback.reduce((n,c)=>n+c.panels,0),
           calculatedHoles:readback.reduce((n,c)=>n+c.bores.length,0),sizeMm:layout.size,
           fixtureFree:true,positionsVerified:true,interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false};
         check(inspection.panels===g.plan.panels&&inspection.calculatedHoles===g.plan.calculatedHoles,'Final project inventory differs from plan.');
-        report('build-result.json',{status:'saved-draft',file,inspection:numbered});
+        const identified=rows=>rows.map((r,i)=>({...r,sectionId:g.sources[i].id,componentId:g.sources[i].file.sha256}));
+        report('build-result.json',{status:'saved-draft',file,inspection:identified(numbered)});
         reportEnvelope();
-        report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection,components:readback});
+        report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection,components:identified(readback)});
         return {file,inspection};
       }
     });

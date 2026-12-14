@@ -583,3 +583,33 @@ export function planHingedSeedWidth(base,seed,widthMm){
 export function planHingedSeedDimensions(base,seed,widthMm,depthMm){
   return resizeHingedDepth(planHingedSeedWidth(base,seed,widthMm),depthMm);
 }
+
+
+// Resolve a versioned layout against the immutable local asset catalogue.
+// No remote input can select a filesystem path or introduce a new asset.
+export function projectBaseIndex(sources){
+  check(Array.isArray(sources)&&sources.length>0,'Missing project assets.');
+  const i=sources.findIndex(s=>s.family==='movento');return i<0?0:i;
+}
+export function resolveProjectPlan(p,sources){
+  const keys=['schemaVersion','projectId','gapMm','components','panels','calculatedHoles','interSectionJoinery','engineeringApproved','manufacturingBlankSizesVerified'];
+  check(p&&Object.keys(p).length===keys.length&&keys.every(k=>Object.hasOwn(p,k))&&
+    [1,2].includes(p.schemaVersion)&&/^layout-[a-f0-9]{32}$/.test(p.projectId)&&
+    Number.isFinite(p.gapMm)&&p.gapMm>=10&&p.gapMm<=100&&
+    Array.isArray(p.components)&&p.components.length>=2&&p.components.length<=(p.schemaVersion===1?2:4)&&
+    p.interSectionJoinery===false&&p.engineeringApproved===false&&p.manufacturingBlankSizesVerified===false,
+    'Invalid prepared project plan.');
+  const selected=p.components.map((c,i)=>{
+    const family=p.schemaVersion===1?['hinged','movento'][i]:c?.family;
+    check(c&&Object.keys(c).length===3&&['hinged','movento'].includes(family)&&c.family===family&&
+      c.id===(p.schemaVersion===1?family:'section-'+(i+1))&&/^[a-f0-9]{64}$/.test(c.componentId),'Invalid project section identity.');
+    const matches=sources.filter(s=>s.family===c.family&&s.file?.sha256===c.componentId);
+    check(matches.length===1,'Unknown or ambiguous registered project asset.');
+    const asset=matches[0];
+    check(Number.isSafeInteger(asset.panels)&&asset.panels>0&&Number.isSafeInteger(asset.calculatedHoles)&&asset.calculatedHoles>0,'Invalid registered project inventory.');
+    return {...asset,id:c.id};
+  });
+  check(Number.isSafeInteger(p.panels)&&Number.isSafeInteger(p.calculatedHoles)&&
+    p.panels===selected.reduce((n,s)=>n+s.panels,0)&&p.calculatedHoles===selected.reduce((n,s)=>n+s.calculatedHoles,0),'Project inventory differs from registered assets.');
+  return selected;
+}

@@ -49,20 +49,29 @@ test('composition comparison detects geometry, identity, hierarchy and lost mach
   }
 });
 
-test('native composition retains MOVENTO as source document without changing project layout order',()=>{
+test('native composition supports ordered repeated assets and chooses MOVENTO base independently of row order',()=>{
   const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
-  const worker=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
-  const prep=fs.readFileSync(new URL('../scripts/Prepare-ProjectWorker.mjs',import.meta.url),'utf8');
-  assert.match(runtime,/baseIndex=1,importIndex=0/);
-  assert.match(runtime,/LoadFileIntoCurrentModel\(g\.sources\[importIndex\]\.copy,model\)/);
-  assert.match(runtime,/verify\(g\.filename,g\.sources\[baseIndex\]\.file\)/);
-  assert.doesNotMatch(runtime,/verify\(g\.filename,g\.sources\[0\]\.file\)/);
-  assert.match(worker,/const copy=i===1\?filename/);
-  assert.match(worker,/bytes\(grant\.initialModel,grant\.sources\[1\]\.file\)/);
-  assert.match(prep,/const first=read\(sources\[1\]\.path/);
-  assert.match(prep,/const sources=\[select\('hinged',hingedDir\),select\('movento',moventoDir\)\]/);
+  for(const families of [['hinged','hinged'],['movento','hinged','movento'],['hinged','movento','hinged','hinged']]){
+    const f=nativeProjectFixture(runtime,'',families),r=f.run(),n=families.length;
+    assert.equal(r.inspection.components,n);assert.equal(r.inspection.panels,n);assert.equal(r.inspection.calculatedHoles,n);
+    assert.deepEqual(JSON.parse(JSON.stringify(r.inspection.sizeMm)),[100*n+20*(n-1),100,16]);
+    const components=f.reports.get('reopen-result.json').components;
+    assert.deepEqual(components.map(c=>c.sectionId),families.map((_,i)=>'section-'+(i+1)));
+    assert.deepEqual(components.map(c=>c.componentId),f.sources.map(s=>s.file.sha256));
+    assert.deepEqual(components.map(c=>c.envelope.min[0]),families.map((_,i)=>120*i));
+    const baseIndex=families.includes('movento')?families.indexOf('movento'):0;
+    assert.equal(f.sources[baseIndex].copy.endsWith('model.b3d'),true);
+    assert.equal(f.events.filter(e=>e.startsWith('import:')).length,n-1);
+  }
 });
-
+test('import mutation of an already-installed component is detected before transferring the imported roots',()=>{
+  const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
+  const f=nativeProjectFixture(runtime,'existing-corrupt',['hinged','movento','hinged']);
+  assert.throws(()=>f.run());
+  const r=f.reports.get('composition-failure.json');
+  assert.equal(r.stage,'section-1-root-import');assert.equal(r.diagnostic.sectionId,'section-2');
+  assert.equal(r.recovery.status,'reopened-base-verified');assert.equal(f.files.has(f.output),false);
+});
 test('analytic profile evidence is diagnostic only; all native envelope changes fail closed',()=>{
   const {original,actual}=snapshots();
   const profile={id:'0/2',parent:'0',kind:'other',name:'Profile',list:false,size:[7,7,500],

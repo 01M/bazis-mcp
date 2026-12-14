@@ -5,6 +5,7 @@ param(
     [ValidateSet('movento','hinged','project')][string]$Family='movento',
     [string]$HingedDirectory,
     [string]$MoventoDirectory,
+    [string]$ProjectDefinition,
     [string]$ReferenceModel,
     [double[]]$WidthsMm=@(850,800),
     [double[]]$DepthsMm,
@@ -21,7 +22,10 @@ if ($Action -eq 'Prepare') {
         if(!$Worker){throw 'Project composition requires -Worker.'}
         Initialize-ProductWorker $PSScriptRoot
         $prepArgs=@('--authorize','--authorize-save')
-        if($HingedDirectory -or $MoventoDirectory){
+        if($ProjectDefinition){
+            if($HingedDirectory -or $MoventoDirectory){throw 'Use either ProjectDefinition or individual component directories.'}
+            $prepArgs+=@('--definition',(Resolve-Path -LiteralPath $ProjectDefinition).Path)
+        }elseif($HingedDirectory -or $MoventoDirectory){
             $prepArgs+=@($HingedDirectory,$MoventoDirectory)
         }
         $out=node (Join-Path $PSScriptRoot 'Prepare-ProjectWorker.mjs') @prepArgs

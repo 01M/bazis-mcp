@@ -229,37 +229,37 @@ function createNativeProjectWorker(grant,ErrorType){
   const {check,same,canonical,bytes,write}=nativeWorkerIO(fs,path,crypto);
   check(process.platform==='win32'&&same(path.dirname(dir),lab)&&/^movento-worker-[a-f0-9]{32}$/i.test(path.basename(dir))&&
     grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+3600000&&grant.maxJobs===2&&
-    Array.isArray(grant.sources)&&grant.sources.length===2&&grant.sources[0].family==='hinged'&&grant.sources[1].family==='movento'&&
-    grant.sources.every(s=>same(path.dirname(path.dirname(path.dirname(s.path))),lab)&&
+    Array.isArray(grant.sources)&&grant.sources.length>=1&&grant.sources.length<=8&&
+    new Set(grant.sources.map(s=>s.family+':'+s.file?.sha256)).size===grant.sources.length&&
+    grant.sources.every(s=>['hinged','movento'].includes(s.family)&&typeof s.path==='string'&&same(path.dirname(path.dirname(path.dirname(s.path))),lab)&&
       path.basename(s.path)==='result.b3d'&&path.basename(path.dirname(s.path))==='export'&&
-      /^[a-z]+-[a-f0-9]{32}$/i.test(path.basename(path.dirname(path.dirname(s.path))))&&
+      new RegExp('^'+s.family+'-[a-f0-9]{32}$','i').test(path.basename(path.dirname(path.dirname(s.path))))&&
       Number.isInteger(s.panels)&&s.panels>0&&Number.isInteger(s.calculatedHoles)&&s.calculatedHoles>0&&
       Number.isInteger(s.roots)&&s.roots>0)&&
     Array.isArray(grant.projectPlans)&&grant.projectPlans.length===2&&new Set(grant.projectPlans.map(p=>p.projectId)).size===2&&
-    grant.projectPlans.every(p=>/^layout-[a-f0-9]{32}$/.test(p.projectId)&&p.gapMm>=10&&p.gapMm<=100&&
-      p.schemaVersion===1&&p.interSectionJoinery===false&&p.engineeringApproved===false&&
-      p.manufacturingBlankSizesVerified===false&&p.panels===grant.sources.reduce((n,s)=>n+s.panels,0)&&
-      p.calculatedHoles===grant.sources.reduce((n,s)=>n+s.calculatedHoles,0)&&
-      productPlanner.equivalent(p.components,grant.sources.map(s=>({id:s.family,family:s.family,componentId:s.file.sha256}))))&&
     same(grant.initialModel,path.join(dir,'model.b3d'))&&same(currentFileData.filename,grant.initialModel),'Wrong project grant.');
+  const resolved=grant.projectPlans.map(p=>productPlanner.resolveProjectPlan(p,grant.sources));
+  check(grant.sources.every(s=>resolved.some(r=>r.some(a=>a.family===s.family&&a.file.sha256===s.file.sha256))),'Unused registered project asset.');
+  const initial=grant.sources[productPlanner.projectBaseIndex(grant.sources)];
   canonical(dir);const verifySources=()=>grant.sources.forEach(s=>bytes(s.path,s.file));
-  verifySources();bytes(grant.initialModel,grant.sources[1].file);
-  const session=nativeWorkerSession(grant,grant.sources[1].file,fs,path,crypto,{check,same,canonical,bytes,write});
+  verifySources();bytes(grant.initialModel,initial.file);
+  const session=nativeWorkerSession(grant,initial.file,fs,path,crypto,{check,same,canonical,bytes,write});
   return createProductQueue({...session.scope,projectPlans:grant.projectPlans},{
     now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:session.record,
     log:error=>console.error('[PROJECT WORKER]',String(error.message)),
     build(j,plan){
       const job=session.begin('project',verifySources),{d,filename,output}=job;
-      const sources=grant.sources.map((s,i)=>{
-        const copy=i===1?filename:path.join(d,'component-'+i+'.b3d');
+      const selected=productPlanner.resolveProjectPlan(plan,grant.sources),baseIndex=productPlanner.projectBaseIndex(selected);
+      const sources=selected.map((s,i)=>{
+        const copy=i===baseIndex?filename:path.join(d,'component-'+i+'.b3d');
         fs.writeFileSync(copy,bytes(s.path,s.file),{flag:'wx'});return {...s,copy};
       });
       const verifyInput=()=>{verifySources();sources.forEach(s=>bytes(s.copy,s.file));};
       write(path.join(d,'plan.json'),plan);session.open(j,job);
-      const evidence=runNativeComposition({filename,output,sources,plan,expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
+      const evidence=runNativeComposition({filename,output,sources,baseIndex,plan,expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
         {verifyInput,canonical,bytes,write});
       check(evidence.inspection?.fixtureFree===true&&evidence.inspection.positionsVerified===true&&
-        evidence.inspection.components===2&&evidence.inspection.panels===plan.panels&&
+        evidence.inspection.components===plan.components.length&&evidence.inspection.panels===plan.panels&&
         evidence.inspection.calculatedHoles===plan.calculatedHoles,'Project runtime evidence differs from plan.');
       return session.finish(job,evidence.file,verifyInput);
     }

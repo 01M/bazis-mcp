@@ -158,3 +158,13 @@ test('worker provenance is a paired revision and implementation fingerprint',()=
  assert.equal(validResult('productWorker',{}, {...w,revision:'a'.repeat(40),implementationSha256:'b'.repeat(64)}),true);
  assert.equal(validResult('productWorker',{}, {...w,revision:'a'.repeat(40)}),false);
 });
+
+test('version two project plans allow repeated assets but require ordered unique section identities',()=>{
+ const id='layout-'+'a'.repeat(32);
+ const components=['movento','hinged','movento'].map((family,i)=>({id:'section-'+(i+1),family,componentId:(family==='hinged'?'a':'b').repeat(64)}));
+ const plan={schemaVersion:2,projectId:id,gapMm:35,components,panels:42,calculatedHoles:532,interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false};
+ assert.equal(validResult('planProject',{projectId:id},plan),true);
+ for(const c of [[components[0]], [...components,components[1]], components.map((c,i)=>i===1?{...c,id:'section-1'}:c)])
+   assert.equal(validResult('planProject',{projectId:id},{...plan,components:c}),false);
+ assert.equal(validResult('planProject',{projectId:id},{...plan,schemaVersion:1}),false);
+});

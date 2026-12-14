@@ -111,12 +111,13 @@ const provenance={revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),impleme
 const projectWorker=z.strictObject({...provenance,workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
   state:z.enum(['idle','busy','faulted','expired','stopping']),mode:z.literal('project'),projectIds:z.array(projectId).length(2),
   remainingJobs:count.max(2)}).refine(w=>new Set(w.projectIds).size===2&&(w.revision===undefined)===(w.implementationSha256===undefined));
-const projectPlan=z.strictObject({schemaVersion:z.literal(1),projectId,gapMm:coordinate.min(10).max(100),
-  components:z.array(z.strictObject({id:z.enum(['hinged','movento']),family:z.enum(['hinged','movento']),
-    componentId:z.string().regex(/^[0-9a-f]{64}$/)})).length(2),
+const projectPlan=z.strictObject({schemaVersion:z.union([z.literal(1),z.literal(2)]),projectId,gapMm:coordinate.min(10).max(100),
+  components:z.array(z.strictObject({id:z.string().regex(/^(?:hinged|movento|section-[1-4])$/),family:z.enum(['hinged','movento']),
+    componentId:z.string().regex(/^[0-9a-f]{64}$/)})).min(2).max(4),
   panels:count.positive(),calculatedHoles:count.positive(),interSectionJoinery:z.literal(false),
   engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false)})
-  .refine(p=>p.components[0]?.id==='hinged'&&p.components[0]?.family==='hinged'&&p.components[1]?.id==='movento'&&p.components[1]?.family==='movento');
+  .refine(p=>p.schemaVersion===1?p.components.length===2&&p.components.every((c,i)=>c.id===['hinged','movento'][i]&&c.family===c.id):
+    p.components.every((c,i)=>c.id==='section-'+(i+1)));
 const schemas: Readonly<Record<string, z.ZodType>> = {
   productWorker:z.union([projectWorker,z.strictObject({...provenance,workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
     state:z.enum(['idle','busy','faulted','expired','stopping']),family:productFamily,templateWidthMm:coordinate.positive(),

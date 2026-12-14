@@ -6,11 +6,11 @@ import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {equivalent} from '../scripts/reference-plan.mjs';
+import {equivalent,projectBaseIndex} from '../scripts/reference-plan.mjs';
 const p=path.win32,vec=(x,y,z)=>({x,y,z}),arr=v=>[v.x,v.y,v.z],add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]);
-export function nativeProjectFixture(source,fault=''){
+export function nativeProjectFixture(source,fault='',families=['hinged','movento']){
   const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'project-'+'a'.repeat(32)),base=p.join(dir,'model.b3d'),
-    imported=p.join(dir,'component-0.b3d'),output=p.join(dir,'export','result.b3d'),candidate=p.join(dir,'candidate.b3d');
+    output=p.join(dir,'export','result.b3d'),candidate=p.join(dir,'candidate.b3d');
   const files=new Map(),folders=new Set([lab,dir]),events=[],reports=new Map();
   let uid=0,committed=false,importedOnce=false,numbered=false,recovered=false,drills=0;
   const contour={Count:4,Objects:[[[0,0],[100,0]],[[100,0],[100,100]],[[100,100],[0,100]],[[0,100],[0,0]]].map(([a,b])=>({
@@ -48,10 +48,14 @@ export function nativeProjectFixture(source,fault=''){
   const snapshot=o=>({kind:o.kind,name:o.Name,pos:o.pos,size:o.size,art:o.ArtPos,...(o.mesh?{mesh:o.mesh}:{}),...(o.List?{children:o.Objects.map(snapshot)}:{})});
   const data=children=>Buffer.from(JSON.stringify(children));
   const digest=b=>({bytes:b.length,sha256:crypto.createHash('sha256').update(b).digest('hex')});
-  files.set(base,data(component('MOVENTO')));files.set(imported,data(component('Hinged')));
-  const sources=[{family:'hinged',copy:imported,file:digest(files.get(imported)),panels:1,calculatedHoles:1,roots:1},
-    {family:'movento',copy:base,file:digest(files.get(base)),panels:1,calculatedHoles:1,roots:1}];
-  const native={filename:base,model:root(component('MOVENTO'))};
+  const baseIndex=projectBaseIndex(families.map(family=>({family})));
+  const label=family=>family==='movento'?'MOVENTO':'Hinged';
+  const sources=families.map((family,i)=>{
+    const copy=i===baseIndex?base:p.join(dir,'component-'+i+'.b3d');
+    files.set(copy,data(component(label(family))));
+    return {family,id:'section-'+(i+1),copy,file:digest(files.get(copy)),panels:1,calculatedHoles:1,roots:1};
+  });
+  const native={filename:base,model:root(component(label(families[baseIndex])))};
   function bytes(f,e){const b=files.get(f);assert.ok(b,'missing '+f);assert.deepEqual(digest(b),JSON.parse(JSON.stringify(e)));return b;}
   const fs={existsSync:f=>files.has(f)||folders.has(f),writeFileSync(f,b,opts){assert.equal(opts?.flag,'wx');assert.ok(!files.has(f),'overwrite '+f);files.set(f,Buffer.from(b));},
     readFileSync:f=>{assert.ok(files.has(f),'missing '+f);return files.get(f);},statSync:f=>({size:files.get(f).length}),
@@ -67,7 +71,7 @@ export function nativeProjectFixture(source,fault=''){
   const checker={ObjectIsPanel:o=>o.kind==='panel',ObjectIsFastener:o=>o.kind==='fastener',ObjectIsFurnAsm:()=>false,ObjectIsLimits:()=>false,
     ObjectIsBlock:o=>o.kind==='block',ObjectIsExtrusionBody:()=>false};
   const ctx={require:n=>n==='fs'?fs:n==='path'?path:n==='crypto'?crypto:null,process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Lab'}},
-    productPlanner:{equivalent},apiVersion:{GetRealScriptApiVersion:()=>9},currentFileData:native,
+    productPlanner:{equivalent,projectBaseIndex},apiVersion:{GetRealScriptApiVersion:()=>9},currentFileData:native,
     geometry3d:{VectorMake:vec},objectTypeChecker:checker,objectData:{GetObjectAdditionalMaterials:()=>[],GetObjectUserProperties:()=>new Map()},
     elasticTransformation:{ObjectIsElasticBlock:()=>false},arrangePositions:{},
     nativeMoventoArrange(_api,model,mode){events.push('arrange:'+mode);if(mode==='allObjects'){numbered=true;for(const o of descendants(model))if(o.kind==='panel')o.ArtPos='P'+o.Name;}
@@ -90,7 +94,8 @@ export function nativeProjectFixture(source,fault=''){
       return true;},
       LoadFileIntoCurrentModel(f,owner){events.push('import:'+p.basename(f));importedOnce=true;if(fault==='import')return false;
         for(const d of JSON.parse(files.get(f).toString()))object(d,owner);
-        if(fault==='import-corrupt')corrupt(owner);return true;},
+        if(fault==='import-corrupt')corrupt(owner);
+      if(fault==='existing-corrupt')corrupt(owner.Objects.find(o=>o.Name==='Project section '+sources[baseIndex].id));return true;},
       SaveModelToFile(f){events.push('save:'+p.basename(f));if(fault==='save')throw Error('save failed');fs.writeFileSync(f,data(native.model.Objects.map(snapshot)),{flag:'wx'});}}
   };
   ctx[Symbol.for('bazis-mcp.bridge')]=Symbol.for('bazis-mcp.product-worker');
@@ -99,7 +104,8 @@ export function nativeProjectFixture(source,fault=''){
   vm.runInNewContext(core.slice(0,core.lastIndexOf('(() => {')),ctx);
   ctx.nativeMoventoArrange=arranger;
   vm.runInNewContext(source,ctx);
-  const grant={filename:base,output,sources,plan:{projectId:'layout-'+'b'.repeat(32),gapMm:20,panels:2,calculatedHoles:2},expiresAt:Date.now()+60000};
+  const grant={filename:base,output,sources,baseIndex,plan:{projectId:'layout-'+'b'.repeat(32),gapMm:20,
+    components:sources.map(s=>({id:s.id,family:s.family,componentId:s.file.sha256})),panels:sources.length,calculatedHoles:sources.length},expiresAt:Date.now()+60000};
   return {run:()=>ctx.runNativeComposition(grant,io),files,reports,events,output,candidate,native,sources,io,
     facts:()=>({committed,importedOnce,numbered,recovered,drills})};
 }

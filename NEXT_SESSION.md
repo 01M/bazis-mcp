@@ -12,6 +12,10 @@ Updated 2026-12-14. **Start here, then read [status](docs/status.md), [AGENTS](A
 
 CI #101–104 verified the shared local preparation/operator helpers, direct single-width MOVENTO planning, common native scratch-job lifecycle and candidate publication with completion reports. Existing commands, report formats and authorization scopes remain; native revalidation is pending. Reuse these implementations instead of adding parallel mechanisms. Separate geometry, independent validation and genuinely different legacy lab behavior remain justified; do not reduce LOC by weakening evidence or removing accepted functionality. See [testing](docs/testing.md) for the revision history and regression scope.
 
+## Current capability increment
+
+The hardcoded hinged + MOVENTO pair is replaced by a versioned local project definition: two explicitly authorized layouts, 2–4 ordered independent sections each, up to 8 registered immutable assets, repeated instances and chosen gap. Default v1 preparation remains compatible. Native runtime chooses its base independently of logical order and rechecks every installed component immediately after each import and transfer; no profile waiver. Source registration rejects failure reports and inconsistent inventories; operator checks section identity, source file hashes and exact placement. This is a bounded row layout, not shared carcass or new fitting design. CI and fresh native acceptance are required; the MOVENTO profile discrepancy remains unresolved.
+
 ## Immediate implementation queue
 
 1. Close the remaining test integrity gaps in [testing](docs/testing.md): exercise positive hinged and MOVENTO native-runtime control flow with stateful doubles (not just adapter stubs); bind composition source snapshots to independently registered plan/accepted evidence rather than solely fresh self-comparison; validate full elastic plane positions, weights and ranges against expectations; compare finish placement/identity and strengthen fault/mutation cases. Retain the 19-mutation gate and add targeted tests for new defect classes.

@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {equivalent} from '../scripts/reference-plan.mjs';
+import {equivalent,resolveProjectPlan,projectBaseIndex} from '../scripts/reference-plan.mjs';
 const source=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
 const p=path.win32;
 const sha=b=>({bytes:b.length,sha256:crypto.createHash('sha256').update(b).digest('hex')});
 class E extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
-function launch(family,fault='',second=false){
+function launch(family,fault='',second=false,custom=false){
   const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'movento-worker-'+'a'.repeat(32)),initialModel=p.join(dir,'model.b3d'),
     files=new Map(),folders=new Set([dir,p.join(dir,'jobs')]),scheduled=[],calls=[],errors=[];
   const data=Buffer.from('synthetic immutable component');
@@ -35,10 +35,10 @@ function launch(family,fault='',second=false){
   const moventoPlan=w=>({carcassSizeMm:[w,600,400],openingWidthMm:w-32,walls:[{}],drawer:{panels:[{}]},joinery:[{}],expectedJoineryHoles:[{}],expectedRunnerHoles:[{}]});
   const ctx={require:n=>n==='fs'?ffs:n==='path'?path:n==='crypto'?crypto:null,
     process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Lab'}},currentFileData:native,console:{error(...args){errors.push(args.join(' '));}},setTimeout:f=>scheduled.push(f),
-    productPlanner:{equivalent,resizeHingedWidth:(_base,w)=>hingedPlan(w),planTemplateWidth:(_base,_seed,w)=>({plan:moventoPlan(w),transition:{}})},
+    productPlanner:{equivalent,resolveProjectPlan,projectBaseIndex,resizeHingedWidth:(_base,w)=>hingedPlan(w),planTemplateWidth:(_base,_seed,w)=>({plan:moventoPlan(w),transition:{}})},
     modelIOOperations:{LoadModelFromFile(f){calls.push('load');native.filename=f;return files.has(f);}},
     runHingedProduct(g){calls.push({kind:'hinged',plan:g.plan});return writeOutput(g.output,inspection(g.plan,{carcassSizeMm:g.plan.carcassSizeMm,panels:1,calculatedHoles:1}));},
-    runNativeComposition(g){calls.push({kind:'project',plan:g.plan});return writeOutput(g.output,inspection(g.plan,{components:2,panels:g.plan.panels,calculatedHoles:g.plan.calculatedHoles}));},
+    runNativeComposition(g){calls.push({kind:'project',plan:g.plan,sources:g.sources,baseIndex:g.baseIndex});return writeOutput(g.output,inspection(g.plan,{components:g.sources.length,panels:g.plan.panels,calculatedHoles:g.plan.calculatedHoles}));},
     runMovento(g){calls.push({kind:'movento',plan:g.plan});const d=p.dirname(g.filename),output=p.join(d,'export','result.b3d'),
       evidence=writeOutput(output,inspection(g.plan,{panels:[{},{}],joineryHoles:[{}],runnerHoles:[{}]}));
       json(p.join(d,'build-result.json'),{status:'saved-draft',buildMethod:'native-elastic-template',...evidence});
@@ -56,6 +56,12 @@ function launch(family,fault='',second=false){
     grant={mode:'project',directory:dir,initialModel,sources,maxJobs:2,expiresAt:Date.now()+60000,
       projectPlans:[20,40].map((gapMm,i)=>({schemaVersion:1,projectId:'layout-'+String(i+1).repeat(32),gapMm,components,
         panels:2,calculatedHoles:2,interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false}))};
+    if(custom){
+      grant.projectPlans=grant.projectPlans.map((plan,i)=>{
+        const ids=i===0?[0,0,1,0]:[1,0,1];
+        return {...plan,schemaVersion:2,components:ids.map((n,j)=>({...components[n],id:'section-'+(j+1)})),panels:ids.length,calculatedHoles:ids.length};
+      });
+    }
   }
   vm.runInNewContext(source,ctx);
   const q=ctx.createProductWorker(grant,E);
@@ -103,4 +109,15 @@ test('all native worker families share a sequential scratch lifecycle without re
       assert.equal(JSON.parse(f.files.get(p.join(root,job.jobId+'.verified.json')).toString()).sha256,job.sha256);
     }
   }
+});
+
+test('project worker resolves each ordered instance to its registered asset and uses a separate copy',()=>{
+ const f=launch('project','',true,true);
+ assert.equal(f.job.state,'verified',f.errors.join('; '));assert.equal(f.next.state,'verified',f.errors.join('; '));
+ const [a,b]=f.calls.filter(c=>c.kind==='project');
+ assert.deepEqual(a.sources.map(s=>s.family),['hinged','hinged','movento','hinged']);
+ assert.deepEqual(b.sources.map(s=>s.family),['movento','hinged','movento']);
+ assert.equal(a.baseIndex,2);assert.equal(b.baseIndex,0);
+ assert.equal(new Set(a.sources.map(s=>s.copy)).size,4);
+ assert.equal(a.sources[0].file.sha256,a.sources[1].file.sha256);
 });
