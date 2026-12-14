@@ -49,3 +49,7 @@
 - Native drawings and manufacturing integration: https://bazis-center.ru/system/mebelschik/
 - XML specification structure, printed pages 5–6: https://cdn.bazissoft.ru/documentation/ru/XML_structure.pdf
 - Local accepted native results: docs/native-results.md and docs/cabinet-native-transfer.md.
+
+## Stage 8 follow-up: two constraints removed in practice
+
+At 1dd6abd, CI #65 passed and the operator reported BuildMethod=native-elastic and ReopenMethod=native-reload for the changed-width draft. All expected panel, finish and drilling counts matched and saved/reopened checks passed. See Stage 8 in cabinet-native-transfer.md. Native elastic resizing and explicit file reload with continued same-script execution are now **observed** for this workflow. Do not require manual reopen by default when the native route has succeeded. A persistent batch worker, clean template extraction, other resizing axes, native specification/drawing export and integrated MCP product routing still require implementation/acceptance; do not describe them as impossible. Prior priority items 1–2 are closed for this case.
