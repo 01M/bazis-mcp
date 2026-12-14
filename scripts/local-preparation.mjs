@@ -47,13 +47,13 @@ export function workerSources(grant){
     ...(grant.family==='hinged'||grant.all?{hingedRuntime:source('../bridge/hinged-product.js')}:{}),
     ...(grant.mode==='project'||grant.all?{compositionRuntime:source('../bridge/project-composition.js')}:{})};
 }
-export function prepareResidentHost(dir,data,revision=currentCleanRevision()){
+export function prepareResidentHost(dir,data,revision=currentCleanRevision(),allowEmptyStartup=false){
   const model=path.join(dir,'anchor.b3d'),scriptPath=path.join(dir,'host.js');
   const fingerprints=Object.fromEntries([['movento',{}],['hinged',{family:'hinged'}],['project',{mode:'project'}]]
     .map(([family,grant])=>[family,prepareWorkerBundle({...workerSources(grant),grant:{}},revision).session.ImplementationSha256]));
-  const config={directory:dir,anchor:model,file:fileEvidence(data),revision,fingerprints};
+  const config={directory:dir,anchor:model,file:fileEvidence(data),revision,fingerprints,allowEmptyStartup:allowEmptyStartup===true};
   const script=bundleResidentHost(workerSources({all:true}),source('../bridge/resident-host.js'),config);
   fs.writeFileSync(model,data,{flag:'wx'});fs.writeFileSync(scriptPath,script,{flag:'wx'});
-  const session={RunDirectory:dir,ModelPath:model,ScriptPath:scriptPath,Revision:revision,ScriptSha256:hash(script),AnchorFile:config.file};
+  const session={RunDirectory:dir,ModelPath:model,ScriptPath:scriptPath,Revision:revision,ScriptSha256:hash(script),AnchorFile:config.file,LaunchEmptyAuthorized:config.allowEmptyStartup};
   write(path.join(dir,'host.json'),session);return session;
 }

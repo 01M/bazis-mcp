@@ -7,15 +7,15 @@ import crypto from 'node:crypto';
 const workerCode=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
 const hostCode=fs.readFileSync(new URL('../bridge/resident-host.js',import.meta.url),'utf8');
 const p=path.win32,sha=b=>crypto.createHash('sha256').update(b).digest('hex');
-function fixture(){
+function fixture(start='anchor'){
  const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'host-'+'a'.repeat(32)),anchor=p.join(dir,'anchor.b3d'),script=p.join(dir,'host.js');
  const files=new Map(),folders=new Set([lab,dir]),calls=[],bridges=[];
  const put=(f,b)=>files.set(f,Buffer.from(b)),json=(f,v)=>put(f,JSON.stringify(v)),get=f=>JSON.parse(files.get(f).toString());
  const data=Buffer.from('anchor model'),file={bytes:data.length,sha256:sha(data)},revision='a'.repeat(40),fingerprint='b'.repeat(64);
  put(anchor,data);put(script,'fixed trusted host');
- json(p.join(dir,'host.json'),{RunDirectory:dir,ModelPath:anchor,ScriptPath:script,Revision:revision,ScriptSha256:sha(files.get(script))});
- const config={directory:dir,anchor,file,revision,fingerprints:{movento:fingerprint,hinged:fingerprint,project:fingerprint}};
- const native={filename:anchor};let tick,continued=0,cancelled=0,links=1;
+ json(p.join(dir,'host.json'),{RunDirectory:dir,ModelPath:anchor,ScriptPath:script,Revision:revision,ScriptSha256:sha(files.get(script)),LaunchEmptyAuthorized:start!=='anchor'});
+ const config={directory:dir,anchor,file,revision,fingerprints:{movento:fingerprint,hinged:fingerprint,project:fingerprint},allowEmptyStartup:start!=='anchor'};
+ const native=start==='anchor'?{filename:anchor}:{filename:start==='foreign'?'C:\\Customer\\order.b3d':'',model:{Count:start==='nonempty'?1:0}};let tick,continued=0,cancelled=0,links=1;
  const fake={existsSync:f=>files.has(f)||folders.has(f),lstatSync:()=>({isSymbolicLink:()=>false}),realpathSync:f=>f,
    statSync:f=>({isFile:()=>files.has(f),size:files.get(f)?.length,nlink:f===p.join(dir,'request.json')?links:1}),
    readFileSync:f=>{if(!files.has(f))throw Error('missing '+f);return files.get(f);},
@@ -87,4 +87,11 @@ test('resident host refuses automatic reuse when independent acceptance is missi
    assert.equal(f.files.has(p.join(f.dir,'request.json')),true);
    assert.equal(f.facts().cancelled,1);
  }
+});
+
+test('native auto-start may load the exact private anchor from an empty new document only',()=>{
+ const f=fixture('empty');
+ assert.equal(f.native.filename,f.anchor);assert.deepEqual(f.calls,[f.anchor]);
+ assert.throws(()=>fixture('foreign'),/empty unsaved/);
+ assert.throws(()=>fixture('nonempty'),/empty unsaved/);
 });

@@ -9,4 +9,4 @@ check(asset,'No eligible private anchor source.');
 const source=library.register(asset.family,asset.runDirectory),data=read(source.path,64*1024*1024,{singleLink:true});
 check(equivalent(fileEvidence(data),source.file),'Anchor source changed.');
 const dir=newRun(lab,'host-');
-console.log(JSON.stringify(prepareResidentHost(dir,data)));
+console.log(JSON.stringify(prepareResidentHost(dir,data,undefined,process.argv[3]==='--launch-empty')));

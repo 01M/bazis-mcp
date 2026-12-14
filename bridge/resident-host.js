@@ -14,14 +14,22 @@ function startResidentHost(config){
   const json=f=>JSON.parse(read(f,128*1024*1024).toString('utf8'));
   check(process.platform==='win32'&&apiVersion.GetRealScriptApiVersion()===9&&
     same(path.dirname(dir),lab)&&/^host-[a-f0-9]{32}$/.test(path.basename(dir))&&
-    same(config.anchor,path.join(dir,'anchor.b3d'))&&same(currentFileData.filename,config.anchor)&&
+    same(config.anchor,path.join(dir,'anchor.b3d'))&&
     !globalThis[symbol]&&!globalThis[Symbol.for('bazis-mcp.bridge')],'Wrong private host context.');
   canonical(dir);bytes(config.anchor,config.file);
   const manifest=json(path.join(dir,'host.json'));
   check(manifest.Revision===config.revision&&same(manifest.ModelPath,config.anchor)&&
     same(manifest.RunDirectory,dir)&&same(manifest.ScriptPath,path.join(dir,'host.js'))&&
     digest(read(manifest.ScriptPath,16*1024*1024))===manifest.ScriptSha256,'Host manifest differs.');
+  const initial=currentFileData.filename,anchored=same(initial,config.anchor);
+  check(anchored||(config.allowEmptyStartup===true&&manifest.LaunchEmptyAuthorized===true&&
+    (initial===undefined||initial===null||initial==='')&&currentFileData.model?.Count===0),
+    'Automatic launch requires an empty unsaved native document or the exact private anchor.');
   fs.writeFileSync(path.join(dir,'host-attempted'),'1',{flag:'wx'});
+  if(!anchored){
+    check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot open the private host anchor.');
+    bytes(config.anchor,config.file);
+  }
   let active=false,stopped=false,timer;
   function stop(){
     stopped=true;clearInterval(timer);delete globalThis[symbol];execution.CancelExecution();

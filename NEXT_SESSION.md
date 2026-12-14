@@ -18,7 +18,7 @@ The hardcoded hinged + MOVENTO pair is replaced by a versioned local project def
 
 ## Unattended session increment
 
-A revision-bound resident host is implemented for a dedicated private anchor model. One initial native launch per revision is still required; subsequent `MoventoBatch.ps1 -Action Run -Worker` prepares a fresh grant, publishes one local data-only request, starts the existing typed MCP worker, performs acceptance and closes it, restoring the private anchor on verified healthy shutdown. No arbitrary script execution or automatic retries. Actual persistent native context/ContinueExecution/reload lifecycle needs live verification; do not infer headless or zero initial setup. See [operator guide](docs/operator-guide.md).
+A revision-bound resident host is implemented for a dedicated private anchor model. A same-revision host can be reused; the local Run command can attempt a fresh process via the documented vendor debugger's noDebug script argument when no ready host exists. Native startup compatibility remains unverified. A manual initial launch is the fallback; subsequent `MoventoBatch.ps1 -Action Run -Worker` prepares a fresh grant, publishes one local data-only request, starts the existing typed MCP worker, performs acceptance and closes it, restoring the private anchor on verified healthy shutdown. No arbitrary script execution or automatic retries. Actual persistent native context/ContinueExecution/reload lifecycle needs live verification; do not infer headless or zero initial setup. See [operator guide](docs/operator-guide.md).
 
 ## Immediate implementation queue
 

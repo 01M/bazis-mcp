@@ -13,6 +13,8 @@ param(
     [string]$ReferencePath,
     [string]$RunDirectory,
     [string]$HostDirectory,
+    [string]$BazisExecutable,
+    [switch]$Launch,
     [switch]$ReturnSession,
     [ValidateRange(0,100)][int]$UnitIndex=0
 )
@@ -26,20 +28,30 @@ function Complete-Preparation($session) {
 }
 if($Action -eq 'Host'){
     Initialize-ProductWorker $PSScriptRoot | Out-Host
-    $out=node (Join-Path $PSScriptRoot 'Prepare-ResidentHost.mjs') --authorize
+    $hostArgs=@('--authorize')
+    if($Launch){$hostArgs+='--launch-empty'}
+    $out=node (Join-Path $PSScriptRoot 'Prepare-ResidentHost.mjs') @hostArgs
     if($LASTEXITCODE -ne 0){throw 'Resident host preparation failed.'}
     $session=$out | ConvertFrom-Json
+    if($Launch){Start-PrivateBazisHost $session $BazisExecutable}
     Complete-Preparation $session
     return
 }
 if($Action -eq 'Run'){
     if(!$Worker){throw 'Run requires -Worker.'}
-    if(!$HostDirectory){$HostDirectory=Get-LatestRun $lab 'host-' 'host-ready.json'}
-    if(!$HostDirectory){throw 'No launched resident host. Prepare and launch Host once.'}
+    if(!$HostDirectory){
+        $revision=git -C (Split-Path $PSScriptRoot -Parent) rev-parse HEAD
+        if($LASTEXITCODE -ne 0){throw 'Cannot determine current revision.'}
+        $HostDirectory=Get-ReadyResidentHost $lab $revision
+        if(!$HostDirectory){
+            $hostSession=& $PSCommandPath -Action Host -Launch -ReturnSession -BazisExecutable $BazisExecutable
+            $HostDirectory=$hostSession.RunDirectory
+        }
+    }
     if($RunDirectory){throw 'Run prepares a new session; do not reuse an old worker.'}
     $prepareParams=@{}
     foreach($key in $PSBoundParameters.Keys){
-        if($key -notin @('Action','HostDirectory','ReturnSession','RunDirectory')){$prepareParams[$key]=$PSBoundParameters[$key]}
+        if($key -notin @('Action','HostDirectory','ReturnSession','RunDirectory','BazisExecutable','Launch')){$prepareParams[$key]=$PSBoundParameters[$key]}
     }
     $prepareParams.Action='Prepare';$prepareParams.ReturnSession=$true
     $session=& $PSCommandPath @prepareParams
