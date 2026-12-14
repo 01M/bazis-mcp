@@ -55,6 +55,32 @@ function nativeMoventoArrange(api,model,mode){
     throw Error('Native position '+mode+' failed: '+(Array.isArray(a.errors)?a.errors.slice(0,5).map(e=>String(e.message)).join('; '):'missing errors'));
 }
 
+// Shared publication gate for worker adapters. The candidate must already be
+// saved to its private path. Keep it even if publication or final readback fails.
+function nativeCandidatePublication(candidate,output,file,io){
+  const fs=require('fs'),path=require('path').win32;
+  let published=false;
+  try{
+    io.bytes(candidate,file);io.reopen(candidate);io.bytes(candidate,file);
+    const folder=path.dirname(output);fs.mkdirSync(folder);io.canonical(folder);
+    const staging=path.join(folder,'pending.b3d');
+    fs.writeFileSync(staging,io.bytes(candidate,file),{flag:'wx'});
+    io.bytes(staging,file);
+    fs.linkSync(staging,output);published=true;
+    fs.unlinkSync(staging);io.bytes(output,file);
+    const actual=io.reopen(output);io.bytes(output,file);
+    return actual;
+  }catch(error){
+    let recovery={status:'not-attempted'},publication=published?'unverified-output-retained':'not-published';
+    try{recovery=io.recover();}catch(e){recovery={status:'not-verified',message:String(e.message).slice(0,256)};}
+    if(published){
+      try{io.bytes(output,file);fs.unlinkSync(output);publication='unverified-output-removed';}
+      catch(e){publication='unverified-output-retained: '+String(e.message).slice(0,120);}
+    }
+    const failure=Error(String(error.message));failure.publication=publication;failure.recovery=recovery;throw failure;
+  }
+}
+
 function runMovento(grant,inline){
   'use strict';
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
@@ -541,7 +567,22 @@ function runMovento(grant,inline){
     'Wrong or expired authorization.');
   function run(){
     let started=false,committing=false,saving=false;
-    const stage=[];let buildMethod='explicit-reference',elasticDiagnostic=null;
+    const stage=[];let buildMethod='explicit-reference',elasticDiagnostic=null,recovery=null;
+    const candidate=path.join(dir,'candidate.b3d');
+    function checkedBytes(f,file){check(comparable(digest(f),file),'Native file evidence mismatch.');return fs.readFileSync(f);}
+    function recoverTemplate(){
+      if(recovery)return recovery;
+      try{
+        check(grant.worker===true&&template&&[grant.filename,candidate,resultPath].some(f=>same(currentFileData.filename,f)),
+          'Document outside recoverable worker scope.');
+        const bytes=checkedBytes(grant.filename,template.file);checkedBytes(template.originalPath,template.file);
+        const f=path.join(dir,'recovery.b3d');fs.writeFileSync(f,bytes,{flag:'wx'});checkedBytes(f,template.file);
+        check(modelIOOperations.LoadModelFromFile(f)&&same(currentFileData.filename,f),'Native template recovery load failed.');
+        verifyDisk(f);model=currentFileData.model;const actual=inspectTemplate();nativeMoventoArrange(arrangePositions,model,'check');inspectTemplate();
+        checkedBytes(f,template.file);recovery={status:'reopened-template-verified',file:'recovery.b3d',panels:actual.panels.length,objects:actual.objects};
+      }catch(error){recovery={status:'not-verified',message:String(error.message).slice(0,256)};}
+      return recovery;
+    }
     try{
       verifyDisk();
       check(!fs.existsSync(path.join(dir,'attempted'))&&!fs.existsSync(path.join(dir,'export')),'Already attempted.');
@@ -586,6 +627,26 @@ function runMovento(grant,inline){
       check(comparable(inspection,inspect()),'Commit changed module.');
       verifyDisk();check(Date.now()<grant.expiresAt,'Save authorization expired.');
       fs.writeFileSync(path.join(dir,'save-attempted'),'1',{flag:'wx'});saving=true;
+      if(grant.worker===true){
+        check(template&&grant.autoReopen===true&&!fs.existsSync(candidate),'Worker requires private candidate reload.');
+        modelIOOperations.SaveModelToFile(candidate);
+        const file=digest(candidate);check(file.sha256!==template.file.sha256,'Output equals template.');
+        verifyDisk();check(comparable(inspection,inspect()),'Candidate save changed module.');
+        const actual=nativeCandidatePublication(candidate,resultPath,file,{
+          canonical,bytes:checkedBytes,recover:recoverTemplate,
+          reopen(filename){
+            check(Date.now()<grant.expiresAt&&modelIOOperations.LoadModelFromFile(filename),'Native candidate/output reload failed.');
+            verifyDisk(filename);model=currentFileData.model;
+            const readback=inspect();check(comparable(inspection,readback),'Reopened module differs.');
+            nativeMoventoArrange(arrangePositions,model,'check');check(comparable(readback,inspect()),'Position check changed saved module.');
+            verifyDisk(filename);return readback;
+          }
+        });
+        report('build-result.json',{status:'saved-draft',file,inspection,buildMethod,elasticDiagnostic});
+        report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection:actual});
+        return true;
+      }
+      // Legacy operator-reopen lab path remains an explicitly unaccepted draft.
       const folder=path.dirname(resultPath);fs.mkdirSync(folder);canonical(folder);
       const pending=path.join(folder,'pending.b3d');
       modelIOOperations.SaveModelToFile(pending);
@@ -597,12 +658,13 @@ function runMovento(grant,inline){
       console.log('[MOVENTO DRAFT SAVED]',resultPath);
     }catch(error){
       let rollback=null;
-      if(started&&!committing){try{
+      if(started&&grant.worker===true)recovery=error.recovery??recoverTemplate();
+      else if(started&&!committing){try{
         historyOperations.RevertCurrentChanges();
         if(template){inspectTemplate();rollback=true;}else rollback=tree(model).length===3;
       }catch{rollback=false;}}
       report('build-failure.json',{status:saving?'save-outcome-unknown':committing?'commit-outcome-unknown':'failed',
-        message:String(error.message),stage,diagnostics,rollbackTree:rollback,retryAllowed:false});
+        message:String(error.message),stage,diagnostics,rollbackTree:rollback,recovery,publication:error.publication??null,retryAllowed:false});
       console.error('[MOVENTO ERROR]',error.message);
       return false;
     }

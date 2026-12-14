@@ -142,6 +142,28 @@ function runHingedProduct(g,io){
       engineeringApproved:false,manufacturingBlankSizesVerified:false};
   }
   verifyScope();check(Date.now()<g.expiresAt&&!fs.existsSync(path.join(dir,'attempted'))&&!fs.existsSync(path.dirname(g.output)),'Hinged job consumed or expired.');
+  const sourceInventory={roots:model.Count,objects:tree(model).length};
+  const candidate=path.join(dir,'candidate.b3d');let recovery=null;
+  function recoverBase(){
+    if(recovery)return recovery;
+    try{
+      check([g.filename,candidate,g.output].some(p=>currentFileData.filename.toLowerCase()===p.toLowerCase()),'Document outside hinged recovery scope.');
+      io.verifyInput();const data=fs.readFileSync(g.filename),file={bytes:data.length,sha256:crypto.createHash('sha256').update(data).digest('hex')};
+      const f=path.join(dir,'recovery.b3d');fs.writeFileSync(f,data,{flag:'wx'});io.bytes(f,file);
+      check(modelIOOperations.LoadModelFromFile(f),'Native hinged recovery load failed.');verifyScope(f);
+      model=currentFileData.model;const entries=tree(model);
+      check(model.Count===sourceInventory.roots&&entries.length===sourceInventory.objects,'Recovered source inventory differs.');
+      if(g.seedInspection)check(eq(inspect(g.baseline,true,true),g.seedInspection),'Recovered seed semantics differ.');
+      else{
+        const p=g.plan.sourceRoot;
+        check(entries.filter(e=>e.kind==='block'&&e.name===p.name&&eq(bounds(e.o),p.bounds)&&eq(pose(e.o),p.pose)).length===1,
+          'Recovered historical source assembly differs.');
+      }
+      io.bytes(f,file);io.verifyInput();recovery={status:g.seedInspection?'reopened-seed-verified':'reopened-source-inventory-verified',
+        file:'recovery.b3d',...sourceInventory};
+    }catch(error){recovery={status:'not-verified',message:String(error.message).slice(0,256)};}
+    return recovery;
+  }
   fs.writeFileSync(path.join(dir,'attempted'),'1',{flag:'wx'});
   try{
     if(g.seedInspection){
@@ -244,25 +266,28 @@ function runHingedProduct(g,io){
     check(eq(inspection,inspect(g.plan,true,true)),'Commit changed hinged product.');
     stage='save';verifyScope();check(Date.now()<g.expiresAt,'Hinged save authorization expired.');
     fs.writeFileSync(path.join(dir,'save-attempted'),'1',{flag:'wx'});
-    const folder=path.dirname(g.output);fs.mkdirSync(folder);io.canonical(folder);
-    const pending=path.join(folder,'pending.b3d');
-    modelIOOperations.SaveModelToFile(pending);
-    const st=fs.statSync(pending),file={bytes:st.size,sha256:crypto.createHash('sha256').update(fs.readFileSync(pending)).digest('hex')};
-    io.bytes(pending,file);verifyScope();check(eq(inspection,inspect(g.plan,true,true)),'Save changed hinged product.');
-    fs.linkSync(pending,g.output);fs.unlinkSync(pending);io.bytes(g.output,file);
+    check(!fs.existsSync(candidate),'Candidate already exists.');
+    modelIOOperations.SaveModelToFile(candidate);
+    const st=fs.statSync(candidate),file={bytes:st.size,sha256:crypto.createHash('sha256').update(fs.readFileSync(candidate)).digest('hex')};
+    io.bytes(candidate,file);verifyScope();check(eq(inspection,inspect(g.plan,true,true)),'Save changed hinged product.');
+    stage='candidate-publication';
+    const reopened=nativeCandidatePublication(candidate,g.output,file,{
+      canonical:io.canonical,bytes:io.bytes,recover:recoverBase,
+      reopen(filename){
+        check(Date.now()<g.expiresAt&&modelIOOperations.LoadModelFromFile(filename),'Hinged native reload failed.');
+        verifyScope(filename);model=currentFileData.model;io.bytes(filename,file);
+        const actual=inspect(g.plan,true,true);check(eq(inspection,actual),'Hinged reopened semantics differ.');
+        nativeMoventoArrange(arrangePositions,model,'check');check(eq(actual,inspect(g.plan,true,true)),'Reopened numbering changed.');
+        io.bytes(filename,file);return actual;
+      }
+    });
     report('build-result.json',{status:'saved-draft',buildMethod:g.seedInspection?(g.plan.widthTransition?'native-elastic-hinged-seed-width-depth':'native-elastic-hinged-seed-depth'):'native-elastic-hinged',file,inspection});
-    stage='reload';
-    check(modelIOOperations.LoadModelFromFile(g.output),'Hinged native reload failed.');
-    verifyScope(g.output);model=currentFileData.model;io.bytes(g.output,file);
-    const reopened=inspect(g.plan,true,true);check(eq(inspection,reopened),'Hinged reopened semantics differ.');
-    nativeMoventoArrange(arrangePositions,model,'check');check(eq(reopened,inspect(g.plan,true,true)),'Reopened numbering changed.');
-    io.bytes(g.output,file);
     report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection:reopened});
     return {file,inspection:reopened};
   }catch(error){
-    let rollback=null;
-    if(!committing){try{historyOperations.RevertCurrentChanges();rollback='requested-not-independently-verified';}catch{rollback='failed';}}
-    report('hinged-failure.json',{stage,message:String(error.message),committed,rollback,retryAllowed:false,diagnostics});
+    recovery=error.recovery??recoverBase();
+    report('hinged-failure.json',{stage,message:String(error.message),committed,committing,recovery,
+      publication:error.publication??null,retryAllowed:false,diagnostics});
     throw error;
   }
 }
