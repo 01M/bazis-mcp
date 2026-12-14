@@ -194,8 +194,9 @@ function runNativeComposition(g,io){
       'Wrong composition document or expired grant.');
     io.canonical(dir);io.verifyInput();io.bytes(expected,file);
   }
-  const zero=[0,0,0];
-  verify(g.filename,g.sources[0].file);
+  const zero=[0,0,0],baseIndex=1,importIndex=0;
+  check(g.sources[baseIndex].family==='movento'&&g.sources[importIndex].family==='hinged','Wrong native composition source roles.');
+  verify(g.filename,g.sources[baseIndex].file);
   check(g.sources.length===2&&!fs.existsSync(path.join(dir,'attempted'))&&!fs.existsSync(path.dirname(g.output)),'Composition already consumed.');
   fs.writeFileSync(path.join(dir,'attempted'),'1',{flag:'wx'});
   try{
@@ -214,11 +215,14 @@ function runNativeComposition(g,io){
     const layout=compositionLayout(originals.map(c=>c.envelope),g.plan.gapMm);
     const expected=originals.map((c,i)=>shiftSnapshot(c,layout.shifts[i]));
     report('composition-plan.json',{schemaVersion:1,projectId:g.plan.projectId,layout,expected});
-    stage='reload-first-component';
-    check(modelIOOperations.LoadModelFromFile(g.filename)&&same(currentFileData.filename,g.filename),'Cannot reload first scratch component.');
-    verify(g.filename,g.sources[0].file);
+    // Native import changed the reported size of an internal MOVENTO
+    // child. Keep MOVENTO as the actual document, and import the hinged
+    // assembly instead. Layout order remains independent.
+    stage='reload-movento-base';
+    check(modelIOOperations.LoadModelFromFile(g.filename)&&same(currentFileData.filename,g.filename),'Cannot reload MOVENTO scratch component.');
+    verify(g.filename,g.sources[baseIndex].file);
     let model=currentFileData.model;
-    compare(capture([model],[zero],false),[originals[0]],[g.sources[0]]);
+    compare(capture([model],[zero],false),[originals[baseIndex]],[g.sources[baseIndex]]);
     const roots=list(model.Count,i=>model.Objects[i]);
     const wrappers=g.sources.map(s=>{const b=objects3d.NewBlock('Project section '+s.family,model);b.Position=vec(zero);b.IsAssemblyUnit=false;return b;});
     function transfer(objects,wrapper){
@@ -227,20 +231,18 @@ function runNativeComposition(g,io){
         const old=o.Owner;o.Owner=wrapper;o.ReTransform(old,wrapper);
       }
     }
-    stage='hinged-owner-transfer';
-    transfer(roots,wrappers[0]);
-    check(model.Count===2,'Unexpected roots after hinged transfer.');
-    compare(capture([wrappers[0]],[zero],false),[originals[0]],[g.sources[0]]);
-    // Import into the actual model root, not directly into a nested section.
-    // Isolate imported roots by native UID, verify them before changing owners.
-    stage='movento-root-import';
-    const oldRoots=new Set(list(model.Count,i=>String(model.Objects[i].UID)));
-    check(modelIOOperations.LoadFileIntoCurrentModel(g.sources[1].copy,model),'Native root import failed.');
-    const importedRoots=list(model.Count,i=>model.Objects[i]).filter(o=>!oldRoots.has(String(o.UID)));
-    check(importedRoots.length===g.sources[1].roots&&model.Count===oldRoots.size+importedRoots.length,'Unexpected imported root inventory.');
-    compare(capture([{Count:importedRoots.length,Objects:importedRoots}],[zero],false),[originals[1]],[g.sources[1]]);
     stage='movento-owner-transfer';
-    transfer(importedRoots,wrappers[1]);
+    transfer(roots,wrappers[baseIndex]);
+    check(model.Count===2,'Unexpected roots after MOVENTO transfer.');
+    compare(capture([wrappers[baseIndex]],[zero],false),[originals[baseIndex]],[g.sources[baseIndex]]);
+    stage='hinged-root-import';
+    const oldRoots=new Set(list(model.Count,i=>String(model.Objects[i].UID)));
+    check(modelIOOperations.LoadFileIntoCurrentModel(g.sources[importIndex].copy,model),'Native hinged root import failed.');
+    const importedRoots=list(model.Count,i=>model.Objects[i]).filter(o=>!oldRoots.has(String(o.UID)));
+    check(importedRoots.length===g.sources[importIndex].roots&&model.Count===oldRoots.size+importedRoots.length,'Unexpected imported root inventory.');
+    compare(capture([{Count:importedRoots.length,Objects:importedRoots}],[zero],false),[originals[importIndex]],[g.sources[importIndex]]);
+    stage='hinged-owner-transfer';
+    transfer(importedRoots,wrappers[importIndex]);
     check(model.Count===2,'Unexpected composition root inventory.');
     compare(wrappers.map(o=>capture([o],[zero],false)[0]),originals);
     stage='placement';
@@ -252,10 +254,10 @@ function runNativeComposition(g,io){
     nativeMoventoArrange(arrangePositions,model,'allObjects');nativeMoventoArrange(arrangePositions,model,'check');
     compare(capture(wrappers,[zero,zero],false),expected);
     const numbered=capture(wrappers,[zero,zero],true);
-    verify(g.filename,g.sources[0].file);
+    verify(g.filename,g.sources[baseIndex].file);
     stage='commit';committing=true;historyOperations.CommitCurrentChanges('Native two-section project draft');
     compare(capture(wrappers,[zero,zero],true),numbered);
-    stage='save';verify(g.filename,g.sources[0].file);
+    stage='save';verify(g.filename,g.sources[baseIndex].file);
     fs.writeFileSync(path.join(dir,'save-attempted'),'1',{flag:'wx'});
     const folder=path.dirname(g.output);fs.mkdirSync(folder);io.canonical(folder);
     const pending=path.join(folder,'pending.b3d');modelIOOperations.SaveModelToFile(pending);

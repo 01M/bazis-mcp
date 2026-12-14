@@ -51,7 +51,7 @@ const projectPlans=[20,40].map(gapMm=>({schemaVersion:1,projectId:'layout-'+cryp
   engineeringApproved:false,manufacturingBlankSizesVerified:false}));
 const dir=path.join(lab,'movento-worker-'+crypto.randomUUID().replaceAll('-',''));fs.mkdirSync(dir);canonical(dir);
 const initialModel=path.join(dir,'model.b3d'),script=path.join(dir,'worker.js');
-const first=read(sources[0].path,64*1024*1024);check(equivalent(hash(first),sources[0].file),'Component changed during preparation.');
+const first=read(sources[1].path,64*1024*1024);check(equivalent(hash(first),sources[1].file),'MOVENTO base component changed during preparation.');
 fs.writeFileSync(initialModel,first,{flag:'wx'});fs.mkdirSync(path.join(dir,'jobs'));
 fs.writeFileSync(path.join(dir,'components.json'),JSON.stringify({schemaVersion:1,components:sources},null,2),{flag:'wx'});
 fs.writeFileSync(path.join(dir,'projects.json'),JSON.stringify(projectPlans,null,2),{flag:'wx'});
@@ -60,7 +60,7 @@ const readSource=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
 fs.writeFileSync(script,bundleProductWorker({runtime:readSource('../bridge/build-reference-movento.js'),
   compositionRuntime:readSource('../bridge/project-composition.js'),planner:readSource('./reference-plan.mjs'),
   worker:readSource('../bridge/product-worker.js'),bridge:readSource('../bridge/bazis-bridge.js'),grant}),{flag:'wx'});
-const session={Mode:'project',RunDirectory:dir,ModelPath:initialModel,ScriptPath:script,ProjectIds:projectPlans.map(p=>p.projectId),
+const session={Mode:'project',BaseFamily:'movento',RunDirectory:dir,ModelPath:initialModel,ScriptPath:script,ProjectIds:projectPlans.map(p=>p.projectId),
   ExpectedPanels:projectPlans[0].panels,ExpectedCalculatedHoles:projectPlans[0].calculatedHoles,ExpiresInMinutes:60,MaxJobs:2};
 fs.writeFileSync(path.join(dir,'session.json'),JSON.stringify(session,null,2),{flag:'wx'});
 console.log(JSON.stringify(session));

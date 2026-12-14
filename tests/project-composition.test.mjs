@@ -46,3 +46,17 @@ test('composition comparison detects geometry, identity, hierarchy and lost mach
     assert.ok(sandbox.compareCompositionComponent(original,actual,equivalent));
   }
 });
+
+test('native composition retains MOVENTO as source document without changing project layout order',()=>{
+  const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
+  const worker=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
+  const prep=fs.readFileSync(new URL('../scripts/Prepare-ProjectWorker.mjs',import.meta.url),'utf8');
+  assert.match(runtime,/baseIndex=1,importIndex=0/);
+  assert.match(runtime,/LoadFileIntoCurrentModel\(g\.sources\[importIndex\]\.copy,model\)/);
+  assert.match(runtime,/verify\(g\.filename,g\.sources\[baseIndex\]\.file\)/);
+  assert.doesNotMatch(runtime,/verify\(g\.filename,g\.sources\[0\]\.file\)/);
+  assert.match(worker,/const copy=i===1\?filename/);
+  assert.match(worker,/bytes\(grant\.initialModel,grant\.sources\[1\]\.file\)/);
+  assert.match(prep,/const first=read\(sources\[1\]\.path/);
+  assert.match(prep,/const sources=\[select\('hinged',hingedDir\),select\('movento',moventoDir\)\]/);
+});

@@ -43,3 +43,7 @@ This is an initial composition capability, not shared walls/partitions or parame
 - `docs/capability-audit.md`: native underused capabilities.
 
 Complete a functional increment with tests, exact revision CI and minimal operator actions. Protect original data; no overwrite, uncertain retry, arbitrary writes or production claims. Update checkpoint after acceptance.
+
+### Native composition follow-up
+
+At 48e6fd6 the operator reported a second fail-closed attempt: hinged owner transfer succeeded; MOVENTO root import changed an internal `other` child (`2/1/1`) GSize.x from 6.898296360991196 to 6.65339103765848 mm. The exact geometric or cache-level cause is not established. Do not waive this comparison or identify the mismatch as a mere visual artifact. Reverse the physical construction order: MOVENTO is now the source document, hinged is imported. Keep logical layout order, source hashes and all comparison invariants. This revision requires fresh native acceptance; no retry of the faulted session.

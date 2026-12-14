@@ -218,10 +218,10 @@ function createNativeProjectWorker(grant,ErrorType){
       productPlanner.equivalent(p.components,grant.sources.map(s=>({id:s.family,family:s.family,componentId:s.file.sha256}))))&&
     same(grant.initialModel,path.join(dir,'model.b3d'))&&same(currentFileData.filename,grant.initialModel),'Wrong project grant.');
   canonical(dir);const verifySources=()=>grant.sources.forEach(s=>bytes(s.path,s.file));
-  verifySources();bytes(grant.initialModel,grant.sources[0].file);
+  verifySources();bytes(grant.initialModel,grant.sources[1].file);
   const records=path.join(dir,'jobs');canonical(records);check(fs.readdirSync(records).length===0,'Project worker already used.');
   fs.writeFileSync(path.join(dir,'worker-attempted'),'1',{flag:'wx'});
-  let current={filename:grant.initialModel,file:grant.sources[0].file};
+  let current={filename:grant.initialModel,file:grant.sources[1].file};
   return createProductQueue({workerId:path.basename(dir),expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,projectPlans:grant.projectPlans},{
     now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:j=>write(path.join(records,j.jobId+'.'+j.state+'.json'),j),
     log:error=>console.error('[PROJECT WORKER]',String(error.message)),
@@ -231,7 +231,7 @@ function createNativeProjectWorker(grant,ErrorType){
       const d=path.join(lab,'project-'+crypto.randomUUID().replaceAll('-',''));fs.mkdirSync(d);canonical(d);
       const filename=path.join(d,'model.b3d'),output=path.join(d,'export','result.b3d');
       const sources=grant.sources.map((s,i)=>{
-        const copy=i===0?filename:path.join(d,'component-'+i+'.b3d');
+        const copy=i===1?filename:path.join(d,'component-'+i+'.b3d');
         fs.writeFileSync(copy,bytes(s.path,s.file),{flag:'wx'});return {...s,copy};
       });
       const verifyInput=()=>{verifySources();sources.forEach(s=>bytes(s.copy,s.file));};
