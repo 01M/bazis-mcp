@@ -13,6 +13,8 @@ Updated after accepted Stage 7 on 2026-12-14. Read this file first, then impleme
 
 ## Single next milestone: new-size native MOVENTO cabinet
 
+Implementation now present: width oracle, native-first elastic candidate with verified rollback/explicit fallback, and opt-in native file reload. Next action is grouped native acceptance, not reimplementation. Use `MoventoAcceptance.ps1 -WidthMm 900 -AutoReopen`; if automatic reload is not supported, retain the established manual reopen/verifier actions. No production approval implied. The audit's other capabilities remain in the backlog, to be used in the relevant feature rather than replaced by custom engines.
+
 Move from exact reference reconstruction to a product generated from explicit dimensions. Start with **width adaptation of the already accepted rectangular MOVENTO construction**, keeping height, depth, material stack, drawer construction and nominal runner length constant. This is a deliberately bounded first real parametric family, not a claim that arbitrary customer furniture can be generated.
 
 **New capability audit:** [docs/capability-audit.md](docs/capability-audit.md). Native elastic resizing, explicit model loading and native output generation are documented capabilities, not impossibilities. Do not reimplement the native engine by default. Keep the existing width oracle as the independent acceptance target; try the elastic route on a disposable copy when practical in the same milestone, with the explicit planner as fallback. No new isolated prerequisite lab or repeat of accepted work.

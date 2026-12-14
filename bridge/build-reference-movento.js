@@ -31,11 +31,11 @@
   const verifying=grant.mode==='verify';
   const resultPath=path.join(dir,'export','result.b3d'),sourcePath=path.join(dir,'reference-source.b3d');
   const plan=grant.plan;
-  function verifyDisk(){
+  function verifyDisk(expectedFilename=verifying?resultPath:grant.filename){
     check(!globalThis[Symbol.for('bazis-mcp.bridge')]&&
       same(path.dirname(dir),lab)&&/^movento-[a-f0-9]{32}$/i.test(path.basename(dir))&&
       path.basename(grant.filename)==='model.b3d'&&
-      same(currentFileData.filename,verifying?resultPath:grant.filename),'Wrong laboratory document.');
+      same(currentFileData.filename,expectedFilename),'Wrong laboratory document.');
     check(digest(grant.filename).sha256===fixtureHash,'Original fixture changed.');
     const source=digest(sourcePath);
     check(source.bytes===plan.source.bytes&&source.sha256===plan.source.sha256,'Reference source changed.');
@@ -44,7 +44,7 @@
   check(plan?.purpose==='reference-derived-movento-module-draft'&&plan.walls.length===7&&
     plan.drawer.panels.length===6&&plan.joinery.length>0&&grant.catalog?.length===1,'Invalid module recipe.');
   const report=(name,data)=>fs.writeFileSync(path.join(dir,name),JSON.stringify(data,null,2),{flag:'wx'});
-  const model=currentFileData.model;
+  let model=currentFileData.model;
   const diagnostics={};
   const tree=owner=>{
     const out=[];
@@ -143,14 +143,14 @@
       'Reference fitting geometry mismatch: '+p.name);
     return {id:p.id,name:o.Name,size:v(o.GSize),bounds:bounds(o),pose:pose(o),holes:holeDefinitions(o)};
   }
-  function cloneJoinery(carcass,drawer,stage){
+  function cloneJoinery(carcass,drawer,stage,recipe=plan){
     const staging=objects3d.NewBlock('DRAFT reference import staging',model);
     staging.Position=vec([0,0,0]);
     check(modelIOOperations.LoadFileIntoCurrentModel(sourcePath,staging),'Reference import failed.');
     const imported=tree(staging).filter(e=>e.kind==='fastener');
     stage.push({importedFasteners:imported.length});
     const used=new Set();
-    for(const p of plan.joinery){
+    for(const p of recipe.joinery){
       const candidates=imported.filter(e=>e.name===p.name&&
         comparable(pose(e.object),p.sourcePose)&&comparable(bounds(e.object),p.sourceBounds)&&
         comparable(holeDefinitions(e.object),p.holeDefinitions));
@@ -205,13 +205,10 @@
     return {runnerHoles:plan.expectedRunnerHoles.map(b=>runnerHoles.find(a=>matches(a,b))),
       joineryHoles:plan.expectedJoineryHoles.map(b=>joineryHoles.find(a=>matches(a,b)))};
   }
-  function inspect(){
+  function inspectGroups(){
     const entries=tree(model),roots=entries.filter(e=>e.parent===null);
     const named=n=>{const a=roots.filter(e=>e.name===n);check(a.length===1,'Missing or duplicate '+n);return a[0];};
     const carcass=named('MOVENTO reference carcass'),drawer=named(plan.drawer.name);
-    const runners=roots.filter(e=>e.object.Designation==='DRAFT.MOVENTO.RUNNER');
-    check(runners.length===1&&roots.length===5,'Unexpected root assembly tree.');
-    const runner=runners[0];
     const panels=[...plan.walls.map(p=>({p,owner:carcass})),...plan.drawer.panels.map(p=>({p,owner:drawer}))].map(({p,owner})=>{
       const matches=entries.filter(e=>e.parent===owner.uid&&e.object.Designation==='DRAFT.WALL.'+p.id&&e.kind==='panel');
       check(matches.length===1,'Missing panel '+p.id);
@@ -224,6 +221,21 @@
       check(matches.length===1,'Missing native fitting '+p.id);
       return {...fittingEvidence(matches[0].object,p),uid:matches[0].uid};
     });
+    const elasticState=o=>{
+      if(!plan.widthAdaptation||!elasticTransformation.ObjectIsElasticBlock(o))return null;
+      const p=elasticTransformation.LoadElasticParameters(o,false);
+      check(p&&Array.isArray(p.planes),'Missing elastic parameters.');
+      return {planes:p.planes.map(x=>({axis:x.axis,position:x.position,weight:x.weight})),
+        min:v(p.sizeMin),max:v(p.sizeMax),step:v(p.sizeStep),
+        size:v(elasticTransformation.GetObjectLocalSize(o))};
+    };
+    return {entries,roots,panels,joinery,elastic:[elasticState(carcass.object),elasticState(drawer.object)]};
+  }
+  function inspect(){
+    const {entries,roots,panels,joinery,elastic}=inspectGroups();
+    const runners=roots.filter(e=>e.object.Designation==='DRAFT.MOVENTO.RUNNER');
+    check(runners.length===1&&roots.length===5,'Unexpected root assembly tree.');
+    const runner=runners[0];
     check(equal(v(runner.object.Position),plan.runner.position),'Runner position changed.');
     const rs=tree(runner.object),frames=rs.filter(x=>x.parent===null&&x.kind==='frame');
     diagnostics.runner={name:runner.name,position:v(runner.object.Position),size:v(runner.object.GSize),frames:frames.map(e=>v(e.object.GSize)),articles:rs.filter(e=>e.name.includes('\r')).map(e=>e.name)};
@@ -233,7 +245,7 @@
     check(entries.filter(e=>e.kind==='fastener').length===joinery.length+rs.filter(e=>e.kind==='fastener').length,
       'Unexpected fastener count.');
     const bores=drilling(entries,panels,runner.object,joinery);
-    return {objects:entries.length,panels:panels.map(({uid,...p})=>p),
+    return {objects:entries.length,elastic,panels:panels.map(({uid,...p})=>p),
       joinery:joinery.map(({uid,...p})=>p),runnerArticles:rs.filter(e=>e.name.includes('\r')).map(e=>e.name).sort(),
       runnerGeometry:rs.map(e=>({name:e.name,kind:e.kind,pose:pose(e.object),bounds:bounds(e.object)})),
       ...bores,runnerHolesMatched:true,joineryHolesMatched:true,
@@ -245,23 +257,75 @@
     if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
     const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&comparable(a[k],b[k]));
   }
-  if(verifying){
+  function verifySaved(method){
     try{
+      verifyDisk(resultPath);model=currentFileData.model;
       const manifest=JSON.parse(fs.readFileSync(path.join(dir,'build-result.json'),'utf8'));
       check(manifest.status==='saved-draft'&&comparable(manifest.file,digest(resultPath)),'Output changed.');
       const actual=inspect();
       check(comparable(manifest.inspection,actual),'Reopened module differs.');
-      verifyDisk();check(comparable(manifest.file,digest(resultPath)),'Readback changed output.');
-      report('reopen-result.json',{status:'reopened-draft',file:manifest.file,inspection:actual});
-      console.log('[MOVENTO REOPEN VERIFIED]');
-    }catch(error){report('reopen-failure.json',{message:String(error.message)});console.error(error.message);}
-    return;
+      verifyDisk(resultPath);check(comparable(manifest.file,digest(resultPath)),'Readback changed output.');
+      report('reopen-result.json',{status:'reopened-draft',method,file:manifest.file,inspection:actual});
+      console.log('[MOVENTO REOPEN VERIFIED]',method);
+    }catch(error){report('reopen-failure.json',{message:String(error.message),method});console.error(error.message);}
+  }
+  if(verifying){verifySaved('operator-reopen');return;}
+  function autoReopen(){
+    verifyDisk();
+    const manifest=JSON.parse(fs.readFileSync(path.join(dir,'build-result.json'),'utf8'));
+    check(comparable(manifest.file,digest(resultPath)),'Published output changed before reload.');
+    fs.writeFileSync(path.join(dir,'auto-reopen-attempted'),'1',{flag:'wx'});
+    let loaded=false;
+    try{loaded=modelIOOperations.LoadModelFromFile(resultPath);}catch(error){
+      report('auto-reopen-result.json',{status:'manual-required',message:String(error.message)});return;
+    }
+    if(!loaded||!same(currentFileData.filename,resultPath)){
+      report('auto-reopen-result.json',{status:'manual-required',message:'Native load did not bind script to saved document.'});return;
+    }
+    verifySaved('native-reload');
+  }
+  function makeGroups(recipe,stage){
+    const carcass=objects3d.NewBlock('MOVENTO reference carcass',model);
+    carcass.Position=vec([0,0,0]);
+    for(const p of recipe.walls){makeWall(p,carcass);stage.push('wall:'+p.id);}
+    const drawer=objects3d.NewBlock(recipe.drawer.name,model);
+    drawer.Position=vec([0,0,0]);
+    for(const p of recipe.drawer.panels){makeWall(p,drawer);stage.push('drawer:'+p.id);}
+    cloneJoinery(carcass,drawer,stage,recipe);
+    return [carcass,drawer];
+  }
+  function fixtureProjection(){
+    return tree(model).map(e=>({uid:e.uid,parent:e.parent,name:e.name,kind:e.kind,
+      pose:pose(e.object),bounds:bounds(e.object),
+      ...(e.kind==='panel'?{material:e.object.MaterialName,thickness:e.object.Thickness,
+        contour:rect(e.object),bands:e.object.Butts.Count,cuts:e.object.Cuts.Count,veneers:e.object.Plastics.Count}:{})}));
+  }
+  function resizeGroups(groups){
+    const a=plan.widthAdaptation;
+    for(const group of groups){
+      const size=v(elasticTransformation.GetObjectLocalSize(group));
+      const min=v(elasticTransformation.GetObjectMinLocalPoint(group));
+      check(size[0]>-a.deltaMm&&size.every(n=>n>0),'Invalid elastic baseline size.');
+      const frame=objects3d.NewLimits('DRAFT elastic frame',vec(size),group);
+      frame.Position=vec(min);frame.Build();
+      const p=elasticTransformation.LoadElasticParameters(group,true);
+      check(p,'Cannot initialize elastic parameters.');
+      p.planes=a.planesWorldX.map(x=>({axis:elasticTransformation.ElasticAxis.x,
+        position:group.ToObject(vec([x,0,0])).x,weight:1}));
+      p.sizeMin=vec([size[0]+a.deltaMm,size[1],size[2]]);
+      p.sizeMax=vec(size);p.sizeStep=vec([0,0,0]);
+      elasticTransformation.SaveElasticParameters(group,p);
+      check(elasticTransformation.ObjectIsElasticBlock(group),'Native block is not elastic.');
+      elasticTransformation.ResizeObject(group,vec([size[0]+a.deltaMm,size[1],size[2]]));
+      check(near(elasticTransformation.GetObjectLocalSize(group).x,size[0]+a.deltaMm),'Native elastic size mismatch.');
+    }
+    check(inspectGroups().elastic.every(Boolean),'Native elastic metadata missing.');
   }
   check(grant.mode==='build'&&grant.authorizeSave===true&&grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+900000,
     'Wrong or expired authorization.');
   function run(){
     let started=false,committing=false,saving=false;
-    const stage=[];
+    const stage=[];let buildMethod='explicit-reference',elasticDiagnostic=null;
     try{
       verifyDisk();
       check(!fs.existsSync(path.join(dir,'attempted'))&&!fs.existsSync(path.join(dir,'export')),'Already attempted.');
@@ -272,13 +336,25 @@
         'Wrong original fixture tree.');
       catalogInfo(0);
       fs.writeFileSync(path.join(dir,'attempted'),'1',{flag:'wx'});started=true;
-      const carcass=objects3d.NewBlock('MOVENTO reference carcass',model);
-      carcass.Position=vec([0,0,0]);
-      for(const p of plan.walls){makeWall(p,carcass);stage.push('wall:'+p.id);}
-      const drawer=objects3d.NewBlock(plan.drawer.name,model);
-      drawer.Position=vec([0,0,0]);
-      for(const p of plan.drawer.panels){makeWall(p,drawer);stage.push('drawer:'+p.id);}
-      cloneJoinery(carcass,drawer,stage);
+      if(plan.widthAdaptation&&grant.nativeElastic){
+        const baseline=fixtureProjection();
+        check(grant.basePlan&&grant.basePlan.carcassSizeMm[0]===plan.widthAdaptation.originalWidthMm,'Missing elastic baseline.');
+        try{
+          const groups=makeGroups(grant.basePlan,stage);
+          resizeGroups(groups);
+          buildMethod='native-elastic';
+        }catch(error){
+          elasticDiagnostic=String(error.message);
+          // Abandon an uncommitted candidate, not an uncertain save/commit.
+          historyOperations.RevertCurrentChanges();
+          check(comparable(fixtureProjection(),baseline),'Elastic candidate rollback mismatch.');
+          verifyDisk();stage.push({elasticRejected:elasticDiagnostic,rollbackVerified:true});
+          makeGroups(plan,stage);buildMethod='explicit-width-fallback';
+        }
+      }else{
+        makeGroups(plan,stage);
+        if(plan.widthAdaptation)buildMethod='explicit-width';
+      }
       const runner=mount(0,plan.runner);
       stage.push({runner:runner.Name,position:v(runner.Position),size:v(runner.GSize)});
       const inspection=inspect();
@@ -294,7 +370,7 @@
       verifyDisk();check(comparable(inspection,inspect()),'Save changed module.');
       fs.linkSync(pending,resultPath);fs.unlinkSync(pending);
       check(comparable(file,digest(resultPath)),'Publication mismatch.');
-      report('build-result.json',{status:'saved-draft',file,inspection});
+      report('build-result.json',{status:'saved-draft',file,inspection,buildMethod,elasticDiagnostic});
       console.log('[MOVENTO DRAFT SAVED]',resultPath);
     }catch(error){
       let rollback=null;
@@ -302,6 +378,9 @@
       report('build-failure.json',{status:saving?'save-outcome-unknown':committing?'commit-outcome-unknown':'failed',
         message:String(error.message),stage,diagnostics,rollbackTree:rollback,retryAllowed:false});
       console.error('[MOVENTO ERROR]',error.message);
+    }
+    if(grant.autoReopen&&fs.existsSync(path.join(dir,'build-result.json'))){
+      try{autoReopen();}catch(error){console.error('[AUTO REOPEN]',String(error.message));}
     }
   }
   execution.ContinueExecution();

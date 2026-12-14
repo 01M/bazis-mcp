@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
-import {compileMoventoUnit,summarizeReference} from '../scripts/reference-plan.mjs';
+import {compileMoventoUnit,summarizeReference,resizeMoventoWidth} from '../scripts/reference-plan.mjs';
 
 function reference(){
   const rows=[],calculatedDrilling=[];
@@ -72,4 +72,50 @@ test('reference compiler rejects missing data, cross-unit holes and ambiguous MO
 test('native reference builder is syntactically valid and refuses an unprepared execution',()=>{
   const source=fs.readFileSync(new URL('../bridge/build-reference-movento.js',import.meta.url),'utf8');
   assert.throws(()=>vm.runInNewContext(source,{require:createRequire(import.meta.url),process}),/Prepare module first/);
+});
+
+
+function widthRecipe(){
+  const p=(id,x,w,side=false)=>({id,position:[x,0,0],width:side?300:w,height:300,
+    localY:[0,1,0],localZ:side?[-1,0,0]:[0,0,1],
+    expectedSize:[side?300:w,300,16],expectedBounds:{min:[x,0,0],max:[x+w,300,16]},
+    bands:side?[]:[{Material:'Synthetic edge',start:[0,0],end:[w,0]}],plastics:[{Material:'Synthetic veneer'}]});
+  const wall=[p('L',1000,16,true),p('R',1984,16,true),...Array.from({length:5},(_,i)=>p('W'+i,1016,968))];
+  const drawer=[p('DL',1021,16,true),p('DR',1963,16,true),...Array.from({length:4},(_,i)=>p('D'+i,1037,926))];
+  const joinery=[1100,1500,1900].map((x,i)=>({id:'J'+i,position:[x,0,0],
+    expectedBounds:{min:[x-1,0,0],max:[x+1,1,1]},sourcePose:[[x,0,0]],sourceBounds:{min:[x-1,0,0],max:[x+1,1,1]},
+    holeDefinitions:[{position:[0,0,0],diameterMm:2,depthMm:10}]}));
+  const bore=(x,panelId)=>({panelId,position:[x,0,0],direction:[0,0,1],diameterMm:2,depthMm:10,drillMode:2});
+  return {carcassSizeMm:[1000,700,400],openingWidthMm:968,walls:wall,drawer:{panels:drawer,boxSize:[968,200,18]},
+    runner:{boxSize:[968,200,10],expectedFrameSize:[968,200,10]},
+    joinery,expectedJoineryHoles:joinery.map((f,i)=>({...bore(f.position[0],'W0'),fittingId:f.id})),
+    expectedRunnerHoles:[bore(1016,'L'),bore(1984,'R')],exclusions:['parametric adaptation to other dimensions']};
+}
+test('width draft preserves fixed dimensions, finish and local fitting geometry',()=>{
+  const base=widthRecipe(),before=JSON.stringify(base);
+  assert.deepEqual(resizeMoventoWidth(base,1000),base);
+  for(const w of [900,800]){
+    const d=resizeMoventoWidth(base,w),delta=w-1000;
+    assert.equal(d.carcassSizeMm[0],w);
+    assert.deepEqual(d.widthAdaptation.roles,{left:2,right:2,span:9});
+    assert.deepEqual(d.widthAdaptation.anchorCounts,[1,1,1]);
+    assert.deepEqual(d.walls[1].position,[1984+delta,0,0]);
+    assert.equal(d.walls[2].width,968+delta);
+    assert.equal(d.walls[2].bands[0].end[0],968+delta);
+    assert.deepEqual(d.walls[2].plastics,base.walls[2].plastics);
+    assert.deepEqual(d.walls[2].expectedSize,[968+delta,300,16]);
+    assert.deepEqual(d.joinery.map(f=>f.position[0]),[1100,1500+delta/2,1900+delta]);
+    assert.deepEqual(d.joinery.map(f=>f.sourcePose),base.joinery.map(f=>f.sourcePose));
+    assert.deepEqual(d.joinery.map(f=>f.holeDefinitions),base.joinery.map(f=>f.holeDefinitions));
+    assert.equal(d.expectedRunnerHoles[1].position[0],1984+delta);
+    assert.equal(d.runner.boxSize[0],968+delta);
+  }
+  assert.equal(JSON.stringify(base),before);
+});
+test('width draft fails closed on unsupported dimensions and rigid geometry',()=>{
+  for(const w of [NaN,799,1001,900.01])assert.throws(()=>resizeMoventoWidth(widthRecipe(),w),/Width/);
+  const p=widthRecipe();p.joinery[0].expectedBounds.max[0]=1300;
+  assert.throws(()=>resizeMoventoWidth(p,900),/crosses an elastic plane/);
+  const q=widthRecipe();q.expectedJoineryHoles[0].position[0]=1000;
+  assert.throws(()=>resizeMoventoWidth(q,900),/leaves panel/);
 });

@@ -187,3 +187,84 @@ export function compileMoventoUnit(ref,index=0){
     // This is a fixed reference reconstruction, not generalized joinery rules.
     exclusions:['parametric adaptation to other dimensions','engineering approval','production documents']};
 }
+
+
+/** Independent width oracle. The initial 80–100% range is a draft scope,
+ * not a manufacturer limit. All fittings are rigid; only panels spanning
+ * both elastic planes change size. Reference poses remain available for import.
+ */
+export function resizeMoventoWidth(base,targetWidthMm){
+  const original=base.carcassSizeMm[0];
+  check(Number.isFinite(targetWidthMm)&&near(targetWidthMm*10,Math.round(targetWidthMm*10)),
+    'Width must be a finite number in 0.1 mm increments.');
+  const draft=JSON.parse(JSON.stringify(base));
+  if(near(original,targetWidthMm))return draft;
+  check(targetWidthMm>=original*0.8-0.001&&targetWidthMm<original,
+    'Width outside initial narrowing draft scope (80–100% of reference).');
+  const left=Math.min(...base.walls.map(p=>p.expectedBounds.min[0]));
+  const right=Math.max(...base.walls.map(p=>p.expectedBounds.max[0]));
+  check(near(right-left,original),'Carcass width inconsistent with reference bounds.');
+  const delta=targetWidthMm-original,planes=[left+original/4,left+3*original/4];
+  const move=(a,d)=>[a[0]+d,a[1],a[2]];
+  const zone=x=>x<planes[0]?0:x>planes[1]?1:0.5;
+  const rigid=(b,a)=>{
+    check(planes.every(x=>x<=b.min[0]+0.001||x>=b.max[0]-0.001),'A rigid object crosses an elastic plane.');
+    check(zone((b.min[0]+b.max[0])/2)===a,'Rigid origin and bounds have different anchors.');
+    return {min:move(b.min,delta*a),max:move(b.max,delta*a)};
+  };
+  const roles={left:0,right:0,span:0};
+  for(const p of [...draft.walls,...draft.drawer.panels]){
+    const b=p.expectedBounds;
+    const x=[p.localY[1]*p.localZ[2]-p.localY[2]*p.localZ[1],
+      p.localY[2]*p.localZ[0]-p.localY[0]*p.localZ[2],
+      p.localY[0]*p.localZ[1]-p.localY[1]*p.localZ[0]];
+    if(equal(x,[1,0,0])&&b.min[0]<planes[0]&&b.max[0]>planes[1]){
+      check(near(b.max[0]-b.min[0],p.width)&&near(p.expectedSize[0],p.width)&&p.width+delta>0,
+        'Spanning panel has inconsistent contour or width.');
+      const edge=point=>{
+        check(near(point[0],0)||near(point[0],p.width),'Unsupported band endpoint.');
+        return [near(point[0],p.width)?point[0]+delta:point[0],point[1]];
+      };
+      p.bands=p.bands.map(b=>({...b,start:edge(b.start),end:edge(b.end)}));
+      p.width+=delta;p.expectedSize[0]+=delta;p.expectedBounds.max[0]+=delta;roles.span++;
+    }else{
+      check(near(Math.abs(p.localZ[0]),1)&&near(x[0],0)&&near(p.localY[0],0),'Unsupported side panel orientation.');
+      const a=zone((b.min[0]+b.max[0])/2);
+      check(a===0||a===1,'Unsupported middle side panel.');
+      p.expectedBounds=rigid(b,a);p.position=move(p.position,delta*a);roles[a===0?'left':'right']++;
+    }
+  }
+  check(roles.span===9&&roles.left===2&&roles.right===2,'Unsupported panel topology.');
+  const anchors=new Map(),anchorCounts=[0,0,0];
+  for(const f of draft.joinery){
+    const a=zone(f.position[0]);f.expectedBounds=rigid(f.expectedBounds,a);
+    f.position=move(f.position,delta*a);anchors.set(f.id,a);anchorCounts[a*2]++;
+  }
+  for(const h of draft.expectedJoineryHoles){
+    check(anchors.has(h.fittingId),'Unknown fitting in bore recipe.');
+    h.position=move(h.position,delta*anchors.get(h.fittingId));
+  }
+  const panelMap=new Map([...draft.walls,...draft.drawer.panels].map(p=>[p.id,p]));
+  for(const h of draft.expectedRunnerHoles){
+    const a=zone(h.position[0]);check(a!==0.5,'Unsupported centre runner bore.');
+    h.position=move(h.position,delta*a);
+  }
+  for(const h of [...draft.expectedJoineryHoles,...draft.expectedRunnerHoles]){
+    const b=panelMap.get(h.panelId)?.expectedBounds;
+    check(b,'Unknown target panel.');
+    const end=h.position[0]+h.direction[0]*h.depthMm;
+    check([h.position[0],end].every(x=>inside(x,b.min[0],b.max[0])),'Adapted bore axis leaves panel along X.');
+  }
+  const opening=base.openingWidthMm+delta;
+  // Screening envelope for standard round synchronization linkage T60.1125W
+  // (Blum catalogue 2027/28, p.520). Not verification of load/accessories.
+  check(opening>=314&&opening<=1392,'Opening outside screened MOVENTO synchronization envelope.');
+  check(near(base.runner.boxSize[0],base.openingWidthMm)&&near(base.drawer.boxSize[0],base.openingWidthMm)&&
+    near(base.runner.expectedFrameSize[0],base.openingWidthMm),'Inconsistent section width.');
+  draft.carcassSizeMm[0]=targetWidthMm;draft.openingWidthMm=round(opening);
+  draft.runner.boxSize[0]+=delta;draft.runner.expectedFrameSize[0]+=delta;draft.drawer.boxSize[0]+=delta;
+  draft.widthAdaptation={originalWidthMm:original,targetWidthMm,deltaMm:delta,planesWorldX:planes,roles,anchorCounts};
+  draft.exclusions=draft.exclusions.filter(x=>x!=='parametric adaptation to other dimensions');
+  draft.exclusions.push('height/depth adaptation','new hardware counts and load/clearance approval');
+  return draft;
+}

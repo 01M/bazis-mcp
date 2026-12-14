@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {compileMoventoUnit,summarizeReference} from './reference-plan.mjs';
+import {compileMoventoUnit,summarizeReference,resizeMoventoWidth} from './reference-plan.mjs';
 const check=(ok,message)=>{if(!ok)throw Error(message);};
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -21,11 +21,13 @@ function read(f,limit){
   const bytes=fs.readFileSync(f);check(bytes.length===st.size,'File changed.');
   return bytes;
 }
-const [reference,referenceModel,fixture,catalogRoot,a,s,indexArg='0']=process.argv.slice(2);
+const [reference,referenceModel,fixture,catalogRoot,a,s,indexArg='0',widthArg='reference',elasticArg='native-first',reopenArg='manual']=process.argv.slice(2);
 check(process.platform==='win32'&&reference&&referenceModel&&fixture&&catalogRoot&&a==='--authorize'&&s==='--authorize-save'&&
-  /^\d+$/.test(indexArg),'Usage: reference.json reference.b3d fixture.b3d catalogRoot --authorize --authorize-save [unitIndex]');
+  /^\d+$/.test(indexArg)&&['native-first','explicit'].includes(elasticArg)&&['manual','auto'].includes(reopenArg),
+  'Usage: reference.json reference.b3d fixture.b3d catalogRoot --authorize --authorize-save [unitIndex] [widthMm|reference] [native-first|explicit] [manual|auto]');
 const ref=JSON.parse(read(path.resolve(reference),128*1024*1024).toString('utf8'));
-const analysis=summarizeReference(ref),plan=compileMoventoUnit(ref,Number(indexArg));
+const analysis=summarizeReference(ref),basePlan=compileMoventoUnit(ref,Number(indexArg));
+const plan=widthArg==='reference'?basePlan:resizeMoventoWidth(basePlan,Number(widthArg));
 const source=read(path.resolve(referenceModel),64*1024*1024);
 check(source.length===plan.source.bytes&&hash(source)===plan.source.sha256,'Reference B3D does not match captured report.');
 const original=read(path.resolve(fixture),31158);
@@ -51,13 +53,15 @@ const slot='const grant=null; // BAZIS_MOVENTO_GRANT';
 check(template.split(slot).length===2,'Invalid runtime template.');
 function script(name,mode){
   const file=path.join(dir,name);
-  const grant={mode,filename,plan,catalog,authorizeSave:mode==='build',expiresAt:Date.now()+900000};
+  const grant={mode,filename,plan,catalog,authorizeSave:mode==='build',expiresAt:Date.now()+900000,
+    ...(mode==='build'?{autoReopen:reopenArg==='auto',nativeElastic:elasticArg==='native-first',...(plan.widthAdaptation?{basePlan}:{})}:{})};
   fs.writeFileSync(file,template.replace(slot,()=> 'const grant='+JSON.stringify(grant)+'; // BAZIS_MOVENTO_GRANT'),{flag:'wx'});
   return file;
 }
 const session={RunDirectory:dir,ModelPath:filename,ScriptPath:script('build-movento.js','build'),
   OutputPath:path.join(dir,'export','result.b3d'),VerifierPath:script('verify-movento.js','verify'),
-  UnitCount:plan.unitCount,OpeningWidthMm:plan.openingWidthMm,NominalLengthMm:plan.nominalLengthMm,
+  UnitCount:plan.unitCount,CarcassWidthMm:plan.carcassSizeMm[0],OpeningWidthMm:plan.openingWidthMm,NominalLengthMm:plan.nominalLengthMm,
+  ElasticPreference:elasticArg,AutoReopen:reopenArg==='auto',
   ExpectedWallPanels:plan.walls.length,ExpectedDrawerPanels:plan.drawer.panels.length,
   ExpectedJoinery:plan.joinery.length,ExpectedJoineryHoles:plan.expectedJoineryHoles.length,
   ExpectedRunnerHoles:plan.expectedRunnerHoles.length,

@@ -5,7 +5,10 @@ param(
     [string]$ReferenceModel,
     [string]$ReferencePath,
     [string]$RunDirectory,
-    [ValidateRange(0,100)][int]$UnitIndex = 0
+    [ValidateRange(0,100)][int]$UnitIndex = 0,
+    [double]$WidthMm,
+    [switch]$ExplicitGeometry,
+    [switch]$AutoReopen
 )
 $ErrorActionPreference = 'Stop'
 $lab = Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
@@ -58,7 +61,10 @@ if ($Action -eq 'Prepare') {
     if (!$fixture) { throw 'No pinned synthetic fixture.' }
     $catalog = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Bazis\Фурнитура\Antarion'
     $script = Join-Path $PSScriptRoot 'Prepare-MoventoReference.mjs'
-    $json = node $script $ReferencePath $ReferenceModel $fixture $catalog --authorize --authorize-save $UnitIndex
+    $width = if ($PSBoundParameters.ContainsKey('WidthMm')) { $WidthMm.ToString([Globalization.CultureInfo]::InvariantCulture) } else { 'reference' }
+    $elastic = if ($ExplicitGeometry) { 'explicit' } else { 'native-first' }
+    $reload = if ($AutoReopen) { 'auto' } else { 'manual' }
+    $json = node $script $ReferencePath $ReferenceModel $fixture $catalog --authorize --authorize-save $UnitIndex $width $elastic $reload
     if ($LASTEXITCODE -ne 0) { throw 'Preparation failed.' }
     $session = $json | ConvertFrom-Json
     $session | Format-List | Out-Host
@@ -107,6 +113,10 @@ if (!$b.runnerHolesMatched -or !$b.joineryHolesMatched -or
 [pscustomobject]@{
     Status = if ($reopen) {'ReopenedReferenceDraft'} else {'SavedReopenRequired'}
     SourceUnchanged = $true
+    CarcassWidthMm = $session.CarcassWidthMm
+    BuildMethod = $build.buildMethod
+    ElasticDiagnostic = $build.elasticDiagnostic
+    ReopenMethod = $reopen.method
     Panels = $b.panels.Count
     Bands = ($b.panels | Measure-Object bands -Sum).Sum
     Veneers = ($b.panels | Measure-Object veneers -Sum).Sum
