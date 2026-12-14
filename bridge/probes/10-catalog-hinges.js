@@ -132,17 +132,18 @@
     verifyDisk();
     const fd=fs.openSync(marker,'wx');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
     started=true;
-    const spec=grant.layout.spec;
+    const spec=grant.layout.spec,model=currentFileData.model;
     check(spec.heightMm>=400,'Test requires enough height for two separated hinges.');
-    // Native observation: with furnOwner set to the cabinet block, the first
-    // mount stored the supplied position in owner coordinates. Passing global
-    // X=1016 produced geometry at X~2005..2042.5 (extra block offset +1000).
-    // Pass owner-local coordinates; record global candidate separately.
-    // The points remain hypotheses, not a manufacturer's mounting prescription.
+    // Both observed nested-owner mounts failed: the global point gained an
+    // extra owner offset; the local point also changed the face selection.
+    // Mount in the model root using the global point, then transfer ownership
+    // with ReTransform, as in the official API owner-change example.
+    // Candidate points remain hypotheses, not an engineering prescription.
     const sites=['left','right'].flatMap(side=>[100,spec.heightMm-100].map(y=>{
       const position=[side==='left'?16:spec.widthMm-16,y,-2];
-      return {side,y,position,positionFrame:'cabinet-owner-local',
-        worldPosition:v(cabinet.object.ToGlobal(vec(position)))};
+      const worldPosition=v(cabinet.object.ToGlobal(vec(position)));
+      return {side,y,position:worldPosition,positionFrame:'global-root-mount',
+        ownerPosition:position,worldPosition};
     }));
     for(const site of sites){
       const prior=tree(),priorIds=new Set(prior.map(e=>e.row.uid));
@@ -150,9 +151,35 @@
       attempts.push(attempt);
       const mounted=fastenerOperations.MountFurniture(info,{
         panel1:onePanel(attempt.targets[0]),panel2:onePanel(attempt.targets[1]),
-        position:vec(site.position),furnOwner:cabinet.object
+        position:vec(site.worldPosition),furnOwner:model
       });
+      const rootTree=tree(),rootAdded=rootTree.filter(e=>!priorIds.has(e.row.uid));
+      attempt.returnedUid=mounted?uid(mounted):null;
+      attempt.rootObjects=snapshot(rootAdded);
+      const rootIds=new Set(rootAdded.map(e=>e.row.uid));
+      const rootFasteners=new Set(rootAdded.filter(e=>e.row.kind==='fastener').map(e=>e.row.uid));
+      attempt.rootHoles=calculate(rootTree).filter(h=>rootFasteners.has(h.fastenerUid));
+      attempt.rootTargetCounts=Object.fromEntries(attempt.targets.map(p=>[p,attempt.rootHoles.filter(h=>h.panelId===p).length]));
+      check(mounted&&rootIds.has(uid(mounted))&&rootFasteners.size>0&&
+        rootAdded.filter(e=>e.row.parentUid===null).length===1&&
+        rootAdded.some(e=>e.row.uid===uid(mounted)&&e.row.parentUid===null)&&
+        rootAdded.every(e=>e.row.kind!=='panel'&&(e.row.parentUid===null||rootIds.has(e.row.parentUid))),
+        'Unexpected root mounting ownership or created panel.');
+      check(attempt.rootHoles.every(h=>attempt.targets.includes(h.panelId))&&
+        Object.values(attempt.rootTargetCounts).every(n=>n>0),'Root fitting did not drill only both intended panels.');
+      const worldPose=o=>[[0,0,0],[1,0,0],[0,1,0],[0,0,1]].flatMap(p=>v(o.ToGlobal(vec(p))));
+      const worldGeometry=e=>[...worldPose(e.object),...v(e.object.GabMin),...v(e.object.GabMax)];
+      const rootGeometry=new Map(rootAdded.map(e=>[e.row.uid,worldGeometry(e)]));
+      const oldOwner=mounted.Owner;
+      check(oldOwner,'Missing root owner.');
+      historyOperations.RegisterObjectChanging(mounted);
+      mounted.Owner=cabinet.object;
+      mounted.ReTransform(oldOwner,cabinet.object);
       const now=tree(),added=now.filter(e=>!priorIds.has(e.row.uid));
+      attempt.transferGeometryPreserved=added.length===rootAdded.length&&added.every(e=>{
+        const expected=rootGeometry.get(e.row.uid),actual=worldGeometry(e);
+        return expected&&actual.every((n,i)=>near(n,expected[i]));
+      });
       attempt.returnedUid=mounted?uid(mounted):null;
       attempt.newObjects=snapshot(added);
       const newIds=new Set(added.map(e=>e.row.uid));
@@ -162,6 +189,13 @@
       check(mounted&&newIds.has(uid(mounted))&&newFasteners.size>0,'Native mount returned no new fitting.');
       check(added.every(e=>e.row.parentUid===cabinet.row.uid||newIds.has(e.row.parentUid))&&
         added.every(e=>e.row.kind!=='panel'),'Unexpected mounting ownership or created panel.');
+      const equalVec=(a,b)=>a.length===b.length&&a.every((n,i)=>near(n,b[i]));
+      attempt.transferHolesPreserved=attempt.holes.length===attempt.rootHoles.length&&
+        attempt.rootHoles.every(h=>attempt.holes.filter(k=>h.panelUid===k.panelUid&&
+          h.fastenerUid===k.fastenerUid&&h.drillMode===k.drillMode&&near(h.depthMm,k.depthMm)&&
+          near(h.diameterMm,k.diameterMm)&&equalVec(h.position,k.position)&&equalVec(h.direction,k.direction)).length===1);
+      check(attempt.transferGeometryPreserved&&attempt.transferHolesPreserved,
+        'Reparenting changed world geometry or drilling.');
       check(attempt.holes.every(h=>attempt.targets.includes(h.panelId))&&
         Object.values(attempt.targetCounts).every(n=>n>0),'Fitting did not drill only both intended panels.');
       check(JSON.stringify(snapshot(solidEntries(now).filter(e=>oldIds.has(e.row.uid))))===beforeSolid,
