@@ -1,39 +1,36 @@
 # Current development handoff
 
-Updated after accepted Stage 8, 2026-12-14. Start with implementation, not history reconstruction or another isolated primitive test.
+Updated after accepted Stage 9, 2026-12-14. Start with implementation, not history reconstruction or another isolated primitive test.
 
 ## Accepted baseline
 
-- Branch: `feat/offline-cabinet-plan`. Accepted implementation `1dd6abd7502110e28e9103260938f47d891e9097`; CI #65 passed. Native environment: BAZIS-Mebelshchik 2026.12.3, Script API 9.
-- Stage 6b: integrated synthetic furniture, 77 objects, 10 panels including original fixture, 14 bands, 4 Blum hinges, 36 calculated holes, saved and reopened.
-- Stage 7: real reference reconstruction, 13 product panels, 40 bands, 16 veneers, 76 genuine reference fittings, 170 joinery + 4 MOVENTO calculated bores. Saved and independently reopened.
-- Stage 8: 900 mm changed-width draft, same counts as Stage 7. BuildMethod=native-elastic, ElasticDiagnostic empty, ReopenMethod=native-reload, SourceUnchanged=True, SavedFileVerified=True, ReopenedVerified=True. Native resize matched independent geometry/fitting/bore oracle and native file load continued in the same script with reacquired model. Manual verification launch no longer required for this workflow. No separate process independence implied.
-- EngineeringApproved=False and ManufacturingBlankSizesVerified=False remain. Actual source order/report are private and available locally; reuse, do not request duplicate export or commit customer data.
-- The worktree is detached by design. Use explicit fetch and exact revision switch. See [native evidence](docs/cabinet-native-transfer.md) and [capability audit](docs/capability-audit.md).
+- Branch: `feat/offline-cabinet-plan`; accepted Stage 9 implementation `8f0a3e693e4a3b42720bb4d6e256fcc15c317152`, CI #68 passed. BAZIS-Mebelshchik 2026.12.3, Script API 9.
+- Stage 6b: integrated synthetic furniture save/reopen, real Blum hinges.
+- Stage 7: real module reconstruction, native veneering, genuine joinery cloning and native MOVENTO catalog mounting.
+- Stage 8: 900 mm draft, native-elastic and native-reload accepted in one script.
+- Stage 9: two jobs, 850 and 800 mm, from saved 900 mm template. Both native-elastic-template/native-reload; 13 product panels, 40 bands, 16 veneers, 76 genuine joinery objects, 174 calculated holes per job; source unchanged and output verified. Aggregate ReopenedBatch, VerifiedJobs=2/2. No historical B3D import during native batch. Manual document switching and separate verifier launch unnecessary in this tested route.
+- EngineeringApproved=False and ManufacturingBlankSizesVerified=False. The current model includes the original laboratory fixture; the 13 product panels exclude it. Native acceptance covers two jobs, not the maximum preparation limit of eight.
+- Private reference, template and detailed reports already exist locally. Do not commit or request duplicate exports. User's local checkout is detached by design; explicitly fetch and switch to tested revision.
+- Evidence: [cabinet-native-transfer.md](docs/cabinet-native-transfer.md), [capability-audit.md](docs/capability-audit.md).
 
-## Next milestone: reusable native product templates and batch job execution
+## Next milestone: persistent, typed MCP product worker
 
-Use the accepted elastic and reload mechanisms to move from one generated script per product toward one locally authorized worker session that creates multiple products from explicit requirements. Keep this a functional increment to the existing runtime, not a separate framework.
+Make the accepted complete constructor callable through MCP without a new manually launched BAZIS script for each batch. Reuse existing authenticated IPv4 loopback bridge, native batch dispatcher, template compiler and save/readback checks. Do not build an unrelated framework.
 
-- Reuse the native builder, width oracle and existing catalog installation. Investigate reuse of saved elastic assemblies/templates, including preserving real fitting identity and drilling, so a new product need not re-import the full historical order every time. Keep runner regeneration where necessary and compare geometry/metadata after load. Do not assume the accepted saved full model is already a clean reusable product template.
-- Prepare a bounded batch of at least two distinct supported width jobs; retain separate per-job output paths, source hashes and authorization/attempt markers. Use explicit model loads and reacquire all native wrappers. If batch lifecycle fails, preserve verified outputs and stop on ambiguous outcomes. Do not retry uncertain writes. Keep the existing single-job route as fallback.
-- Use native elastic operations first. Do not expand height/depth or change hardware counts without an independent geometry/engineering basis. Offline width variants alone are not native acceptance.
-- Use the existing compact summary interface, with per-job method, width, counts, saved/reloaded status, and actionable diagnostics. Aim for one preparation and one native launch, then a summary. Integrate the typed, locally scoped MCP job route where practical; never expose arbitrary scripts or paths. Default bridge stays read-only.
-- In the same product milestone, prefer the application's native specification output for actual blank dimensions, material and assembly metadata. Use a configured native export as reference; direct programmatic generation is not yet established. Do not fabricate a cut list from GSize or equate fastener object count with procurement quantity. If needed, a single native export can provide evidence without blocking the batch feature.
+- Inspect existing bridge/MCP protocol and extract or bundle the already accepted synchronous product operations without native wrappers crossing document loads. Keep ordinary bridge read-only by default. A separate local worker scope authorizes a specific verified template, supported widths, private output root and bounded jobs; remote requests cannot expand authority or execute arbitrary scripts.
+- Provide typed product planning/submission/status tools and an explicit worker shutdown. Prefer asynchronous job status over holding HTTP open through blocking native operations. Persist per-job consumption and terminal evidence, reject duplicates or concurrent conflicting jobs, never retry uncertain writes. Test queue and authorization offline before grouped native acceptance. The worker must distinguish process availability from native document identity and protect the source/template.
+- Reuse the accepted native resize and reload route. No need to rerun Stage 9 as an isolated experiment. Aim for one initial operator launch, then two consecutive MCP-triggered products or batches with automatic output verification and compact status. Do not claim indefinite unattended operation before testing it.
+- In the same milestone where practical, create a fixture-free reusable product template, preserving native materials, fitting geometry, elastic parameters and production semantics. Verify isolation of fixture removal and distinguish this from a complete approved factory template.
+- Native specification/production blank sizes and drawing export remain high-priority downstream work. Use native configured output as the reference rather than inventing blank dimensions from bounding boxes. If a direct API is not established, use a supported application command; no fabricated procurement totals or production approval.
+- Avoid extra operator handoffs. Complete feature code and tests in grouped commits; check CI for the exact revision handed to operator. If a native lifecycle ambiguity occurs, stop safely with evidence and preserve accepted outputs.
 
 ## Source map
 
-- `scripts/reference-plan.mjs`: reference compiler, width oracle.
-- `bridge/build-reference-movento.js`: accepted native build, elastic candidate, fallback, catalog mount, save and native reload.
-- `scripts/Prepare-MoventoReference.mjs`, `scripts/MoventoAcceptance.ps1`: local preparation and acceptance.
-- `tests/reference-plan.test.mjs`: compiler and width regression tests.
-- `bridge/bazis-bridge.js`, `src/mcp-server.ts`, `src/bridge-client.ts`, `src/response-contract.ts`: existing scoped MCP routing.
-- `docs/capability-audit.md`: native joint schemes, machining, object metadata, native documents, event scripts and other underused APIs; integrate when relevant rather than rebuilding the native engine.
+- `bridge/bazis-bridge.js`, `src/mcp-server.ts`, `src/bridge-client.ts`, `src/response-contract.ts`: existing authenticated typed bridge/MCP.
+- `bridge/build-reference-movento.js`: runMovento, runMoventoBatch, dispatchMoventoBatch; accepted native elastic template build, save, reload.
+- `scripts/reference-plan.mjs`: compiler, width oracle, planTemplateBatch.
+- `scripts/Prepare-MoventoBatch.mjs`, `scripts/MoventoBatch.ps1`, `scripts/MoventoAcceptance.ps1`: accepted local job preparation and compact reporting.
+- `tests/reference-plan.test.mjs`, `tests/integration.test.mjs`: offline regression tests.
+- `docs/capability-audit.md`: use native elasticity, joint schemes, machining, metadata, native documents and event scripts rather than recreating the engine.
 
-## Completion standard
-
-A new feature-sized implementation with automated regression tests and one grouped native acceptance, not another confirmation of Stage 8. Commit source/tests/docs together, check exact revision CI, report limitations. Keep original files unchanged, authorized private outputs, no overwrite, no uncertain retry. Do not claim production readiness, full headless operation or universal rollback. Update this checkpoint after acceptance.
-
-## Batch implementation checkpoint
-
-The batch preparer and dispatcher are implemented. Use `MoventoBatch.ps1 -WidthsMm 850,800` from the exact tested revision; open the prepared model and run the one batch script, then `-Action Summary`. Expected: two `native-elastic-template` jobs, both native-reloaded, 13 panels / 40 bands / 16 veneers / 76 fittings / 174 holes per product. No full historical B3D import in the worker. Native batch and saved-template reuse remain pending until operator acceptance. If a batch stops, inspect compact job diagnostics; do not retry consumed sessions.
+Update this checkpoint after the next feature and acceptance. No claim of production readiness, arbitrary sizing, full headless operation or universal rollback.

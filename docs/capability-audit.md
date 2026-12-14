@@ -53,3 +53,7 @@
 ## Stage 8 follow-up: two constraints removed in practice
 
 At 1dd6abd, CI #65 passed and the operator reported BuildMethod=native-elastic and ReopenMethod=native-reload for the changed-width draft. All expected panel, finish and drilling counts matched and saved/reopened checks passed. See Stage 8 in cabinet-native-transfer.md. Native elastic resizing and explicit file reload with continued same-script execution are now **observed** for this workflow. Do not require manual reopen by default when the native route has succeeded. A persistent batch worker, clean template extraction, other resizing axes, native specification/drawing export and integrated MCP product routing still require implementation/acceptance; do not describe them as impossible. Prior priority items 1–2 are closed for this case.
+
+## Stage 9 follow-up
+
+Saved native elastic template reuse and sequential batch file lifecycle are **observed** for two distinct products in one native execution. Both jobs were saved and reloaded with complete semantic acceptance; the worker did not import the historical order. The original template remained unchanged. This removes the need for one native launch per product in the tested workflow. Persistent authenticated MCP job dispatch, clean production templates and native production output remain separate implementation tasks; see Stage 9 and NEXT_SESSION.md.
