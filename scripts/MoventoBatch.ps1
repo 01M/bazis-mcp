@@ -157,7 +157,24 @@ if($Worker -and $Action -eq 'Test'){
     $dir=(Resolve-Path -LiteralPath $RunDirectory).Path
     if((Split-Path $dir -Parent) -ine $lab -or (Split-Path $dir -Leaf) -notmatch '^movento-worker-[a-f0-9]{32}$'){throw 'Wrong worker directory.'}
     & node (Join-Path $PSScriptRoot 'Run-ProductWorkerAcceptance.mjs') (Split-Path $dir -Leaf)
-    if($LASTEXITCODE -ne 0){throw 'MCP worker acceptance failed.'}
+    if($LASTEXITCODE -ne 0){
+        $failed=Get-ChildItem -LiteralPath (Join-Path $dir 'jobs') -File -Filter '*.failed.json' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if($failed){
+            $location=Join-Path $failed.DirectoryName ($failed.Name -replace '\.failed\.json$','.location.json')
+            if(Test-Path -LiteralPath $location -PathType Leaf){
+                $jobDir=(Read-Json $location).directory
+                if((Split-Path $jobDir -Parent) -ieq $lab -and (Split-Path $jobDir -Leaf) -match '^project-[a-f0-9]{32}$'){
+                    $failure=Join-Path $jobDir 'composition-failure.json'
+                    if(Test-Path -LiteralPath $failure -PathType Leaf){
+                        Write-Host 'Native composition failure:'
+                        Get-Content -LiteralPath $failure -Raw | Out-Host
+                    }
+                }
+            }
+        }
+        throw 'MCP worker acceptance failed.'
+    }
     return
 }
 if($Action -eq 'Test'){throw 'Test requires -Worker.'}

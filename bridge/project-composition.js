@@ -15,6 +15,72 @@ function compositionLayout(bounds,gapMm){
     size:[sizes[0][0]+gapMm+sizes[1][0],Math.max(sizes[0][1],sizes[1][1]),Math.max(sizes[0][2],sizes[1][2])]};
 }
 
+// Structural order is not native object identity. Require a bijection of
+// complete row payloads under the already matched parent, then compare the
+// complete multiset of bores with their panel/fitting identities remapped.
+// Ambiguous non-identical tree mappings fail closed; no geometry is ignored.
+function compositionDifference(expected,actual,eq,field='snapshot'){
+  if(eq(expected,actual))return null;
+  const compact=x=>x===undefined?'<missing>':Array.isArray(x)?{arrayLength:x.length}:
+    x&&typeof x==='object'?{keys:Object.keys(x).slice(0,24)}:typeof x==='string'?x.slice(0,160):x;
+  if(expected&&actual&&typeof expected==='object'&&typeof actual==='object'&&Array.isArray(expected)===Array.isArray(actual)){
+    if(Array.isArray(expected)&&expected.length!==actual.length)return {field:field+'.length',expected:expected.length,actual:actual.length};
+    for(const k of new Set([...Object.keys(expected),...Object.keys(actual)])){
+      if(!Object.hasOwn(expected,k)||!Object.hasOwn(actual,k))
+        return {field:field+'.'+k,expected:compact(expected[k]),actual:compact(actual[k])};
+      const d=compositionDifference(expected[k],actual[k],eq,field+'.'+k);
+      if(d)return d;
+    }
+  }
+  return {field,expected:compact(expected),actual:compact(actual)};
+}
+
+function compareCompositionComponent(expected,actual,eq){
+  if(eq(expected,actual))return null;
+  for(const key of ['panels','envelope']){
+    const d=compositionDifference(expected[key],actual[key],eq,key);if(d)return d;
+  }
+  if(expected.rows.length!==actual.rows.length)return {field:'rows.length',expected:expected.rows.length,actual:actual.rows.length};
+  const payload=({id,parent,...rest})=>rest;
+  const byParent=new Map(),used=new Set(),mapped=new Map();
+  for(const r of actual.rows){
+    if(!byParent.has(r.parent))byParent.set(r.parent,[]);
+    byParent.get(r.parent).push(r);
+  }
+  for(const row of expected.rows){
+    if(row.parent!==null&&!mapped.has(row.parent))return {field:'parent',row:row.id,reason:'Parent not mapped'};
+    const parent=row.parent===null?null:mapped.get(row.parent);
+    const candidates=(byParent.get(parent)??[]).filter(r=>!used.has(r.id));
+    const matches=candidates.filter(r=>eq(payload(row),payload(r)));
+    if(matches.length!==1){
+      if(matches.length>1)return {field:'rowIdentity',row:row.id,reason:'Ambiguous identical sibling payloads',matches:matches.length};
+      const named=candidates.filter(r=>r.kind===row.kind&&r.name===row.name);
+      const ranked=named.map(r=>({r,score:Object.keys(payload(row)).filter(k=>eq(row[k],r[k])).length}))
+        .sort((a,b)=>b.score-a.score);
+      const best=ranked[0]?.r;
+      return {row:row.id,kind:row.kind,reason:'No matching native row',
+        ...(best?{actualRow:best.id,...compositionDifference(payload(row),payload(best),eq,'row')}:
+          {field:'hierarchy',expectedKind:row.kind,matchingSiblings:named.length,availableSiblings:candidates.length})};
+    }
+    mapped.set(row.id,matches[0].id);used.add(matches[0].id);
+  }
+  if(expected.bores.length!==actual.bores.length)
+    return {field:'bores.length',expected:expected.bores.length,actual:actual.bores.length};
+  const remaining=actual.bores.slice();
+  for(const h of expected.bores){
+    const remapped={...h,panel:mapped.get(h.panel),fitting:mapped.get(h.fitting)};
+    if(remapped.panel===undefined||remapped.fitting===undefined)return {field:'boreIdentity',panel:h.panel,fitting:h.fitting};
+    const i=remaining.findIndex(b=>eq(b,remapped));
+    if(i<0){
+      const other=remaining.find(b=>b.panel===remapped.panel&&b.fitting===remapped.fitting);
+      return {panel:h.panel,fitting:h.fitting,reason:'No matching calculated bore',
+        ...(other?compositionDifference(remapped,other,eq,'bore'):{field:'boreAssociation'})};
+    }
+    remaining.splice(i,1);
+  }
+  return null;
+}
+
 function runNativeComposition(g,io){
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   const check=(ok,message)=>{if(!ok)throw Error(message);};
@@ -107,7 +173,18 @@ function runNativeComposition(g,io){
       bores:c.bores.map(h=>({...h,position:shift(h.position)})).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))};
   }
   const dir=path.dirname(g.filename),report=(name,data)=>io.write(path.join(dir,name),data);
-  let stage='preflight',committing=false;
+  let stage='preflight',committing=false,diagnostic=null;
+  function compare(actual,expected,components=g.sources){
+    check(actual.length===expected.length,'Component count differs.');
+    for(let i=0;i<expected.length;i++){
+      const difference=compareCompositionComponent(expected[i],actual[i],eq);
+      if(difference){
+        diagnostic={component:components[i].family,...difference};
+        report('composition-mismatch.json',{stage,diagnostic,expected:expected[i],actual:actual[i]});
+        throw Error('Native composition mismatch: '+diagnostic.component+' '+diagnostic.field);
+      }
+    }
+  }
   function verify(expected,file){
     check(process.platform==='win32'&&apiVersion.GetRealScriptApiVersion()===9&&
       globalThis[Symbol.for('bazis-mcp.bridge')]===Symbol.for('bazis-mcp.product-worker')&&
@@ -137,36 +214,54 @@ function runNativeComposition(g,io){
     const layout=compositionLayout(originals.map(c=>c.envelope),g.plan.gapMm);
     const expected=originals.map((c,i)=>shiftSnapshot(c,layout.shifts[i]));
     report('composition-plan.json',{schemaVersion:1,projectId:g.plan.projectId,layout,expected});
-    stage='import';
+    stage='reload-first-component';
     check(modelIOOperations.LoadModelFromFile(g.filename)&&same(currentFileData.filename,g.filename),'Cannot reload first scratch component.');
     verify(g.filename,g.sources[0].file);
     let model=currentFileData.model;
+    compare(capture([model],[zero],false),[originals[0]],[g.sources[0]]);
     const roots=list(model.Count,i=>model.Objects[i]);
     const wrappers=g.sources.map(s=>{const b=objects3d.NewBlock('Project section '+s.family,model);b.Position=vec(zero);b.IsAssemblyUnit=false;return b;});
-    for(const o of roots){historyOperations.RegisterObjectChanging(o,true);const old=o.Owner;o.Owner=wrappers[0];o.ReTransform(old,wrappers[0]);}
-    check(modelIOOperations.LoadFileIntoCurrentModel(g.sources[1].copy,wrappers[1]),'Native component import failed.');
+    function transfer(objects,wrapper){
+      for(const o of objects){
+        historyOperations.RegisterObjectChanging(o,true);
+        const old=o.Owner;o.Owner=wrapper;o.ReTransform(old,wrapper);
+      }
+    }
+    stage='hinged-owner-transfer';
+    transfer(roots,wrappers[0]);
+    check(model.Count===2,'Unexpected roots after hinged transfer.');
+    compare(capture([wrappers[0]],[zero],false),[originals[0]],[g.sources[0]]);
+    // Import into the actual model root, not directly into a nested section.
+    // Isolate imported roots by native UID, verify them before changing owners.
+    stage='movento-root-import';
+    const oldRoots=new Set(list(model.Count,i=>String(model.Objects[i].UID)));
+    check(modelIOOperations.LoadFileIntoCurrentModel(g.sources[1].copy,model),'Native root import failed.');
+    const importedRoots=list(model.Count,i=>model.Objects[i]).filter(o=>!oldRoots.has(String(o.UID)));
+    check(importedRoots.length===g.sources[1].roots&&model.Count===oldRoots.size+importedRoots.length,'Unexpected imported root inventory.');
+    compare(capture([{Count:importedRoots.length,Objects:importedRoots}],[zero],false),[originals[1]],[g.sources[1]]);
+    stage='movento-owner-transfer';
+    transfer(importedRoots,wrappers[1]);
     check(model.Count===2,'Unexpected composition root inventory.');
-    const imported=wrappers.map(o=>capture([o],[zero],false)[0]);
-    check(eq(imported,originals),'Native transfer/import changed source semantics.');
+    compare(wrappers.map(o=>capture([o],[zero],false)[0]),originals);
     stage='placement';
     wrappers.forEach((o,i)=>{historyOperations.RegisterObjectChanging(o,true);o.Position=vec(layout.shifts[i]);});
     const actual=capture(wrappers,[zero,zero],false);
-    check(eq(actual,expected),'Placed native sections differ from translated oracle.');
+    compare(actual,expected);
     check(actual[1].envelope.min[0]-actual[0].envelope.max[0]>=g.plan.gapMm-0.001,'Sections overlap.');
     stage='numbering';
     nativeMoventoArrange(arrangePositions,model,'allObjects');nativeMoventoArrange(arrangePositions,model,'check');
-    check(eq(capture(wrappers,[zero,zero],false),expected),'Native numbering changed engineering semantics.');
+    compare(capture(wrappers,[zero,zero],false),expected);
     const numbered=capture(wrappers,[zero,zero],true);
     verify(g.filename,g.sources[0].file);
     stage='commit';committing=true;historyOperations.CommitCurrentChanges('Native two-section project draft');
-    check(eq(capture(wrappers,[zero,zero],true),numbered),'Commit changed composition.');
+    compare(capture(wrappers,[zero,zero],true),numbered);
     stage='save';verify(g.filename,g.sources[0].file);
     fs.writeFileSync(path.join(dir,'save-attempted'),'1',{flag:'wx'});
     const folder=path.dirname(g.output);fs.mkdirSync(folder);io.canonical(folder);
     const pending=path.join(folder,'pending.b3d');modelIOOperations.SaveModelToFile(pending);
     const file={bytes:fs.statSync(pending).size,sha256:crypto.createHash('sha256').update(fs.readFileSync(pending)).digest('hex')};
     io.bytes(pending,file);io.verifyInput();
-    check(eq(capture(wrappers,[zero,zero],true),numbered),'Save changed composition.');
+    compare(capture(wrappers,[zero,zero],true),numbered);
     fs.linkSync(pending,g.output);fs.unlinkSync(pending);io.bytes(g.output,file);
     report('build-result.json',{status:'saved-draft',file,inspection:numbered});
     stage='reload';
@@ -176,9 +271,9 @@ function runNativeComposition(g,io){
       const a=list(model.Count,i=>model.Objects[i]).filter(o=>o.Name==='Project section '+s.family);
       check(a.length===1&&a[0].List&&!a[0].IsAssemblyUnit,'Reopened section identity differs.');return a[0];
     });
-    check(eq(capture(reopened,[zero,zero],true),numbered),'Reopened project semantics differ.');
+    compare(capture(reopened,[zero,zero],true),numbered);
     nativeMoventoArrange(arrangePositions,model,'check');
-    check(eq(capture(reopened,[zero,zero],true),numbered),'Reopened numbering changed.');
+    compare(capture(reopened,[zero,zero],true),numbered);
     verify(g.output,file);
     const inspection={components:2,panels:numbered.reduce((n,c)=>n+c.panels,0),
       calculatedHoles:numbered.reduce((n,c)=>n+c.bores.length,0),sizeMm:layout.size,
@@ -188,7 +283,7 @@ function runNativeComposition(g,io){
   }catch(error){
     let rollback=null;
     if(!committing){try{historyOperations.RevertCurrentChanges();rollback='requested-not-independently-verified';}catch{rollback='failed';}}
-    report('composition-failure.json',{stage,message:String(error.message),rollback,retryAllowed:false});
+    report('composition-failure.json',{stage,message:String(error.message),diagnostic,rollback,retryAllowed:false});
     throw error;
   }
 }
