@@ -87,5 +87,5 @@ console.log(JSON.stringify({ ModelPath: filename, ScriptPath: scriptPath, PlanPa
   SaveReportPath: authorizeSave ? path.join(run,'save-result.json') : null,
   ReopenReportPath: authorizeSave ? path.join(run,'reopen-result.json') : null,
   ExpiresInMinutes: 15, Stage: stage === 'mcp' ? 'mcp-cabinet' : layout.stage, ExpectedObjects: 4 + layout.placements.length + (layout.joints?.length ?? Number(layout.stage === 'drilling-calibration')),
-  ExpectedPanels: 1 + layout.placements.length, ExpectedBands: layout.placements.filter(p => p.band).length,
+  ExpectedPanels: 1 + layout.placements.length, ExpectedBands: layout.placements.reduce((n,p)=>n+(p.bands?.length??Number(Boolean(p.band))),0),
   ExpectedDrilledHoles: layout.joints ? layout.joints.length * 2 : layout.stage === 'drilling-calibration' ? 2 : 0, SavesAuthorized: Number(authorizeSave) }));

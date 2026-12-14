@@ -96,9 +96,16 @@ test('prepared cabinet result checks fresh context, counts and fixed output path
   const b={modelContext:'b'.repeat(64),blockUid:'108',objects:18,panelCount:7,bandsApplied:6,
     totalBandLengthMm:4512,nativeCalculatedHoles:16,saved:false};
   assert.equal(validResult('buildPreparedCabinet',args,b),true);
-  for(const x of [{...b,modelContext},{...b,objects:17},{...b,bandsApplied:5},{...b,nativeCalculatedHoles:15}])
+  for(const x of [{...b,modelContext},{...b,objects:17},{...b,bandsApplied:4},{...b,nativeCalculatedHoles:15}])
     assert.equal(validResult('buildPreparedCabinet',args,x),false);
   const s={modelContext,saved:true,relativePath:'export/result.b3d',bytes:40000,sha256:'c'.repeat(64),reopenRequired:true};
   assert.equal(validResult('savePreparedCabinet',args,s),true);
   assert.equal(validResult('savePreparedCabinet',args,{...s,relativePath:'../result.b3d'}),false);
+});
+
+test('extended cabinet result permits unbanded back and four edges per door',()=>{
+ const b={modelContext:'b'.repeat(64),blockUid:'108',objects:21,panelCount:10,bandsApplied:14,
+   totalBandLengthMm:8964,nativeCalculatedHoles:16,saved:false};
+ assert.equal(validResult('buildPreparedCabinet',{modelContext},b),true);
+ assert.equal(validResult('buildPreparedCabinet',{modelContext},{...b,bandsApplied:15}),false);
 });

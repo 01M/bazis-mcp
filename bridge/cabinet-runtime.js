@@ -10,6 +10,12 @@ function createCabinetRuntime(localGrant) {
   const crypto = require('crypto');
   const fixture = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
   const material = 'МДФ тестовый 16 мм\rLAB-MDF16';
+  const backMaterial = 'МДФ тестовый 6 мм\rLAB-MDF6';
+  const panelMaterial = p => p.panelId === 'back' ? backMaterial : material;
+  const bandsFor = p => p.bands ?? (p.band ? [{...p.band,edge:'front'}] : []);
+  const reportBands = p => p.edges ?? (p.edge ? [p.edge] : []);
+  const plannedBandLength = layout => [...layout.plan.fabricationDraft.frontBands,
+    ...(layout.plan.fabricationDraft.doorBands??[])].reduce((n,b)=>n+b.lengthMm,0);
   const calibration = localGrant?.layout?.stage === 'edge-calibration';
   const banded = localGrant?.layout?.stage === 'banded-cabinet';
   const drilling = localGrant?.layout?.stage === 'drilling-calibration';
@@ -62,7 +68,7 @@ function createCabinetRuntime(localGrant) {
     function walk(list, parentUid) {
       for (let i = 0; i < list.Count; i++) {
         const o = list.Objects[i], uid = String(o.UID);
-        check(rows.length < (fullDrilling ? 24 : 10) && !seen.has(uid), 'Unexpected tree.');
+        check(rows.length < (fullDrilling ? 27 : 10) && !seen.has(uid), 'Unexpected tree.');
         seen.add(uid);
         const row = { uid, parentUid, name: o.Name, list: Boolean(o.List),
           kind: objectTypeChecker.ObjectIsPanel(o) ? 'panel' :
@@ -92,15 +98,24 @@ function createCabinetRuntime(localGrant) {
         s.shelfCount < 0 || s.shelfCount > 8 ||
         ![s.widthMm,s.heightMm,s.depthMm].every(n=>Number.isInteger(n) && n>0 && n<=3000) ||
         !Array.isArray(layout.placements) || !Array.isArray(layout.joints) ||
-        layout.placements.length !== 4 + s.shelfCount ||
+        layout.placements.length !== 4 + s.shelfCount + Number(s.back==='overlay6') + 2*Number(s.doors==='overlay-double16') ||
         layout.joints.length !== 8 || new Set(layout.joints.map(j=>j.id)).size !== 8 ||
         !equalVec(layout.blockOriginMm,[1000,0,0])) return false;
     const ids = ['side-left','side-right','bottom','top',
-      ...Array.from({length:s.shelfCount},(_,i)=>'shelf-'+(i+1))];
+      ...Array.from({length:s.shelfCount},(_,i)=>'shelf-'+(i+1)),
+      ...(s.back==='overlay6'?['back']:[]), ...(s.doors==='overlay-double16'?['door-left','door-right']:[])];
     for (const [i,p] of layout.placements.entries()) {
       if (p.panelId !== ids[i] || !p.faceSizeMm.every(n=>Number.isFinite(n) && n>0 && n<=3000) ||
-          p.faceSizeMm[2] !== 16 || !p.band || p.band.thicknessMm !== 1 || p.band.widthMm !== 16 ||
-          p.band.clipPanel !== true || p.band.lengthMm !== p.faceSizeMm[i<2 ? 1 : 0]) return false;
+          p.faceSizeMm[2] !== (p.panelId==='back'?6:16)) return false;
+      const bands=bandsFor(p);
+      if (p.panelId==='back') { if (bands.length!==0 || p.vertical!==true) return false; }
+      else if (p.panelId.startsWith('door-')) {
+        if (p.vertical!==true || bands.length!==4 || new Set(bands.map(b=>b.edge)).size!==4 ||
+          bands.some(b=>!['left','right','top','bottom'].includes(b.edge) ||
+            b.lengthMm!==p.faceSizeMm[['left','right'].includes(b.edge)?1:0])) return false;
+      } else if (bands.length!==1 || bands[0].edge!=='front' ||
+          bands[0].lengthMm!==p.faceSizeMm[i<2?1:0]) return false;
+      if (bands.some(b=>b.thicknessMm!==1 || b.widthMm!==16 || b.clipPanel!==true)) return false;
     }
     for (const joint of layout.joints) validateJoint(joint);
     return true;
@@ -171,8 +186,8 @@ function createCabinetRuntime(localGrant) {
       if (near(ga[2], placement.frontPlaneZ) && near(gb[2], placement.frontPlaneZ)) front.push(i);
       segments.push({ index: i, a, b, globalA: ga, globalB: gb });
     }
-    check(required.size === 0 && front.length === 1, 'Front edge not uniquely identified.');
-    return { segments, frontElemIndex: front[0] };
+    check(required.size === 0 && (placement.vertical || front.length === 1), 'Contour or front edge invalid.');
+    return { segments, frontElemIndex: placement.vertical ? null : front[0] };
   }
 
   function readback(panel, placement, blockOrigin, edgeCount = 0) {
@@ -186,7 +201,7 @@ function createCabinetRuntime(localGrant) {
       equalVec(v(panel.GSize), placement.faceSizeMm) &&
       equalVec(v(panel.GabMin), placement.worldMinMm) && equalVec(v(panel.GabMax), placement.worldMaxMm),
       'Wrong native geometry.');
-    check(panel.MaterialName === material && panel.Thickness === 16 && panel.Bent === false &&
+    check(panel.MaterialName === panelMaterial(placement) && panel.Thickness === placement.faceSizeMm[2] && panel.Bent === false &&
       panel.Butts.Count === edgeCount && panel.Cuts.Count === 0 && panel.Plastics.Count === 0,
       'Unexpected panel features.');
     return { panelId: placement.panelId, uid: String(panel.UID), position: v(panel.Position),
@@ -196,46 +211,53 @@ function createCabinetRuntime(localGrant) {
 
   // Observe the rebuilt geometry without assuming which contour/size semantics
   // BAZIS uses. Manufacturing blank dimensions still need independent GUI evidence.
-  function edgeReport(panel, placement, baseline) {
-    check(panel.Butts.Count === 1 && panel.Cuts.Count === 0 && panel.Plastics.Count === 0 &&
-      panel.Thickness === 16 && panel.MaterialName === material && !panel.Bent, 'Unexpected edge features.');
-    const b = panel.Butts.Butts[0];
-    const edge = { material: b.Material, thickness: b.Thickness, width: b.Width,
-      clipPanel: b.ClipPanel, allowance: b.Allowance, overhung: b.Overhung,
-      sign: b.Sign, elemIndex: b.ElemIndex, cutIndex: b.CutIndex };
-    check(edge.material === 'LAB PVC 1' && near(edge.thickness, 1) && near(edge.width, 16) &&
-      edge.clipPanel === placement.band.clipPanel && near(edge.allowance, 0) &&
-      near(edge.overhung, 0) && edge.sign === 'E1' &&
-      edge.elemIndex === baseline.frontElemIndex && edge.cutIndex === -1, 'Unexpected native edge data.');
-    check(panel.Contour.Count === 4, 'Unexpected rebuilt contour count.');
-    const segments = [];
-    for (let i = 0; i < panel.Contour.Count; i++) {
-      const e = panel.Contour.Objects[i];
-      check(e.IsLine(), 'Unexpected rebuilt contour type.');
-      const line = e.AsLine();
-      const a = [line.Pos1.x, line.Pos1.y], b = [line.Pos2.x, line.Pos2.y];
-      check([...a,...b].every(Number.isFinite), 'Nonfinite contour.');
-      segments.push({ index: i, a, b, globalA: v(panel.ToGlobal(vec([...a,0]))),
-        globalB: v(panel.ToGlobal(vec([...b,0]))) });
-    }
-    const size = v(panel.GSize), boundsMin = v(panel.GabMin), boundsMax = v(panel.GabMax);
-    check([...size,...boundsMin,...boundsMax].every(Number.isFinite), 'Nonfinite geometry.');
-    const attached = segments[edge.elemIndex];
-    const lengthMm = Math.hypot(attached.b[0] - attached.a[0], attached.b[1] - attached.a[1]);
-    check(near(lengthMm, placement.band.lengthMm) &&
-      near(attached.globalA[2], placement.frontPlaneZ) && near(attached.globalB[2], placement.frontPlaneZ),
-      'Band attached to wrong edge or wrong length.');
-    check(equalVec(v(panel.Position), baseline.position), 'Panel moved during banding.');
-    const nominalContour = inspectContour(panel, placement);
-    check(JSON.stringify(nominalContour.segments) === JSON.stringify(baseline.segments),
-      'Contour changed during banding.');
-    if (placement.band.clipPanel) {
-      check(equalVec(size, baseline.size) && equalVec(boundsMin, baseline.boundsMin) &&
-        equalVec(boundsMax, baseline.boundsMax), 'Clipped band changed finished envelope.');
-    }
-    return { panelId: placement.panelId, uid: String(panel.UID), edge: { ...edge, lengthMm },
-      before: baseline, after: { position: v(panel.Position), size, boundsMin, boundsMax, segments } };
+  function bandIndex(contour, placement, band) {
+    if (band.edge==='front') return contour.frontElemIndex;
+    const axis=['left','right'].includes(band.edge)?0:1;
+    const bound=['left','bottom'].includes(band.edge)?0:placement.faceSizeMm[axis];
+    const matches=contour.segments.filter(s=>near(s.a[axis],bound)&&near(s.b[axis],bound));
+    check(matches.length===1,'Band contour segment not unique.');
+    return matches[0].index;
+  }
 
+  function edgeReport(panel, placement, baseline) {
+    const bands=bandsFor(placement);
+    check(panel.Butts.Count===bands.length && panel.Cuts.Count===0 && panel.Plastics.Count===0 &&
+      panel.Thickness===placement.faceSizeMm[2] && panel.MaterialName===panelMaterial(placement) && !panel.Bent,
+      'Unexpected edge features.');
+    const contour=inspectContour(panel,placement);
+    check(JSON.stringify(contour.segments)===JSON.stringify(baseline.segments),'Contour changed during banding.');
+    const expected=bands.map(b=>({band:b,index:bandIndex(baseline,placement,b)}));
+    const edges=[];
+    for (let i=0;i<panel.Butts.Count;i++) {
+      const b=panel.Butts.Butts[i];
+      const edge={material:b.Material,thickness:b.Thickness,width:b.Width,clipPanel:b.ClipPanel,
+        allowance:b.Allowance,overhung:b.Overhung,sign:b.Sign,elemIndex:b.ElemIndex,cutIndex:b.CutIndex};
+      const found=expected.findIndex(e=>e.index===edge.elemIndex);
+      check(found>=0,'Unexpected or duplicate band segment.');
+      const {band}=expected.splice(found,1)[0];
+      check(edge.material==='LAB PVC 1' && near(edge.thickness,band.thicknessMm) &&
+        near(edge.width,band.widthMm) && edge.clipPanel===band.clipPanel &&
+        near(edge.allowance,0) && near(edge.overhung,0) && edge.sign==='E1' && edge.cutIndex===-1,
+        'Unexpected native edge data.');
+      const attached=contour.segments[edge.elemIndex];
+      const lengthMm=Math.hypot(attached.b[0]-attached.a[0],attached.b[1]-attached.a[1]);
+      check(near(lengthMm,band.lengthMm),'Band length mismatch.');
+      if (band.edge==='front') check(near(attached.globalA[2],placement.frontPlaneZ) &&
+        near(attached.globalB[2],placement.frontPlaneZ),'Wrong front edge.');
+      edges.push({...edge,lengthMm,...(placement.vertical?{side:band.edge}:{})});
+    }
+    check(expected.length===0,'Missing band.');
+    edges.sort((a,b)=>a.elemIndex-b.elemIndex);
+    const size=v(panel.GSize),boundsMin=v(panel.GabMin),boundsMax=v(panel.GabMax);
+    check([...size,...boundsMin,...boundsMax].every(Number.isFinite) &&
+      equalVec(v(panel.Position),baseline.position),'Panel moved or invalid bounds.');
+    if (bands.every(b=>b.clipPanel)) check(equalVec(size,baseline.size) &&
+      equalVec(boundsMin,baseline.boundsMin) && equalVec(boundsMax,baseline.boundsMax),
+      'Clipped bands changed finished envelope.');
+    return {panelId:placement.panelId,uid:String(panel.UID),
+      ...(placement.vertical?{edges}:{edge:edges[0]}),before:baseline,
+      after:{position:v(panel.Position),size,boundsMin,boundsMax,segments:contour.segments}};
   }
 
   // This is a synthetic drilling carrier, not a catalog dowel or a machined solid.
@@ -492,17 +514,17 @@ function createCabinetRuntime(localGrant) {
           o.Name===placement.panelId && o.Designation==='LAB.CAB.'+placement.panelId,'Missing panel '+placement.panelId)
       }));
       const panels=created.map(({panel,placement})=>{
-        const baseline=readback(panel,placement,layout.blockOriginMm,1);
+        const baseline=readback(panel,placement,layout.blockOriginMm,bandsFor(placement).length);
         return edgeReport(panel,placement,baseline);
       });
       const carriers=layout.joints.map(joint=>({joint,fastener:one(children,
         o=>objectTypeChecker.ObjectIsFastener(o)&&o.Name==='LAB.D8.'+joint.id,'Missing joint '+joint.id)}));
       const drilling=fullDrillingReport(carriers,created,fixturePanel);
       check(drilling.matched,'Reopened drilling mismatch.');
-      const totalBandLengthMm=panels.reduce((n,p)=>n+p.edge.lengthMm,0);
-      check(near(totalBandLengthMm,layout.plan.fabricationDraft.frontBands.reduce((n,b)=>n+b.lengthMm,0)),
+      const totalBandLengthMm=panels.flatMap(reportBands).reduce((n,b)=>n+b.lengthMm,0);
+      check(near(totalBandLengthMm,plannedBandLength(layout)),
         'Reopened band length mismatch.');
-    return {objects:rows.length,panelCount:1+created.length,bandsApplied:panels.length,
+    return {objects:rows.length,panelCount:1+created.length,bandsApplied:panels.flatMap(reportBands).length,
       totalBandLengthMm,nativeCalculatedHoles:drilling.calculatedHoleCount,panels,drilling,tree:rows};
   }
 
@@ -549,13 +571,18 @@ function createCabinetRuntime(localGrant) {
       try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
       started = true;
       // This may change active material selection; not assumed to be reverted.
-      materialData.SetupActiveMaterial(material, 16, 0);
       const layout = localGrant.layout;
       const model = currentFileData.model;
       const block = objects3d.NewBlock(blockName, model);
       block.Position = vec(layout.blockOriginMm);
       check(equalVec(v(block.ToGlobal(vec([0,0,0]))), layout.blockOriginMm), 'Wrong block origin.');
+      let activeMaterial = null;
       const created = layout.placements.map(p => {
+        const name = panelMaterial(p);
+        if (activeMaterial!==name) {
+          materialData.SetupActiveMaterial(name,p.faceSizeMm[2],0);
+          activeMaterial=name;
+        }
         const panel = objects3d.NewPanel(p.faceSizeMm[0], p.faceSizeMm[1],
           objects3d.PanelOrientation.front, block);
         panel.Name = p.panelId;
@@ -573,11 +600,13 @@ function createCabinetRuntime(localGrant) {
       const nominal = report();
       if (applyBands) {
         for (const [i, {panel, placement}] of created.entries()) {
-          const band = placement.band;
-          const data = materialData.CreateButtMaterialData('LAB PVC 1', band.thicknessMm,
-            band.widthMm, true, 'E1', 0, band.clipPanel, 0);
-          panelOperations.AddButt(panel, nominal[i].frontElemIndex, data);
-          panel.Build();
+          for (const band of bandsFor(placement)) {
+            const current=inspectContour(panel,placement);
+            const data = materialData.CreateButtMaterialData('LAB PVC 1',band.thicknessMm,
+              band.widthMm,true,'E1',0,band.clipPanel,0);
+            panelOperations.AddButt(panel,bandIndex(current,placement,band),data);
+            panel.Build();
+          }
         }
       }
       const resultReport = () => applyBands
@@ -617,9 +646,10 @@ function createCabinetRuntime(localGrant) {
         actual.every(r => !originalIds.has(r.uid) &&
           after.some(a => a.uid === r.uid && a.kind === 'panel' && a.parentUid === blockUid)),
         'Unexpected assembly tree or baseline change.');
-      const totalBandLengthMm = applyBands ? actual.reduce((sum, p) => sum + p.edge.lengthMm, 0) : 0;
+      const actualBands=applyBands ? actual.flatMap(reportBands) : [];
+      const totalBandLengthMm=actualBands.reduce((n,b)=>n+b.lengthMm,0);
       if (banded || fullDrilling) check(near(totalBandLengthMm,
-        layout.plan.fabricationDraft.frontBands.reduce((n,b)=>n+b.lengthMm,0)), 'Unexpected total band length.');
+        plannedBandLength(layout)), 'Unexpected total band length.');
       verifyDisk();
       committing = true;
       historyOperations.CommitCurrentChanges(fullDrilling ? 'BAZIS Lab: drilled cabinet' : drilling ? 'BAZIS Lab: drilling calibration' : calibration ? 'BAZIS Lab: edge calibration' :
@@ -633,7 +663,7 @@ function createCabinetRuntime(localGrant) {
       verifyDisk();
       const result = { stage: layout.stage, status: 'committed-in-memory', sourceUnchanged: true,
         blockUid, panels: actual, tree: after, objects: 4 + created.length + Number(drilling) + carriers.length, panelCount: 1 + created.length,
-        saved: false, bandsApplied: applyBands ? created.length : 0, totalBandLengthMm, holesApplied: 0,
+        saved: false, bandsApplied: actualBands.length, totalBandLengthMm, holesApplied: 0,
         drilling: drillingEvidence, nativeCalculatedHoles: drillingEvidence?.calculatedHoleCount ?? 0,
         manufacturingBlankSizesVerified: false };
       publishReport('probe-result.json', result);

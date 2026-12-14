@@ -11,13 +11,15 @@ export function cabinetProbeLayout(spec = defaultSpec) {
     const { x, y, z } = part.originMm;
     const { x: dx, y: dy, z: dz } = part.sizeMm;
     const side = part.role === 'side';
+    const vertical = part.role === 'door' || part.role === 'back';
     return {
       panelId: part.id,
-      faceSizeMm: side ? [dz, dy, dx] : [dx, dz, dy],
-      ownerOriginMm: side ? [x + dx, y, z] : [x, y, z + dz],
+      faceSizeMm: side ? [dz, dy, dx] : vertical ? [dx,dy,dz] : [dx, dz, dy],
+      ownerOriginMm: side ? [x + dx, y, z] : vertical ? [x,y,z] : [x, y, z + dz],
       localX: side ? [0, 0, 1] : [1, 0, 0],
-      localY: side ? [0, 1, 0] : [0, 0, -1],
-      localZ: side ? [-1, 0, 0] : [0, 1, 0],
+      localY: side || vertical ? [0, 1, 0] : [0, 0, -1],
+      localZ: side ? [-1, 0, 0] : vertical ? [0,0,1] : [0, 1, 0],
+      ...(vertical ? {vertical:true} : {}),
       worldMinMm: [x + blockOriginMm[0], y, z],
       worldMaxMm: [x + dx + blockOriginMm[0], y + dy, z + dz],
       frontPlaneZ: z
@@ -46,6 +48,12 @@ export function edgeCalibrationLayout() {
 export function bandedCabinetLayout(spec) {
   const layout = cabinetProbeLayout(spec);
   const placements = layout.placements.map(p => {
+    if (p.panelId === 'back') return {...p,bands:[]};
+    if (p.panelId.startsWith('door-')) {
+      const bands = layout.plan.fabricationDraft.doorBands.filter(b=>b.panelId===p.panelId);
+      if (bands.length!==4) throw new Error('Missing door bands.');
+      return {...p,bands:bands.map(b=>({...b,clipPanel:true}))};
+    }
     const band = layout.plan.fabricationDraft.frontBands.find(b => b.panelId === p.panelId);
     if (!band || band.edge !== 'front') throw new Error('Missing front band for ' + p.panelId);
     return { ...p, band: { thicknessMm: band.thicknessMm, widthMm: band.widthMm,

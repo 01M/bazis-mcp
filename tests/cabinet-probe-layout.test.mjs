@@ -109,3 +109,20 @@ test('bounded acceptance uses actual planner for variable geometry and shelf cou
   }
   assert.throws(()=>cabinetAcceptanceLayout({...cabinetProbeLayout().spec,widthMm:10}));
 });
+
+test('native extended layout supports vertical back and all four door edges',()=>{
+  const l=cabinetAcceptanceLayout({...cabinetProbeLayout().spec,back:'overlay6',doors:'overlay-double16'});
+  const [back,left,right]=l.placements.slice(-3);
+  assert.deepEqual(back.faceSizeMm,[800,720,6]);
+  assert.deepEqual(back.bands,[]);
+  for(const p of [left,right]) {
+    assert.equal(p.vertical,true);
+    assert.deepEqual(p.localZ,[0,0,1]);
+    assert.deepEqual(p.faceSizeMm,[397,716,16]);
+    assert.equal(p.bands.length,4);
+    assert.deepEqual(p.bands.map(b=>b.lengthMm),[716,716,397,397]);
+    assert.equal(p.worldMinMm[2],-18);
+    assert.equal(p.worldMaxMm[2],-2);
+  }
+  assert.equal(l.placements.reduce((n,p)=>n+(p.bands?.length??Number(Boolean(p.band))),0),14);
+});

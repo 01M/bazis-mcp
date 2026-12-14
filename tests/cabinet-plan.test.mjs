@@ -204,3 +204,29 @@ test('rejects unsupported features and geometry too small for banding or blind h
     { frontEdgeBandThicknessMm: 0 }, { frontEdgeBandThicknessMm: 1.5 }, { carcassJoinery: 'screw' }
   ]) assert.throws(() => planCabinet({ ...spec, ...overrides }), { name: 'ZodError' });
 });
+
+test('optional overlays preserve carcass and produce correct front gaps and separate core cuts',()=>{
+  const input={...spec,widthMm:901,back:'overlay6',doors:'overlay-double16',frontEdgeBandThicknessMm:1,carcassJoinery:'dowel8x30'};
+  const a=planCabinet(input), b=planCabinet({...spec,widthMm:901,frontEdgeBandThicknessMm:1,carcassJoinery:'dowel8x30'});
+  assert.deepEqual(a.panels.slice(0,b.panels.length),b.panels);
+  assert.deepEqual(a.fabricationDraft.dowelJoints,b.fabricationDraft.dowelJoints);
+  assert.deepEqual(a.overallMm,{x:901,y:720,z:584});
+  const [back,left,right]=a.panels.slice(-3);
+  assert.deepEqual(back.sizeMm,{x:901,y:720,z:6});
+  assert.equal(back.originMm.z,560);
+  assert.equal(left.originMm.z,-18);
+  assert.equal(left.originMm.x,2);
+  assert.equal(right.originMm.x-left.originMm.x-left.sizeMm.x,2);
+  assert.equal(right.originMm.x+right.sizeMm.x,899);
+  assert.equal(left.sizeMm.y,716);
+  assert.equal(a.fabricationDraft.doorBands.length,8);
+  assert.equal(a.fabricationDraft.frontBands.length,6);
+  assert.deepEqual(a.fabricationDraft.partCores.find(p=>p.panelId==='back').sizeMm,back.sizeMm);
+  assert.equal(a.fabricationDraft.partCores.find(p=>p.panelId==='door-left').sizeMm.x,left.sizeMm.x-2);
+  assert.equal(a.fabricationDraft.coreCutList.find(p=>p.part==='door-left').faceLengthMm,714);
+  for(const p of a.panels) for(const q of a.panels) if(p.id!==q.id) {
+    assert.ok(['x','y','z'].some(k=>p.originMm[k]+p.sizeMm[k]<=q.originMm[k]||
+      q.originMm[k]+q.sizeMm[k]<=p.originMm[k]));
+  }
+  assert.ok(a.exclusions.includes('hinge selection and drilling'));
+});

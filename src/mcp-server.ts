@@ -61,7 +61,7 @@ export function createServer(callBridge = createBridgeClient()) {
   register('bazis_save_prepared_cabinet','savePreparedCabinet',
     'Save the verified prepared cabinet once using the separately authorized local save scope in the same live session. Pass fresh post-build modelContext. No path argument. Independent reopen required. Never retry uncertain save.',saveLab);
   server.registerTool('bazis_plan_cabinet', {
-    description: 'Offline geometry draft for a rectangular cabinet in integer mm: full-height sides, top and bottom between the sides and evenly spaced full-width shelves. Returns nominal cuts and placements; optional front bands and a synthetic 8×30 dowel pattern for the carcass only. No doors, back, hardware catalog or build authorization. Does not read or write BAZIS and does not create a B3D.',
+    description: 'Offline geometry draft for a rectangular cabinet in integer mm: full-height sides, top and bottom between the sides and evenly spaced full-width shelves. Returns nominal cuts and placements; optional front bands and a synthetic 8×30 dowel pattern for the carcass only. Optional external overlay6 back and overlay-double16 doors are geometry drafts without mounting or hinge hardware. depthMm is carcass depth. No hardware catalog or build authorization. Does not read or write BAZIS and does not create a B3D.',
     inputSchema: cabinetSpecSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, async (args): Promise<CallToolResult> => {

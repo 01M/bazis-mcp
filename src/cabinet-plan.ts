@@ -9,11 +9,13 @@ export const cabinetSpecSchema = z.strictObject({
   shelfCount: z.number().int().min(0).max(32),
   shelfFrontInsetMm: z.number().int().min(0).max(2999).optional(),
   frontEdgeBandThicknessMm: z.literal([0.5, 1, 2]).optional(),
-  carcassJoinery: z.literal('dowel8x30').optional()
+  carcassJoinery: z.literal('dowel8x30').optional(),
+  back: z.literal('overlay6').optional(),
+  doors: z.literal('overlay-double16').optional()
 });
 
 type Millimetres = { x: number; y: number; z: number };
-type Role = 'side' | 'top' | 'bottom' | 'shelf';
+type Role = 'side' | 'top' | 'bottom' | 'shelf' | 'back' | 'door';
 type Panel = {
   id: string;
   role: Role;
@@ -77,7 +79,7 @@ function carcassDowelJoints(width: number, height: number, depth: number, t: num
 export function planCabinet(input: unknown) {
   const {
     widthMm, heightMm, depthMm, panelThicknessMm: t, shelfCount,
-    shelfFrontInsetMm: inset = 0, frontEdgeBandThicknessMm: band = 0, carcassJoinery
+    shelfFrontInsetMm: inset = 0, frontEdgeBandThicknessMm: band = 0, carcassJoinery, back, doors
   } = cabinetSpecSchema.parse(input);
   const innerWidth = widthMm - 2 * t;
   const innerHeight = heightMm - 2 * t;
@@ -118,38 +120,83 @@ export function planCabinet(input: unknown) {
     }
   }
 
+  // Optional external overlays. depthMm describes the carcass, not the
+  // finished envelope. The door faces have 2 mm perimeter/centre gaps and
+  // 2 mm clearance in front of the carcass; they are NOT hinged yet.
+  const doorGap = 2, doorThickness = 16, backThickness = 6;
+  if (doors && (widthMm < 12 || heightMm < 8 || band >= (heightMm-4)/2 ||
+      Math.floor((widthMm-6)/2) <= 2*band)) {
+    throw new CabinetGeometryError('Door dimensions too small for gaps and edge bands.');
+  }
+  if (back) panels.push(panel('back','back',0,0,depthMm,widthMm,heightMm,backThickness));
+  const doorLeftWidth = Math.floor((widthMm-3*doorGap)/2);
+  const doorRightWidth = widthMm-3*doorGap-doorLeftWidth;
+  if (doors) {
+    panels.push(panel('door-left','door',doorGap,doorGap,-doorGap-doorThickness,
+      doorLeftWidth,heightMm-2*doorGap,doorThickness));
+    panels.push(panel('door-right','door',2*doorGap+doorLeftWidth,doorGap,-doorGap-doorThickness,
+      doorRightWidth,heightMm-2*doorGap,doorThickness));
+  }
   const cutList = [
     { part: 'side', quantity: 2, faceLengthMm: heightMm, faceDepthMm: depthMm, thicknessMm: t },
     { part: 'top-bottom', quantity: 2, faceLengthMm: innerWidth, faceDepthMm: depthMm, thicknessMm: t },
     ...(shelfCount === 0 ? [] : [
       { part: 'shelf', quantity: shelfCount, faceLengthMm: innerWidth, faceDepthMm: shelfDepth, thicknessMm: t }
-    ])
+    ]),
+    ...(back ? [{part:'back',quantity:1,faceLengthMm:heightMm,faceDepthMm:widthMm,thicknessMm:backThickness}] : []),
+    ...(doors ? [
+      {part:'door-left',quantity:1,faceLengthMm:heightMm-2*doorGap,faceDepthMm:doorLeftWidth,thicknessMm:doorThickness},
+      {part:'door-right',quantity:1,faceLengthMm:heightMm-2*doorGap,faceDepthMm:doorRightWidth,thicknessMm:doorThickness}
+    ] : [])
   ];
+  const carcassPanels = panels.filter(p=>p.role!=='back' && p.role!=='door');
+  const doorPanels = panels.filter(p=>p.role==='door');
+  const doorBands = band === 0 ? [] : doorPanels.flatMap(p=>
+    (['left','right','bottom','top'] as const).map(edge=>({
+      panelId:p.id,edge,thicknessMm:band,widthMm:doorThickness,
+      lengthMm:edge==='left'||edge==='right' ? p.sizeMm.y : p.sizeMm.x
+    })));
+  const totalDepth = depthMm + (back ? backThickness : 0) + (doors ? doorGap+doorThickness : 0);
   return {
     schemaVersion: 1,
     purpose: 'geometry-draft-only',
     construction,
     units: 'mm',
     axes: { x: 'left-to-right', y: 'bottom-to-top', z: 'front-to-back' },
-    overallMm: { x: widthMm, y: heightMm, z: depthMm },
+    overallMm: { x: widthMm, y: heightMm, z: totalDepth },
+    ...(back || doors ? {carcassMm:{x:widthMm,y:heightMm,z:depthMm},
+      finishedEnvelopeMm:{min:{x:0,y:0,z:doors ? -doorGap-doorThickness : 0},
+        max:{x:widthMm,y:heightMm,z:depthMm+(back?backThickness:0)}},
+      overlayDraft:{back:back??null,doors:doors??null,doorGapMm:doors?doorGap:null,
+        doorStandOffMm:doors?doorGap:null,mounted:false}} : {}),
     openingHeightsMm,
     panels,
     cutList,
     ...(band || carcassJoinery ? { fabricationDraft: {
       partCores: panels.map(p => ({
         panelId: p.id,
-        originMm: { ...p.originMm, z: p.originMm.z + band },
-        sizeMm: { ...p.sizeMm, z: p.sizeMm.z - band }
+        originMm: p.role==='back' ? {...p.originMm} : p.role==='door'
+          ? {...p.originMm,x:p.originMm.x+band,y:p.originMm.y+band}
+          : {...p.originMm,z:p.originMm.z+band},
+        sizeMm: p.role==='back' ? {...p.sizeMm} : p.role==='door'
+          ? {...p.sizeMm,x:p.sizeMm.x-2*band,y:p.sizeMm.y-2*band}
+          : {...p.sizeMm,z:p.sizeMm.z-band}
       })),
-      coreCutList: cutList.map(p => ({ ...p, faceDepthMm: p.faceDepthMm - band })),
-      frontBands: band === 0 ? [] : panels.map(p => ({
+      coreCutList: cutList.map(p => p.part==='back' ? {...p} : p.part.startsWith('door-')
+        ? {...p,faceDepthMm:p.faceDepthMm-2*band,faceLengthMm:p.faceLengthMm-2*band}
+        : {...p,faceDepthMm:p.faceDepthMm-band}),
+      ...(doors ? {doorBands} : {}),
+      frontBands: band === 0 ? [] : carcassPanels.map(p => ({
         panelId: p.id, edge: 'front' as const, thicknessMm: band,
         lengthMm: p.role === 'side' ? p.sizeMm.y : p.sizeMm.x, widthMm: t
       })),
       dowelJoints
     } } : {}),
     exclusions: [...exclusions.filter(item =>
-      !(band && item === 'edge banding') && !(carcassJoinery && item === 'drilling')),
+      !(band && item === 'edge banding') && !(carcassJoinery && item === 'drilling') &&
+      !(back && item==='back') && !(doors && item==='doors')),
+      ...(back ? ['back mounting and fasteners','back grooves'] : []),
+      ...(doors ? ['hinge selection and drilling','door mounting','door swing and hardware clearance'] : []),
       ...(band ? ['non-front edge banding', 'machining allowances'] : []),
       ...(carcassJoinery ? ['shelf drilling', 'strength and fitting approval'] : [])]
   };
