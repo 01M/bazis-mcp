@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { BridgeError, createBridgeClient } from './bridge-client.js';
 import { CabinetGeometryError, cabinetSpecSchema, planCabinet } from './cabinet-plan.js';
 
+import { DrawerGeometryError, drawerSpecSchema, planDrawer } from './drawer-plan.js';
+
 const empty = z.strictObject({});
 const modelContext = z.string().regex(/^[0-9a-f]{64}$/);
 const page = z.strictObject({
@@ -71,6 +73,18 @@ export function createServer(callBridge = createBridgeClient()) {
       if (!(error instanceof CabinetGeometryError)) throw error;
       return { isError: true, content: [{ type: 'text',
         text: JSON.stringify({ code: 'INVALID_CABINET_GEOMETRY', message: error.message }) }] };
+    }
+  });
+  server.registerTool('bazis_plan_drawer', {
+    description: 'Offline four-sided wooden drawer draft for Blum TANDEM 560H runners. Calculates nominal box parts and groove volumes from an explicitly specified cabinet opening and construction. Not a complete machining plan; no catalog installation or BAZIS write.',
+    inputSchema: drawerSpecSchema,
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+  }, async (args): Promise<CallToolResult> => {
+    try {
+      return {content:[{type:'text',text:JSON.stringify(planDrawer(args))}]};
+    } catch (error) {
+      if (!(error instanceof DrawerGeometryError)) throw error;
+      return {isError:true,content:[{type:'text',text:JSON.stringify({code:'INVALID_DRAWER_GEOMETRY',message:error.message})}]};
     }
   });
   return server;
