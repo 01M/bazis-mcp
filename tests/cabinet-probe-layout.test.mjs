@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { cabinetProbeLayout, edgeCalibrationLayout } from '../scripts/cabinet-probe-layout.mjs';
+import { cabinetProbeLayout, edgeCalibrationLayout, bandedCabinetLayout } from '../scripts/cabinet-probe-layout.mjs';
 import { planCabinet } from '../dist/cabinet-plan.js';
 
 test('native probe layout uses the existing planner and maps all eight corners', () => {
@@ -52,4 +52,18 @@ test('edge calibration isolates two identical planner-derived side panels with o
   assert.ok(a.worldMaxMm[0] < b.worldMinMm[0]);
   assert.equal(a.frontPlaneZ, b.frontPlaneZ);
   assert.deepEqual(l.plan, cabinetProbeLayout().plan);
+});
+
+test('banded cabinet retains nominal panel geometry and maps all six planner front bands', () => {
+  const nominal = cabinetProbeLayout(), banded = bandedCabinetLayout();
+  assert.equal(banded.stage, 'banded-cabinet');
+  assert.deepEqual(banded.plan, nominal.plan);
+  assert.deepEqual(banded.placements.map(({band, ...p}) => p), nominal.placements);
+  assert.equal(banded.placements.length, 6);
+  assert.deepEqual(banded.placements.map(p => p.band.lengthMm), [720,720,768,768,768,768]);
+  assert.equal(banded.placements.reduce((n,p) => n + p.band.lengthMm, 0), 4512);
+  for (const p of banded.placements) {
+    const b = nominal.plan.fabricationDraft.frontBands.find(b => b.panelId === p.panelId);
+    assert.deepEqual(p.band, { thicknessMm:b.thicknessMm, widthMm:b.widthMm, lengthMm:b.lengthMm, clipPanel:true });
+  }
 });

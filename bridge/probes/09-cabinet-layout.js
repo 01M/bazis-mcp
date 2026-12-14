@@ -1,6 +1,6 @@
 /* Operator-run synthetic geometry probe. Stop the bridge first.
  * Only run the generated private runtime copy on its fresh prepared model.
- * Nominal cabinet or two isolated edge calibration panels. No MCP writes, drilling or file save.
+ * Nominal or banded cabinet, or two isolated edge calibration panels. No MCP writes, drilling or B3D save.
  */
 (() => {
   'use strict';
@@ -11,7 +11,9 @@
   const fixture = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
   const material = 'МДФ тестовый 16 мм\rLAB-MDF16';
   const calibration = localGrant?.layout?.stage === 'edge-calibration';
-  const blockName = calibration ? 'EDGE_CALIBRATION_PROBE' : 'CABINET_GEOMETRY_PROBE';
+  const banded = localGrant?.layout?.stage === 'banded-cabinet';
+  const applyBands = calibration || banded;
+  const blockName = calibration ? 'EDGE_CALIBRATION_PROBE' : banded ? 'BANDED_CABINET_PROBE' : 'CABINET_GEOMETRY_PROBE';
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
   const v = value => [value.x, value.y, value.z];
@@ -77,9 +79,14 @@
     check(layout && ((layout.stage === 'nominal-geometry-only' && layout.placements.length === 6) ||
       (calibration && layout.placements.length === 2 && layout.placements.every((p,i) =>
         p.band && p.band.thicknessMm === 1 && p.band.widthMm === 16 && p.band.lengthMm === 720 &&
-        p.band.clipPanel === (i === 0)))), 'Wrong probe plan.');
-    const marker = path.join(path.dirname(filename), calibration ? 'edge-calibration-attempted' : 'geometry-attempted');
+        p.band.clipPanel === (i === 0))) ||
+      (banded && layout.placements.length === 6 && layout.placements.every(p =>
+        p.band && p.band.thicknessMm === 1 && p.band.widthMm === 16 && p.band.clipPanel === true &&
+        p.band.lengthMm === (p.panelId.startsWith('side-') ? 720 : 768)))), 'Wrong probe plan.');
+    const marker = path.join(path.dirname(filename), calibration ? 'edge-calibration-attempted' : banded ? 'banded-cabinet-attempted' : 'geometry-attempted');
     check(!fs.existsSync(marker), 'Probe already consumed.');
+    for (const name of ['probe-result.json', 'probe-failure.json'])
+      check(!fs.existsSync(path.join(path.dirname(filename), name)), 'Report already exists.');
     const rows = projection(), p = rows.find(row => row.uid === '107');
     check(currentFileData.model.Count === 2 && rows.length === 3 &&
       rows.some(r => r.uid === '105' && r.kind === 'frame' && r.parentUid === null && !r.list &&
@@ -148,11 +155,11 @@
     const b = panel.Butts.Butts[0];
     const edge = { material: b.Material, thickness: b.Thickness, width: b.Width,
       clipPanel: b.ClipPanel, allowance: b.Allowance, overhung: b.Overhung,
-      sign: b.Sign, elemIndex: b.ElemIndex };
+      sign: b.Sign, elemIndex: b.ElemIndex, cutIndex: b.CutIndex };
     check(edge.material === 'LAB PVC 1' && near(edge.thickness, 1) && near(edge.width, 16) &&
       edge.clipPanel === placement.band.clipPanel && near(edge.allowance, 0) &&
       near(edge.overhung, 0) && edge.sign === 'E1' &&
-      edge.elemIndex === baseline.frontElemIndex, 'Unexpected native edge data.');
+      edge.elemIndex === baseline.frontElemIndex && edge.cutIndex === -1, 'Unexpected native edge data.');
     check(panel.Contour.Count === 4, 'Unexpected rebuilt contour count.');
     const segments = [];
     for (let i = 0; i < panel.Contour.Count; i++) {
@@ -166,8 +173,32 @@
     }
     const size = v(panel.GSize), boundsMin = v(panel.GabMin), boundsMax = v(panel.GabMax);
     check([...size,...boundsMin,...boundsMax].every(Number.isFinite), 'Nonfinite geometry.');
-    return { panelId: placement.panelId, uid: String(panel.UID), edge,
-      before: baseline, after: { size, boundsMin, boundsMax, segments } };
+    const attached = segments[edge.elemIndex];
+    const lengthMm = Math.hypot(attached.b[0] - attached.a[0], attached.b[1] - attached.a[1]);
+    check(near(lengthMm, placement.band.lengthMm) &&
+      near(attached.globalA[2], placement.frontPlaneZ) && near(attached.globalB[2], placement.frontPlaneZ),
+      'Band attached to wrong edge or wrong length.');
+    check(equalVec(v(panel.Position), baseline.position), 'Panel moved during banding.');
+    const nominalContour = inspectContour(panel, placement);
+    check(JSON.stringify(nominalContour.segments) === JSON.stringify(baseline.segments),
+      'Contour changed during banding.');
+    if (placement.band.clipPanel) {
+      check(equalVec(size, baseline.size) && equalVec(boundsMin, baseline.boundsMin) &&
+        equalVec(boundsMax, baseline.boundsMax), 'Clipped band changed finished envelope.');
+    }
+    return { panelId: placement.panelId, uid: String(panel.UID), edge: { ...edge, lengthMm },
+      before: baseline, after: { position: v(panel.Position), size, boundsMin, boundsMax, segments } };
+
+  }
+
+  function publishReport(name, report) {
+    const filename = verifyDisk();
+    const output = path.join(path.dirname(filename), name);
+    const fd = fs.openSync(output, 'wx');
+    try {
+      fs.writeFileSync(fd, JSON.stringify(report, null, 2), 'utf8');
+      fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
   }
 
   const initial = preflight();
@@ -204,7 +235,7 @@
         return readback(panel, placement, layout.blockOriginMm);
       });
       const nominal = report();
-      if (calibration) {
+      if (applyBands) {
         for (const [i, {panel, placement}] of created.entries()) {
           const band = placement.band;
           const data = materialData.CreateButtMaterialData('LAB PVC 1', band.thicknessMm,
@@ -213,7 +244,7 @@
           panel.Build();
         }
       }
-      const resultReport = () => calibration
+      const resultReport = () => applyBands
         ? created.map(({panel, placement}, i) => edgeReport(panel, placement, nominal[i]))
         : report();
       const actual = resultReport();
@@ -227,25 +258,43 @@
         actual.every(r => !originalIds.has(r.uid) &&
           after.some(a => a.uid === r.uid && a.kind === 'panel' && a.parentUid === blockUid)),
         'Unexpected assembly tree or baseline change.');
+      const totalBandLengthMm = applyBands ? actual.reduce((sum, p) => sum + p.edge.lengthMm, 0) : 0;
+      if (banded) check(near(totalBandLengthMm, 4512), 'Unexpected total band length.');
       verifyDisk();
       committing = true;
-      historyOperations.CommitCurrentChanges(calibration ? 'BAZIS Lab: edge calibration' : 'BAZIS Lab: cabinet nominal geometry');
+      historyOperations.CommitCurrentChanges(calibration ? 'BAZIS Lab: edge calibration' :
+        banded ? 'BAZIS Lab: banded cabinet' : 'BAZIS Lab: cabinet nominal geometry');
       check(JSON.stringify(projection()) === JSON.stringify(after) &&
         JSON.stringify(resultReport()) === JSON.stringify(actual), 'Commit readback changed.');
       verifyDisk();
-      console.log(calibration ? '[EDGE CALIBRATION]' : '[CABINET GEOMETRY]', JSON.stringify({ blockUid, panels: actual,
-        objects: 4 + created.length, panelCount: 1 + created.length, saved: false,
-        bandsApplied: calibration ? 2 : 0, holesApplied: 0 }));
+      const result = { stage: layout.stage, status: 'committed-in-memory', sourceUnchanged: true,
+        blockUid, panels: actual, tree: after, objects: 4 + created.length, panelCount: 1 + created.length,
+        saved: false, bandsApplied: applyBands ? created.length : 0, totalBandLengthMm, holesApplied: 0,
+        manufacturingBlankSizesVerified: false };
+      publishReport('probe-result.json', result);
+      console.log('[PROBE RESULT]', JSON.stringify(result));
       console.log('[SOURCE UNCHANGED] true');
       console.log('[COMMITTED IN MEMORY; INDEPENDENT READ REQUIRED]');
     } catch (error) {
       console.error('[PROBE ERROR]', error.message);
+      let rollbackProjection = null;
       if (started && !committing) {
         try {
           historyOperations.RevertCurrentChanges();
-          console.log('[ROLLBACK PROJECTION]', JSON.stringify(projection()) === before);
+          rollbackProjection = JSON.stringify(projection()) === before;
+          console.log('[ROLLBACK PROJECTION]', rollbackProjection);
         } catch { console.error('[ROLLBACK UNCONFIRMED]'); }
       } else if (committing) console.error('[COMMIT OUTCOME UNKNOWN; DO NOT RETRY]');
+      // Only publish after a local attempt began and the exact source still passes
+      // verification. No error report is worth bypassing the document guard.
+      if (started) {
+        try {
+          publishReport('probe-failure.json', {
+            stage: localGrant.layout.stage, status: committing ? 'commit-outcome-unknown' : 'failed',
+            message: String(error.message), rollbackProjection, saved: false, retryAllowed: false
+          });
+        } catch (reportError) { console.error('[FAILURE REPORT UNAVAILABLE]', reportError.message); }
+      }
     } finally {
       execution.CancelExecution();
     }

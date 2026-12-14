@@ -43,3 +43,14 @@ export function edgeCalibrationLayout() {
   });
   return { ...layout, stage: 'edge-calibration', placements };
 }
+
+export function bandedCabinetLayout() {
+  const layout = cabinetProbeLayout();
+  const placements = layout.placements.map(p => {
+    const band = layout.plan.fabricationDraft.frontBands.find(b => b.panelId === p.panelId);
+    if (!band || band.edge !== 'front') throw new Error('Missing front band for ' + p.panelId);
+    return { ...p, band: { thicknessMm: band.thicknessMm, widthMm: band.widthMm,
+      lengthMm: band.lengthMm, clipPanel: true } };
+  });
+  return { ...layout, stage: 'banded-cabinet', placements };
+}
