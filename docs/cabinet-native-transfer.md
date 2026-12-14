@@ -1,6 +1,6 @@
 # Cabinet native transfer — experimental plan
 
-Base: 25aaedf, feat/offline-cabinet-plan. Windows CI #18 passed on Node 22.14.0 and 26; the offline planner did not access BAZIS. Nominal native cabinet geometry has been observed; band and drilling acceptance are pending. Do not merge this work into main. The existing single-panel MCP write/save grant and its pending negative tests remain unchanged.
+Base: 25aaedf, feat/offline-cabinet-plan. Windows CI #18 passed on Node 22.14.0 and 26; the offline planner did not access BAZIS. Nominal native cabinet geometry, six native bands and one native drilling pair have been observed; full drilling and save/reopen acceptance are pending. Do not merge this work into main. The existing single-panel MCP write/save grant and its pending negative tests remain unchanged.
 
 ## Stage 1: nominal geometry probe (operator run)
 
@@ -40,6 +40,14 @@ First calibration: prepare with --authorize --drilling-calibration. A fresh copy
 The documented route is objects3d.NewFastener with TFastener.Holes.NewHole(), then fastenerOperations.NewHoleDrilling() and the drill object's body/fastener registration and DrillHoles(); read per-body results using Bodies.FindBodyInfo. The actual hole-position/direction frames, blind depth interpretation, target intersections and persistence must be established in the installed runtime. Alternatively a verified local hardware fragment may be mounted through MountFurniture, but do not assume its drilling matches this synthetic preset.
 
 Start with one seam, two coaxial holes, not an entire cabinet. Transform points and vectors separately; compare entry position, direction, diameter, actual depth and target panel. Then expand to 8 joints / 16 holes, four holes per side, top and bottom; none in shelves. A geometric bore draft is not proof of an actual dowel hardware item or production-ready fastening.
+
+### Stage 3 calibration evidence (770c6e3)
+
+CI #22 passed both Windows Node versions. Operator supplied probe-result.json with committed-in-memory, sourceUnchanged true, 7 objects, 3 panels, 2 bands, one carrier UID 111 containing two hole definitions. Actual native drilling output for side UID 109 and bottom UID 110: global entry (1016,8,40) for both, axes (-1,0,0) and (+1,0,0), diameter 8, depth 11.999999999999984 and 19.99999999999998 mm, blind mode 2. Both body and carrier UIDs matched, original fixture had zero holes. Global was the only matching coordinate frame in both cases. Native calculated hole count 2; no physical dowel mesh, manufacturing export, disk save or independent reopen. Local test count not supplied for this run.
+
+### Stage 3b: full cabinet drilling (pending)
+
+Prepare with --authorize --drilled-cabinet. Use all six nominal panels and bands, all eight planner joints, eight synthetic native carriers. Register all seven panels (including the original fixture) and eight carriers in one native drilling calculation. Compare each actual result in the observed global frame to a unique expected joint, target UID, carrier UID, entry, direction, diameter, blind depth and original hole; reject missing, duplicate or unintended results. Expect 18 objects, 7 panels, 6 bands, 8 carriers, 16 calculated holes (4 each side/top/bottom; 0 each shelf and original). Recalculate after commit; require unchanged geometry and band reports. No disk save, no claim of actual catalog hardware or production-ready machining. The fixed sample check does not authorize arbitrary specifications.
 
 ## Stage 4: save and integration (pending)
 

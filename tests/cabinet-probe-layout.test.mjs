@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { cabinetProbeLayout, edgeCalibrationLayout, bandedCabinetLayout, drillingCalibrationLayout } from '../scripts/cabinet-probe-layout.mjs';
+import { cabinetProbeLayout, edgeCalibrationLayout, bandedCabinetLayout, drillingCalibrationLayout, drilledCabinetLayout } from '../scripts/cabinet-probe-layout.mjs';
 import { planCabinet } from '../dist/cabinet-plan.js';
 
 test('native probe layout uses the existing planner and maps all eight corners', () => {
@@ -78,4 +78,15 @@ test('drilling calibration selects one existing planner joint and its two banded
   assert.deepEqual(l.joint.holes.map(h=>h.depthMm),[12,20]);
   assert.deepEqual(l.joint.holes.map(h=>h.entryMm),[{x:16,y:8,z:40},{x:16,y:8,z:40}]);
   assert.deepEqual(l.joint.holes.map(h=>h.direction),[{x:-1,y:0,z:0},{x:1,y:0,z:0}]);
+});
+
+test('full drilling retains the validated cabinet and selects all eight existing joints', () => {
+  const l = drilledCabinetLayout(), b = bandedCabinetLayout();
+  assert.equal(l.stage,'drilled-cabinet');
+  assert.deepEqual(l.placements,b.placements);
+  assert.deepEqual(l.joints,b.plan.fabricationDraft.dowelJoints);
+  assert.equal(new Set(l.joints.map(j=>j.id)).size,8);
+  const holes = l.joints.flatMap(j=>j.holes);
+  assert.equal(holes.length,16);
+  assert.deepEqual(l.placements.map(p=>holes.filter(h=>h.panelId===p.panelId).length),[4,4,4,4,0,0]);
 });

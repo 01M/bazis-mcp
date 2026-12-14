@@ -13,8 +13,9 @@
   const calibration = localGrant?.layout?.stage === 'edge-calibration';
   const banded = localGrant?.layout?.stage === 'banded-cabinet';
   const drilling = localGrant?.layout?.stage === 'drilling-calibration';
-  const applyBands = calibration || banded || drilling;
-  const blockName = drilling ? 'DRILLING_CALIBRATION_PROBE' : calibration ? 'EDGE_CALIBRATION_PROBE' : banded ? 'BANDED_CABINET_PROBE' : 'CABINET_GEOMETRY_PROBE';
+  const fullDrilling = localGrant?.layout?.stage === 'drilled-cabinet';
+  const applyBands = calibration || banded || drilling || fullDrilling;
+  const blockName = fullDrilling ? 'DRILLED_CABINET_PROBE' : drilling ? 'DRILLING_CALIBRATION_PROBE' : calibration ? 'EDGE_CALIBRATION_PROBE' : banded ? 'BANDED_CABINET_PROBE' : 'CABINET_GEOMETRY_PROBE';
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
   const v = value => [value.x, value.y, value.z];
@@ -50,7 +51,7 @@
     function walk(list, parentUid) {
       for (let i = 0; i < list.Count; i++) {
         const o = list.Objects[i], uid = String(o.UID);
-        check(rows.length < 10 && !seen.has(uid), 'Unexpected tree.');
+        check(rows.length < (fullDrilling ? 18 : 10) && !seen.has(uid), 'Unexpected tree.');
         seen.add(uid);
         const row = { uid, parentUid, name: o.Name, list: Boolean(o.List),
           kind: objectTypeChecker.ObjectIsPanel(o) ? 'panel' :
@@ -83,14 +84,19 @@
       (calibration && layout.placements.length === 2 && layout.placements.every((p,i) =>
         p.band && p.band.thicknessMm === 1 && p.band.widthMm === 16 && p.band.lengthMm === 720 &&
         p.band.clipPanel === (i === 0))) ||
-      (banded && layout.placements.length === 6 && layout.placements.every(p =>
+      ((banded || fullDrilling) && layout.placements.length === 6 && layout.placements.every(p =>
         p.band && p.band.thicknessMm === 1 && p.band.widthMm === 16 && p.band.clipPanel === true &&
         p.band.lengthMm === (p.panelId.startsWith('side-') ? 720 : 768))) ||
       (drilling && layout.placements.length === 2 &&
         layout.placements.map(p => p.panelId).join(',') === 'side-left,bottom' &&
         layout.placements.every(p => p.band && p.band.clipPanel === true && p.band.thicknessMm === 1 && p.band.widthMm === 16) &&
         layout.joint?.id === 'left-bottom-front' && layout.joint.holes.length === 2)), 'Wrong probe plan.');
-    const marker = path.join(path.dirname(filename), drilling ? 'drilling-calibration-attempted' : calibration ? 'edge-calibration-attempted' : banded ? 'banded-cabinet-attempted' : 'geometry-attempted');
+    if (fullDrilling) {
+      check(Array.isArray(layout.joints) && layout.joints.length === 8 &&
+        new Set(layout.joints.map(j => j.id)).size === 8, 'Wrong full joint count.');
+      for (const joint of layout.joints) validateJoint(joint);
+    }
+    const marker = path.join(path.dirname(filename), fullDrilling ? 'drilled-cabinet-attempted' : drilling ? 'drilling-calibration-attempted' : calibration ? 'edge-calibration-attempted' : banded ? 'banded-cabinet-attempted' : 'geometry-attempted');
     check(!fs.existsSync(marker), 'Probe already consumed.');
     for (const name of ['probe-result.json', 'probe-failure.json'])
       check(!fs.existsSync(path.join(path.dirname(filename), name)), 'Report already exists.');
@@ -200,15 +206,25 @@
 
   // This is a synthetic drilling carrier, not a catalog dowel or a machined solid.
   // Position/direction of THole and TDrilledHole are tested rather than assumed.
+  function validateJoint(joint) {
+    check(joint && /^(left|right)-(bottom|top)-(front|rear)$/.test(joint.id) &&
+      Array.isArray(joint.holes) && joint.holes.length === 2, 'Invalid joint.');
+    const [side, horizontal, depth] = joint.id.split('-');
+    const left = side === 'left';
+    const entry = [left ? 16 : 784, horizontal === 'bottom' ? 8 : 712, depth === 'front' ? 40 : 520];
+    const sign = left ? -1 : 1;
+    check(joint.holes.every((h,i) =>
+      equalVec([h.entryMm.x,h.entryMm.y,h.entryMm.z], entry) &&
+      h.panelId === ['side-' + side,horizontal][i] && h.diameterMm === 8 &&
+      h.depthMm === [12,20][i] &&
+      equalVec([h.direction.x,h.direction.y,h.direction.z], [[sign,0,0],[-sign,0,0]][i])),
+      'Wrong synthetic joint ' + joint.id);
+    return entry;
+  }
+
   function createDrillingCarrier(block, joint) {
     const expected = joint.holes;
-    const entry = [expected[0].entryMm.x, expected[0].entryMm.y, expected[0].entryMm.z];
-    check(equalVec(entry, [16,8,40]) && expected.every((h,i) =>
-      equalVec([h.entryMm.x,h.entryMm.y,h.entryMm.z], entry) &&
-      h.panelId === ['side-left','bottom'][i] && h.diameterMm === 8 &&
-      h.depthMm === [12,20][i] &&
-      equalVec([h.direction.x,h.direction.y,h.direction.z], [[-1,0,0],[1,0,0]][i])),
-      'Wrong synthetic joint.');
+    const entry = validateJoint(joint);
     const fastener = objects3d.NewFastener('LAB DRILLING CARRIER D8', block);
     fastener.Orient(vec([0,0,1]), vec([0,1,0]));
     fastener.Position = vec(entry);
@@ -286,6 +302,72 @@
       bodies, matched, calculatedHoleCount:bodies.reduce((n,b)=>n+b.holes.length,0) };
   }
 
+  // Register all bodies and all carriers in ONE native calculation. Match each
+  // result to exactly one expected (joint, target, global entry, axis, depth).
+  // This catches cross-drilling, duplicate results and missing holes.
+  function fullDrillingReport(carriers, created, originalPanel) {
+    const origin = localGrant.layout.blockOriginMm;
+    const targets = created.map(({panel,placement}) => ({panel,panelId:placement.panelId}));
+    targets.push({panel:originalPanel,panelId:'original-fixture'});
+    const expected = [], input = [];
+    const calc = fastenerOperations.NewHoleDrilling();
+    for (const {panel} of targets) calc.AddBody(panel);
+    for (const {joint,fastener} of carriers) {
+      const uid = String(fastener.UID), entry = validateJoint(joint);
+      check(fastener.Holes.Count === 2 &&
+        equalVec(v(fastener.ToGlobal(vec([0,0,0]))),add(origin,entry)), 'Wrong carrier geometry.');
+      const holes = [];
+      for (const [i,h] of joint.holes.entries()) {
+        const raw = holeProjection(fastener.Holes.Items[i]);
+        const direction = [h.direction.x,h.direction.y,h.direction.z];
+        check(equalVec(raw.position,[0,0,0]) && equalVec(raw.direction,direction) &&
+          equalVec(v(fastener.NToGlobal(vec(raw.direction))),direction) &&
+          near(raw.diameterMm,h.diameterMm) && near(raw.depthMm,h.depthMm) &&
+          raw.drillMode === fastenerOperations.holeDrillMode.blind, 'Wrong carrier hole.');
+        holes.push(raw);
+        expected.push({ jointId:joint.id, panelId:h.panelId, fastenerUid:uid,
+          position:add(origin,entry), direction, diameterMm:h.diameterMm,depthMm:h.depthMm,
+          drillMode:raw.drillMode, local:raw });
+      }
+      input.push({jointId:joint.id,uid,holes});
+      calc.AddFastener(fastener);
+    }
+    check(expected.length === 16 && new Set(input.map(c=>c.uid)).size === 8, 'Wrong carrier count.');
+    calc.DrillHoles();
+    const seen = new Set();
+    const bodies = targets.map(({panel,panelId}) => {
+      const info = calc.Bodies.FindBodyInfo(panel);
+      const holes = [];
+      if (info) {
+        check(info.Holes.Count <= 32, 'Unexpected number of drilled holes.');
+        for (let i=0;i<info.Holes.Count;i++) {
+          const h = info.Holes.Items[i], raw = holeProjection(h);
+          const fastenerUid = String(h.Fastener.UID), bodyUid = String(h.Body.UID);
+          const oldHole = holeProjection(h.OldHole);
+          const candidates = expected.filter(e => e.panelId === panelId && e.fastenerUid === fastenerUid &&
+            equalVec(e.position,raw.position) && equalVec(e.direction,raw.direction) &&
+            near(raw.diameterMm,e.diameterMm) && near(raw.depthMm,e.depthMm) &&
+            raw.drillMode === e.drillMode && bodyUid === String(panel.UID) &&
+            equalVec(oldHole.position,e.local.position) && equalVec(oldHole.direction,e.local.direction) &&
+            near(oldHole.diameterMm,e.local.diameterMm) && near(oldHole.depthMm,e.local.depthMm) &&
+            oldHole.drillMode === e.local.drillMode);
+          const key = candidates.length === 1 ? candidates[0].jointId + ':' + panelId : null;
+          const matchesExpected = key !== null && !seen.has(key);
+          if (matchesExpected) seen.add(key);
+          holes.push({...raw,bodyUid,fastenerUid,oldHole,jointId:candidates[0]?.jointId ?? null,matchesExpected});
+        }
+      }
+      holes.sort((a,b)=>String(a.jointId).localeCompare(String(b.jointId)) ||
+        a.fastenerUid.localeCompare(b.fastenerUid));
+      return {panelId,uid:String(panel.UID),hasInfo:Boolean(info),holes};
+    });
+    const calculatedHoleCount = bodies.reduce((n,b)=>n+b.holes.length,0);
+    const matched = calculatedHoleCount === 16 && seen.size === 16 && bodies.every(b =>
+      b.holes.length === expected.filter(e=>e.panelId===b.panelId).length &&
+      b.holes.every(h=>h.matchesExpected));
+    return { coordinateFrame:'global', input,expected,bodies,matched,calculatedHoleCount };
+  }
+
   function publishReport(name, report) {
     const filename = verifyDisk();
     const output = path.join(path.dirname(filename), name);
@@ -343,45 +425,54 @@
         ? created.map(({panel, placement}, i) => edgeReport(panel, placement, nominal[i]))
         : report();
       const actual = resultReport();
-      let carrier = null;
+      let carrier = null, carriers = [];
       // Identify the fixture by verified UID, not by an unchecked traversal assumption.
       let fixturePanel = null;
-      if (drilling) {
+      if (drilling || fullDrilling) {
         for (let i=0;i<model.Count;i++) {
           const o=model.Objects[i];
           if (String(o.UID)==='106') fixturePanel=o.Objects[0];
         }
         check(fixturePanel && String(fixturePanel.UID)==='107', 'Original fixture unavailable.');
-        carrier = createDrillingCarrier(block, layout.joint);
-        drillingEvidence = drillingReport(carrier, created, fixturePanel, layout.joint);
-        check(drillingEvidence.matched, 'Native drilling did not match the two expected blind holes.');
+        if (fullDrilling) {
+          carriers = layout.joints.map(joint => ({joint,fastener:createDrillingCarrier(block,joint)}));
+          drillingEvidence = fullDrillingReport(carriers,created,fixturePanel);
+        } else {
+          carrier = createDrillingCarrier(block, layout.joint);
+          drillingEvidence = drillingReport(carrier, created, fixturePanel, layout.joint);
+        }
+        check(drillingEvidence.matched, 'Native drilling did not match expected blind holes.');
         check(JSON.stringify(resultReport()) === JSON.stringify(actual), 'Drilling changed panel geometry or bands.');
       }
       const after = projection();
       const originalIds = new Set(initial.rows.map(r => r.uid));
       const blockUid = String(block.UID);
-      check(model.Count === 3 && after.length === 4 + created.length + Number(drilling) &&
+      check(model.Count === 3 && after.length === 4 + created.length + Number(drilling) + carriers.length &&
         JSON.stringify(after.filter(r => originalIds.has(r.uid))) === before &&
         after.some(r => r.uid === blockUid && r.kind === 'block' && r.parentUid === null &&
           r.list && r.name === blockName) &&
         (!drilling || after.some(r => r.uid === String(carrier.UID) && r.kind === 'fastener' &&
           r.parentUid === blockUid && r.holeCount === 2)) &&
+        carriers.every(({fastener}) => after.some(r=>r.uid===String(fastener.UID) &&
+          r.kind==='fastener' && r.parentUid===blockUid && r.holeCount===2)) &&
         actual.every(r => !originalIds.has(r.uid) &&
           after.some(a => a.uid === r.uid && a.kind === 'panel' && a.parentUid === blockUid)),
         'Unexpected assembly tree or baseline change.');
       const totalBandLengthMm = applyBands ? actual.reduce((sum, p) => sum + p.edge.lengthMm, 0) : 0;
-      if (banded) check(near(totalBandLengthMm, 4512), 'Unexpected total band length.');
+      if (banded || fullDrilling) check(near(totalBandLengthMm, 4512), 'Unexpected total band length.');
       verifyDisk();
       committing = true;
-      historyOperations.CommitCurrentChanges(drilling ? 'BAZIS Lab: drilling calibration' : calibration ? 'BAZIS Lab: edge calibration' :
+      historyOperations.CommitCurrentChanges(fullDrilling ? 'BAZIS Lab: drilled cabinet' : drilling ? 'BAZIS Lab: drilling calibration' : calibration ? 'BAZIS Lab: edge calibration' :
         banded ? 'BAZIS Lab: banded cabinet' : 'BAZIS Lab: cabinet nominal geometry');
       check(JSON.stringify(projection()) === JSON.stringify(after) &&
         JSON.stringify(resultReport()) === JSON.stringify(actual), 'Commit readback changed.');
       if (drilling) check(JSON.stringify(drillingReport(carrier, created, fixturePanel, layout.joint)) ===
         JSON.stringify(drillingEvidence), 'Drilling calculation changed after commit.');
+      if (fullDrilling) check(JSON.stringify(fullDrillingReport(carriers,created,fixturePanel)) ===
+        JSON.stringify(drillingEvidence), 'Full drilling calculation changed after commit.');
       verifyDisk();
       const result = { stage: layout.stage, status: 'committed-in-memory', sourceUnchanged: true,
-        blockUid, panels: actual, tree: after, objects: 4 + created.length + Number(drilling), panelCount: 1 + created.length,
+        blockUid, panels: actual, tree: after, objects: 4 + created.length + Number(drilling) + carriers.length, panelCount: 1 + created.length,
         saved: false, bandsApplied: applyBands ? created.length : 0, totalBandLengthMm, holesApplied: 0,
         drilling: drillingEvidence, nativeCalculatedHoles: drillingEvidence?.calculatedHoleCount ?? 0,
         manufacturingBlankSizesVerified: false };

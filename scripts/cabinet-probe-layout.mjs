@@ -61,3 +61,8 @@ export function drillingCalibrationLayout() {
   const placements = layout.placements.filter(p => joint.holes.some(h => h.panelId === p.panelId));
   return { ...layout, stage: 'drilling-calibration', placements, joint };
 }
+
+export function drilledCabinetLayout() {
+  const layout = bandedCabinetLayout();
+  return { ...layout, stage: 'drilled-cabinet', joints: layout.plan.fabricationDraft.dowelJoints };
+}
