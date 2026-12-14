@@ -132,13 +132,18 @@
     verifyDisk();
     const fd=fs.openSync(marker,'wx');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
     started=true;
-    const spec=grant.layout.spec,origin=grant.layout.blockOriginMm;
+    const spec=grant.layout.spec;
     check(spec.heightMm>=400,'Test requires enough height for two separated hinges.');
-    // Candidate installation points: intersection of the inside side plane
-    // and back face of the overlay door, 100 mm from carcass ends.
-    // These are hypotheses, not a manufacturer's mounting prescription.
-    const sites=['left','right'].flatMap(side=>[100,spec.heightMm-100].map(y=>({
-      side,y,position:[origin[0]+(side==='left'?16:spec.widthMm-16),origin[1]+y,origin[2]-2]})));
+    // Native observation: with furnOwner set to the cabinet block, the first
+    // mount stored the supplied position in owner coordinates. Passing global
+    // X=1016 produced geometry at X~2005..2042.5 (extra block offset +1000).
+    // Pass owner-local coordinates; record global candidate separately.
+    // The points remain hypotheses, not a manufacturer's mounting prescription.
+    const sites=['left','right'].flatMap(side=>[100,spec.heightMm-100].map(y=>{
+      const position=[side==='left'?16:spec.widthMm-16,y,-2];
+      return {side,y,position,positionFrame:'cabinet-owner-local',
+        worldPosition:v(cabinet.object.ToGlobal(vec(position)))};
+    }));
     for(const site of sites){
       const prior=tree(),priorIds=new Set(prior.map(e=>e.row.uid));
       const attempt={...site,targets:['side-'+site.side,'door-'+site.side],newObjects:[],holes:[]};
