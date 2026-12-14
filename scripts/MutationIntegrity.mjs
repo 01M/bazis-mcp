@@ -36,7 +36,8 @@ const mutations=[
  ['disable-position-comparisons',movento,positions,'native arranger loads installed settings, compares finish and drilling, rejects native errors',[["'compareMaterialAttendance'])o[k]=true;","'compareMaterialAttendance'])o[k]=(k==='comparePanelHoles');"]]]
 ];
 function run(file){
- const r=spawnSync(process.execPath,['--test','--test-reporter=tap',file],{cwd:temp,encoding:'utf8',timeout:30000,env:{...process.env,NO_COLOR:'1'}});
+ const env={...process.env,NO_COLOR:'1'};delete env.NODE_TEST_CONTEXT;
+ const r=spawnSync(process.execPath,['--test','--test-reporter=tap',file],{cwd:temp,encoding:'utf8',timeout:30000,env});
  if(r.error||r.signal)throw Error('Test execution failed: '+(r.error??r.signal));
  return {status:r.status,log:r.stdout+'\n'+r.stderr};
 }

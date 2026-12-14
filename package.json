@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test",
-    "test:mutations": "node scripts/Test-MutationIntegrity.mjs"
+    "test:mutations": "node scripts/MutationIntegrity.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
