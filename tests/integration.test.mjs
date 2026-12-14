@@ -324,10 +324,19 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
       const list = (await call('tools/list')).result.tools;
       assert.deepEqual(list.map(tool => tool.name).sort(), [
         'bazis_build_prepared_cabinet', 'bazis_create_panel_in_block', 'bazis_get_environment', 'bazis_get_model_info', 'bazis_get_model_tree',
-        'bazis_get_object', 'bazis_list_panels', 'bazis_ping', 'bazis_plan_cabinet', 'bazis_save_lab_model', 'bazis_save_prepared_cabinet'
+        'bazis_get_object', 'bazis_list_panels', 'bazis_ping', 'bazis_plan_cabinet', 'bazis_plan_drawer', 'bazis_save_lab_model', 'bazis_save_prepared_cabinet'
       ]);
       const ping = await call('tools/call', { name: 'bazis_ping', arguments: {} });
       assert.deepEqual(JSON.parse(ping.result.content[0].text), { ready: true });
+      const drawer = await call('tools/call', {name:'bazis_plan_drawer',arguments:{
+        runner:'blum-tandem-560h',openingWidthMm:568,openingDepthMm:500,openingHeightMm:200,
+        nominalLengthMm:450,sideThicknessMm:16,frontBackThicknessMm:16,boxHeightMm:140,
+        bottomThicknessMm:8,bottomRecessMm:13,grooveDepthMm:5,grooveClearanceMm:0.2,boxBottomYmm:20,boxFrontZmm:0
+      }});
+      const draft=JSON.parse(drawer.result.content[0].text);
+      assert.equal(draft.boxWidthMm,558);
+      assert.equal(draft.boxDepthMm,440);
+      assert.equal(draft.panels.length,5);
       const invalidResult = await call('tools/call', { name: 'bazis_get_model_info', arguments: {} });
       assert.equal(invalidResult.result.isError, true);
       assert.equal(JSON.parse(invalidResult.result.content[0].text).code, 'INVALID_RESPONSE');
