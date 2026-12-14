@@ -746,5 +746,5 @@ function createCabinetRuntime(localGrant) {
       finally { execution.CancelExecution(); }
     },50);
   }
-  return {preflight,canBuild,canSave,buildPrepared,savePrepared,runStandalone};
+  return {preflight,canBuild,canSave,buildPrepared,savePrepared,runStandalone,inspectCabinet};
 }

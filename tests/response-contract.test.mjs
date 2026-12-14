@@ -107,5 +107,5 @@ test('extended cabinet result permits unbanded back and four edges per door',()=
  const b={modelContext:'b'.repeat(64),blockUid:'108',objects:21,panelCount:10,bandsApplied:14,
    totalBandLengthMm:8964,nativeCalculatedHoles:16,saved:false};
  assert.equal(validResult('buildPreparedCabinet',{modelContext},b),true);
- assert.equal(validResult('buildPreparedCabinet',{modelContext},{...b,bandsApplied:15}),false);
+ assert.equal(validResult('buildPreparedCabinet',{modelContext},{...b,bandsApplied:13}),false);
 });
