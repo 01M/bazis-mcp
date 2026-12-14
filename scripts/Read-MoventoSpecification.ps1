@@ -28,7 +28,11 @@ function BoreMatch($a,$b){
     foreach($h in $a){
         $found=-1
         for($i=0;$i -lt $left.Count;$i++){
-            if((Near $h.diameterMm $left[$i].diameterMm) -and (Near $h.depthMm $left[$i].depthMm)){$found=$i;break}
+            $expected=$left[$i]
+            # Native XML omits depth for through holes. Never invent a depth
+            # or interpret a missing blind-hole depth as a through hole.
+            $sameDepth=if($h.drillMode -eq 1){$null -eq $h.depthMm}else{Near $h.depthMm $expected.depthMm}
+            if($h.drillMode -eq $expected.drillMode -and (Near $h.diameterMm $expected.diameterMm) -and $sameDepth){$found=$i;break}
         }
         if($found -lt 0){return $false}
         $left.RemoveAt($found)
@@ -75,7 +79,7 @@ foreach($p in $expected){$pending.Add($p)}
 $holes=@($native.joineryHoles)+@($native.runnerHoles)
 $rows=[Collections.Generic.List[object]]::new()
 $issues=[Collections.Generic.List[string]]::new()
-$quantity=0;$holeCount=0;$blankCount=0;$matched=0;$matchedBores=0
+$quantity=0;$holeCount=0;$blankCount=0;$matched=0;$matchedBores=0;$throughCount=0;$edgeCount=0;$veneerCount=0
 $nodes=@($doc.SelectNodes("//Объект[ТипОбъекта='Панель']"))
 Require ($nodes.Count -gt 0 -and $nodes.Count -le 100) 'No supported panel rows in XML.'
 foreach($node in $nodes){
@@ -91,9 +95,17 @@ foreach($node in $nodes){
     $blankL=Number $node 'Длина_детали_без_облицовки';$blankW=Number $node 'Ширина_детали_без_облицовки'
     $totalThickness=Number $node 'ОбщаяТолщина'
     $nativeHoles=@(foreach($hole in $node.SelectNodes('Отверстия/Отверстие')){
-        [pscustomobject]@{diameterMm=(Number $hole 'Диаметр');depthMm=(Number $hole 'Глубина')}
+        $kind=Text $hole 'Тип'
+        $mode=switch -CaseSensitive ($kind){'Сквозное'{1};'Глухое'{2};default{throw "Unknown XML hole type: $kind"}}
+        $diameter=Number $hole 'Диаметр';$depth=Number $hole 'Глубина'
+        Require ($diameter -gt 0 -and (($mode -eq 1 -and $null -eq $depth) -or ($mode -eq 2 -and $depth -gt 0))) 'Invalid native hole diameter/depth.'
+        [pscustomobject]@{diameterMm=$diameter;depthMm=$depth;drillMode=$mode}
     })
     $holeCount+=$nativeHoles.Count*[int]$n
+    $throughCount+=@($nativeHoles | Where-Object {$_.drillMode -eq 1}).Count*[int]$n
+    $edges=@($node.SelectNodes('СписокКромок1/Кромка | СписокКромок2/Кромка | СписокКромок3/Кромка | СписокКромок4/Кромка'))
+    $veneers=@($node.SelectNodes('ОблицовкаПласти1/Пласть | ОблицовкаПласти2/Пласть'))
+    $edgeCount+=$edges.Count*[int]$n;$veneerCount+=$veneers.Count*[int]$n
     if($blankL -gt 0 -and $blankW -gt 0){$blankCount+=[int]$n}
     $ids=@()
     for($k=0;$k -lt $n;$k++){
@@ -115,7 +127,7 @@ foreach($node in $nodes){
         Name=$name;Designation=$designation;Position=(Text $node 'Позиция');Quantity=[int]$n
         Material=$material;MaterialCode=$materialCode;CoreThicknessMm=$core;TotalThicknessMm=$totalThickness
         FinishedLengthMm=$finishL;FinishedWidthMm=$finishW;UncoatedLengthMm=$blankL;UncoatedWidthMm=$blankW
-        HolesPerPanel=$nativeHoles.Count;MatchedPanelIds=$ids
+        HolesPerPanel=$nativeHoles.Count;ThroughHolesPerPanel=@($nativeHoles | Where-Object {$_.drillMode -eq 1}).Count;EdgeCountPerPanel=$edges.Count;VeneerCountPerPanel=$veneers.Count;MatchedPanelIds=$ids
     })
 }
 Require ((Get-FileHash -LiteralPath $xmlPath).Hash -ieq $xmlHash -and (Get-FileHash -LiteralPath $model).Hash -ieq $reopen.file.sha256) 'Input changed during inspection.'
@@ -124,6 +136,8 @@ $summary=[ordered]@{
     FixtureFree=$true;CarcassWidthMm=$session.CarcassWidthMm
     ExpectedPanels=$expected.Count;ExportedPanelQuantity=$quantity;MatchedFinishedGeometryAndMaterial=$matched
     PanelsWithMatchingHoleDiameterDepthInventory=$matchedBores;ExpectedCalculatedHoles=$holes.Count;ExportedHoleCount=$holeCount
+    ExportedThroughHoles=$throughCount;ExportedBlindHoles=($holeCount-$throughCount)
+    ExportedBands=$edgeCount;ExportedVeneers=$veneerCount
     PanelsWithNativeUncoatedDimensions=$blankCount
     ManufacturingBlankSizesVerified=$false;EngineeringApproved=$false
     ModelSha256=$reopen.file.sha256;SpecificationSha256=$xmlHash;Issues=@($issues.ToArray())

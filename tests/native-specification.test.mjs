@@ -18,12 +18,12 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
     const file={bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
     const inspection={fixtureFree:true,joineryHolesMatched:true,runnerHolesMatched:true,
       panels:[{id:'p',name:'Synthetic panel',material:'MDF\rA',thickness:16,size:[100,200,17]}],
-      joineryHoles:[{panelId:'p',diameterMm:5,depthMm:10}],runnerHoles:[]};
+      joineryHoles:[{panelId:'p',diameterMm:5,depthMm:10,drillMode:2},{panelId:'p',diameterMm:8,depthMm:17,drillMode:1}],runnerHoles:[]};
     for(const [name,value] of Object.entries({'session.json':{OutputPath:model,CarcassWidthMm:200},
       'build-result.json':{status:'saved-draft',file,inspection},'reopen-result.json':{status:'reopened-draft',file,inspection}}))
       await writeFile(join(dir,name),JSON.stringify(value));
     const xml=join(home,'spec.xml');
-    await writeFile(xml,'<?xml version="1.0" encoding="UTF-8"?><Проект><Изделие><СписокЭлементов><Объект><ТипОбъекта>Панель</ТипОбъекта><Наименование>Synthetic panel</Наименование><Обозначение>DRAFT.WALL.p</Обозначение><Количество>1</Количество><Длина_готовой_детали>200</Длина_готовой_детали><Ширина_готовой_детали>100</Ширина_готовой_детали><Длина_детали_без_облицовки>199</Длина_детали_без_облицовки><Ширина_детали_без_облицовки>99</Ширина_детали_без_облицовки><ОбщаяТолщина>17</ОбщаяТолщина><ОсновнойМатериал><Наименование>MDF</Наименование><Код>A</Код><Толщина>16</Толщина></ОсновнойМатериал><Отверстия><Отверстие><Диаметр>5</Диаметр><Глубина>10</Глубина></Отверстие></Отверстия></Объект></СписокЭлементов></Изделие></Проект>');
+    await writeFile(xml,'<?xml version="1.0" encoding="UTF-8"?><Проект><Изделие><СписокЭлементов><Объект><ТипОбъекта>Панель</ТипОбъекта><Наименование>Synthetic panel</Наименование><Обозначение>DRAFT.WALL.p</Обозначение><Количество>1</Количество><Длина_готовой_детали>200</Длина_готовой_детали><Ширина_готовой_детали>100</Ширина_готовой_детали><Длина_детали_без_облицовки>199</Длина_детали_без_облицовки><Ширина_детали_без_облицовки>99</Ширина_детали_без_облицовки><ОбщаяТолщина>17</ОбщаяТолщина><ОсновнойМатериал><Наименование>MDF</Наименование><Код>A</Код><Толщина>16</Толщина></ОсновнойМатериал><Отверстия><Отверстие><Диаметр>5</Диаметр><Тип>Глухое</Тип><Глубина>10</Глубина></Отверстие><Отверстие><Диаметр>8</Диаметр><Тип>Сквозное</Тип></Отверстие></Отверстия></Объект></СписокЭлементов></Изделие></Проект>');
     const args=['-NoProfile','-File','scripts/Read-MoventoSpecification.ps1','-SpecificationPath',xml,'-RunDirectory',dir];
     const {stdout}=await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}});
     assert.match(stdout,/NativeSpecificationCompared/);
@@ -34,6 +34,9 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
     assert.equal(report.Summary.EngineeringApproved,false);
     assert.equal(report.Summary.PanelsWithNativeUncoatedDimensions,1);
     assert.equal(report.Panels[0].UncoatedLengthMm,199);
+    assert.equal(report.Summary.ExportedThroughHoles,1);
+    assert.equal(report.Summary.ExportedBlindHoles,1);
+    assert.equal(report.Summary.PanelsWithMatchingHoleDiameterDepthInventory,1);
     await writeFile(xml,'<!DOCTYPE x [<!ENTITY x SYSTEM "file:///etc/passwd">]><Проект>&x;</Проект>');
     await assert.rejects(exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}}));
   }finally{await rm(home,{recursive:true,force:true});}
