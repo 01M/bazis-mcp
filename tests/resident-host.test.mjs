@@ -40,7 +40,7 @@ function fixture(start='anchor',editor=x=>x){
    json(p.join(wd,'grant.json'),grant);
    json(p.join(wd,'session.json'),{Revision:revision,ImplementationSha256:fingerprint,GrantSha256:sha(files.get(p.join(wd,'grant.json'))),
      RunDirectory:wd,ModelPath:model,ScriptPath:ws,ScriptSha256:sha(files.get(ws))});
-   json(p.join(dir,'request.json'),{workerId:id});
+   json(p.join(dir,'request.json'),{workerId:id,hostScriptSha256:sha(files.get(script))});
    return {id,wd,model};
  }
  function finish(r,receipt=true){
@@ -99,11 +99,21 @@ test('native auto-start may load the exact private anchor from an empty new docu
  assert.throws(()=>fixture('nonempty'),/empty unsaved/);
 });
 
-test('native host accepts only exact prepared UTF-8 BOM and line-ending representations',()=>{
- for(const edit of [s=>s,s=>'\uFEFF'+s,s=>s.replace(/\n/g,'\r\n'),s=>'\uFEFF'+s.replace(/\n/g,'\r\n')]){
-   const f=fixture('anchor',edit);assert.equal(f.facts().continued,1);
- }
- for(const edit of [s=>s.replace('=1','=2'),s=>s+' ',s=>s.replace('Проверка','???????'),s=>Buffer.from(s,'utf16le'),s=>s.replace(/\n/g,'\r')]){
-   assert.throws(()=>fixture('anchor',edit),/Host script bytes differ/);
- }
+test('reformatted host waits on the private anchor and rejects requests without matching verified source digest',()=>{
+ const f=fixture('anchor',s=>s.replace('=1',' = 1'));
+ assert.equal(f.calls.length,0);
+ const ready=f.get(p.join(f.dir,'host-ready.json'));
+ assert.equal(ready.sourceVerificationRequired,true);
+ const r=f.request('c');
+ f.json(p.join(f.dir,'request.json'),{workerId:r.id});
+ f.run();assert.equal(f.calls.length,0);assert.equal(f.facts().cancelled,1);
+});
+test('a change to the editor file after source verification prevents native work',()=>{
+ const f=fixture('anchor'),r=f.request('c');
+ f.put(p.join(f.dir,'host.js'),'changed after ready');
+ f.run();assert.equal(f.calls.length,0);assert.equal(f.facts().cancelled,1);
+ assert.equal(f.files.has(p.join(r.wd,'host-claimed')),false);
+});
+test('formatted source cannot auto-load an anchor before verification',()=>{
+ assert.throws(()=>fixture('empty',s=>s.replace('=1',' = 1')),/empty unsaved/);
 });

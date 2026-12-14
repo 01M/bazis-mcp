@@ -55,13 +55,17 @@ export function hostScriptVariants(script){
   const crlf=script.replace(/\n/g,'\r\n');
   return [...new Set([script,crlf,'\uFEFF'+script,'\uFEFF'+crlf].map(hash))];
 }
-export function prepareResidentHost(dir,data,revision=currentCleanRevision(),allowEmptyStartup=false){
-  const model=path.join(dir,'anchor.b3d'),scriptPath=path.join(dir,'host.js');
+export function residentHostSource(dir,file,revision,allowEmptyStartup=false){
+  const model=path.join(dir,'anchor.b3d');
   const fingerprints=Object.fromEntries([['movento',{}],['hinged',{family:'hinged'}],['project',{mode:'project'}]]
     .map(([family,grant])=>[family,prepareWorkerBundle({...workerSources(grant),grant:{}},revision).session.ImplementationSha256]));
-  const config={directory:dir,anchor:model,file:fileEvidence(data),revision,fingerprints,allowEmptyStartup:allowEmptyStartup===true};
-  const script=bundleResidentHost(workerSources({all:true}),source('../bridge/resident-host.js'),config);
+  const config={directory:dir,anchor:model,file,revision,fingerprints,allowEmptyStartup:allowEmptyStartup===true};
+  return bundleResidentHost(workerSources({all:true}),source('../bridge/resident-host.js'),config);
+}
+export function prepareResidentHost(dir,data,revision=currentCleanRevision(),allowEmptyStartup=false){
+  const model=path.join(dir,'anchor.b3d'),scriptPath=path.join(dir,'host.js'),file=fileEvidence(data);
+  const script=residentHostSource(dir,file,revision,allowEmptyStartup);
   fs.writeFileSync(model,data,{flag:'wx'});fs.writeFileSync(scriptPath,script,{flag:'wx'});
-  const session={RunDirectory:dir,ModelPath:model,ScriptPath:scriptPath,Revision:revision,ScriptSha256:hash(script),EditorScriptSha256:hostScriptVariants(script),AnchorFile:config.file,LaunchEmptyAuthorized:config.allowEmptyStartup};
+  const session={RunDirectory:dir,ModelPath:model,ScriptPath:scriptPath,Revision:revision,ScriptSha256:hash(script),EditorScriptSha256:hostScriptVariants(script),AnchorFile:file,LaunchEmptyAuthorized:allowEmptyStartup===true};
   write(path.join(dir,'host.json'),session);return session;
 }

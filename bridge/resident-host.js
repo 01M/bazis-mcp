@@ -22,10 +22,13 @@ function startResidentHost(config){
   check(same(manifest.ModelPath,config.anchor)&&same(manifest.RunDirectory,dir)&&
     same(manifest.ScriptPath,path.join(dir,'host.js')),'Host manifest paths differ.');
   const scriptHash=digest(read(manifest.ScriptPath,16*1024*1024));
-  check(Array.isArray(manifest.EditorScriptSha256)&&manifest.EditorScriptSha256.includes(manifest.ScriptSha256)&&
-    manifest.EditorScriptSha256.includes(scriptHash),'Host script bytes differ from all prepared UTF-8/BOM/EOL variants: '+scriptHash);
-  const initial=currentFileData.filename,anchored=same(initial,config.anchor);
-  check(anchored||(config.allowEmptyStartup===true&&manifest.LaunchEmptyAuthorized===true&&
+  const exactPrepared=Array.isArray(manifest.EditorScriptSha256)&&manifest.EditorScriptSha256.includes(manifest.ScriptSha256)&&
+    manifest.EditorScriptSha256.includes(scriptHash);
+  const initial=currentFileData.filename,anchored=typeof initial==='string'&&same(initial,config.anchor);
+  // A reformatted script can only wait on an already-open private anchor.
+  // Never load a model or dispatch a job until the external controller has
+  // independently checked the original source and bound this exact digest.
+  check(anchored||(exactPrepared&&config.allowEmptyStartup===true&&manifest.LaunchEmptyAuthorized===true&&
     (initial===undefined||initial===null||initial==='')&&currentFileData.model?.Count===0),
     'Automatic launch requires an empty unsaved native document or the exact private anchor.');
   fs.writeFileSync(path.join(dir,'host-attempted'),'1',{flag:'wx'});
@@ -59,7 +62,9 @@ function startResidentHost(config){
       canonical(request);if(fs.statSync(request).nlink===2)return;
       bytes(config.anchor,config.file);
       const r=json(request);
-      check(Object.keys(r).length===1&&typeof r.workerId==='string'&&/^movento-worker-[a-f0-9]{32}$/.test(r.workerId),'Invalid local host request.');
+      check(Object.keys(r).length===2&&typeof r.workerId==='string'&&/^movento-worker-[a-f0-9]{32}$/.test(r.workerId)&&
+        r.hostScriptSha256===scriptHash&&digest(read(manifest.ScriptPath,16*1024*1024))===scriptHash,
+        'Host source verification or request identity differs.');
       workerDir=path.join(lab,r.workerId);canonical(workerDir);
       const session=json(path.join(workerDir,'session.json')),grantData=read(path.join(workerDir,'grant.json'),128*1024*1024);
       const grant=JSON.parse(grantData.toString('utf8'));
@@ -97,7 +102,8 @@ function startResidentHost(config){
             bytes(config.anchor,config.file);
             check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot restore private host anchor.');
             bytes(config.anchor,config.file);
-            check(json(request).workerId===r.workerId,'Host request changed during execution.');
+            const receiptRequest=json(request);
+            check(receiptRequest.workerId===r.workerId&&receiptRequest.hostScriptSha256===scriptHash,'Host request changed during execution.');
             write(path.join(workerDir,'host-complete.json'),{workerId:r.workerId,revision:config.revision,anchorRestored:true});
             fs.unlinkSync(request);active=false;
           }catch(error){failed(error,workerDir);}
@@ -107,6 +113,6 @@ function startResidentHost(config){
   }
   globalThis[symbol]=true;
   execution.ContinueExecution();
-  write(path.join(dir,'host-ready.json'),{revision:config.revision});
+  write(path.join(dir,'host-ready.json'),{revision:config.revision,scriptSha256:scriptHash,sourceVerificationRequired:true});
   timer=setInterval(tick,500);
 }

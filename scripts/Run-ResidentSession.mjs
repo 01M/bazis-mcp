@@ -5,9 +5,10 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
-import {check,same,canonical,read,hash,write} from './local-preparation.mjs';
+import {check,same,canonical,read,write} from './local-preparation.mjs';
 import {currentCleanRevision} from './product-worker-bundle.mjs';
 import {describeWorkerFailure} from './worker-artifact-evidence.mjs';
+import {verifyResidentSource} from './resident-source-evidence.mjs';
 const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),host=path.resolve(process.argv[2]),dir=path.resolve(process.argv[3]);
 const revision=currentCleanRevision(),id=path.basename(dir);
 canonical(host);canonical(dir);
@@ -18,8 +19,6 @@ const hm=json(path.join(host,'host.json')),session=json(path.join(dir,'session.j
 const request=path.join(host,'request.json'),started=path.join(dir,'host-started.json'),complete=path.join(dir,'host-complete.json');
 check(hm.Revision===revision&&json(path.join(host,'host-ready.json')).revision===revision&&
   session.Revision===revision&&same(hm.ScriptPath,path.join(host,'host.js'))&&
-  Array.isArray(hm.EditorScriptSha256)&&hm.EditorScriptSha256.includes(hm.ScriptSha256)&&
-  hm.EditorScriptSha256.includes(hash(read(hm.ScriptPath,16*1024*1024,{singleLink:true})))&&
   !fs.existsSync(path.join(host,'host-stopped.json'))&&!fs.existsSync(path.join(host,'stop.json'))&&
   !fs.existsSync(path.join(dir,'worker-attempted'))&&!fs.existsSync(path.join(dir,'host-claimed')),
   'Host or worker is stale, consumed or stopped.');
@@ -35,12 +34,15 @@ async function waitFor(f,ms){
   }
   throw Error('Resident outcome uncertain; inspect existing request. Do not resubmit.');
 }
-let stage='publish-request';
+let stage='verify-host-source';
 try{
+  const hostScriptSha256=verifyResidentSource(host,hm,revision),ready=json(path.join(host,'host-ready.json'));
+  check(ready.sourceVerificationRequired===true&&ready.scriptSha256===hostScriptSha256,'Host ready digest differs from independently verified source.');
+  stage='publish-request';
   // Exclusive publication of a complete request: link a private temporary file,
   // then unlink its original name. The host never sees partially written JSON.
   const pending=path.join(dir,'host-request.json');
-  write(pending,{workerId:id});fs.linkSync(pending,request);fs.unlinkSync(pending);
+  write(pending,{workerId:id,hostScriptSha256});fs.linkSync(pending,request);fs.unlinkSync(pending);
   stage='wait-native-ready';
   await waitFor(started,30000);
   stage='acceptance';
