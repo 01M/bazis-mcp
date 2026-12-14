@@ -1,6 +1,6 @@
 # BAZIS MCP
 
-**Development entry point:** [NEXT_SESSION.md](NEXT_SESSION.md) records the current accepted baseline and next implementation task.
+**Development entry point:** [NEXT_SESSION.md](NEXT_SESSION.md) records the current accepted baseline and next implementation task. [Capability audit](docs/capability-audit.md) records underused native features and distinguishes technical unknowns from our own restrictions.
 
 A local, read-only-by-default MCP server for inspecting the model that owns the running bridge script in BAZIS-Mebelshchik. The longer-term goal is to automate custom furniture engineering from technical inputs while preserving native BAZIS models and manufacturing semantics.
 

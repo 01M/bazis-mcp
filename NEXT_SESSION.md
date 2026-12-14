@@ -15,6 +15,8 @@ Updated after accepted Stage 7 on 2026-12-14. Read this file first, then impleme
 
 Move from exact reference reconstruction to a product generated from explicit dimensions. Start with **width adaptation of the already accepted rectangular MOVENTO construction**, keeping height, depth, material stack, drawer construction and nominal runner length constant. This is a deliberately bounded first real parametric family, not a claim that arbitrary customer furniture can be generated.
 
+**New capability audit:** [docs/capability-audit.md](docs/capability-audit.md). Native elastic resizing, explicit model loading and native output generation are documented capabilities, not impossibilities. Do not reimplement the native engine by default. Keep the existing width oracle as the independent acceptance target; try the elastic route on a disposable copy when practical in the same milestone, with the explicit planner as fallback. No new isolated prerequisite lab or repeat of accepted work.
+
 Implement the entire path in one batch:
 
 1. Extend the pure reference recipe with a width parameter and a no-op path. Use geometrical panel roles and assembly structure, never real customer UIDs as hardcoded production rules. Preserve original source geometry and poses for matching imported genuine hardware.
