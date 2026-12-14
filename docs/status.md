@@ -1,6 +1,6 @@
 # Current implementation and evidence
 
-Updated 2026-12-14. Code baseline: [e2d085c](https://github.com/01M/bazis-mcp/commit/e2d085c8e73c54a19df85def3807dbf35d85f2a2), [CI #99](https://github.com/01M/bazis-mcp/actions/runs/49238971511): **110/110 tests and 19/19 targeted mutations detected on each of Windows Node 22.14.0 and 26**. CI does not contain BAZIS. Subsequent documentation-only revisions do not establish new native behavior. Check the exact code revision before preparing a worker.
+Updated 2026-12-14. Code baseline: [972531c](https://github.com/01M/bazis-mcp/commit/972531c43edea0aa7b40afacdd5876284fc55010), [CI #104](https://github.com/01M/bazis-mcp/actions/runs/49242700046): **114/114 tests and 19/19 targeted mutations detected on each of Windows Node 22.14.0 and 26**. CI does not contain BAZIS. Subsequent documentation-only revisions do not establish new native behavior. Check the exact code revision before preparing a worker.
 
 This file is the canonical status table; [NEXT_SESSION](../NEXT_SESSION.md) is the action-oriented handoff. [Roadmap](native-first-roadmap.md) is the required future scope. Historical evidence is not invalidated by new implementation, but it does not certify new code.
 
@@ -42,7 +42,8 @@ The MOVENTO counts refer to the tested construction, not a universal rule. Each 
 - One serial worker with locally authorized fixed family and dimension range, or fixed prepared project IDs. Product grant: one hour and up to eight jobs; project grant: two prepared layouts and two jobs. Actual native tests covered two jobs at a time, not maximum endurance.
 - Version-1 project layout combines two independently complete modules with a non-contact 20 or 40 mm gap; expected 29 panels and 358 bores. It is not a shared carcass, joint scheme, or general FurnitureProject implementation.
 - Independent hinged width/depth validation includes axis-aligned rectangular contours, hierarchy, volume intersections, world/local bounds and bore centreline checks. Historical archive offline comparison covered 184 bores at the four accepted X/Z variants; this is not a new native run, nor edge-distance or load validation.
-- All worker families now require candidate native reload before exclusive publication, final reload/readback and checks. Failure recovery attempts to reopen a verified original scratch/seed copy. An unverified result is not accepted; cleanup/recovery can itself fail and must be reported.
+- All worker families share the same scratch-job lifecycle: current-document identity and input checks, unique scratch directory, location record, native load and verified output transition. They also share candidate native reload, exclusive publication, final reload/readback and completion reports. If native reload or completion-report writing fails inside publication, attempt recovery and remove only the hash-matching unverified output. Cleanup/recovery can fail; an output may also remain after a later queue/evidence failure. A file's presence alone does not establish acceptance.
+- Local preparation and operator helpers are consolidated without changing entrypoints. A single MOVENTO job evaluates only its requested width; batch preparation retains its 2–8 distinct-width requirement and uses the same independent absolute/incremental oracle.
 - Prepared worker provenance records clean tracked Git revision, normalized bundled-source fingerprint and generated script SHA-256. Operator acceptance checks script, durable status records, local plan, output bytes and manifests. Trusted local evidence, not cryptographic attestation of native execution.
 - MOVENTO evidence v2 includes full observed wall contours/axes/finish details and local bore position/direction. Older accepted template evidence is compared through its historical projection after fresh native validation, not retrospectively upgraded.
 - Composition additionally fingerprints native triangle vertices, surface material, triangle winding and multiplicity. API availability, raw coordinate frame and tessellation stability require native observation; this is not proof of solid equivalence. No geometry tolerance waiver.
@@ -65,9 +66,3 @@ The earlier experimental profile-envelope exception at 701d9d8 is **superseded**
 `EngineeringApproved=false`, `ManufacturingBlankSizesVerified=false`. Material database binding, procurement, finish placement, motion/clearance/load, production documentation and factory sign-off are not complete. A verified B3D is a checked draft, not a machine-ready manufacturing release.
 
 See [testing](testing.md) for exact gates, [native acceptance](native-acceptance.md) for required fresh evidence, and [roadmap](native-first-roadmap.md) for all remaining scope.
-
-Maintenance after CI #99: consolidated duplicate local preparer helpers, worker session assembly and native worker file checks. Existing command entrypoints, worker scopes and native acceptance statuses are preserved. See [testing](testing.md); no new native run.
-
-CI #102 passed the PowerShell helper refactor. Further simplification unifies worker candidate publication and report completion for all three families and removes the artificial second-width request for single MOVENTO jobs. Native scope, tolerances and blockers remain unchanged; exact revision CI is required.
-
-CI #103 passed the common publication and single-width planner changes. A further refactor consolidates all worker scratch lifecycles, with adapter regressions for sequential jobs and input/context corruption. Existing native blockers are unchanged.

@@ -2,7 +2,7 @@
 
 Use the [current handoff](../NEXT_SESSION.md) to decide **whether** a native run is needed. This is the command reference, not a request to repeat historical tests. Exact code status is in [status](status.md).
 
-The existing command entrypoints share local selection and initialization helpers in `scripts/operator-common.ps1`; command arguments and evidence formats remain unchanged.
+The existing command entrypoints share local selection and initialization helpers in `scripts/operator-common.ps1` and session preparation in `scripts/local-preparation.mjs`; command arguments and evidence formats remain unchanged. Current code baseline passes CI #104; no new native acceptance is implied. Use a newly prepared worker for the selected revision.
 
 ## 1. Prepare the checkout
 
@@ -89,7 +89,7 @@ Use `bazis_shutdown_product_worker` when idle; verify actual native script termi
 .\scripts\MoventoBatch.ps1 -Action Summary -Worker
 ```
 
-The worker job directory contains queued/running/verified/failed JSON and a location record pointing to its private job run. Project failures are printed by Test when available. For other families or additional details, inspect the job's `hinged-failure.json`, `build-failure.json`, `reopen-failure.json`, or for project `composition-failure.json`. Geometry mismatches can have detailed local snapshots and `composition-envelope-evidence.json`. Report the compact stage, field mismatch, recovery and publication outcome; keep private full geometry and paths local. Candidate files are diagnostic drafts. Do not delete consumption markers, restart an old scope or manually save over an original. If recovery is not verified, stop and inspect before a newly authorized run. A failed job is not a new acceptance even if a B3D exists.
+The worker job directory contains queued/running/verified/failed JSON and a location record pointing to its private job run. Project failures are printed by Test when available. For other families or additional details, inspect the job's `hinged-failure.json`, `build-failure.json`, `reopen-failure.json`, or for project `composition-failure.json`. Geometry mismatches can have detailed local snapshots and `composition-envelope-evidence.json`. Report the compact stage, field mismatch, recovery and publication outcome; keep private full geometry and paths local. Candidate files are diagnostic drafts. All worker families share publication and recovery: report failures during publication also trigger recovery and attempted removal of the hash-matching unverified output. A later evidence/queue failure can leave a B3D; neither that file nor a partial report is sufficient for acceptance. Do not delete consumption markers, restart an old scope or manually save over an original. If recovery is not verified, stop and inspect before a newly authorized run. A failed job is not a new acceptance even if a B3D exists.
 
 ## 6. Production and legacy workflows
 

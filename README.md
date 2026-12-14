@@ -15,7 +15,7 @@ Local MCP integration for **BAZIS-Mebelshchik**. The goal is to automate custom 
 | Native MOVENTO reference-derived products, width adaptation and clean seed reuse | Historical native acceptance, including typed MCP jobs and numbering |
 | Native hinged products, clean seed reuse and combined width/depth adaptation | Historical native acceptance; fixed reference topology |
 | Prepared two-module hinged + MOVENTO layout | Implemented and exercised with a synthetic runtime; **native blocked** |
-| Artifact provenance, private candidate reload, geometry and mesh checks | Implemented; exact code baseline CI #99 passed; native revalidation pending |
+| Artifact provenance, private candidate reload, geometry and mesh checks | Implemented; exact code baseline CI #104 passed (114 tests and 19/19 targeted mutations per runtime); native revalidation pending |
 | XML specification comparison | Historical real export compared; strengthened current reader tested with synthetic XML |
 
 See [status](docs/status.md) for exact revisions, tested dimensions, outstanding evidence and scope. No generic furniture design, shared carcasses, arbitrary internal layout, height adaptation, automatic drawing export or production release is accepted yet.
@@ -30,7 +30,7 @@ Local AI / Codex
   -> authorized private scratch models / native save and reload
 ```
 
-BAZIS owns native geometry, fitting installation, drilling and available production operations. Our software owns typed intent, deterministic planning, orchestration, constraints and independent validation. The ordinary bridge is read-only. Product creation requires a locally prepared, expiring, bounded worker. No remote paths, arbitrary scripts or writes to customer originals.
+BAZIS owns native geometry, fitting installation, drilling and available production operations. Our software owns typed intent, deterministic planning, orchestration, constraints and independent validation. All three native worker families share one scratch-job lifecycle and candidate publication mechanism; their specific geometry rules remain separate. The ordinary bridge is read-only. Product creation requires a locally prepared, expiring, bounded worker. No remote paths, arbitrary scripts or writes to customer originals.
 
 ## Setup on Windows
 

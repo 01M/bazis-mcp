@@ -1,6 +1,6 @@
 # Native capability audit — current boundaries
 
-Updated 2026-12-14 after CI #99. Original audit assessed da1ba8f and Stage 6b/7, vendor API and implementation constraints. The chronology of observed changes is retained in [native transfer history](cabinet-native-transfer.md); [status](status.md) is the current evidence matrix. A current restriction is not proof of technical impossibility. **Observed** means native evidence in our tested scope, **documented** means vendor contract but not necessarily native acceptance, **candidate** means further investigation, **policy** means deliberate safety boundary.
+Updated 2026-12-14 after CI #104. Original audit assessed da1ba8f and Stage 6b/7, vendor API and implementation constraints. The chronology of observed changes is retained in [native transfer history](cabinet-native-transfer.md); [status](status.md) is the current evidence matrix. A current restriction is not proof of technical impossibility. **Observed** means native evidence in our tested scope, **documented** means vendor contract but not necessarily native acceptance, **candidate** means further investigation, **policy** means deliberate safety boundary.
 
 ## Capability matrix
 

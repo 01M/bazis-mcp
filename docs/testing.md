@@ -9,7 +9,7 @@ npm run test:mutations
 
 The first command compiles strict TypeScript and runs Node test suites; the second runs `scripts/MutationIntegrity.mjs` against a temporary copy. CI uses Windows Node 22.14.0 and 26, with both commands mandatory in [.github/workflows/ci.yml](../.github/workflows/ci.yml). CI never launches licensed BAZIS. Synthetic tokens, temporary directories and OS-assigned test ports are used; no customer geometry or real local bridge access.
 
-Code baseline [e2d085c](https://github.com/01M/bazis-mcp/commit/e2d085c8e73c54a19df85def3807dbf35d85f2a2), [CI #99](https://github.com/01M/bazis-mcp/actions/runs/49238971511): 110/110 tests on each runtime, 19/19 targeted mutations killed. Both jobs succeeded. A later documentation revision does not constitute a native retest.
+Code baseline [972531c](https://github.com/01M/bazis-mcp/commit/972531c43edea0aa7b40afacdd5876284fc55010), [CI #104](https://github.com/01M/bazis-mcp/actions/runs/49242700046): 114/114 tests on each runtime, 19/19 targeted mutations killed. Both jobs succeeded. A later documentation revision does not constitute a native retest.
 
 ## Preparation regression
 
@@ -22,9 +22,9 @@ The shared local preparation helper is exercised against real temporary files fo
 | Offline geometry | Cabinet and TANDEM drafts, reference-derived MOVENTO and hinged plans, incremental vs absolute width oracle, depth/combined cases, bounds/contours/rigid pose/bore invariants. Bounded geometry, not universal design or load approval. |
 | Transport | Synthetic native bridge in VM, real HTTP client and MCP stdio against a mock bridge; strict contracts, context, lifecycle, authorization, error handling. |
 | Native worker queue | Exact dimensions/recipe, duplicate ID and scope, valid evidence, durable status, expiry, failure. |
-| Native adapter dispatch | Actual worker adapters execute with synthetic filesystem and stubbed native runtimes for hinged/MOVENTO/project; valid and invalid result paths tested. Full positive hinged/MOVENTO native runtime behavior still lacks a stateful end-to-end harness. |
+| Native adapter dispatch | Actual adapters share the scratch-job lifecycle and run with a synthetic filesystem and stubbed native runtimes. Two sequential jobs per family, distinct outputs, location and status evidence, wrong current document, changed source bytes, missing output and invalid inspection are tested. Full positive hinged/MOVENTO runtime behavior still lacks a stateful end-to-end harness. |
 | Mixed composition | Actual composition function exercised against stateful synthetic objects, ownership, translation, drilling, numbering, serialization, candidate/final reload, failure recovery. Same-envelope mesh changes and raw vertex/material fingerprint tested. This is not a CAD/BAZIS mesh simulator. |
-| Publication / provenance | Real temporary filesystem tests of shared candidate publication; script revision/fingerprint, durable record and artifact evidence tests; no overwrite. |
+| Publication / provenance | Real temporary filesystem tests of the common candidate publication, including candidate/final reload and completion-report failures, exclusive publication and hash-checked cleanup; script revision/fingerprint, durable record and artifact evidence tests. |
 | XML | Synthetic XML with local bore coordinates/direction, mode, diameter, blind depth, material code and finish counts; DTD disabled. Real historical XML evidence is separate. |
 | Mutation gate | Specific historical surviving defects must trigger the named behavioral test, not a syntax error or unrelated suite failure. |
 
@@ -55,12 +55,16 @@ The audit of 701d9d8 found 19 surviving targeted mutations and 11 malformed inpu
 | 4aaf1b3 / #97 | Stronger hinged geometry, MOVENTO evidence v2, local XML drilling |
 | cab88ff / #98 | Candidate publication and recovery for all worker families |
 | e2d085c / #99 | Native triangle evidence and same-envelope mesh regression |
+| 505b3df / #101 | Shared local preparation, bundle/session assembly and native worker file checks |
+| ee42a44 / #102 | Shared PowerShell preparation and report selection, regression tests |
+| 616015a / #103 | One candidate publication including completion reports; direct single-width planner equivalent to the batch oracle |
+| 972531c / #104 | Shared scratch-job lifecycle; two sequential jobs per family and rejection of changed input/current context |
 
 The earlier experimental analytic profile-envelope acceptance at 701d9d8 was explicitly removed; diagnostic comparison does not imply equality.
 
 ## What a successful worker result must demonstrate
 
-Authorization and immutable input → independent plan → live native inspection → numbering/check → history commit → private candidate save → candidate native reopen and semantic checks → exclusive publication → final native reopen and checks → durable verified state. Operator acceptance independently reads actual model bytes and matching local plan/reports; verifies prepared script hash, revision and implementation fingerprint. Reports are not a cryptographic attestation and cannot independently prove unobserved native geometry. A missing report, failed publication, mismatched source, unverified recovery or unknown outcome cannot become accepted just because a file exists.
+Authorization and immutable input → independent plan → live native inspection → numbering/check → history commit → private candidate save → candidate native reopen and semantic checks → exclusive publication → final native reopen and checks → completion reports → adapter output/source/context checks → durable verified state. Operator acceptance independently reads actual model bytes and matching local plan/reports; verifies prepared script hash, revision and implementation fingerprint. Reports are not a cryptographic attestation and cannot independently prove unobserved native geometry. A missing report, failed publication, mismatched source, unverified recovery or unknown outcome cannot become accepted just because a file exists. All worker families use the same publication gate; report failure inside it triggers attempted recovery and hash-checked output cleanup. Later adapter or durable queue-record failures can leave a file, but cannot produce an accepted job. No claim of atomic multi-file publication or guaranteed recovery.
 
 Provenance is from a trusted local operator, not remote authentication of the script. Legacy standalone lab saves have separate manual reopen semantics; see [mutation design](mutation-design.md). The latest native tests are not performed by CI; [native acceptance](native-acceptance.md) describes the next grouped gate.
 
@@ -73,7 +77,3 @@ Provenance is from a trusted local operator, not remote authentication of the sc
 - Fresh native acceptance for hardened implementations, actual numbered XML export and manufacturing/engineering evidence. See [status](status.md) and [roadmap](native-first-roadmap.md).
 
 Do not treat passing tests, a matching SHA, count or screenshot as manufacturing approval. Engineering and blank sizes remain unapproved.
-
-Shared publication now also encloses completion reports, including composition; failure to write final evidence triggers the same recovery and hash-checked output cleanup as a final native reload failure. Existing mutation targets remain; synthetic report-failure cases and single-width/batch-oracle equivalence cover the simplification. No new native acceptance.
-
-Native worker lifecycle now shares one current-document check, scratch creation, job-location registration, native load and verified output transition. Adapter regressions cover two sequential jobs per family, distinct outputs, wrong current document before mutation and changed source bytes. No change to native approval scope.

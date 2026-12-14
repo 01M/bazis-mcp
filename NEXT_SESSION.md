@@ -4,17 +4,13 @@ Updated 2026-12-14. **Start here, then read [status](docs/status.md), [AGENTS](A
 
 ## Baseline and constraints
 
-- Work on `feat/offline-cabinet-plan`, not main. Latest verified implementation: `e2d085c8e73c54a19df85def3807dbf35d85f2a2`, [CI #99](https://github.com/01M/bazis-mcp/actions/runs/49238971511), 110 tests and 19/19 targeted mutations on each Windows Node version. Documentation-only commits can follow it; check exact revision CI for new code.
+- Work on `feat/offline-cabinet-plan`, not main. Latest verified implementation: `972531c43edea0aa7b40afacdd5876284fc55010`, [CI #104](https://github.com/01M/bazis-mcp/actions/runs/49242700046), 114/114 tests and 19/19 targeted mutations on each Windows Node version. Documentation-only commits can follow it; check exact revision CI for new code.
 - Historical native acceptance: MOVENTO clean numbered width variants at b7855a3; hinged width at bb78da6; clean hinged seed Z at b961648; combined X/Z at 790840a. Do not rerun these merely to re-establish old primitives. Exact counts and scope: [status](docs/status.md).
 - Current hardening is CI-verified, **not natively reaccepted**. Composition is still blocked. Private inputs, reference JSON, native XML, original B3D and clean seeds already exist; do not ask for duplicate exports. Detached worktree is intentional. Protect originals, no automatic retry after uncertain results. Approval flags stay false.
 
-## Current maintenance
+## Current implementation decisions
 
-Shared local preparation, PowerShell operator helpers and native worker file-integrity helpers are consolidated without removing existing commands or changing accepted feature scope. This is a code reduction increment, not a new native acceptance. Verify exact revision CI and preserve the existing integrity/native blockers.
-
-## Simplification decisions
-
-CI #102 passed the shared preparer/operator refactors. All three native worker families now use one candidate-publication operation including durable completion reports, with cleanup on report failure. Single MOVENTO jobs use the single-width oracle without inventing a second dimension; legacy batches retain their distinct-width contract. Do not remove independent plan vs native checks, private input/output checks or accepted diagnostic workflows just to reduce LOC. CI #103 passed the publication/planning simplification. Native worker adapters share the scratch-document lifecycle, while separate geometry and scope rules remain. Native revalidation is still pending.
+CI #101–104 verified the shared local preparation/operator helpers, direct single-width MOVENTO planning, common native scratch-job lifecycle and candidate publication with completion reports. Existing commands, report formats and authorization scopes remain; native revalidation is pending. Reuse these implementations instead of adding parallel mechanisms. Separate geometry, independent validation and genuinely different legacy lab behavior remain justified; do not reduce LOC by weakening evidence or removing accepted functionality. See [testing](docs/testing.md) for the revision history and regression scope.
 
 ## Immediate implementation queue
 
@@ -35,8 +31,8 @@ At ac2afda, even retaining MOVENTO as the base native document did not prevent t
 | Offline drafts | `src/cabinet-plan.ts`, `src/drawer-plan.ts` |
 | Reference compilation / independent geometry | `scripts/reference-plan.mjs`, `bridge/inspect-order-reference.js` |
 | Native adapters | `bridge/build-reference-movento.js`, `bridge/hinged-product.js`, `bridge/project-composition.js`, `bridge/cabinet-runtime.js` |
-| Worker / provenance | `bridge/product-worker.js`, `scripts/product-worker-bundle.mjs`, `scripts/worker-artifact-evidence.mjs` |
-| Local preparation / acceptance | `scripts/MoventoBatch.ps1`, `scripts/Prepare-HingedSeed.mjs`, `scripts/Prepare-HingedWorker.mjs`, `scripts/Prepare-MoventoBatch.mjs`, `scripts/Prepare-ProjectWorker.mjs`, `scripts/Run-ProductWorkerAcceptance.mjs` |
+| Worker / provenance | `bridge/product-worker.js` (shared scratch lifecycle), `scripts/product-worker-bundle.mjs`, `scripts/worker-artifact-evidence.mjs` |
+| Local preparation / acceptance | `scripts/local-preparation.mjs`, `scripts/operator-common.ps1`, `scripts/MoventoBatch.ps1`, `scripts/Prepare-HingedSeed.mjs`, `scripts/Prepare-HingedWorker.mjs`, `scripts/Prepare-MoventoBatch.mjs`, `scripts/Prepare-ProjectWorker.mjs`, `scripts/Run-ProductWorkerAcceptance.mjs` |
 | XML | `scripts/Read-MoventoSpecification.ps1` |
 | Regression / mutation | `tests/`, `test/`, `fixtures/native-project.mjs`, `scripts/MutationIntegrity.mjs`, `.github/workflows/ci.yml` |
 

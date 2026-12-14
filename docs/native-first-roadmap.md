@@ -4,8 +4,9 @@ Owner approved the complete architecture on 2026-12-14. [Architecture](native-fi
 
 ## Immediate cross-cutting gate — test and native evidence integrity
 
-- [x] Detect all original 19 targeted mutations in CI, enforce strict result and durable job evidence, provenance, independent bounded geometry and XML local drilling checks (CI #99).
+- [x] Detect all original 19 targeted mutations in CI, enforce strict result and durable job evidence, provenance, independent bounded geometry and XML local drilling checks (introduced by CI #99; retained in CI #104).
 - [x] Implement candidate reload/publication/recovery gates and conservative composition mesh fingerprints with synthetic coverage; **native validation pending**.
+- [x] Consolidate shared preparation, native scratch-job lifecycle and publication including completion reports; remove artificial second-width planning for a single MOVENTO job (CI #101–104). Existing commands and verification boundaries retained; native validation pending.
 - [ ] Complete positive hinged/MOVENTO runtime harnesses, independent source-oracle binding, elastic metadata and finish placement checks, new mutation/fault cases.
 - [ ] Resolve native MOVENTO profile mismatch, verify real recovery and group fresh native acceptance on the hardened code. Do not waive geometry discrepancies or retest old primitives unnecessarily.
 
@@ -17,7 +18,7 @@ Accepted slice: b961648, CI #85, actual MCP two clean hinged seed depth jobs ver
 
 - [ ] Define a minimal versioned semantic project/component contract, explicit frames, dimension meanings and capability ranges. Keep width-only calls compatible.
 - [ ] Register a clean numbered hinged seed and a clean MOVENTO seed in a local versioned library, using existing private files, not duplicate exports. Check immutability, provenance, roles, dimensions, native elastic metadata, identity, machining and numbering. No historical full-order import on the new hinged seed route.
-- [ ] Extract the shared operations needed for this increment from existing runtimes, not every hypothetical adapter function.
+- [ ] Extend the existing shared operations only as needed for this increment. Shared preparation, scratch lifecycle and publication are already implemented; further geometry/production reuse requires concrete consumers, not hypothetical adapter functions.
 - [ ] Extend the independent hinged dimension oracle and native elastic planes for depth first, then height when supported. Determine actual native axes, safe plane positions, rigid fitting anchors, panel thickness, door/hinge/shelf/back relationships. Reject unsupported intersections and dimensions. Height may require different hinge count/spacing; do not claim load approval. Bounded narrowing with fixed counts is an acceptable first slice, not the finished dimension feature.
 - [ ] Extend existing typed MCP/worker to explicit dimension requests and local component selection; preserve job identity for all inputs and exact scope. Remove one-family binding incrementally, not authorization.
 - [ ] Group native acceptance: new dimensions from a clean numbered seed, two distinct valid variants and appropriate invalid inputs offline; full panel/finish/hierarchy/hardware/bore/position check before save and on reload, source bytes unchanged, verified separate outputs. Preserve old width regressions.
