@@ -4,16 +4,19 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {hostScriptVariants} from '../scripts/local-preparation.mjs';
 const workerCode=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
 const hostCode=fs.readFileSync(new URL('../bridge/resident-host.js',import.meta.url),'utf8');
 const p=path.win32,sha=b=>crypto.createHash('sha256').update(b).digest('hex');
-function fixture(start='anchor'){
+function fixture(start='anchor',editor=x=>x){
  const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'host-'+'a'.repeat(32)),anchor=p.join(dir,'anchor.b3d'),script=p.join(dir,'host.js');
  const files=new Map(),folders=new Set([lab,dir]),calls=[],bridges=[];
  const put=(f,b)=>files.set(f,Buffer.from(b)),json=(f,v)=>put(f,JSON.stringify(v)),get=f=>JSON.parse(files.get(f).toString());
  const data=Buffer.from('anchor model'),file={bytes:data.length,sha256:sha(data)},revision='a'.repeat(40),fingerprint='b'.repeat(64);
- put(anchor,data);put(script,'fixed trusted host');
- json(p.join(dir,'host.json'),{RunDirectory:dir,ModelPath:anchor,ScriptPath:script,Revision:revision,ScriptSha256:sha(files.get(script)),LaunchEmptyAuthorized:start!=='anchor'});
+ const trusted='// Проверка\nconst example=1;\n';
+ put(anchor,data);put(script,trusted);
+ json(p.join(dir,'host.json'),{RunDirectory:dir,ModelPath:anchor,ScriptPath:script,Revision:revision,ScriptSha256:sha(files.get(script)),EditorScriptSha256:hostScriptVariants(trusted),LaunchEmptyAuthorized:start!=='anchor'});
+ put(script,editor(trusted));
  const config={directory:dir,anchor,file,revision,fingerprints:{movento:fingerprint,hinged:fingerprint,project:fingerprint},allowEmptyStartup:start!=='anchor'};
  const native=start==='anchor'?{filename:anchor}:{filename:start==='foreign'?'C:\\Customer\\order.b3d':'',model:{Count:start==='nonempty'?1:0}};let tick,continued=0,cancelled=0,links=1;
  const fake={existsSync:f=>files.has(f)||folders.has(f),lstatSync:()=>({isSymbolicLink:()=>false}),realpathSync:f=>f,
@@ -94,4 +97,13 @@ test('native auto-start may load the exact private anchor from an empty new docu
  assert.equal(f.native.filename,f.anchor);assert.deepEqual(f.calls,[f.anchor]);
  assert.throws(()=>fixture('foreign'),/empty unsaved/);
  assert.throws(()=>fixture('nonempty'),/empty unsaved/);
+});
+
+test('native host accepts only exact prepared UTF-8 BOM and line-ending representations',()=>{
+ for(const edit of [s=>s,s=>'\uFEFF'+s,s=>s.replace(/\n/g,'\r\n'),s=>'\uFEFF'+s.replace(/\n/g,'\r\n')]){
+   const f=fixture('anchor',edit);assert.equal(f.facts().continued,1);
+ }
+ for(const edit of [s=>s.replace('=1','=2'),s=>s+' ',s=>s.replace('Проверка','???????'),s=>Buffer.from(s,'utf16le'),s=>s.replace(/\n/g,'\r')]){
+   assert.throws(()=>fixture('anchor',edit),/Host script bytes differ/);
+ }
 });

@@ -57,7 +57,7 @@ Use only a dedicated private BAZIS session, not a customer's active workspace. S
 .\scripts\MoventoBatch.ps1 -Action Host
 ```
 
-Open its copied anchor model (not a recent customer file), and load/run its generated host.js once in the native editor without saving changes to the generated script. Keep the host running for both acceptance sessions. The path is printed as ScriptPath. The host uses fixed compiled-in adapters and accepts only local data requests for newly prepared worker grants from the same revision. Then use:
+Open its copied anchor model (not a recent customer file), and load/run its generated host.js once in the native editor without saving changes to the generated script. Keep the host running for both acceptance sessions. Generated host evidence accepts only four precomputed exact UTF-8 representations of the trusted source (LF/CRLF, with/without BOM). The original raw digest is retained. Changed content, other encodings or other modifications still fail closed. No recalculation of expected hashes from an edited script. The path is printed as ScriptPath. The host uses fixed compiled-in adapters and accepts only local data requests for newly prepared worker grants from the same revision. Then use:
 
 ```powershell
 .\scripts\MoventoBatch.ps1 -Action Run -Worker -Family project

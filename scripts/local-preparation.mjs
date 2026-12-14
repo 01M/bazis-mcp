@@ -47,6 +47,14 @@ export function workerSources(grant){
     ...(grant.family==='hinged'||grant.all?{hingedRuntime:source('../bridge/hinged-product.js')}:{}),
     ...(grant.mode==='project'||grant.all?{compositionRuntime:source('../bridge/project-composition.js')}:{})};
 }
+// The BAZIS editor can rewrite generated JS on open. Enumerate exact
+// UTF-8 byte representations from trusted generated source, never from a
+// changed file. No whitespace trimming, decoding substitutions or re-signing.
+export function hostScriptVariants(script){
+  check(typeof script==='string'&&!script.startsWith('\uFEFF')&&!script.includes('\r'),'Expected generated LF source.');
+  const crlf=script.replace(/\n/g,'\r\n');
+  return [...new Set([script,crlf,'\uFEFF'+script,'\uFEFF'+crlf].map(hash))];
+}
 export function prepareResidentHost(dir,data,revision=currentCleanRevision(),allowEmptyStartup=false){
   const model=path.join(dir,'anchor.b3d'),scriptPath=path.join(dir,'host.js');
   const fingerprints=Object.fromEntries([['movento',{}],['hinged',{family:'hinged'}],['project',{mode:'project'}]]
@@ -54,6 +62,6 @@ export function prepareResidentHost(dir,data,revision=currentCleanRevision(),all
   const config={directory:dir,anchor:model,file:fileEvidence(data),revision,fingerprints,allowEmptyStartup:allowEmptyStartup===true};
   const script=bundleResidentHost(workerSources({all:true}),source('../bridge/resident-host.js'),config);
   fs.writeFileSync(model,data,{flag:'wx'});fs.writeFileSync(scriptPath,script,{flag:'wx'});
-  const session={RunDirectory:dir,ModelPath:model,ScriptPath:scriptPath,Revision:revision,ScriptSha256:hash(script),AnchorFile:config.file,LaunchEmptyAuthorized:config.allowEmptyStartup};
+  const session={RunDirectory:dir,ModelPath:model,ScriptPath:scriptPath,Revision:revision,ScriptSha256:hash(script),EditorScriptSha256:hostScriptVariants(script),AnchorFile:config.file,LaunchEmptyAuthorized:config.allowEmptyStartup};
   write(path.join(dir,'host.json'),session);return session;
 }

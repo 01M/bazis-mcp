@@ -48,6 +48,10 @@ test('resident host and prepared data are revision-bound and include only truste
    const h=prepareResidentHost(newRun(f.lab,'host-'),data,revision);
    const script=fs.readFileSync(h.ScriptPath,'utf8');
    assert.equal(createHash('sha256').update(script).digest('hex'),h.ScriptSha256);
+   assert.equal(h.EditorScriptSha256.length,4);
+   for(const text of [script,script.replace(/\n/g,'\r\n'),'\uFEFF'+script,'\uFEFF'+script.replace(/\n/g,'\r\n')])
+     assert.ok(h.EditorScriptSha256.includes(createHash('sha256').update(text).digest('hex')));
+   assert.ok(!h.EditorScriptSha256.includes(createHash('sha256').update(script+' ').digest('hex')));
    assert.deepEqual(fs.readFileSync(h.ModelPath),data);
    for(const grant of [{},{family:'hinged'},{mode:'project'}]){
      const dir=newRun(f.lab,'movento-worker-'),session=prepareSession(dir,data,grant,{}, {},revision);

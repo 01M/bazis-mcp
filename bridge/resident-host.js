@@ -18,9 +18,12 @@ function startResidentHost(config){
     !globalThis[symbol]&&!globalThis[Symbol.for('bazis-mcp.bridge')],'Wrong private host context.');
   canonical(dir);bytes(config.anchor,config.file);
   const manifest=json(path.join(dir,'host.json'));
-  check(manifest.Revision===config.revision&&same(manifest.ModelPath,config.anchor)&&
-    same(manifest.RunDirectory,dir)&&same(manifest.ScriptPath,path.join(dir,'host.js'))&&
-    digest(read(manifest.ScriptPath,16*1024*1024))===manifest.ScriptSha256,'Host manifest differs.');
+  check(manifest.Revision===config.revision,'Host manifest revision differs.');
+  check(same(manifest.ModelPath,config.anchor)&&same(manifest.RunDirectory,dir)&&
+    same(manifest.ScriptPath,path.join(dir,'host.js')),'Host manifest paths differ.');
+  const scriptHash=digest(read(manifest.ScriptPath,16*1024*1024));
+  check(Array.isArray(manifest.EditorScriptSha256)&&manifest.EditorScriptSha256.includes(manifest.ScriptSha256)&&
+    manifest.EditorScriptSha256.includes(scriptHash),'Host script bytes differ from all prepared UTF-8/BOM/EOL variants: '+scriptHash);
   const initial=currentFileData.filename,anchored=same(initial,config.anchor);
   check(anchored||(config.allowEmptyStartup===true&&manifest.LaunchEmptyAuthorized===true&&
     (initial===undefined||initial===null||initial==='')&&currentFileData.model?.Count===0),

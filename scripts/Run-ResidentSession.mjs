@@ -18,7 +18,8 @@ const hm=json(path.join(host,'host.json')),session=json(path.join(dir,'session.j
 const request=path.join(host,'request.json'),started=path.join(dir,'host-started.json'),complete=path.join(dir,'host-complete.json');
 check(hm.Revision===revision&&json(path.join(host,'host-ready.json')).revision===revision&&
   session.Revision===revision&&same(hm.ScriptPath,path.join(host,'host.js'))&&
-  hash(read(hm.ScriptPath,16*1024*1024,{singleLink:true}))===hm.ScriptSha256&&
+  Array.isArray(hm.EditorScriptSha256)&&hm.EditorScriptSha256.includes(hm.ScriptSha256)&&
+  hm.EditorScriptSha256.includes(hash(read(hm.ScriptPath,16*1024*1024,{singleLink:true})))&&
   !fs.existsSync(path.join(host,'host-stopped.json'))&&!fs.existsSync(path.join(host,'stop.json'))&&
   !fs.existsSync(path.join(dir,'worker-attempted'))&&!fs.existsSync(path.join(dir,'host-claimed')),
   'Host or worker is stale, consumed or stopped.');
