@@ -9,7 +9,7 @@ const source=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.u
 const p=path.win32;
 const sha=b=>({bytes:b.length,sha256:crypto.createHash('sha256').update(b).digest('hex')});
 class E extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
-function launch(family,fault=''){
+function launch(family,fault='',second=false){
   const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'movento-worker-'+'a'.repeat(32)),initialModel=p.join(dir,'model.b3d'),
     files=new Map(),folders=new Set([dir,p.join(dir,'jobs')]),scheduled=[],calls=[],errors=[];
   const data=Buffer.from('synthetic immutable component');
@@ -28,6 +28,7 @@ function launch(family,fault=''){
     const b=Buffer.from('synthetic native output '+JSON.stringify(ins));const file=sha(b);
     if(fault!=='no-file')put(output,b);
     native.filename=fault==='wrong-context'?initialModel:output;
+    if(fault==='source-changed')files.set(family==='project'?grant.sources[0].path:templatePath,Buffer.from('modified source'));
     return {file,inspection:ins};
   }
   const hingedPlan=w=>({carcassSizeMm:[w,600,400],openingWidthMm:w-32,summary:{panels:1,joinery:1,calculatedHoles:1,doors:2,shelves:1,hinges:4}});
@@ -59,8 +60,17 @@ function launch(family,fault=''){
   vm.runInNewContext(source,ctx);
   const q=ctx.createProductWorker(grant,E);
   const args=family==='project'?{projectId:grant.projectPlans[0].projectId,jobId:'one'}:{widthMm:850,jobId:'one'};
-  q.dispatch(family==='project'?'submitProject':'submitProduct',args);scheduled.shift()();
-  return {job:q.dispatch('productJob',{jobId:'one'}),calls,errors,files,worker:q.dispatch('productWorker',{}),grant};
+  const method=family==='project'?'submitProject':'submitProduct';
+  q.dispatch(method,args);
+  if(fault==='context-before')native.filename=p.join(dir,'other.b3d');
+  scheduled.shift()();
+  const job=q.dispatch('productJob',{jobId:'one'});
+  let next;
+  if(second){
+    q.dispatch(method,family==='project'?{projectId:grant.projectPlans[1].projectId,jobId:'two'}:{widthMm:800,jobId:'two'});
+    scheduled.shift()();next=q.dispatch('productJob',{jobId:'two'});
+  }
+  return {job,next,calls,errors,files,worker:q.dispatch('productWorker',{}),grant};
 }
 test('real worker adapters route the exact authorized job to each native runtime and verify output',()=>{
   for(const family of ['hinged','movento','project']){
@@ -72,8 +82,25 @@ test('real worker adapters route the exact authorized job to each native runtime
   }
 });
 test('real worker adapters reject invalid native evidence, missing files and wrong reopened context',()=>{
-  for(const family of ['hinged','movento','project'])for(const fault of ['bad-inspection','no-file','wrong-context']){
+  for(const family of ['hinged','movento','project'])for(const fault of ['bad-inspection','no-file','wrong-context','context-before','source-changed']){
     const f=launch(family,fault);assert.equal(f.job.state,'failed',family+' '+fault);
     assert.equal(f.worker.state,'faulted');assert.equal(f.job.outputRelativePath,null);
+  }
+});
+
+test('all native worker families share a sequential scratch lifecycle without reusing output paths',()=>{
+  for(const family of ['hinged','movento','project']){
+    const f=launch(family,'',true);
+    assert.equal(f.job.state,'verified',family+' '+f.errors.join('; '));
+    assert.equal(f.next.state,'verified',family+' '+f.errors.join('; '));
+    assert.notEqual(f.job.outputRelativePath,f.next.outputRelativePath);
+    assert.equal(f.calls.filter(x=>x.kind===family).length,2);
+    assert.equal(f.worker.remainingJobs,0);
+    for(const job of [f.job,f.next]){
+      const root=p.join('C:\\Lab\\BazisMcpLab',f.worker.workerId,'jobs');
+      const location=JSON.parse(f.files.get(p.join(root,job.jobId+'.location.json')).toString());
+      assert.equal(p.basename(location.directory),job.outputRelativePath.split('/')[0]);
+      assert.equal(JSON.parse(f.files.get(p.join(root,job.jobId+'.verified.json')).toString()).sha256,job.sha256);
+    }
   }
 });

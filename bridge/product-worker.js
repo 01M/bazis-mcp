@@ -116,11 +116,37 @@ function nativeWorkerIO(fs,path,crypto){
   return {check,same,canonical,bytes,write};
 }
 
-function claimWorkerRecords(dir,fs,path,canonical,check){
-  const records=path.join(dir,'jobs');canonical(records);
-  check(fs.readdirSync(records).length===0,'Worker job directory already used.');
+// One scratch-document lifecycle for all authorized native recipes. Geometry,
+// source-specific validation and report formats remain in the adapters.
+function nativeWorkerSession(grant,initialFile,fs,path,crypto,io){
+  const {check,same,canonical,bytes,write}=io,dir=grant.directory;
+  const lab=path.dirname(dir),records=path.join(dir,'jobs');
+  canonical(records);check(fs.readdirSync(records).length===0,'Worker job directory already used.');
   fs.writeFileSync(path.join(dir,'worker-attempted'),'1',{flag:'wx'});
-  return records;
+  let current={filename:grant.initialModel,file:initialFile};
+  return {
+    scope:{workerId:path.basename(dir),provenance:grant.provenance,expiresAt:grant.expiresAt,maxJobs:grant.maxJobs},
+    record:j=>write(path.join(records,j.jobId+'.'+j.state+'.json'),j),
+    begin(family,readInputs){
+      check(Date.now()<grant.expiresAt&&same(currentFileData.filename,current.filename),'Worker document changed or grant expired.');
+      bytes(current.filename,current.file);
+      const data=readInputs();
+      const d=path.join(lab,family+'-'+crypto.randomUUID().replaceAll('-',''));
+      fs.mkdirSync(d);canonical(d);
+      return {d,filename:path.join(d,'model.b3d'),output:path.join(d,'export','result.b3d'),data};
+    },
+    open(j,{d,filename}){
+      write(path.join(records,j.jobId+'.location.json'),{directory:d});
+      check(modelIOOperations.LoadModelFromFile(filename)&&same(currentFileData.filename,filename),'Cannot load private job document.');
+    },
+    finish({d,output},file,verifySources){
+      bytes(output,file);verifySources();
+      check(same(currentFileData.filename,output),'Native output not reopened.');
+      current={filename:output,file};
+      return {outputRelativePath:path.basename(d)+'/export/result.b3d',sha256:file.sha256,bytes:file.bytes,
+        diagnostic:null,fixtureFree:true,positionsVerified:true};
+    }
+  };
 }
 
 function createProductWorker(grant,ErrorType){
@@ -143,9 +169,8 @@ function createProductWorker(grant,ErrorType){
   canonical(dir);
   const templatePath=grant.templatePath;
   bytes(templatePath,grant.file);bytes(grant.initialModel,grant.file);
-  const records=claimWorkerRecords(dir,fs,path,canonical,check);
-  let current={filename:grant.initialModel,file:grant.file};
-  const scope={workerId:path.basename(dir),provenance:grant.provenance,expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,
+  const session=nativeWorkerSession(grant,grant.file,fs,path,crypto,{check,same,canonical,bytes,write});
+  const scope={...session.scope,
     minWidthMm:grant.minWidthMm,maxWidthMm:grant.maxWidthMm,templateWidthMm:grant.seed.carcassSizeMm[0],...(hinged?{family:'hinged'}:{}),
     ...(seedDepth?{templateDepthMm:grant.seed.carcassSizeMm[2],minDepthMm:grant.minDepthMm,maxDepthMm:grant.maxDepthMm}:{})};
   function plan(width,depth){
@@ -157,56 +182,42 @@ function createProductWorker(grant,ErrorType){
   plan(grant.minWidthMm,grant.minDepthMm);plan(grant.maxWidthMm,grant.maxDepthMm);
   return createProductQueue(scope,{
     now:()=>Date.now(),plan,schedule:fn=>setTimeout(fn,50),
-    record:j=>write(path.join(records,j.jobId+'.'+j.state+'.json'),j),
+    record:session.record,
     log:error=>console.error('[PRODUCT WORKER]',String(error.message)),
     build(j,recipe){
-      check(Date.now()<grant.expiresAt&&same(currentFileData.filename,current.filename),'Worker document changed or grant expired.');
-      bytes(current.filename,current.file);
-      const data=bytes(templatePath,grant.file);
-      const d=path.join(lab,(hinged?'hinged-':'movento-')+crypto.randomUUID().replaceAll('-',''));
-      fs.mkdirSync(d);canonical(d);
-      const filename=path.join(d,'model.b3d'),output=path.join(d,'export','result.b3d');
+      const job=session.begin(hinged?'hinged':'movento',()=>bytes(templatePath,grant.file));
+      const {d,filename,output,data}=job,plan=recipe.plan;
       fs.writeFileSync(filename,data,{flag:'wx'});
-      const plan=recipe.plan;
+      write(path.join(d,'plan.json'),plan);
       if(hinged){
-        write(path.join(d,'plan.json'),plan);
         write(path.join(d,'session.json'),{RunDirectory:d,ModelPath:filename,OutputPath:output,
           Family:'hinged',CarcassWidthMm:plan.carcassSizeMm[0],SourceSha256:grant.file.sha256,EngineeringApproved:false});
-        write(path.join(records,j.jobId+'.location.json'),{directory:d});
-        check(modelIOOperations.LoadModelFromFile(filename)&&same(currentFileData.filename,filename),'Cannot load private hinged document.');
+        session.open(j,job);
         const baseline=seedDepth?grant.seed:productPlanner.resizeHingedWidth(grant.base,grant.base.carcassSizeMm[0]);
         const evidence=runHingedProduct({filename,output,plan,baseline,...(seedDepth?{seedInspection:grant.seedInspection}:{}),expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
           {verifyInput:()=>{bytes(filename,grant.file);bytes(templatePath,grant.file);},bytes,canonical,write});
         check(evidence.inspection?.fixtureFree===true&&evidence.inspection.positionsVerified===true&&
           productPlanner.equivalent(evidence.inspection.carcassSizeMm,plan.carcassSizeMm)&&evidence.inspection.panels===plan.summary.panels&&
           evidence.inspection.calculatedHoles===plan.summary.calculatedHoles,'Hinged runtime evidence differs from plan.');
-        bytes(output,evidence.file);bytes(templatePath,grant.file);
-        check(same(currentFileData.filename,output),'Hinged output not reopened.');
-        current={filename:output,file:evidence.file};
-        return {outputRelativePath:path.basename(d)+'/export/result.b3d',sha256:evidence.file.sha256,bytes:evidence.file.bytes,
-          diagnostic:null,fixtureFree:true,positionsVerified:true};
+        return session.finish(job,evidence.file,()=>bytes(templatePath,grant.file));
       }
       const nativeGrant={mode:'build',filename,plan,catalog:grant.catalog,
         template:{originalPath:templatePath,file:grant.file,plan:grant.seed,inspection:grant.inspection,transition:recipe.transition},
         expiresAt:Math.min(grant.expiresAt,Date.now()+900000),authorizeSave:true,autoReopen:true,worker:true,cleanProduct:true,production:grant.production};
-      write(path.join(d,'plan.json'),plan);
       write(path.join(d,'session.json'),{RunDirectory:d,ModelPath:filename,ScriptPath:path.join(d,'build-movento.js'),
         OutputPath:output,VerifierPath:path.join(d,'verify-movento.js'),CarcassWidthMm:plan.carcassSizeMm[0],
         OpeningWidthMm:plan.openingWidthMm,TemplateWidthMm:grant.seed.carcassSizeMm[0],TemplatePath:templatePath,
         TemplateSha256:grant.file.sha256,ExpectedWallPanels:plan.walls.length,ExpectedDrawerPanels:plan.drawer.panels.length,
         ExpectedJoinery:plan.joinery.length,ExpectedJoineryHoles:plan.expectedJoineryHoles.length,
         ExpectedRunnerHoles:plan.expectedRunnerHoles.length,AutoReopen:true,EngineeringApproved:false});
-      write(path.join(records,j.jobId+'.location.json'),{directory:d});
-      check(modelIOOperations.LoadModelFromFile(filename)&&same(currentFileData.filename,filename),'Cannot load private product document.');
+      session.open(j,job);
       check(runMovento(nativeGrant,true),'Product did not reach verified reload.');
       const build=JSON.parse(fs.readFileSync(path.join(d,'build-result.json'),'utf8'));
       const reopened=JSON.parse(fs.readFileSync(path.join(d,'reopen-result.json'),'utf8'));
       check(build.status==='saved-draft'&&build.buildMethod==='native-elastic-template'&&reopened.status==='reopened-draft'&&
         reopened.method==='native-reload'&&reopened.inspection.fixtureFree===true&&reopened.inspection.positionsVerified===true&&productPlanner.equivalent(build.inspection,reopened.inspection)&&
-        productPlanner.equivalent(build.file,reopened.file)&&same(currentFileData.filename,output),'Product verification evidence mismatch.');
-      bytes(output,build.file);bytes(templatePath,grant.file);
-      current={filename:output,file:build.file};
-      return {outputRelativePath:path.basename(d)+'/export/result.b3d',sha256:build.file.sha256,bytes:build.file.bytes,diagnostic:null,fixtureFree:true,positionsVerified:true};
+        productPlanner.equivalent(build.file,reopened.file),'Product verification evidence mismatch.');
+      return session.finish(job,build.file,()=>bytes(templatePath,grant.file));
     }
   },ErrorType);
 }
@@ -233,33 +244,24 @@ function createNativeProjectWorker(grant,ErrorType){
     same(grant.initialModel,path.join(dir,'model.b3d'))&&same(currentFileData.filename,grant.initialModel),'Wrong project grant.');
   canonical(dir);const verifySources=()=>grant.sources.forEach(s=>bytes(s.path,s.file));
   verifySources();bytes(grant.initialModel,grant.sources[1].file);
-  const records=claimWorkerRecords(dir,fs,path,canonical,check);
-  let current={filename:grant.initialModel,file:grant.sources[1].file};
-  return createProductQueue({workerId:path.basename(dir),provenance:grant.provenance,expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,projectPlans:grant.projectPlans},{
-    now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:j=>write(path.join(records,j.jobId+'.'+j.state+'.json'),j),
+  const session=nativeWorkerSession(grant,grant.sources[1].file,fs,path,crypto,{check,same,canonical,bytes,write});
+  return createProductQueue({...session.scope,projectPlans:grant.projectPlans},{
+    now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:session.record,
     log:error=>console.error('[PROJECT WORKER]',String(error.message)),
     build(j,plan){
-      check(Date.now()<grant.expiresAt&&same(currentFileData.filename,current.filename),'Project worker context changed.');
-      bytes(current.filename,current.file);verifySources();
-      const d=path.join(lab,'project-'+crypto.randomUUID().replaceAll('-',''));fs.mkdirSync(d);canonical(d);
-      const filename=path.join(d,'model.b3d'),output=path.join(d,'export','result.b3d');
+      const job=session.begin('project',verifySources),{d,filename,output}=job;
       const sources=grant.sources.map((s,i)=>{
         const copy=i===1?filename:path.join(d,'component-'+i+'.b3d');
         fs.writeFileSync(copy,bytes(s.path,s.file),{flag:'wx'});return {...s,copy};
       });
       const verifyInput=()=>{verifySources();sources.forEach(s=>bytes(s.copy,s.file));};
-      write(path.join(d,'plan.json'),plan);write(path.join(records,j.jobId+'.location.json'),{directory:d});
-      check(modelIOOperations.LoadModelFromFile(filename)&&same(currentFileData.filename,filename),'Cannot load project scratch model.');
+      write(path.join(d,'plan.json'),plan);session.open(j,job);
       const evidence=runNativeComposition({filename,output,sources,plan,expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
         {verifyInput,canonical,bytes,write});
       check(evidence.inspection?.fixtureFree===true&&evidence.inspection.positionsVerified===true&&
         evidence.inspection.components===2&&evidence.inspection.panels===plan.panels&&
         evidence.inspection.calculatedHoles===plan.calculatedHoles,'Project runtime evidence differs from plan.');
-      verifyInput();bytes(output,evidence.file);
-      check(same(currentFileData.filename,output),'Project output not reopened.');
-      current={filename:output,file:evidence.file};
-      return {outputRelativePath:path.basename(d)+'/export/result.b3d',sha256:evidence.file.sha256,bytes:evidence.file.bytes,
-        diagnostic:null,fixtureFree:true,positionsVerified:true};
+      return session.finish(job,evidence.file,verifyInput);
     }
   },ErrorType);
 }

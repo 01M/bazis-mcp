@@ -75,3 +75,5 @@ Provenance is from a trusted local operator, not remote authentication of the sc
 Do not treat passing tests, a matching SHA, count or screenshot as manufacturing approval. Engineering and blank sizes remain unapproved.
 
 Shared publication now also encloses completion reports, including composition; failure to write final evidence triggers the same recovery and hash-checked output cleanup as a final native reload failure. Existing mutation targets remain; synthetic report-failure cases and single-width/batch-oracle equivalence cover the simplification. No new native acceptance.
+
+Native worker lifecycle now shares one current-document check, scratch creation, job-location registration, native load and verified output transition. Adapter regressions cover two sequential jobs per family, distinct outputs, wrong current document before mutation and changed source bytes. No change to native approval scope.

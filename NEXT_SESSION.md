@@ -14,7 +14,7 @@ Shared local preparation, PowerShell operator helpers and native worker file-int
 
 ## Simplification decisions
 
-CI #102 passed the shared preparer/operator refactors. All three native worker families now use one candidate-publication operation including durable completion reports, with cleanup on report failure. Single MOVENTO jobs use the single-width oracle without inventing a second dimension; legacy batches retain their distinct-width contract. Do not remove independent plan vs native checks, private input/output checks or accepted diagnostic workflows just to reduce LOC. Native revalidation is still pending.
+CI #102 passed the shared preparer/operator refactors. All three native worker families now use one candidate-publication operation including durable completion reports, with cleanup on report failure. Single MOVENTO jobs use the single-width oracle without inventing a second dimension; legacy batches retain their distinct-width contract. Do not remove independent plan vs native checks, private input/output checks or accepted diagnostic workflows just to reduce LOC. CI #103 passed the publication/planning simplification. Native worker adapters share the scratch-document lifecycle, while separate geometry and scope rules remain. Native revalidation is still pending.
 
 ## Immediate implementation queue
 
