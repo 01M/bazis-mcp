@@ -45,6 +45,7 @@
     plan.drawer.panels.length===6&&plan.joinery.length>0&&grant.catalog?.length===1,'Invalid module recipe.');
   const report=(name,data)=>fs.writeFileSync(path.join(dir,name),JSON.stringify(data,null,2),{flag:'wx'});
   const model=currentFileData.model;
+  const diagnostics={};
   const tree=owner=>{
     const out=[];
     function walk(o,parent){
@@ -65,6 +66,7 @@
   const undirected=(a,b,c,d)=>(equal(a,c)&&equal(b,d))||(equal(a,d)&&equal(b,c));
   function wallEvidence(o,p){
     const c=rect(o),bounds={min:v(o.GabMin),max:v(o.GabMax)};
+    diagnostics.panel={id:p.id,name:p.name,expected:{position:p.position,bounds:p.expectedBounds,size:p.expectedSize,bands:p.bands.length,veneers:p.plastics.length},actual:{position:v(o.Position),bounds,size:v(o.GSize),bands:o.Butts.Count,veneers:o.Plastics.Count,material:o.MaterialName,thickness:o.Thickness,frontFace:o.FrontFace,textureOrientation:o.TextureOrientation}};
     check(o.Name===p.name&&o.MaterialName===p.material&&near(o.Thickness,p.thickness)&&
       equal(v(o.Position),p.position)&&equal(bounds.min,p.expectedBounds.min)&&equal(bounds.max,p.expectedBounds.max)&&
       equal(v(o.GSize),p.expectedSize)&&o.Cuts.Count===0&&o.Butts.Count===p.bands.length&&
@@ -134,6 +136,7 @@
     });
   }
   function fittingEvidence(o,p){
+    diagnostics.fitting={id:p.id,name:p.name,position:v(o.Position),expectedPosition:p.position,bounds:bounds(o),expectedBounds:p.expectedBounds};
     check(o.Name===p.name&&equal(v(o.Position),p.position)&&equal(v(o.GSize),p.size)&&
       comparable(bounds(o),p.expectedBounds)&&comparable(holeDefinitions(o),p.holeDefinitions)&&
       equal(v(o.NToGlobal(vec([0,1,0]))),p.localY)&&equal(v(o.NToGlobal(vec([0,0,1]))),p.localZ),
@@ -151,6 +154,7 @@
       const candidates=imported.filter(e=>e.name===p.name&&
         comparable(pose(e.object),p.sourcePose)&&comparable(bounds(e.object),p.sourceBounds)&&
         comparable(holeDefinitions(e.object),p.holeDefinitions));
+      diagnostics.sourceFitting={id:p.id,name:p.name,matches:candidates.length,sourcePose:p.sourcePose,imported:imported.length};
       check(candidates.length===1&&!used.has(candidates[0].uid),'Missing or ambiguous source fitting: '+p.name);
       used.add(candidates[0].uid);
       const copy=objects3d.CloneObject(candidates[0].object,p.group==='carcass'?carcass:drawer);
@@ -191,6 +195,10 @@
       return actual.length===expected.length&&actual.every(a=>expected.filter(b=>matches(a,b)).length===1)&&
         expected.every(b=>actual.filter(a=>matches(a,b)).length===1);
     }
+    const difference=(actual,expected)=>({actual:actual.length,expected:expected.length,
+      missing:expected.filter(b=>!actual.some(a=>matches(a,b))).slice(0,4),
+      extra:actual.filter(a=>!expected.some(b=>matches(a,b))).slice(0,4)});
+    diagnostics.drilling={runner:difference(runnerHoles,plan.expectedRunnerHoles),joinery:difference(joineryHoles,plan.expectedJoineryHoles)};
     check(matched(runnerHoles,plan.expectedRunnerHoles),'Runner drilling differs from reference.');
     check(matched(joineryHoles,plan.expectedJoineryHoles),'Joinery drilling differs from reference.');
     // Report deterministic reference order, not native enumeration order.
@@ -218,6 +226,7 @@
     });
     check(equal(v(runner.object.Position),plan.runner.position),'Runner position changed.');
     const rs=tree(runner.object),frames=rs.filter(x=>x.parent===null&&x.kind==='frame');
+    diagnostics.runner={name:runner.name,position:v(runner.object.Position),size:v(runner.object.GSize),frames:frames.map(e=>v(e.object.GSize)),articles:rs.filter(e=>e.name.includes('\r')).map(e=>e.name)};
     check(frames.length===1&&equal(v(frames[0].object.GSize),plan.runner.expectedFrameSize),'Runner frame size mismatch.');
     const article=rs.filter(e=>e.name.includes('760H'+plan.nominalLengthMm+'0S'));
     check(article.length===1&&rs.filter(e=>e.name.includes('T51.7601')).length===2,'Runner article or locks missing.');
@@ -225,7 +234,7 @@
       'Unexpected fastener count.');
     const bores=drilling(entries,panels,runner.object,joinery);
     return {objects:entries.length,panels:panels.map(({uid,...p})=>p),
-      joinery:joinery.map(({uid,...p})=>p),runnerArticles:rs.filter(e=>e.name.includes('\\r')).map(e=>e.name).sort(),
+      joinery:joinery.map(({uid,...p})=>p),runnerArticles:rs.filter(e=>e.name.includes('\r')).map(e=>e.name).sort(),
       runnerGeometry:rs.map(e=>({name:e.name,kind:e.kind,pose:pose(e.object),bounds:bounds(e.object)})),
       ...bores,runnerHolesMatched:true,joineryHolesMatched:true,
       engineeringApproved:false,manufacturingBlankSizesVerified:false,exclusions:plan.exclusions};
@@ -291,7 +300,7 @@
       let rollback=null;
       if(started&&!committing){try{historyOperations.RevertCurrentChanges();rollback=tree(model).length===3;}catch{rollback=false;}}
       report('build-failure.json',{status:saving?'save-outcome-unknown':committing?'commit-outcome-unknown':'failed',
-        message:String(error.message),stage,rollbackTree:rollback,retryAllowed:false});
+        message:String(error.message),stage,diagnostics,rollbackTree:rollback,retryAllowed:false});
       console.error('[MOVENTO ERROR]',error.message);
     }
   }
