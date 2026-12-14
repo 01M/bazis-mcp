@@ -1,5 +1,5 @@
 /* Build a real reference-derived drawer module in an authorized private fixture.
- * Uses vendor parametric sections; no inferred machining holes or fake hardware.
+ * Rebuilds panels, mounts vendor MOVENTO, clones genuine reference fittings.
  */
 (() => {
   'use strict';
@@ -29,7 +29,7 @@
   check(grant&&process.platform==='win32'&&apiVersion.GetRealScriptApiVersion()===9,'Prepare module first.');
   const dir=path.dirname(grant.filename),lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');
   const verifying=grant.mode==='verify';
-  const resultPath=path.join(dir,'export','result.b3d');
+  const resultPath=path.join(dir,'export','result.b3d'),sourcePath=path.join(dir,'reference-source.b3d');
   const plan=grant.plan;
   function verifyDisk(){
     check(!globalThis[Symbol.for('bazis-mcp.bridge')]&&
@@ -37,10 +37,12 @@
       path.basename(grant.filename)==='model.b3d'&&
       same(currentFileData.filename,verifying?resultPath:grant.filename),'Wrong laboratory document.');
     check(digest(grant.filename).sha256===fixtureHash,'Original fixture changed.');
+    const source=digest(sourcePath);
+    check(source.bytes===plan.source.bytes&&source.sha256===plan.source.sha256,'Reference source changed.');
   }
   verifyDisk();
   check(plan?.purpose==='reference-derived-movento-module-draft'&&plan.walls.length===7&&
-    grant.catalog?.length===2,'Invalid module recipe.');
+    plan.drawer.panels.length===6&&plan.joinery.length>0&&grant.catalog?.length===1,'Invalid module recipe.');
   const report=(name,data)=>fs.writeFileSync(path.join(dir,name),JSON.stringify(data,null,2),{flag:'wx'});
   const model=currentFileData.model;
   const tree=owner=>{
@@ -98,8 +100,9 @@
     }
     for(const f of p.plastics){
       check([0,1].includes(f.Side),'Unsupported veneer side.');
-      const data=materialData.CreateMaterialData(f.Material,f.Thickness,f.MaterialWidth);
-      const pl=panelOperations.AddPlastic(o,f.Side===1,data);
+      const data=f.MaterialWidth>0?materialData.CreateMaterialData(f.Material,f.Thickness,f.MaterialWidth):
+        materialData.CreateMaterialData(f.Material,f.Thickness);
+      const pl=panelOperations.AddPlastic(o,f.Side===panelOperations.faceType.front,data);
       check(pl,'Native veneer failed.');
       pl.TextureOrientation=f.TextureOrientation;
       o.Build();
@@ -116,69 +119,116 @@
   }
   function mount(i,p){
     const info=catalogInfo(i);
-    const mounted=fastenerOperations.MountFurniture(info,{boxSize:vec(p.boxSize),furnOwner:model});
+    const mounted=fastenerOperations.MountFurniture(info,{boxSize:vec(p.boxSize),position:vec(p.position),furnOwner:model});
     check(mounted&&mounted.List,'Section did not mount.');
     mounted.Position=vec(p.position);
+    mounted.Designation='DRAFT.MOVENTO.RUNNER';
     return mounted;
   }
-  function drilling(entries,walls,runner){
+  const pose=o=>[[0,0,0],[1,0,0],[0,1,0],[0,0,1]].map(p=>v(o.ToGlobal(vec(p))));
+  const bounds=o=>({min:v(o.GabMin),max:v(o.GabMax)});
+  function holeDefinitions(o){
+    return Array.from({length:o.Holes.Count},(_,i)=>{
+      const h=o.Holes.Items[i];
+      return {position:v(h.Position),direction:v(h.Direction),diameterMm:h.Diameter,depthMm:h.Depth,drillMode:h.DrillMode};
+    });
+  }
+  function fittingEvidence(o,p){
+    check(o.Name===p.name&&equal(v(o.Position),p.position)&&equal(v(o.GSize),p.size)&&
+      comparable(bounds(o),p.expectedBounds)&&comparable(holeDefinitions(o),p.holeDefinitions)&&
+      equal(v(o.NToGlobal(vec([0,1,0]))),p.localY)&&equal(v(o.NToGlobal(vec([0,0,1]))),p.localZ),
+      'Reference fitting geometry mismatch: '+p.name);
+    return {id:p.id,name:o.Name,size:v(o.GSize),bounds:bounds(o),pose:pose(o),holes:holeDefinitions(o)};
+  }
+  function cloneJoinery(carcass,drawer,stage){
+    const staging=objects3d.NewBlock('DRAFT reference import staging',model);
+    staging.Position=vec([0,0,0]);
+    check(modelIOOperations.LoadFileIntoCurrentModel(sourcePath,staging),'Reference import failed.');
+    const imported=tree(staging).filter(e=>e.kind==='fastener');
+    stage.push({importedFasteners:imported.length});
+    const used=new Set();
+    for(const p of plan.joinery){
+      const candidates=imported.filter(e=>e.name===p.name&&
+        comparable(pose(e.object),p.sourcePose)&&comparable(bounds(e.object),p.sourceBounds)&&
+        comparable(holeDefinitions(e.object),p.holeDefinitions));
+      check(candidates.length===1&&!used.has(candidates[0].uid),'Missing or ambiguous source fitting: '+p.name);
+      used.add(candidates[0].uid);
+      const copy=objects3d.CloneObject(candidates[0].object,p.group==='carcass'?carcass:drawer);
+      check(copy&&objectTypeChecker.ObjectIsFastener(copy),'Native fitting clone failed.');
+      copy.Designation='DRAFT.FITTING.'+p.id;
+      copy.Orient(vec(p.localZ),vec(p.localY));copy.Position=vec(p.position);
+      fittingEvidence(copy,p);
+    }
+    objects3d.DeleteObject(staging);
+    stage.push({clonedJoinery:used.size});
+  }
+  function drilling(entries,panels,runner,joinery){
     const rids=new Set(tree(runner).filter(e=>e.kind==='fastener').map(e=>e.uid));
+    const jids=new Map(joinery.map(e=>[e.uid,e.id]));
     const calc=fastenerOperations.NewHoleDrilling();
     entries.filter(e=>e.kind==='panel').forEach(e=>calc.AddBody(e.object));
     entries.filter(e=>e.kind==='fastener').forEach(e=>calc.AddFastener(e.object));
     calc.DrillHoles();
-    const out=[];
+    const runnerHoles=[],joineryHoles=[];
     for(const e of entries.filter(e=>e.kind==='panel')){
       const info=calc.Bodies.FindBodyInfo(e.object);
       if(!info)continue;
       for(let j=0;j<info.Holes.Count;j++){
-        const h=info.Holes.Items[j];
+        const h=info.Holes.Items[j],fid=String(h.Fastener.UID);
         check(String(h.Body.UID)===e.uid,'Drilled body mismatch.');
-        if(!rids.has(String(h.Fastener.UID)))continue;
-        out.push({panelId:walls.find(w=>w.uid===e.uid)?.id??null,
-          panelName:e.name,position:v(h.Position),direction:v(h.Direction),
-          diameterMm:h.Diameter,depthMm:h.Depth,drillMode:h.DrillMode});
+        check(rids.has(fid)||jids.has(fid),'Unexpected drilling carrier.');
+        const panelId=panels.find(p=>p.uid===e.uid)?.id;
+        check(panelId,'Hardware drilled unrelated panel.');
+        const bore={panelId,position:v(h.Position),direction:v(h.Direction),
+          diameterMm:h.Diameter,depthMm:h.Depth,drillMode:h.DrillMode};
+        if(rids.has(fid))runnerHoles.push(bore);
+        else joineryHoles.push({...bore,fittingId:jids.get(fid)});
       }
     }
-    return out;
+    const matches=(a,b)=>a.panelId===b.panelId&&a.fittingId===b.fittingId&&a.drillMode===b.drillMode&&
+      near(a.diameterMm,b.diameterMm)&&near(a.depthMm,b.depthMm)&&equal(a.position,b.position)&&equal(a.direction,b.direction);
+    function matched(actual,expected){
+      return actual.length===expected.length&&actual.every(a=>expected.filter(b=>matches(a,b)).length===1)&&
+        expected.every(b=>actual.filter(a=>matches(a,b)).length===1);
+    }
+    check(matched(runnerHoles,plan.expectedRunnerHoles),'Runner drilling differs from reference.');
+    check(matched(joineryHoles,plan.expectedJoineryHoles),'Joinery drilling differs from reference.');
+    // Report deterministic reference order, not native enumeration order.
+    return {runnerHoles:plan.expectedRunnerHoles.map(b=>runnerHoles.find(a=>matches(a,b))),
+      joineryHoles:plan.expectedJoineryHoles.map(b=>joineryHoles.find(a=>matches(a,b)))};
   }
   function inspect(){
     const entries=tree(model),roots=entries.filter(e=>e.parent===null);
     const named=n=>{const a=roots.filter(e=>e.name===n);check(a.length===1,'Missing or duplicate '+n);return a[0];};
-    const carcass=named('MOVENTO reference carcass'),drawer=named(plan.drawer.name),runner=named(plan.runner.name);
-    const walls=plan.walls.map(p=>{
-      const matches=entries.filter(e=>e.parent===carcass.uid&&e.object.Designation==='DRAFT.WALL.'+p.id&&e.kind==='panel');
-      check(matches.length===1,'Missing wall '+p.id);
+    const carcass=named('MOVENTO reference carcass'),drawer=named(plan.drawer.name);
+    const runners=roots.filter(e=>e.object.Designation==='DRAFT.MOVENTO.RUNNER');
+    check(runners.length===1&&roots.length===5,'Unexpected root assembly tree.');
+    const runner=runners[0];
+    const panels=[...plan.walls.map(p=>({p,owner:carcass})),...plan.drawer.panels.map(p=>({p,owner:drawer}))].map(({p,owner})=>{
+      const matches=entries.filter(e=>e.parent===owner.uid&&e.object.Designation==='DRAFT.WALL.'+p.id&&e.kind==='panel');
+      check(matches.length===1,'Missing panel '+p.id);
       return {...wallEvidence(matches[0].object,p),uid:matches[0].uid};
     });
-    function section(e,p){
-      check(equal(v(e.object.Position),p.position),'Section position changed.');
-      const items=tree(e.object),frames=items.filter(x=>x.parent===null&&x.kind==='frame');
-      check(frames.length===1&&equal(v(frames[0].object.GSize),p.expectedFrameSize),'Section frame size mismatch.');
-      return items;
-    }
-    const ds=section(drawer,plan.drawer),rs=section(runner,plan.runner);
-    check(rs.some(e=>e.name.includes('760H'+plan.nominalLengthMm+'0S'))&&
-      rs.some(e=>e.name.includes('T51.7601')),'Runner article or locks missing.');
-    const drawerPanels=ds.filter(e=>e.kind==='panel').map(e=>({name:e.name,material:e.object.MaterialName,
-      thickness:e.object.Thickness,size:v(e.object.GSize),bounds:{min:v(e.object.GabMin),max:v(e.object.GabMax)},
-      bands:e.object.Butts.Count,veneers:e.object.Plastics.Count}));
-    check(drawerPanels.length>=5,'Drawer section did not produce a box.');
-    const actualHoles=drilling(entries,walls,runner.object);
-    const matches=(a,b)=>a.panelId===b.panelId&&a.drillMode===b.drillMode&&near(a.diameterMm,b.diameterMm)&&
-      near(a.depthMm,b.depthMm)&&equal(a.position,b.position)&&equal(a.direction,b.direction);
-    const wallHoles=actualHoles.filter(h=>h.panelId!==null);
-    const runnerHolesMatched=wallHoles.length===plan.expectedRunnerHoles.length&&
-      wallHoles.every(a=>plan.expectedRunnerHoles.filter(b=>matches(a,b)).length===1)&&
-      plan.expectedRunnerHoles.every(b=>wallHoles.filter(a=>matches(a,b)).length===1);
-    check(runnerHolesMatched,'Runner drilling differs from reference carcass.');
-    const unknown=actualHoles.filter(h=>h.panelId===null&&!drawerPanels.some(p=>p.name===h.panelName));
-    check(unknown.length===0,'Runner drilled unrelated body.');
-    return {objects:entries.length,walls:walls.map(({uid,...w})=>w),drawerPanels,
-      runnerArticles:rs.filter(e=>e.name.includes('\r')).map(e=>e.name).sort(),
-      runnerHoles:actualHoles.map(({...h})=>h).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))),
-      runnerHolesMatched:true,referenceDrawerParts:plan.referenceDrawerParts,engineeringApproved:false,
-      manufacturingBlankSizesVerified:false,exclusions:plan.exclusions};
+    check(entries.filter(e=>e.kind==='panel').length===panels.length+1,'Unexpected panel count.');
+    const joinery=plan.joinery.map(p=>{
+      const matches=entries.filter(e=>e.kind==='fastener'&&e.object.Designation==='DRAFT.FITTING.'+p.id&&
+        e.parent===(p.group==='carcass'?carcass.uid:drawer.uid));
+      check(matches.length===1,'Missing native fitting '+p.id);
+      return {...fittingEvidence(matches[0].object,p),uid:matches[0].uid};
+    });
+    check(equal(v(runner.object.Position),plan.runner.position),'Runner position changed.');
+    const rs=tree(runner.object),frames=rs.filter(x=>x.parent===null&&x.kind==='frame');
+    check(frames.length===1&&equal(v(frames[0].object.GSize),plan.runner.expectedFrameSize),'Runner frame size mismatch.');
+    const article=rs.filter(e=>e.name.includes('760H'+plan.nominalLengthMm+'0S'));
+    check(article.length===1&&rs.filter(e=>e.name.includes('T51.7601')).length===2,'Runner article or locks missing.');
+    check(entries.filter(e=>e.kind==='fastener').length===joinery.length+rs.filter(e=>e.kind==='fastener').length,
+      'Unexpected fastener count.');
+    const bores=drilling(entries,panels,runner.object,joinery);
+    return {objects:entries.length,panels:panels.map(({uid,...p})=>p),
+      joinery:joinery.map(({uid,...p})=>p),runnerArticles:rs.filter(e=>e.name.includes('\\r')).map(e=>e.name).sort(),
+      runnerGeometry:rs.map(e=>({name:e.name,kind:e.kind,pose:pose(e.object),bounds:bounds(e.object)})),
+      ...bores,runnerHolesMatched:true,joineryHolesMatched:true,
+      engineeringApproved:false,manufacturingBlankSizesVerified:false,exclusions:plan.exclusions};
   }
   function comparable(a,b){
     if(typeof a==='number'||typeof b==='number')return typeof a==='number'&&typeof b==='number'&&near(a,b);
@@ -211,14 +261,16 @@
       check(before.length===3&&before.some(e=>e.uid==='107'&&e.kind==='panel')&&
         before.some(e=>e.uid==='106'&&e.name==='BAZIS Lab')&&before.some(e=>e.uid==='105'&&e.kind==='frame'),
         'Wrong original fixture tree.');
-      catalogInfo(0);catalogInfo(1);
+      catalogInfo(0);
       fs.writeFileSync(path.join(dir,'attempted'),'1',{flag:'wx'});started=true;
       const carcass=objects3d.NewBlock('MOVENTO reference carcass',model);
       carcass.Position=vec([0,0,0]);
       for(const p of plan.walls){makeWall(p,carcass);stage.push('wall:'+p.id);}
-      const drawer=mount(0,plan.drawer);
-      stage.push({drawer:drawer.Name,position:v(drawer.Position),size:v(drawer.GSize)});
-      const runner=mount(1,plan.runner);
+      const drawer=objects3d.NewBlock(plan.drawer.name,model);
+      drawer.Position=vec([0,0,0]);
+      for(const p of plan.drawer.panels){makeWall(p,drawer);stage.push('drawer:'+p.id);}
+      cloneJoinery(carcass,drawer,stage);
+      const runner=mount(0,plan.runner);
       stage.push({runner:runner.Name,position:v(runner.Position),size:v(runner.GSize)});
       const inspection=inspect();
       verifyDisk();committing=true;
