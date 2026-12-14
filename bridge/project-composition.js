@@ -271,7 +271,8 @@ function runNativeComposition(g,io){
       bores:c.bores.map(h=>({...h,position:shift(h.position)})).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))};
   }
   const dir=path.dirname(g.filename),report=(name,data)=>io.write(path.join(dir,name),data);
-  let stage='preflight',committing=false,diagnostic=null;
+  let stage='preflight',committing=false,diagnostic=null,published=false,publishedFile=null;
+  const candidate=path.join(dir,'candidate.b3d');
   const originals=[],derivedEnvelopeDifferences=[];
   function compare(actual,expected,components=g.sources){
     check(actual.length===expected.length,'Component count differs.');
@@ -357,30 +358,46 @@ function runNativeComposition(g,io){
     compare(capture(wrappers,[zero,zero],true),numbered);
     stage='save';verify(g.filename,g.sources[baseIndex].file);
     fs.writeFileSync(path.join(dir,'save-attempted'),'1',{flag:'wx'});
-    const folder=path.dirname(g.output);fs.mkdirSync(folder);io.canonical(folder);
-    const pending=path.join(folder,'pending.b3d');modelIOOperations.SaveModelToFile(pending);
-    const file={bytes:fs.statSync(pending).size,sha256:crypto.createHash('sha256').update(fs.readFileSync(pending)).digest('hex')};
-    io.bytes(pending,file);io.verifyInput();
+    check(!fs.existsSync(candidate),'Candidate already exists.');
+    modelIOOperations.SaveModelToFile(candidate);
+    const file={bytes:fs.statSync(candidate).size,sha256:crypto.createHash('sha256').update(fs.readFileSync(candidate)).digest('hex')};
+    io.bytes(candidate,file);io.verifyInput();
     compare(capture(wrappers,[zero,zero],true),numbered);
-    fs.linkSync(pending,g.output);fs.unlinkSync(pending);io.bytes(g.output,file);
-    report('build-result.json',{status:'saved-draft',file,inspection:numbered});
-    stage='reload';
-    check(modelIOOperations.LoadModelFromFile(g.output),'Composition native reload failed.');verify(g.output,file);
-    model=currentFileData.model;check(model.Count===2,'Reopened component count differs.');
-    const reopened=g.sources.map(s=>{
-      const a=list(model.Count,i=>model.Objects[i]).filter(o=>o.Name==='Project section '+s.family);
-      check(a.length===1&&a[0].List&&!a[0].IsAssemblyUnit,'Reopened section identity differs.');return a[0];
-    });
-    compare(capture(reopened,[zero,zero],true),numbered);
-    nativeMoventoArrange(arrangePositions,model,'check');
-    compare(capture(reopened,[zero,zero],true),numbered);
-    verify(g.output,file);
-    const inspection={components:2,panels:numbered.reduce((n,c)=>n+c.panels,0),
-      calculatedHoles:numbered.reduce((n,c)=>n+c.bores.length,0),sizeMm:layout.size,
+    function reopenAndInspect(filename){
+      check(modelIOOperations.LoadModelFromFile(filename),'Composition native reload failed.');verify(filename,file);
+      model=currentFileData.model;check(model.Count===2,'Reopened component count differs.');
+      const reopened=g.sources.map(s=>{
+        const a=list(model.Count,i=>model.Objects[i]).filter(o=>o.Name==='Project section '+s.family);
+        check(a.length===1&&a[0].List&&!a[0].IsAssemblyUnit,'Reopened section identity differs.');return a[0];
+      });
+      const readback=capture(reopened,[zero,zero],true);
+      compare(readback,numbered);
+      nativeMoventoArrange(arrangePositions,model,'check');
+      compare(capture(reopened,[zero,zero],true),numbered);
+      verify(filename,file);
+      return readback;
+    }
+    stage='candidate-reload';
+    reopenAndInspect(candidate);
+    // Only the independently reopened candidate may be published. Keep the
+    // candidate for diagnosis and never overwrite a previous result.
+    stage='publication';
+    const folder=path.dirname(g.output);fs.mkdirSync(folder);io.canonical(folder);
+    const pending=path.join(folder,'pending.b3d');
+    fs.writeFileSync(pending,io.bytes(candidate,file),{flag:'wx'});
+    io.bytes(pending,file);
+    fs.linkSync(pending,g.output);published=true;publishedFile=file;
+    fs.unlinkSync(pending);io.bytes(g.output,file);
+    stage='published-reload';
+    const readback=reopenAndInspect(g.output);
+    const inspection={components:2,panels:readback.reduce((n,c)=>n+c.panels,0),
+      calculatedHoles:readback.reduce((n,c)=>n+c.bores.length,0),sizeMm:layout.size,
       fixtureFree:true,positionsVerified:true,interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false};
+    check(inspection.panels===g.plan.panels&&inspection.calculatedHoles===g.plan.calculatedHoles,'Final project inventory differs from plan.');
+    report('build-result.json',{status:'saved-draft',file,inspection:numbered});
     report('composition-envelope-evidence.json',{schemaVersion:1,method:'native-extrusion-contour-depth-pose-and-analytic-bounds',differences:derivedEnvelopeDifferences,
       renderedMeshEquivalenceVerified:false});
-    report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection,components:numbered});
+    report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection,components:readback});
     return {file,inspection};
   }catch(error){
     // Do not call history rollback across document loads/imports. The failed
@@ -388,7 +405,7 @@ function runNativeComposition(g,io){
     let recovery={status:'not-attempted'};
     try{
       const current=currentFileData.filename;
-      check(typeof current==='string'&&[...g.sources.map(s=>s.copy),g.output].some(p=>same(p,current)),
+      check(typeof current==='string'&&[...g.sources.map(s=>s.copy),candidate,g.output].some(p=>same(p,current)),
         'Document outside failed job scope; do not replace it.');
       check(originals[baseIndex],'Base snapshot unavailable for independent recovery.');
       io.verifyInput();
@@ -405,7 +422,15 @@ function runNativeComposition(g,io){
     }catch(recoveryError){recovery={status:'not-verified',message:String(recoveryError.message).slice(0,256)};}
     report('composition-envelope-evidence.json',{schemaVersion:1,method:'native-extrusion-contour-depth-pose-and-analytic-bounds',differences:derivedEnvelopeDifferences,
       renderedMeshEquivalenceVerified:false});
-    report('composition-failure.json',{stage,message:String(error.message),diagnostic,committing,recovery,retryAllowed:false});
+    let publication=published?'unverified-output-retained':'not-published';
+    if(published&&publishedFile){
+      try{
+        io.bytes(g.output,publishedFile);
+        fs.unlinkSync(g.output);
+        publication='unverified-output-removed';
+      }catch(cleanupError){publication='unverified-output-retained: '+String(cleanupError.message).slice(0,120);}
+    }
+    report('composition-failure.json',{stage,message:String(error.message),diagnostic,committing,recovery,publication,retryAllowed:false});
     throw error;
   }
 }

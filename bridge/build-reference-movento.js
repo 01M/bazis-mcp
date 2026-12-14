@@ -136,10 +136,15 @@ function runMovento(grant,inline){
       equal(v(o.GSize),p.expectedSize)&&o.Cuts.Count===0&&o.Butts.Count===p.bands.length&&
       o.Plastics.Count===p.plastics.length&&o.TextureOrientation===p.textureOrientation&&o.FrontFace===p.frontFace,
       'Wall geometry or finish differs: '+p.name);
+    const expectedEdges=[[[0,0],[p.width,0]],[[p.width,0],[p.width,p.height]],
+      [[p.width,p.height],[0,p.height]],[[0,p.height],[0,0]]];
+    check(c.length===4&&expectedEdges.every(([a,b])=>c.filter(([x,y])=>undirected(a,b,x,y)).length===1)&&
+      equal(v(o.NToGlobal(vec([0,1,0]))),p.localY)&&equal(v(o.NToGlobal(vec([0,0,1]))),p.localZ),
+      'Wall full contour or axes differ: '+p.name);
     for(const b of p.bands){
       const idx=c.findIndex(([a,d])=>undirected(a,d,b.start,b.end));
       const matches=Array.from({length:o.Butts.Count},(_,i)=>o.Butts.Butts[i]).filter(x=>x.ElemIndex===idx&&
-        x.Material===b.Material&&near(x.Thickness,b.Thickness)&&near(x.Width,b.Width)&&x.ClipPanel===b.ClipPanel&&
+        x.Material===b.Material&&near(x.Thickness,b.Thickness)&&near(x.Width,b.Width)&&x.CutIndex===-1&&x.ClipPanel===b.ClipPanel&&
         near(x.Overhung,b.Overhung)&&near(x.Allowance,b.Allowance)&&x.Sign===b.Sign);
       check(idx>=0&&matches.length===1,'Wall band differs: '+p.name);
     }

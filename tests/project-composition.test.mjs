@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {equivalent} from '../scripts/reference-plan.mjs';
+import {nativeProjectFixture} from '../fixtures/native-project.mjs';
 const sandbox={};vm.runInNewContext(fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8'),sandbox);
 test('independent section placement uses actual envelopes and exact clearance',()=>{
   const b=[{min:[100,-10,-20],max:[900,2500,380]},{min:[-40,20,10],max:[800,700,460]}];
@@ -109,5 +110,34 @@ test('equal but empty, duplicate or invalid-identity snapshots are not accepted'
   for(const change of [s=>s.rows.push({...s.rows[0]}),s=>s.panels=99,s=>s.bores[0].fitting='0']){
     const {original}=snapshots();change(original);
     assert.ok(sandbox.compareCompositionComponent(original,structuredClone(original),equivalent));
+  }
+});
+
+test('native composition executes ownership, import, placement, drilling, numbering and independent candidate reload before publication',()=>{
+  const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
+  const f=nativeProjectFixture(runtime),result=f.run();
+  assert.equal(result.inspection.panels,2);assert.equal(result.inspection.calculatedHoles,2);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.inspection.sizeMm)),[220,100,16]);
+  assert.equal(f.native.filename,f.output);assert.equal(f.native.model.Count,2);
+  assert.equal(f.facts().committed,true);assert.equal(f.facts().numbered,true);assert.equal(f.facts().importedOnce,true);
+  assert.ok(f.facts().drills>=8);
+  assert.ok(f.events.indexOf('load:candidate.b3d')>=0&&f.events.indexOf('load:candidate.b3d')<f.events.indexOf('publish'));
+  assert.ok(f.events.indexOf('publish')<f.events.indexOf('load:result.b3d'));
+  assert.equal(f.reports.get('reopen-result.json').inspection.panels,2);
+  assert.equal(f.reports.get('composition-failure.json'),undefined);
+  assert.ok(f.files.has(f.output));f.io.verifyInput();
+});
+test('native composition faults fail closed and recover a nonempty verified base; no failed output is published',()=>{
+  const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
+  for(const fault of ['import','import-corrupt','numbering','commit-corrupt','save','candidate-load','candidate-corrupt','published-load']){
+    const f=nativeProjectFixture(runtime,fault);
+    assert.throws(()=>f.run(),undefined,fault);
+    assert.equal(f.files.has(f.output),false,fault);
+    assert.equal(f.reports.has('reopen-result.json'),false,fault);
+    const r=f.reports.get('composition-failure.json');
+    assert.equal(r.retryAllowed,false,fault);assert.equal(r.recovery.status,'reopened-base-verified',fault);
+    assert.equal(f.facts().recovered,true,fault);assert.equal(f.native.model.Count,1,fault);
+    assert.equal(f.native.model.Objects[0].Name,'MOVENTO',fault);f.io.verifyInput();
+    if(fault!=='published-load')assert.equal(f.events.includes('publish'),false,fault);
   }
 });

@@ -166,6 +166,9 @@ function createProductWorker(grant,ErrorType){
         const baseline=seedDepth?grant.seed:productPlanner.resizeHingedWidth(grant.base,grant.base.carcassSizeMm[0]);
         const evidence=runHingedProduct({filename,output,plan,baseline,...(seedDepth?{seedInspection:grant.seedInspection}:{}),expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
           {verifyInput:()=>{bytes(filename,grant.file);bytes(templatePath,grant.file);},bytes,canonical,write});
+        check(evidence.inspection?.fixtureFree===true&&evidence.inspection.positionsVerified===true&&
+          productPlanner.equivalent(evidence.inspection.carcassSizeMm,plan.carcassSizeMm)&&evidence.inspection.panels===plan.summary.panels&&
+          evidence.inspection.calculatedHoles===plan.summary.calculatedHoles,'Hinged runtime evidence differs from plan.');
         bytes(output,evidence.file);bytes(templatePath,grant.file);
         check(same(currentFileData.filename,output),'Hinged output not reopened.');
         current={filename:output,file:evidence.file};
@@ -254,6 +257,9 @@ function createNativeProjectWorker(grant,ErrorType){
       check(modelIOOperations.LoadModelFromFile(filename)&&same(currentFileData.filename,filename),'Cannot load project scratch model.');
       const evidence=runNativeComposition({filename,output,sources,plan,expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
         {verifyInput,canonical,bytes,write});
+      check(evidence.inspection?.fixtureFree===true&&evidence.inspection.positionsVerified===true&&
+        evidence.inspection.components===2&&evidence.inspection.panels===plan.panels&&
+        evidence.inspection.calculatedHoles===plan.calculatedHoles,'Project runtime evidence differs from plan.');
       verifyInput();bytes(output,evidence.file);
       check(same(currentFileData.filename,output),'Project output not reopened.');
       current={filename:output,file:evidence.file};
