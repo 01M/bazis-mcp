@@ -148,6 +148,29 @@ export function compileMoventoUnit(ref,index=0){
   const walls=i.direct(cabinet).filter(r=>r.kind==='panel').map(r=>normalizedPanel(r,shift));
   const article=runner.name.split('\r')[1];
   const targetFasteners=new Set(i.descendants(runner).filter(r=>r.kind==='fastener').map(r=>r.uid));
+  // Preserve actual native hardware, not newly invented drilling carriers.
+  // Import the hash-matched reference into a private staging block and clone
+  // only these fittings. Native identities can be regenerated on import.
+  const joinery=[cabinet,drawer].flatMap((owner,j)=>i.descendants(owner).filter(r=>r.kind==='fastener').map(r=>{
+    const a=axes(r);
+    check(!r.list&&r.holeDefinitions.length>0,'Unsupported reference fitting.');
+    return {id:r.uid,name:r.name,group:j===0?'carcass':'drawer',
+      sourcePose:r.worldPose,sourceBounds:r.bounds,size:r.localSize,
+      position:add(a.origin,shift),localY:a.y,localZ:a.z,
+      expectedBounds:{min:add(r.bounds.min,shift),max:add(r.bounds.max,shift)},holeDefinitions:r.holeDefinitions};
+  }));
+  const panelIds=new Set([...walls,...drawerSection.panels].map(r=>r.id));
+  const joiningIds=new Set(joinery.map(r=>r.id));
+  check(joinery.length>0,'No reference joinery.');
+  const expectedJoineryHoles=[];
+  for(const [panelId,holes] of i.holes){
+    for(const h of holes){
+      const inUnit=panelIds.has(panelId),isJoinery=joiningIds.has(h.fastenerUid),isRunner=targetFasteners.has(h.fastenerUid);
+      check(inUnit===(isJoinery||isRunner),'Selected unit has drilling crossing its boundaries.');
+      if(isJoinery)expectedJoineryHoles.push({panelId,fittingId:h.fastenerUid,position:add(h.position,shift),
+        direction:h.direction,diameterMm:h.diameterMm,depthMm:h.depthMm,drillMode:h.drillMode});
+    }
+  }
   const runnerHoles=[...walls,...drawerSection.panels].flatMap(p=>i.holes.get(p.id).filter(h=>targetFasteners.has(h.fastenerUid)).map(h=>({
     panelId:p.id,position:add(h.position,shift),direction:h.direction,diameterMm:h.diameterMm,depthMm:h.depthMm,drillMode:h.drillMode
   })));
@@ -157,9 +180,10 @@ export function compileMoventoUnit(ref,index=0){
     carcassSizeMm:size(cabinet).map(round),walls,drawer:drawerSection,runner:runnerSection,
     referenceDrawerParts:parts.map(r=>({name:r.name,sizeMm:r.localSize.map(round),thickness:r.thickness,
       bands:r.bandCount,veneers:r.plasticCount,holes:i.holes.get(r.uid).length})),
-    referenceJoinery:count([...i.descendants(cabinet),...i.descendants(drawer)].filter(r=>r.kind==='fastener').map(r=>r.name)),
+    referenceJoinery:count(joinery.map(r=>r.name)),joinery,expectedJoineryHoles,
+    source:ref.source,
     expectedRunnerArticle:article,expectedRunnerHoles:runnerHoles,
-    // Catalog section dimensions are observed inputs; catalog-generated
-    // drawer panels and finishing are compared, not assumed to be identical.
-    exclusions:['carcass and drawer joinery installation','engineering approval','production documents']};
+    // Native clones retain the actual fitting geometry and local bore definitions.
+    // This is a fixed reference reconstruction, not generalized joinery rules.
+    exclusions:['parametric adaptation to other dimensions','engineering approval','production documents']};
 }
