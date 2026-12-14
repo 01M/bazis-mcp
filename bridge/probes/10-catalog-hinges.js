@@ -51,13 +51,21 @@ function furnitureAcceptanceContract(blindMode){
     }
     check(same(fs.realpathSync(f),f),'Noncanonical path.');
   }
-  function diskDigest(f,limit=64*1024*1024){
+  function diskDigest(f,limit=64*1024*1024,requireB3D=true){
     canonical(f);
     const st=fs.statSync(f);
     check(st.isFile()&&st.nlink===1&&st.size>4&&st.size<=limit,'Unexpected file.');
     const data=fs.readFileSync(f);
-    check(data.length===st.size&&data.subarray(0,4).toString('ascii')==='BZ85','Wrong B3D.');
+    check(data.length===st.size&&(!requireB3D||data.subarray(0,4).toString('ascii')==='BZ85'),'Wrong file contents.');
     return {bytes:data.length,sha256:crypto.createHash('sha256').update(data).digest('hex')};
+  }
+  function verifyCatalog(){
+    const c=grant.catalog;
+    check(c&&typeof c.filename==='string'&&path.extname(c.filename).toLowerCase()==='.fr3d'&&
+      c.datumMode===2,'Missing calibrated catalog grant.');
+    const digest=diskDigest(c.filename,64*1024*1024,false);
+    check(digest.bytes===c.bytes&&digest.sha256===c.sha256,'Calibrated catalog changed.');
+    return c;
   }
   function readJson(f){
     canonical(f);
@@ -76,7 +84,7 @@ function furnitureAcceptanceContract(blindMode){
         (verifying?grant.authorizeSave===false:grant.authorizeSave===true),'Wrong furniture scope.');
       const current=verifying?path.join(dir,'furniture-export','result.b3d'):filename;
       check(same(currentFileData.filename,current),'Wrong furniture document.');
-      const d=diskDigest(filename);
+      const d=diskDigest(filename,31158,false);
       check(d.bytes===31158&&d.sha256===fixtureHash,'Original fixture changed.');
       return dir;
     }
@@ -288,6 +296,7 @@ function furnitureAcceptanceContract(blindMode){
     for(const name of ['furniture-export','furniture-save-attempted','furniture-save-result.json',
       'furniture-build-result.json','furniture-reopen-result.json','furniture-reopen-failure.json'])
       check(!fs.existsSync(path.join(dir,name)),'Furniture acceptance already attempted.');
+    verifyCatalog();
     createCabinetRuntime({...grant,mode:'furniture-build',authorizeSave:false}).buildForFurniture();
   }
   // Same native semantic checker that accepted the saved cabinet. It only reads.
@@ -307,15 +316,34 @@ function furnitureAcceptanceContract(blindMode){
   const beforeTree=JSON.stringify(before.map(e=>e.row));
   const attempts=[];let selected=null,started=false,committing=false,saving=false;
   try{
-    const info=fastenerOperations.CreateFurnitureInfo();
-    if(!fastenerOperations.ChooseFurnitureInfo(info,fastenerOperations.PARAM_FASTENER_FILTER_ALL,
-      fastenerOperations.DATUM_MODE_FILTER_ALL)){
-      report('hardware-result.json',{status:'selection-cancelled',saved:false,mounts:[]});return;
+    let info=null,selectionMethod='chooser';
+    if(integrated){
+      const catalog=verifyCatalog();
+      // Documented CreateFurnitureInfo(filename). Native loading by filename
+      // is new; fall back to the same pinned fragment via chooser BEFORE mutation.
+      try{
+        const candidate=fastenerOperations.CreateFurnitureInfo(catalog.filename);
+        if(candidate&&same(candidate.FileName,catalog.filename)&&candidate.FindDatumMode()===catalog.datumMode){
+          info=candidate;selectionMethod='filename';
+        }
+      }catch(error){console.log('[CATALOG FILENAME LOAD UNAVAILABLE]',String(error.message));}
+    }
+    if(!info){
+      info=fastenerOperations.CreateFurnitureInfo();
+      if(!fastenerOperations.ChooseFurnitureInfo(info,fastenerOperations.PARAM_FASTENER_FILTER_ALL,
+        fastenerOperations.DATUM_MODE_FILTER_ALL)){
+        report('hardware-result.json',{status:'selection-cancelled',saved:false,mounts:[]});return;
+      }
+    }
+    if(integrated){
+      const catalog=verifyCatalog();
+      check(same(info.FileName,catalog.filename)&&info.FindDatumMode()===catalog.datumMode,
+        'Select the previously calibrated Blum fragment, not a different fitting.');
     }
     const mode=info.FindDatumMode(),dm=fastenerOperations.datumMode;
     const optional=fn=>{try{return fn()??null;}catch{return null;}};
     selected={filename:optional(()=>info.FileName),name:optional(()=>info.Params.Name),
-      fastType:optional(()=>info.Params.FastType),datumMode:mode};
+      fastType:optional(()=>info.Params.FastType),datumMode:mode,selectionMethod};
     check([dm.faceFace,dm.faceButt,dm.faceEdge,dm.parallelFaces].includes(mode),
       'Selected fitting does not support a two-panel position-based mount.');
     check(grant.expiresAt>Date.now()&&JSON.stringify(tree().map(e=>e.row))===beforeTree&&
@@ -392,6 +420,7 @@ function furnitureAcceptanceContract(blindMode){
       'Existing carcass drilling changed.');
     const afterSnapshot=JSON.stringify(snapshot(solidEntries(after)));
     const afterTree=JSON.stringify(after.map(e=>e.row));
+    if(integrated)verifyCatalog();
     const inspection=integrated?inspectFurniture():null;
     verifyDisk();
     committing=true;
