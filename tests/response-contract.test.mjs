@@ -152,3 +152,9 @@ test('verified product requires both evidence flags and matching family path',()
   for(const patch of [{fixtureFree:undefined},{positionsVerified:undefined},{outputRelativePath:j.outputRelativePath.replace('hinged','movento')}])
     assert.equal(validResult('productJob',{jobId:'one'},{...j,...patch}),false);
 });
+
+test('worker provenance is a paired revision and implementation fingerprint',()=>{
+ const w={workerId:'movento-worker-'+'a'.repeat(32),state:'idle',mode:'project',projectIds:['layout-'+'a'.repeat(32),'layout-'+'b'.repeat(32)],remainingJobs:2};
+ assert.equal(validResult('productWorker',{}, {...w,revision:'a'.repeat(40),implementationSha256:'b'.repeat(64)}),true);
+ assert.equal(validResult('productWorker',{}, {...w,revision:'a'.repeat(40)}),false);
+});

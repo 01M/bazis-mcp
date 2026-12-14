@@ -6,8 +6,9 @@ function createProductQueue(scope,ops,ErrorType){
   const family=scope.family??'movento';
   const familyField=scope.family?{family}:{};
   const depthScope=scope.templateDepthMm!==undefined;
+  const provenance=scope.provenance??{};
   const depthFields=depthScope?{templateDepthMm:scope.templateDepthMm,minDepthMm:scope.minDepthMm,maxDepthMm:scope.maxDepthMm}:{};
-  const snapshot=()=>scope.projectPlans?{workerId:scope.workerId,state:state(),mode:'project',projectIds:scope.projectPlans.map(p=>p.projectId),remainingJobs:scope.maxJobs-jobs.size}:({workerId:scope.workerId,state:state(),...familyField,templateWidthMm:scope.templateWidthMm,
+  const snapshot=()=>scope.projectPlans?{...provenance,workerId:scope.workerId,state:state(),mode:'project',projectIds:scope.projectPlans.map(p=>p.projectId),remainingJobs:scope.maxJobs-jobs.size}:({...provenance,workerId:scope.workerId,state:state(),...familyField,templateWidthMm:scope.templateWidthMm,
     minWidthMm:scope.minWidthMm,maxWidthMm:scope.maxWidthMm,...depthFields,remainingJobs:scope.maxJobs-jobs.size});
   const view=j=>({...j});
   function plan(width,depth){
@@ -133,7 +134,7 @@ function createProductWorker(grant,ErrorType){
   check(fs.readdirSync(records).length===0,'Worker job directory already used.');
   fs.writeFileSync(path.join(dir,'worker-attempted'),'1',{flag:'wx'});
   let current={filename:grant.initialModel,file:grant.file};
-  const scope={workerId:path.basename(dir),expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,
+  const scope={workerId:path.basename(dir),provenance:grant.provenance,expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,
     minWidthMm:grant.minWidthMm,maxWidthMm:grant.maxWidthMm,templateWidthMm:grant.seed.carcassSizeMm[0],...(hinged?{family:'hinged'}:{}),
     ...(seedDepth?{templateDepthMm:grant.seed.carcassSizeMm[2],minDepthMm:grant.minDepthMm,maxDepthMm:grant.maxDepthMm}:{})};
   function plan(width,depth){
@@ -240,7 +241,7 @@ function createNativeProjectWorker(grant,ErrorType){
   const records=path.join(dir,'jobs');canonical(records);check(fs.readdirSync(records).length===0,'Project worker already used.');
   fs.writeFileSync(path.join(dir,'worker-attempted'),'1',{flag:'wx'});
   let current={filename:grant.initialModel,file:grant.sources[1].file};
-  return createProductQueue({workerId:path.basename(dir),expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,projectPlans:grant.projectPlans},{
+  return createProductQueue({workerId:path.basename(dir),provenance:grant.provenance,expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,projectPlans:grant.projectPlans},{
     now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:j=>write(path.join(records,j.jobId+'.'+j.state+'.json'),j),
     log:error=>console.error('[PROJECT WORKER]',String(error.message)),
     build(j,plan){

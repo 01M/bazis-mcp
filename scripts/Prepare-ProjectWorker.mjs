@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {equivalent} from './reference-plan.mjs';
-import {bundleProductWorker} from './product-worker-bundle.mjs';
+import {prepareWorkerBundle} from './product-worker-bundle.mjs';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 function canonical(f){
@@ -57,10 +57,11 @@ fs.writeFileSync(path.join(dir,'components.json'),JSON.stringify({schemaVersion:
 fs.writeFileSync(path.join(dir,'projects.json'),JSON.stringify(projectPlans,null,2),{flag:'wx'});
 const grant={mode:'project',directory:dir,initialModel,sources,projectPlans,maxJobs:2,expiresAt:Date.now()+3600000};
 const readSource=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
-fs.writeFileSync(script,bundleProductWorker({runtime:readSource('../bridge/build-reference-movento.js'),
+const bundled=prepareWorkerBundle({runtime:readSource('../bridge/build-reference-movento.js'),
   compositionRuntime:readSource('../bridge/project-composition.js'),planner:readSource('./reference-plan.mjs'),
-  worker:readSource('../bridge/product-worker.js'),bridge:readSource('../bridge/bazis-bridge.js'),grant}),{flag:'wx'});
-const session={Mode:'project',BaseFamily:'movento',RunDirectory:dir,ModelPath:initialModel,ScriptPath:script,ProjectIds:projectPlans.map(p=>p.projectId),
+  worker:readSource('../bridge/product-worker.js'),bridge:readSource('../bridge/bazis-bridge.js'),grant});
+fs.writeFileSync(script,bundled.script,{flag:'wx'});
+const session={...bundled.session,Mode:'project',BaseFamily:'movento',RunDirectory:dir,ModelPath:initialModel,ScriptPath:script,ProjectIds:projectPlans.map(p=>p.projectId),
   ExpectedPanels:projectPlans[0].panels,ExpectedCalculatedHoles:projectPlans[0].calculatedHoles,ExpiresInMinutes:60,MaxJobs:2};
 fs.writeFileSync(path.join(dir,'session.json'),JSON.stringify(session,null,2),{flag:'wx'});
 console.log(JSON.stringify(session));

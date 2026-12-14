@@ -67,3 +67,6 @@ Second integrity increment: composition saves a private candidate, reloads and c
 
 
 Third integrity increment: actual worker adapter dispatch tests cover all three families with stateful filesystem/native adapter doubles, including invalid inspection/missing file/wrong context. Native hinged runtime entry rejects wrong scope (not a full positive native hinged simulation). Added repeatable targeted mutation gate for the original 19 cases: baseline target suites must pass; each mutation must produce the specifically named behavioral test failure, otherwise CI fails. Mutations run only on a temporary copy. CI status and native acceptance remain to be verified.
+
+
+CI #95 passed (101 tests, 19/19 targeted mutations, Node 22.14 and 26). Fourth integrity increment binds generated script SHA-256, normalized bundled-source fingerprint and clean tracked Git revision to prepared sessions and worker status. Operator acceptance verifies local script provenance, durable queued/running/verified records, exact output SHA/size, full local plan intent and saved/reopened manifests. This is trusted local provenance, not cryptographic attestation of native execution. Older prepared workers must be recreated before using the stricter acceptance command. Private model paths and data remain local.

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {compileHingedUnit,resizeHingedWidth} from './reference-plan.mjs';
-import {bundleProductWorker} from './product-worker-bundle.mjs';
+import {prepareWorkerBundle} from './product-worker-bundle.mjs';
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 function canonical(f){
@@ -32,10 +32,11 @@ fs.writeFileSync(initialModel,data,{flag:'wx'});fs.mkdirSync(path.join(dir,'jobs
 const grant={family:'hinged',directory:dir,initialModel,templatePath,file,seed:{carcassSizeMm:base.carcassSizeMm},base,
   minWidthMm:Math.min(...widths),maxWidthMm:Math.max(...widths),maxJobs:8,expiresAt:Date.now()+3600000};
 const readSource=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
-fs.writeFileSync(script,bundleProductWorker({runtime:readSource('../bridge/build-reference-movento.js'),
+const bundled=prepareWorkerBundle({runtime:readSource('../bridge/build-reference-movento.js'),
   hingedRuntime:readSource('../bridge/hinged-product.js'),planner:readSource('./reference-plan.mjs'),
-  worker:readSource('../bridge/product-worker.js'),bridge:readSource('../bridge/bazis-bridge.js'),grant}),{flag:'wx'});
-const session={Family:'hinged',RunDirectory:dir,ModelPath:initialModel,ScriptPath:script,
+  worker:readSource('../bridge/product-worker.js'),bridge:readSource('../bridge/bazis-bridge.js'),grant});
+fs.writeFileSync(script,bundled.script,{flag:'wx'});
+const session={...bundled.session,Family:'hinged',RunDirectory:dir,ModelPath:initialModel,ScriptPath:script,
   TemplateWidthMm:base.carcassSizeMm[0],WidthsMm:widths,Expected:base.summary,ExpiresInMinutes:60,MaxJobs:8};
 fs.writeFileSync(path.join(dir,'session.json'),JSON.stringify(session,null,2),{flag:'wx'});
 console.log(JSON.stringify(session));

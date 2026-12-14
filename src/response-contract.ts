@@ -107,9 +107,10 @@ const projectJob=z.strictObject({jobId,projectId,state:z.enum(['queued','running
   .refine(j=>j.state==='verified'?j.outputRelativePath!==null&&j.sha256!==null&&j.bytes!==null&&j.diagnostic===null&&
     j.fixtureFree===true&&j.positionsVerified===true:j.fixtureFree===undefined&&j.positionsVerified===undefined&&
     j.outputRelativePath===null&&j.sha256===null&&j.bytes===null&&(j.state==='failed')===(j.diagnostic!==null));
-const projectWorker=z.strictObject({workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
+const provenance={revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),implementationSha256:z.string().regex(/^[a-f0-9]{64}$/).optional()};
+const projectWorker=z.strictObject({...provenance,workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
   state:z.enum(['idle','busy','faulted','expired','stopping']),mode:z.literal('project'),projectIds:z.array(projectId).length(2),
-  remainingJobs:count.max(2)}).refine(w=>new Set(w.projectIds).size===2);
+  remainingJobs:count.max(2)}).refine(w=>new Set(w.projectIds).size===2&&(w.revision===undefined)===(w.implementationSha256===undefined));
 const projectPlan=z.strictObject({schemaVersion:z.literal(1),projectId,gapMm:coordinate.min(10).max(100),
   components:z.array(z.strictObject({id:z.enum(['hinged','movento']),family:z.enum(['hinged','movento']),
     componentId:z.string().regex(/^[0-9a-f]{64}$/)})).length(2),
@@ -117,15 +118,15 @@ const projectPlan=z.strictObject({schemaVersion:z.literal(1),projectId,gapMm:coo
   engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false)})
   .refine(p=>p.components[0]?.id==='hinged'&&p.components[0]?.family==='hinged'&&p.components[1]?.id==='movento'&&p.components[1]?.family==='movento');
 const schemas: Readonly<Record<string, z.ZodType>> = {
-  productWorker:z.union([projectWorker,z.strictObject({workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
+  productWorker:z.union([projectWorker,z.strictObject({...provenance,workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
     state:z.enum(['idle','busy','faulted','expired','stopping']),family:productFamily,templateWidthMm:coordinate.positive(),
     minWidthMm:coordinate.positive(),maxWidthMm:coordinate.positive(),templateDepthMm:coordinate.positive().optional(),
     minDepthMm:coordinate.positive().optional(),maxDepthMm:coordinate.positive().optional(),remainingJobs:count.max(8)})
-    .refine(r=>r.templateDepthMm===undefined?
+    .refine(r=>(r.revision===undefined)===(r.implementationSha256===undefined)&&(r.templateDepthMm===undefined?
       r.minDepthMm===undefined&&r.maxDepthMm===undefined&&r.minWidthMm<r.maxWidthMm&&r.maxWidthMm<r.templateWidthMm:
       r.family==='hinged'&&((r.minWidthMm===r.maxWidthMm&&r.maxWidthMm===r.templateWidthMm)||
       (r.minWidthMm<r.maxWidthMm&&r.maxWidthMm<r.templateWidthMm))&&
-      r.minDepthMm!==undefined&&r.maxDepthMm!==undefined&&r.minDepthMm<r.maxDepthMm&&r.maxDepthMm<r.templateDepthMm)]),
+      r.minDepthMm!==undefined&&r.maxDepthMm!==undefined&&r.minDepthMm<r.maxDepthMm&&r.maxDepthMm<r.templateDepthMm))]),
   planProduct:z.strictObject({widthMm:coordinate.positive(),depthMm:coordinate.positive().optional(),templateDepthMm:coordinate.positive().optional(),family:productFamily,openingWidthMm:coordinate.positive(),templateWidthMm:coordinate.positive(),
     panels:count.positive(),joinery:count.positive(),calculatedHoles:count.positive(),doors:count.positive().optional(),shelves:count.positive().optional(),hinges:count.positive().optional(),
     engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false)}).refine(r=>r.openingWidthMm<r.widthMm&&r.widthMm<=r.templateWidthMm&&(r.depthMm===undefined?r.templateDepthMm===undefined:r.family==='hinged'&&r.templateDepthMm!==undefined&&r.depthMm<r.templateDepthMm)),

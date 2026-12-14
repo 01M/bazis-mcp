@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {bundleProductWorker} from '../scripts/product-worker-bundle.mjs';
+import {createHash} from 'node:crypto';
+import {bundleProductWorker,prepareWorkerBundle} from '../scripts/product-worker-bundle.mjs';
 const read=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
 const sources={
   runtime:read('../bridge/build-reference-movento.js'),
@@ -32,4 +33,17 @@ test('worker bundler rejects missing or duplicate entry and grant markers',()=>{
   assert.throws(()=>bundleProductWorker({...sources,runtime:'invalid',grant:{}}),/standalone runtime entry/);
   assert.throws(()=>bundleProductWorker({...sources,runtime:sources.runtime+'\n'+sources.runtime,grant:{}}),/standalone runtime entry/);
   assert.throws(()=>bundleProductWorker({...sources,bridge:'invalid',grant:{}}),/worker grant marker/);
+});
+
+test('prepared worker binds normalized implementation, revision and complete generated script',()=>{
+  const revision='a'.repeat(40),grant={test:true},a=prepareWorkerBundle({...sources,grant},revision);
+  assert.equal(a.session.Revision,revision);
+  assert.equal(a.session.ScriptSha256,createHash('sha256').update(a.script).digest('hex'));
+  assert.ok(a.script.includes(a.session.ImplementationSha256));assert.ok(a.script.includes(revision));
+  const b=prepareWorkerBundle({...sources,grant:{test:false}},revision);
+  assert.equal(b.session.ImplementationSha256,a.session.ImplementationSha256);
+  assert.notEqual(b.session.ScriptSha256,a.session.ScriptSha256);
+  const c=prepareWorkerBundle({...sources,compositionRuntime:sources.compositionRuntime+'\n// changed',grant},revision);
+  assert.notEqual(c.session.ImplementationSha256,a.session.ImplementationSha256);
+  assert.throws(()=>prepareWorkerBundle({...sources,grant},'unknown'));
 });

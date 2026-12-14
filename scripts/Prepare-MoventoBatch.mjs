@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {compileMoventoUnit,planTemplateBatch,equivalent,compileProductionProfile} from './reference-plan.mjs';
-import {bundleProductWorker} from './product-worker-bundle.mjs';
+import {prepareWorkerBundle} from './product-worker-bundle.mjs';
 const check=(ok,message)=>{if(!ok)throw Error(message);};
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -72,8 +72,9 @@ if(workerMode){
   const planner=fs.readFileSync(new URL('./reference-plan.mjs',import.meta.url),'utf8');
   const worker=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
   const bridge=fs.readFileSync(new URL('../bridge/bazis-bridge.js',import.meta.url),'utf8');
-  fs.writeFileSync(script,bundleProductWorker({runtime,planner,worker,bridge,grant}),{flag:'wx'});
-  const session={RunDirectory:dir,ModelPath:initialModel,ScriptPath:script,TemplateWidthMm:seed.carcassSizeMm[0],
+  const bundled=prepareWorkerBundle({runtime,planner,worker,bridge,grant});
+  fs.writeFileSync(script,bundled.script,{flag:'wx'});
+  const session={...bundled.session,RunDirectory:dir,ModelPath:initialModel,ScriptPath:script,TemplateWidthMm:seed.carcassSizeMm[0],
     WidthsMm:widths,ExpiresInMinutes:60,MaxJobs:8};
   fs.writeFileSync(path.join(dir,'session.json'),JSON.stringify(session,null,2),{flag:'wx'});
   console.log(JSON.stringify(session));process.exit(0);
