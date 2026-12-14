@@ -1,0 +1,134 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$SpecificationPath,
+    [string]$RunDirectory
+)
+$ErrorActionPreference='Stop'
+$lab=Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
+function Read-Json([string]$p){ Get-Content -LiteralPath $p -Raw | ConvertFrom-Json }
+function Require([bool]$ok,[string]$message){ if(!$ok){throw $message} }
+function Text([System.Xml.XmlNode]$node,[string]$tag){
+    $child=$node.SelectSingleNode($tag)
+    if($null -eq $child){return $null}
+    return $child.InnerText.Trim()
+}
+function Number([System.Xml.XmlNode]$node,[string]$tag){
+    $s=Text $node $tag
+    if([string]::IsNullOrWhiteSpace($s)){return $null}
+    $n=0.0
+    Require ([double]::TryParse($s.Replace(',','.'),[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$n) -and [double]::IsFinite($n)) "Invalid XML numeric field: $tag"
+    return $n
+}
+function Near($a,$b){ return ($null -ne $a -and $null -ne $b -and [Math]::Abs([double]$a-[double]$b) -le 0.101) }
+function Pair($a,$b,$x,$y){ return ((Near $a $x) -and (Near $b $y)) -or ((Near $a $y) -and (Near $b $x)) }
+function BoreMatch($a,$b){
+    if($a.Count -ne $b.Count){return $false}
+    $left=[Collections.Generic.List[object]]::new()
+    foreach($h in $b){$left.Add($h)}
+    foreach($h in $a){
+        $found=-1
+        for($i=0;$i -lt $left.Count;$i++){
+            if((Near $h.diameterMm $left[$i].diameterMm) -and (Near $h.depthMm $left[$i].depthMm)){$found=$i;break}
+        }
+        if($found -lt 0){return $false}
+        $left.RemoveAt($found)
+    }
+    return $true
+}
+if(!$RunDirectory){
+    $RunDirectory=Get-ChildItem -LiteralPath $lab -Directory -Filter 'movento-*' |
+        Where-Object {$_.Name -match '^movento-[a-f0-9]{32}$'} |
+        Sort-Object CreationTime -Descending |
+        Where-Object {
+            $p=Join-Path $_.FullName 'reopen-result.json'
+            (Test-Path -LiteralPath $p -PathType Leaf) -and (Read-Json $p).inspection.fixtureFree -eq $true
+        } | Select-Object -First 1 -ExpandProperty FullName
+}
+Require (![string]::IsNullOrWhiteSpace($RunDirectory)) 'No clean product evidence.'
+$dir=(Resolve-Path -LiteralPath $RunDirectory).Path
+Require ((Split-Path $dir -Parent) -ieq $lab -and (Split-Path $dir -Leaf) -match '^movento-[a-f0-9]{32}$') 'Wrong product directory.'
+$session=Read-Json (Join-Path $dir 'session.json')
+$build=Read-Json (Join-Path $dir 'build-result.json')
+$reopen=Read-Json (Join-Path $dir 'reopen-result.json')
+$model=Join-Path $dir 'export\result.b3d'
+Require ($session.OutputPath -ieq $model -and $build.status -eq 'saved-draft' -and $reopen.status -eq 'reopened-draft' -and
+    $build.inspection.fixtureFree -eq $true -and $reopen.inspection.fixtureFree -eq $true -and
+    $reopen.inspection.joineryHolesMatched -eq $true -and $reopen.inspection.runnerHolesMatched -eq $true -and
+    $build.file.sha256 -ceq $reopen.file.sha256 -and (Get-FileHash -LiteralPath $model).Hash -ieq $reopen.file.sha256) 'Clean model evidence mismatch.'
+$xmlPath=(Resolve-Path -LiteralPath $SpecificationPath).Path
+Require ((Get-Item -LiteralPath $xmlPath).Length -le 32MB) 'XML exceeds size limit.'
+$xmlHash=(Get-FileHash -LiteralPath $xmlPath).Hash.ToLowerInvariant()
+$settings=[System.Xml.XmlReaderSettings]::new()
+$settings.DtdProcessing=[System.Xml.DtdProcessing]::Prohibit
+$settings.XmlResolver=$null
+$settings.MaxCharactersInDocument=32MB
+$reader=[System.Xml.XmlReader]::Create($xmlPath,$settings)
+$doc=[System.Xml.XmlDocument]::new()
+$doc.XmlResolver=$null
+try{$doc.Load($reader)}finally{$reader.Dispose()}
+Require ($doc.DocumentElement.LocalName -ceq 'Проект') 'Not a BAZIS native specification project.'
+Require (@($doc.DocumentElement.SelectNodes('Изделие')).Count -eq 1) 'Export exactly one product.'
+$native=$reopen.inspection
+$expected=@($native.panels)
+$pending=[Collections.Generic.List[object]]::new()
+foreach($p in $expected){$pending.Add($p)}
+$holes=@($native.joineryHoles)+@($native.runnerHoles)
+$rows=[Collections.Generic.List[object]]::new()
+$issues=[Collections.Generic.List[string]]::new()
+$quantity=0;$holeCount=0;$blankCount=0;$matched=0;$matchedBores=0
+$nodes=@($doc.SelectNodes("//Объект[ТипОбъекта='Панель']"))
+Require ($nodes.Count -gt 0 -and $nodes.Count -le 100) 'No supported panel rows in XML.'
+foreach($node in $nodes){
+    $n=Number $node 'Количество'
+    Require ($null -ne $n -and $n -ge 1 -and $n -le 100 -and $n -eq [Math]::Floor($n)) 'Unsupported panel quantity.'
+    $quantity+=[int]$n
+    Require ($quantity -le 100) 'Too many exported panels.'
+    $name=Text $node 'Наименование';$designation=Text $node 'Обозначение'
+    $material=Text $node 'ОсновнойМатериал/Наименование'
+    $materialCode=Text $node 'ОсновнойМатериал/Код'
+    $core=Number $node 'ОсновнойМатериал/Толщина'
+    $finishL=Number $node 'Длина_готовой_детали';$finishW=Number $node 'Ширина_готовой_детали'
+    $blankL=Number $node 'Длина_детали_без_облицовки';$blankW=Number $node 'Ширина_детали_без_облицовки'
+    $totalThickness=Number $node 'ОбщаяТолщина'
+    $nativeHoles=@(foreach($hole in $node.SelectNodes('Отверстия/Отверстие')){
+        [pscustomobject]@{diameterMm=(Number $hole 'Диаметр');depthMm=(Number $hole 'Глубина')}
+    })
+    $holeCount+=$nativeHoles.Count*[int]$n
+    if($blankL -gt 0 -and $blankW -gt 0){$blankCount+=[int]$n}
+    $ids=@()
+    for($k=0;$k -lt $n;$k++){
+        $candidates=@(for($i=0;$i -lt $pending.Count;$i++){
+            $p=$pending[$i];$parts=$p.material -split "\r",2
+            if($name -cne $p.name -or $material -cne $parts[0] -or !(Near $core $p.thickness) -or
+                !(Pair $finishL $finishW $p.size[0] $p.size[1]) -or !(Near $totalThickness $p.size[2])){continue}
+            if($designation -match '^DRAFT\.WALL\.' -and $designation -cne ('DRAFT.WALL.'+$p.id)){continue}
+            $pHoles=@($holes | Where-Object {$_.panelId -ceq $p.id})
+            [pscustomobject]@{index=$i;id=$p.id;bores=(BoreMatch $nativeHoles $pHoles)}
+        })
+        if(!$candidates.Count){$issues.Add("Unmatched exported panel: $name / $designation");continue}
+        $selected=$candidates | Sort-Object bores -Descending | Select-Object -First 1
+        $ids+=$selected.id;$matched++
+        if($selected.bores){$matchedBores++}else{$issues.Add("Hole diameter/depth inventory differs for panel: $name")}
+        $pending.RemoveAt($selected.index)
+    }
+    $rows.Add([pscustomobject]@{
+        Name=$name;Designation=$designation;Position=(Text $node 'Позиция');Quantity=[int]$n
+        Material=$material;MaterialCode=$materialCode;CoreThicknessMm=$core;TotalThicknessMm=$totalThickness
+        FinishedLengthMm=$finishL;FinishedWidthMm=$finishW;UncoatedLengthMm=$blankL;UncoatedWidthMm=$blankW
+        HolesPerPanel=$nativeHoles.Count;MatchedPanelIds=$ids
+    })
+}
+Require ((Get-FileHash -LiteralPath $xmlPath).Hash -ieq $xmlHash -and (Get-FileHash -LiteralPath $model).Hash -ieq $reopen.file.sha256) 'Input changed during inspection.'
+$summary=[ordered]@{
+    Status=if($matched -eq $expected.Count -and $quantity -eq $expected.Count -and $matchedBores -eq $expected.Count -and $blankCount -eq $expected.Count){'NativeSpecificationCompared'}else{'NativeSpecificationNeedsReview'}
+    FixtureFree=$true;CarcassWidthMm=$session.CarcassWidthMm
+    ExpectedPanels=$expected.Count;ExportedPanelQuantity=$quantity;MatchedFinishedGeometryAndMaterial=$matched
+    PanelsWithMatchingHoleDiameterDepthInventory=$matchedBores;ExpectedCalculatedHoles=$holes.Count;ExportedHoleCount=$holeCount
+    PanelsWithNativeUncoatedDimensions=$blankCount
+    ManufacturingBlankSizesVerified=$false;EngineeringApproved=$false
+    ModelSha256=$reopen.file.sha256;SpecificationSha256=$xmlHash;Issues=@($issues.ToArray())
+}
+$reportPath=Join-Path $dir ('native-specification-'+[guid]::NewGuid().ToString('N')+'.json')
+$report=[ordered]@{Summary=$summary;Panels=$rows.ToArray();UnmatchedModelPanelIds=@($pending | ForEach-Object {$_.id})}
+[IO.File]::WriteAllText($reportPath,($report | ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
+[pscustomobject]($summary+@{ReportPath=$reportPath})

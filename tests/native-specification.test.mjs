@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp, mkdir, writeFile, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+const exec=promisify(execFile);
+test('native XML evidence compares finished dimensions, quantities and bores without approving blanks',
+  {skip:process.platform!=='win32',timeout:20000},async()=>{
+  const home=await mkdtemp(join(tmpdir(),'bazis-spec-'));
+  try{
+    const dir=join(home,'BazisMcpLab','movento-'+'a'.repeat(32)),out=join(dir,'export');
+    await mkdir(out,{recursive:true});
+    const model=join(out,'result.b3d'),bytes=Buffer.from('synthetic model evidence');
+    await writeFile(model,bytes);
+    const file={bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
+    const inspection={fixtureFree:true,joineryHolesMatched:true,runnerHolesMatched:true,
+      panels:[{id:'p',name:'Synthetic panel',material:'MDF\rA',thickness:16,size:[100,200,17]}],
+      joineryHoles:[{panelId:'p',diameterMm:5,depthMm:10}],runnerHoles:[]};
+    for(const [name,value] of Object.entries({'session.json':{OutputPath:model,CarcassWidthMm:200},
+      'build-result.json':{status:'saved-draft',file,inspection},'reopen-result.json':{status:'reopened-draft',file,inspection}}))
+      await writeFile(join(dir,name),JSON.stringify(value));
+    const xml=join(home,'spec.xml');
+    await writeFile(xml,'<?xml version="1.0" encoding="UTF-8"?><Проект><Изделие><СписокЭлементов><Объект><ТипОбъекта>Панель</ТипОбъекта><Наименование>Synthetic panel</Наименование><Обозначение>DRAFT.WALL.p</Обозначение><Количество>1</Количество><Длина_готовой_детали>200</Длина_готовой_детали><Ширина_готовой_детали>100</Ширина_готовой_детали><Длина_детали_без_облицовки>199</Длина_детали_без_облицовки><Ширина_детали_без_облицовки>99</Ширина_детали_без_облицовки><ОбщаяТолщина>17</ОбщаяТолщина><ОсновнойМатериал><Наименование>MDF</Наименование><Код>A</Код><Толщина>16</Толщина></ОсновнойМатериал><Отверстия><Отверстие><Диаметр>5</Диаметр><Глубина>10</Глубина></Отверстие></Отверстия></Объект></СписокЭлементов></Изделие></Проект>');
+    const args=['-NoProfile','-File','scripts/Read-MoventoSpecification.ps1','-SpecificationPath',xml,'-RunDirectory',dir];
+    const {stdout}=await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}});
+    assert.match(stdout,/NativeSpecificationCompared/);
+    assert.match(stdout,/ManufacturingBlankSizesVerified\s*:\s*False/);
+    await writeFile(xml,'<!DOCTYPE x [<!ENTITY x SYSTEM "file:///etc/passwd">]><Проект>&x;</Проект>');
+    await assert.rejects(exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}}));
+  }finally{await rm(home,{recursive:true,force:true});}
+});
