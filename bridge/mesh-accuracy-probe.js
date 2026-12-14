@@ -31,7 +31,10 @@ function runMeshAccuracyProbe(g){
     const initial=row(currentFileData.model);original=accuracy(initial);
     check(Number.isFinite(original)&&original>=0.001&&original<=1,'ModelAccuracy unavailable or invalid.');
     report.initialAccuracy=original;
-    for(const requested of [null,0.1,0.12,0.05,0.2,0.3]){
+    // The coarse probe established that larger values reduce tessellation.
+    // Probe finer relative settings, with the documented lower limit.
+    const candidates=[null,...new Set([0.75,0.5,0.4,1/3,0.25,0.125].map(k=>Math.max(0.001,original*k)).concat([0.001]))];
+    for(const requested of candidates){
       const model=load();nativeMoventoArrange(arrangePositions,model,'check');
       const p=row(model),trial={requested,before:snapshot(p)};results.push(trial);
       check(trial.before.mesh.sha256===g.expectedMesh.sha256,'Reference profile mesh differs before import.');
@@ -48,12 +51,25 @@ function runMeshAccuracyProbe(g){
         check(modelIOOperations.LoadFileIntoCurrentModel(g.hinged.path,model),'Native root import failed.');
         trial.afterImport=snapshot(row(base));
         trial.exactOriginalMesh=trial.afterImport.mesh.sha256===g.expectedMesh.sha256;
-        // Observe native rebuild only when the import changed the mesh.
-        if(!trial.exactOriginalMesh){const target=row(base);historyOperations.RegisterObjectChanging(target,true);target.Build();
-          trial.afterBuild=snapshot(row(base));trial.rebuildExactOriginalMesh=trial.afterBuild.mesh.sha256===g.expectedMesh.sha256;}
+        // Measure the effect of reapplying a distinct accuracy AFTER import.
+        // Build() without changing accuracy was already observed to leave the
+        // coarse mesh unchanged. A different setting may rebuild the mesh.
+        if(requested===null){
+          row(base).DS.ModelAccuracy=Math.max(0.001,original/3);
+          trial.afterPostImportAccuracy=snapshot(row(base));
+        }
       }finally{
         row(base).DS.ModelAccuracy=original;
         check(Math.abs(row(base).DS.ModelAccuracy-original)<1e-8,'Accuracy restoration differs.');
+        trial.afterRestoreAccuracy=snapshot(row(base));
+        trial.restoreExactOriginalMesh=trial.afterRestoreAccuracy.mesh.sha256===g.expectedMesh.sha256;
+      }
+      // Preserve evidence that the source contour, depth and material still
+      // describe the same profile at every measured stage.
+      for(const key of ['before','afterTransfer','beforeImport','afterImport','afterPostImportAccuracy','afterRestoreAccuracy']){
+        const a=trial[key];if(!a)continue;
+        check(a.radius===trial.before.radius&&a.depth===trial.before.depth&&
+          a.center.every((v,i)=>v===trial.before.center[i]),'Probe profile parameters changed.');
       }
     }
     report.status='ProbeCompleted';
