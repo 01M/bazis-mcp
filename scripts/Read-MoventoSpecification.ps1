@@ -32,7 +32,15 @@ function BoreMatch($a,$b){
             # Native XML omits depth for through holes. Never invent a depth
             # or interpret a missing blind-hole depth as a through hole.
             $sameDepth=if($h.drillMode -eq 1){$null -eq $h.depthMm}else{Near $h.depthMm $expected.depthMm}
-            if($h.drillMode -eq $expected.drillMode -and (Near $h.diameterMm $expected.diameterMm) -and $sameDepth){$found=$i;break}
+            $geometry=($null -ne $expected.localEntry -and $null -ne $expected.localDirection -and
+                $expected.localEntry.Count -eq 3 -and $expected.localDirection.Count -eq 3)
+            if($geometry){
+                for($axis=0;$axis -lt 3;$axis++){
+                    if(!(Near $h.localEntry[$axis] $expected.localEntry[$axis]) -or
+                        [Math]::Abs([double]$h.localDirection[$axis]-[double]$expected.localDirection[$axis]) -gt 0.001){$geometry=$false;break}
+                }
+            }
+            if($geometry -and $h.drillMode -eq $expected.drillMode -and (Near $h.diameterMm $expected.diameterMm) -and $sameDepth){$found=$i;break}
         }
         if($found -lt 0){return $false}
         $left.RemoveAt($found)
@@ -101,7 +109,12 @@ foreach($node in $nodes){
         $mode=switch -CaseSensitive ($kind){'Сквозное'{1};'Глухое'{2};default{throw "Unknown XML hole type: $kind"}}
         $diameter=Number $hole 'Диаметр';$depth=Number $hole 'Глубина'
         Require ($diameter -gt 0 -and (($mode -eq 1 -and $null -eq $depth) -or ($mode -eq 2 -and $depth -gt 0))) 'Invalid native hole diameter/depth.'
-        [pscustomobject]@{diameterMm=$diameter;depthMm=$depth;drillMode=$mode}
+        $entry=@(foreach($axis in 'X','Y','Z'){Number $hole ('Позиция'+$axis)})
+        $direction=@(foreach($axis in 'X','Y','Z'){Number $hole ('Направление'+$axis)})
+        Require ($entry.Count -eq 3 -and $direction.Count -eq 3 -and $null -notin $entry -and $null -notin $direction) 'Missing XML hole coordinates or direction.'
+        $norm=[Math]::Sqrt($direction[0]*$direction[0]+$direction[1]*$direction[1]+$direction[2]*$direction[2])
+        Require ([Math]::Abs($norm-1) -le 0.001) 'Invalid XML hole direction.'
+        [pscustomobject]@{diameterMm=$diameter;depthMm=$depth;drillMode=$mode;localEntry=$entry;localDirection=$direction}
     })
     $holeCount+=$nativeHoles.Count*[int]$n
     $throughCount+=@($nativeHoles | Where-Object {$_.drillMode -eq 1}).Count*[int]$n
@@ -124,7 +137,7 @@ foreach($node in $nodes){
         $ids+=$selected.id;$matched++
         $matchedPanel=$pending[$selected.index]
         if($null -ne $matchedPanel.bands -and $null -ne $matchedPanel.veneers -and $matchedPanel.bands -eq $edges.Count -and $matchedPanel.veneers -eq $veneers.Count){$matchedFinishCounts++}else{$issues.Add("Edge/veneer count differs or is unavailable for panel: $name")}
-        if($selected.bores){$matchedBores++}else{$issues.Add("Hole diameter/depth inventory differs for panel: $name")}
+        if($selected.bores){$matchedBores++}else{$issues.Add("Local hole position/direction/diameter/depth inventory differs or missing for panel: $name")}
         $pending.RemoveAt($selected.index)
     }
     $rows.Add([pscustomobject]@{
@@ -139,10 +152,12 @@ $summary=[ordered]@{
     Status=if($matched -eq $expected.Count -and $quantity -eq $expected.Count -and $matchedBores -eq $expected.Count -and $blankCount -eq $expected.Count -and $matchedFinishCounts -eq $expected.Count -and $issues.Count -eq 0){'NativeSpecificationCompared'}else{'NativeSpecificationNeedsReview'}
     FixtureFree=$true;CarcassWidthMm=$session.CarcassWidthMm
     ExpectedPanels=$expected.Count;ExportedPanelQuantity=$quantity;MatchedFinishedGeometryAndMaterial=$matched
-    PanelsWithMatchingHoleDiameterDepthInventory=$matchedBores;ExpectedCalculatedHoles=$holes.Count;ExportedHoleCount=$holeCount
+    PanelsWithMatchingLocalHoleGeometry=$matchedBores;PanelsWithMatchingHoleDiameterDepthInventory=$matchedBores;ExpectedCalculatedHoles=$holes.Count;ExportedHoleCount=$holeCount
     ExportedThroughHoles=$throughCount;ExportedBlindHoles=($holeCount-$throughCount)
     ExportedBands=$edgeCount;ExportedVeneers=$veneerCount;PanelsWithMatchingFinishCounts=$matchedFinishCounts
     PanelsWithUnresolvedMaterialId=$unresolvedMaterialCount;MaterialDatabaseBindingVerified=$false
+    LocalHoleGeometryVerified=($matchedBores -eq $expected.Count -and $expected.Count -gt 0)
+    FinishPlacementVerified=$false
     PanelsWithNativeUncoatedDimensions=$blankCount
     ManufacturingBlankSizesVerified=$false;EngineeringApproved=$false
     ModelSha256=$reopen.file.sha256;SpecificationSha256=$xmlHash;Issues=@($issues.ToArray())

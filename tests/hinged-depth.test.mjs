@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resizeHingedDepth} from '../scripts/reference-plan.mjs';
+import {resizeHingedDepth,validateHingedDraft} from '../scripts/reference-plan.mjs';
 function seed(){
   const side={id:'side',kind:'panel',bounds:{min:[0,0,0],max:[16,600,400]},size:[400,600,16],
     axes:[[0,0,1],[0,1,0],[-1,0,0]],edges:[[[16,0,0],[16,0,400]],[[16,0,400],[16,600,400]],[[16,600,400],[16,600,0]],[[16,600,0],[16,0,0]]],bands:[]};
@@ -38,6 +38,19 @@ test('depth oracle rejects invalid complete source geometry rather than only tes
     s=>{s.bores[0].depthMm=999;},s=>{s.bores[0].drillMode=99;},
     s=>{s.summary.panels=900;},s=>{s.bores.push({...s.bores[0]});s.summary.calculatedHoles++;},
     s=>{s.rows.push({...s.rows[0],id:'copy'});s.summary.panels++;},
-    s=>{s.rows[2].pose[1][0]+=10;}
+    s=>{s.rows[2].pose[1][0]+=10;},
+    s=>{s.rows[2].bounds.min[0]=1000;s.rows[2].bounds.max[0]=1016;},
+    s=>{s.rows[0].edges[0][0][1]+=5;},s=>{s.rows[0].axes[0]=[0,0,-1];},
+    s=>{s.rows[1].bounds.min[0]-=1;s.rows[1].bounds.max[0]-=1;s.rows[1].edges=s.rows[1].edges.map(e=>e.map(v=>[v[0]-1,v[1],v[2]]));s.rows[1].bands=s.rows[1].bands.map(b=>({...b,edge:b.edge.map(v=>[v[0]-1,v[1],v[2]])}));}
   ]){const s=seed();change(s);assert.throws(()=>resizeHingedDepth(s,360));}
+});
+
+test('generated tenth-millimetre depth cases preserve rigid geometry, contour topology and bore identities',()=>{
+ for(let i=0;i<80;i++){
+   const depth=400-i,base=seed(),d=resizeHingedDepth(base,depth),delta=depth-400;
+   validateHingedDraft(d);
+   assert.equal(d.carcassSizeMm[2],depth);assert.deepEqual(d.rows[2].size,base.rows[2].size);
+   assert.equal(d.bores[0].position[2],380+delta);assert.deepEqual(d.bores[0].direction,base.bores[0].direction);
+   assert.equal(d.bores[0].diameterMm,base.bores[0].diameterMm);assert.equal(d.bores[0].depthMm,base.bores[0].depthMm);
+ }
 });

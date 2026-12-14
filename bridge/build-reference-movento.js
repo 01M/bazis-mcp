@@ -154,7 +154,13 @@ function runMovento(grant,inline){
       check(matches.length===1,'Wall veneer differs: '+p.name);
     }
     return {id:p.id,name:o.Name,bounds,size:v(o.GSize),material:o.MaterialName,thickness:o.Thickness,
-      bands:o.Butts.Count,veneers:o.Plastics.Count};
+      bands:o.Butts.Count,veneers:o.Plastics.Count,contour:c,
+      axes:[v(o.NToGlobal(vec([1,0,0]))),v(o.NToGlobal(vec([0,1,0]))),v(o.NToGlobal(vec([0,0,1])))],
+      bandDetails:Array.from({length:o.Butts.Count},(_,i)=>{const b=o.Butts.Butts[i];return {
+        Material:b.Material,Thickness:b.Thickness,Width:b.Width,ClipPanel:b.ClipPanel,Allowance:b.Allowance,
+        Overhung:b.Overhung,Sign:b.Sign,edge:c[b.ElemIndex]};}),
+      veneerDetails:Array.from({length:o.Plastics.Count},(_,i)=>{const f=o.Plastics.Plastics[i];return {
+        Material:f.Material,Thickness:f.Thickness,MaterialWidth:f.MaterialWidth,Side:f.Side,TextureOrientation:f.TextureOrientation};})};
   }
   function makeWall(p,owner){
     materialData.SetupActiveMaterial(p.material,p.thickness,0);
@@ -253,7 +259,9 @@ function runMovento(grant,inline){
         const panelId=panels.find(p=>p.uid===e.uid)?.id;
         check(panelId,'Hardware drilled unrelated panel.');
         const bore={panelId,position:v(h.Position),direction:v(h.Direction),
+          localEntry:v(e.object.ToObject(h.Position)),localDirection:v(e.object.NToObject(h.Direction)),
           diameterMm:h.Diameter,depthMm:h.Depth,drillMode:h.DrillMode};
+        check([...bore.localEntry,...bore.localDirection].every(Number.isFinite),'Invalid local drilling coordinates.');
         if(rids.has(fid))runnerHoles.push(bore);
         else joineryHoles.push({...bore,fittingId:jids.get(fid)});
       }
@@ -323,7 +331,7 @@ function runMovento(grant,inline){
       return {id:p.id,designation:o.Designation,articlePosition:o.ArtPos,
         isAssemblyUnit:o.IsAssemblyUnit,makeAssemblyDrawing:o.MakeAssemblyDrawing,makeExplodedView:o.MakeExplodedView};
     }):null;
-    return {objects:entries.length,...(clean?{fixtureFree:true,productionMetadata:metadata}:{}),
+    return {evidenceVersion:2,objects:entries.length,...(clean?{fixtureFree:true,productionMetadata:metadata}:{}),
       ...(numbered?{positionsVerified:true,positioning:positionSnapshot(entries)}:{}),elastic,panels:panels.map(({uid,...p})=>p),
       joinery:joinery.map(({uid,...p})=>p),runnerArticles:rs.filter(e=>e.name.includes('\r')).map(e=>e.name).sort(),
       runnerGeometry:rs.map(e=>({name:e.name,kind:e.kind,pose:pose(e.object),bounds:bounds(e.object)})),
@@ -413,7 +421,16 @@ function runMovento(grant,inline){
     try{
       plan=template.plan;clean=template.inspection.fixtureFree===true;numbered=template.inspection.positionsVerified===true;
       const actual=inspect();
-      check(comparable(actual,template.inspection),'Saved template semantic mismatch.');
+      // Historical accepted templates lack local bore/contour detail. Validate
+      // all new native reads and the independent plan above, then compare their
+      // original evidence projection without inventing retrospective evidence.
+      let comparison=actual;
+      if(template.inspection.evidenceVersion===undefined){
+        comparison=JSON.parse(JSON.stringify(actual));delete comparison.evidenceVersion;
+        for(const p of comparison.panels){delete p.contour;delete p.axes;delete p.bandDetails;delete p.veneerDetails;}
+        for(const h of [...comparison.runnerHoles,...comparison.joineryHoles]){delete h.localEntry;delete h.localDirection;}
+      }
+      check(comparable(comparison,template.inspection),'Saved template semantic mismatch.');
       check(actual.elastic.every(Boolean),'Template lacks elastic metadata.');
       return actual;
     }finally{plan=target;clean=wasClean;numbered=wasNumbered;}

@@ -180,18 +180,18 @@ test('hinged width oracle moves rigid fittings, splits two doors and keeps drill
   const flags={IsAssemblyUnit:false,UseInDocs:true,UseInCutting:true,UseInCNC:true,UseInEstimate:true};
   const row=(id,kind,name,x,w,parentUid)=>({uid:id,kind,name,parentUid,list:kind==='block',
     localSize:[w,200,20],bounds:bounds(x,w),worldPose:pose([x,0,0]),productionFlags:flags,additionalMaterials:[]});
-  const root={...row('1','block','Шкаф тест',0,1000,null),datumMode:0,productionFlags:{...flags,IsAssemblyUnit:true}};
-  const panel=(id,name,x,w)=>({...row(id,'panel',name,x,w,'1'),material:'MDF',thickness:20,frontFace:2,textureOrientation:1,
+  const root={...row('1','block','Шкаф тест',0,1000,null),localSize:[1000,200,40],bounds:{min:[0,0,0],max:[1000,200,40]},datumMode:0,productionFlags:{...flags,IsAssemblyUnit:true}};
+  const panel=(id,name,x,w,z=20)=>({...row(id,'panel',name,x,w,'1'),worldPose:pose([x,0,z]),bounds:{min:[x,0,z],max:[x+w,200,z+20]},material:'MDF',thickness:20,frontFace:2,textureOrientation:1,
     bent:false,cutCount:0,cuts:[],bandCount:0,bands:[],plasticCount:0,plastics:[],
     contour:[[[0,0],[w,0]],[[w,0],[w,200]],[[w,200],[0,200]],[[0,200],[0,0]]].map(([start,end])=>({type:'line',start,end}))});
   const panels=[panel('2','Боковина левая',0,20),panel('3','Боковина правая',980,20),
-    panel('4','Полка',20,960),panel('5','Фасад',2,496),panel('6','Фасад',502,496)];
+    panel('4','Полка',20,960),panel('5','Фасад',2,496,0),panel('6','Фасад',502,496,0)];
   const fittings=[20,40,940,960].map((x,i)=>({...row(String(i+7),'fastener','71B3550',x,5,'1'),
     datumMode:3,holeDefinitions:[]}));
   const ref={schemaVersion:1,purpose:'read-only-order-reference',apiVersion:9,sourceUnchanged:true,readIssues:[],
     source:{bytes:100,sha256:'a'.repeat(64)},rows:[root,...panels,...fittings],
     calculatedDrilling:panels.map(p=>({panelUid:p.uid,holes:p.uid==='4'?[{fastenerUid:'7',
-      position:[20,50,5],direction:[1,0,0],diameterMm:5,depthMm:10,drillMode:2}]:[]}))};
+      position:[20,50,25],direction:[1,0,0],diameterMm:5,depthMm:10,drillMode:2}]:[]}))};
   const base=compileHingedUnit(ref),before=JSON.stringify(base);
   const d=resizeHingedWidth(base,800);
   assert.equal(d.summary.hinges,4);assert.equal(d.summary.doors,2);
@@ -199,7 +199,7 @@ test('hinged width oracle moves rigid fittings, splits two doors and keeps drill
   assert.deepEqual(d.rows.find(r=>r.id==='6').bounds.min,[402,0,0]);
   assert.equal(d.rows.find(r=>r.id==='4').size[0],760);
   assert.deepEqual(d.rows.find(r=>r.id==='9').pose[0],[740,0,0]);
-  assert.deepEqual(d.bores[0].position,[20,50,5]);
+  assert.deepEqual(d.bores[0].position,[20,50,25]);
   assert.equal(JSON.stringify(base),before);
   const seed=resizeHingedWidth(base,900),seedBefore=JSON.stringify(seed);
   const transitioned=planHingedSeedWidth(base,seed,800);

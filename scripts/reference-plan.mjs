@@ -409,31 +409,56 @@ export function resizeHingedWidth(base,widthMm){
       'Hinged bore axis leaves panel along X.');
     return {...h,position};
   });
-  return {family:'hinged',source:base.source,rootId:base.rootId,carcassSizeMm:[widthMm,...base.carcassSizeMm.slice(1)],
+  const draft={family:'hinged',source:base.source,rootId:base.rootId,carcassSizeMm:[widthMm,...base.carcassSizeMm.slice(1)],
     openingWidthMm:round(base.openingWidthMm+delta),originalWidthMm:original,delta,planes,
     sourceRoot:{name:root.name,pose:root.worldPose,bounds:root.bounds},
     normalizedRootPose:root.worldPose.map(relative),rows,bores,summary:base.summary};
+  validateHingedDraft(draft);return draft;
 }
 
 
 // Independently validate the bounded axis-aligned hinged draft before and after
 // deformation. This is not a load, tool-access or manufacturing approval.
-function validateHingedDraft(plan){
+export function validateHingedDraft(plan){
   const vector=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
   const rows=new Map(),panels=[];
-  check(vector(plan.carcassSizeMm)&&plan.carcassSizeMm.every(x=>x>0)&&Array.isArray(plan.rows)&&Array.isArray(plan.bores),'Invalid hinged draft');
+  check(vector(plan.carcassSizeMm)&&plan.carcassSizeMm.every(x=>x>0)&&
+    Number.isFinite(plan.openingWidthMm)&&plan.openingWidthMm>0&&plan.openingWidthMm<plan.carcassSizeMm[0]&&
+    Array.isArray(plan.rows)&&Array.isArray(plan.bores),'Invalid hinged draft');
   for(const r of plan.rows){
     check(typeof r.id==='string'&&!rows.has(r.id)&&['panel','fastener','block'].includes(r.kind)&&
       vector(r.bounds?.min)&&vector(r.bounds?.max)&&r.bounds.max.every((x,i)=>x>=r.bounds.min[i]),'Invalid hinged draft row');
+    check(r.bounds.min.every((x,i)=>inside(x,0,plan.carcassSizeMm[i]))&&
+      r.bounds.max.every((x,i)=>inside(x,0,plan.carcassSizeMm[i])),'Hinged object outside carcass envelope');
+    if(plan.rootId)check(r.id===plan.rootId?r.parentId===null:rows.get(r.parentId)?.kind==='block','Invalid hinged hierarchy');
     rows.set(r.id,r);
     if(r.kind==='panel'){
-      check(vector(r.size)&&r.size.every(x=>x>0),'Invalid hinged panel dimensions');
-      check(!panels.some(p=>equivalent(p.bounds,r.bounds)),'Duplicate overlapping hinged panels');
+      check(vector(r.size)&&r.size.every(x=>x>0)&&Array.isArray(r.axes)&&r.axes.length===3&&r.axes.every(vector),
+        'Invalid hinged panel dimensions or axes');
+      const [x,y,z]=r.axes,indices=r.axes.map(a=>a.findIndex(v=>near(Math.abs(v),1)));
+      const cross=[x[1]*y[2]-x[2]*y[1],x[2]*y[0]-x[0]*y[2],x[0]*y[1]-x[1]*y[0]];
+      check(new Set(indices).size===3&&indices.every((k,i)=>k>=0&&r.axes[i].every((v,j)=>j===k||near(v,0)))&&
+        equal(cross,z),'Hinged panel is not a right-handed axis-aligned rectangle');
+      check(r.size.every((n,i)=>near(n,r.bounds.max[indices[i]]-r.bounds.min[indices[i]])),'Panel local dimensions differ from world bounds');
+      check(Array.isArray(r.edges)&&r.edges.length===4&&r.edges.every(e=>Array.isArray(e)&&e.length===2&&e.every(vector)),'Invalid panel contour');
+      const points=r.edges.flat(),dot=(a,b)=>a.reduce((n,v,i)=>n+v*b[i],0),project=v=>[dot(v,x),dot(v,y)];
+      const local=points.map(project),lo=[0,1].map(i=>Math.min(...local.map(v=>v[i]))),hi=[0,1].map(i=>Math.max(...local.map(v=>v[i])));
+      const corners=[[lo[0],lo[1]],[hi[0],lo[1]],[hi[0],hi[1]],[lo[0],hi[1]]],remaining=new Set(['0:1','1:2','2:3','0:3']);
+      check(near(hi[0]-lo[0],r.size[0])&&near(hi[1]-lo[1],r.size[1])&&
+        points.every(v=>near(dot(v,z),dot(points[0],z))&&v.every((n,i)=>inside(n,r.bounds.min[i],r.bounds.max[i]))),'Panel contour extent or plane differs');
+      for(const e of r.edges){const [a,b]=e.map(v=>corners.findIndex(c=>equal(c,project(v))));
+        check(a>=0&&b>=0&&remaining.delete([a,b].sort().join(':')),'Invalid rectangle edge topology');}
+      check(!remaining.size,'Incomplete rectangular contour');
+      check(Array.isArray(r.bands)&&r.bands.every(b=>r.edges.some(e=>equivalent(e,b.edge)||equivalent(e,[b.edge[1],b.edge[0]]))),
+        'Edge treatment detached from contour');
+      check(!panels.some(p=>[0,1,2].every(i=>Math.min(p.bounds.max[i],r.bounds.max[i])-Math.max(p.bounds.min[i],r.bounds.min[i])>0.001)),
+        'Overlapping hinged panel volumes');
       panels.push(r);
     }
     if(r.kind==='fastener')axes({worldPose:r.pose});
   }
-  if(plan.summary)check(plan.summary.panels===panels.length&&plan.summary.calculatedHoles===plan.bores.length&&
+  if(plan.rootId)check(rows.get(plan.rootId)?.kind==='block'&&equivalent(rows.get(plan.rootId).bounds,{min:[0,0,0],max:plan.carcassSizeMm}),'Root envelope differs from requested dimensions');
+  check(plan.summary&&plan.summary.panels===panels.length&&plan.summary.calculatedHoles===plan.bores.length&&
     plan.summary.joinery===[...rows.values()].filter(r=>r.kind==='fastener').length,'Hinged summary differs from inventory');
   const seen=[];
   for(const h of plan.bores){
