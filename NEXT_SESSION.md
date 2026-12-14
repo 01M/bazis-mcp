@@ -1,6 +1,8 @@
 # Current development handoff
 
-Updated after Stage 14 native hinged-family acceptance, 2026-12-14.
+Updated after Stage 14 native hinged-family acceptance and owner-approved Native First V2 architecture, 2026-12-14.
+
+**Required direction:** [Native First V2](docs/native-first-v2.md) and [delivery roadmap A–E](docs/native-first-roadmap.md). All listed work is required. The former stages 15–20 are superseded by this roadmap, not dropped. No runtime change or new native acceptance was performed in the architecture checkpoint.
 
 ## Accepted baseline
 
@@ -11,7 +13,9 @@ Updated after Stage 14 native hinged-family acceptance, 2026-12-14.
 - EngineeringApproved=False, ManufacturingBlankSizesVerified=False. Actual document files from numbered outputs, material DB binding, procurement quantities, door loading and factory approval remain pending. No repeat of prior worker/numbering/export primitives required.
 - Private files stay local; original reference report, B3D, XML and saved templates already exist. Never commit customer geometry or ask for duplicate exports. Detached worktree is intentional. Evidence in docs/cabinet-native-transfer.md and docs/native-specification.md.
 
-## Next feature: reusable parametric furniture
+## Next feature: increment A — common foundation and reusable parametric furniture
+
+Start the architecture migration together with a real depth feature, not a standalone refactor. Define the minimal semantic component/parameter contract, local registered clean seed manifest and shared native operations needed for this feature; use existing files and transport. Keep width-only API compatible. Treat the following previously planned native tasks as concrete implementation requirements within increment A. Height is subsequent within the same overall scope when hinge spacing/load constraints are known. Investigate native section/joint schemes and documentation alongside functional delivery; first mixed product in increment B. Follow the complete roadmap for all acceptance criteria.
 
 Both MOVENTO and hinged are now native-accepted width families. The next increment should add genuine furniture functionality, not a new bridge/queue.
 

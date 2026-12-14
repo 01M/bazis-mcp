@@ -2,6 +2,10 @@
 
 **Start every development session with [NEXT_SESSION.md](NEXT_SESSION.md).** It is the current implementation task and accepted baseline; older README and laboratory notes are historical evidence, not a requirement to repeat completed steps.
 
+## Required architecture direction (owner-approved 2026-12-14)
+
+Read [Native First V2](docs/native-first-v2.md) and [required delivery roadmap](docs/native-first-roadmap.md) after NEXT_SESSION. Both are normative for all subsequent work. The old linear roadmap and family-per-builder architecture are superseded. Preserve the accepted Stage 14 implementation, safety and evidence; evolve incrementally with actual furniture features, not a rewrite. BAZIS is the native engineering engine; our code owns semantic intent, composition, constraints, production rules, orchestration and independent validation. Prefer verified native templates/sections/joint schemes, with native construction of unique geometry when needed. MOVENTO and hinged are composable mechanisms, not exclusive product types. No new isolated family framework, queue or duplicate native primitive test without a concrete reason. Legacy lab-only rules below apply to their existing endpoints; any new production worker scope must be locally authorized and verified, never inferred from this architectural decision. All roadmap work is required; report blockers, distinguish documented/observed/approved, and do not mark unchecked capabilities complete.
+
 This project connects Codex to BAZIS-Mebelshchik through MCP stdio and an authenticated loopback bridge running inside the native script editor. The first milestone targets BAZIS 2026.12.3, Script API 9, and embedded Node.js 22.14.0. Keep bridge JavaScript self-contained.
 
 - Use the official BAZIS scripting API and verify behavior against API 9. Use the vendor references and evidence in [engineering notes](docs/engineering.md).

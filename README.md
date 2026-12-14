@@ -2,6 +2,8 @@
 
 **Development entry point:** [NEXT_SESSION.md](NEXT_SESSION.md) records the current accepted baseline and next implementation task. [Capability audit](docs/capability-audit.md) records underused native features and distinguishes technical unknowns from our own restrictions.
 
+**Required target architecture:** [Native First V2](docs/native-first-v2.md) · [Delivery roadmap A–E](docs/native-first-roadmap.md). The accepted implementation remains the baseline; the target is an AI furniture designer with composable native components, production profiles, deterministic planning and independent validation. Historical lab documentation remains evidence, not the final architecture.
+
 A local, read-only-by-default MCP server for inspecting the model that owns the running bridge script in BAZIS-Mebelshchik. The longer-term goal is to automate custom furniture engineering from technical inputs while preserving native BAZIS models and manufacturing semantics.
 
 Codex launches a strict TypeScript server over stdio. The server calls an authenticated HTTP bridge bound to `127.0.0.1:18765`. The bridge runs in the BAZIS script editor and uses Script API 9 directly. Persistent read-only operation and restart have been observed in BAZIS 2026.12.3 on saved scratch models. See the [native evidence](docs/native-results.md) for results and remaining checks.

@@ -1,0 +1,50 @@
+# Native First V2 — required delivery roadmap
+
+Owner approved the complete architecture on 2026-12-14. [Architecture](native-first-v2.md) is normative. Replace the old fixed 20-stage sequence with feature-sized increments A–E; production output and native capability investigation run alongside functional work. Do not start a framework-only rewrite or repeat Stage 1–14 primitives. No checkbox is complete without appropriate evidence. Preserve accepted Stage 14 baseline and regression cases.
+
+## A — Common foundation with a new native feature (next)
+
+- [ ] Define a minimal versioned semantic project/component contract, explicit frames, dimension meanings and capability ranges. Keep width-only calls compatible.
+- [ ] Register a clean numbered hinged seed and a clean MOVENTO seed in a local versioned library, using existing private files, not duplicate exports. Check immutability, provenance, roles, dimensions, native elastic metadata, identity, machining and numbering. No historical full-order import on the new hinged seed route.
+- [ ] Extract the shared operations needed for this increment from existing runtimes, not every hypothetical adapter function.
+- [ ] Extend the independent hinged dimension oracle and native elastic planes for depth first, then height when supported. Determine actual native axes, safe plane positions, rigid fitting anchors, panel thickness, door/hinge/shelf/back relationships. Reject unsupported intersections and dimensions. Height may require different hinge count/spacing; do not claim load approval. Bounded narrowing with fixed counts is an acceptable first slice, not the finished dimension feature.
+- [ ] Extend existing typed MCP/worker to explicit dimension requests and local component selection; preserve job identity for all inputs and exact scope. Remove one-family binding incrementally, not authorization.
+- [ ] Group native acceptance: new dimensions from a clean numbered seed, two distinct valid variants and appropriate invalid inputs offline; full panel/finish/hierarchy/hardware/bore/position check before save and on reload, source bytes unchanged, verified separate outputs. Preserve old width regressions.
+- [ ] Record native capability gaps and next step in NEXT_SESSION; exact revision CI and compact operator handoff. No separate seed-only repeated native test if reuse can be accepted with new dimensions.
+
+## B — Native composition, not more product families
+
+- [ ] Investigate native parametric sections (box datum and boxSize), nested elasticity and native joint schemes (joint datum, basePlane/basePoint, FindConnectedFasteners). Test actual count/spacing adaptation with new product functionality, not isolated repeated primitives; use actual locally available catalog/scheme assets.
+- [ ] Implement section/opening sizing, role-based interfaces, shared walls and partitions, shelf/rail/front/drawer modules, repeatable native assembly composition and explicit inter-component joints.
+- [ ] Support variable number and placement of shelves, partitions, drawers, fronts, hinges and associated fitting count/spacing; validate compatibility, clearances, rigid fittings and all native calculated drilling.
+- [ ] Combine hinged fronts, shelving and MOVENTO in one new product; support multi-section and multi-product layouts. Expand drawer systems (TANDEM etc.) and other front types via components, not whole new builders.
+- [ ] Generalize worker session to multiple registered components/families while maintaining local permission and serial execution. Add capability/library discovery and high-level project planning/build tools.
+- [ ] Acceptance: new mixed product from existing library plus native fresh connections/sections where supported; no duplicate panels/bores, explicit supported range, native save/reload, positions and actual specification/document evidence where available.
+
+## C — Engineering and production profile
+
+- [ ] Version actual shop rules, manufacturer rules and universal geometry separately; use existing reference orders and local database, confirm unknowns with father in a grouped review.
+- [ ] Verify material DB binding, core/finished material/texture, edge/face policy, blank allowances and actual stock sizes; no DB writes by default.
+- [ ] Real joint rules (confirmat, dowel, Hettich/minifix etc.), actual procurement identity/counts, hinge load/spacing and runner compatibility, back/carcass/top attachments, collision and motion/clearance checks where supported.
+- [ ] Generalize independent validation to semantic topology and constraints rather than fixed counts. Preserve complete native bore oracle and existing accepted regressions.
+- [ ] Acceptance: compare a representative new construction with approved rules, native output, real materials and manufacturing evidence. Keep unapproved statuses explicit.
+
+## D — Full design/edit/production workflow
+
+- [ ] High-level MCP project analyze, plan, build, edit, validate, export and status with versioned project/plan, capability/error reporting, safe revision detection, and compatibility for existing tools.
+- [ ] Create truly new products from requirements, not only historical seed resizes; support multi-section, corner/built-in, nonrectangular/angled/curved native panels, grooves, cutouts, worktops and unusual assemblies; native geometry fallback when no template exists.
+- [ ] Semantic editing (dimensions, content, material, fronts), rebuild dependencies, verify unchanged intent; define explicit handling of manual BAZIS edits and conflict/reconciliation.
+- [ ] Native documentation track (start during A/B, not after D): actual numbered XML export, part and assembly drawings, BOM/procurement, blank/cutting semantics, approved PDF/DXF/CNC/estimate where available. Investigate direct API/events/standard UI command route, not a guessed exporter. Tie files to approved B3D revision, compare actual contents; record licensing/API blockers.
+- [ ] Acceptance: engineer requests new model, edits, validated versioned native output and coherent native documentation; no unsafe retry or originals changed. Evaluate separate licensed worker instance/VM only if practical and supported.
+
+## E — Real order and measurable benefit
+
+- [ ] Use authorized representative real measurements/photos/technical drawings/interior requirements.
+- [ ] Generate editable native B3D and appropriate native document set, handle corrections and unsupported constraints transparently.
+- [ ] Father reviews construction, clearances/load, stock sizes, material/fitting choices, procurement, drawings and machining; release only approved revision.
+- [ ] Measure elapsed engineering time, operator interactions, rework and completeness versus normal workflow; target major reduction, no invented performance claim.
+- [ ] Feed validated components and confirmed production rules into local library; record remaining feature gaps.
+
+## Cross-cutting completion rules
+
+Every increment adds working furniture capability, uses existing worker, makes feature-sized atomic commits and updates handoff. Use offline and CI for broad regressions, grouped native acceptance for new behavior, no repeated exports/screenshots without need. Preserve exact accepted revision, local private inputs, native evidence, fail-closed authorization and independent checks. Distinguish documented, observed, implemented-not-accepted, approved and unknown. No production-ready claim from a successful save, a visual screenshot, a hole count or synthetic CI. Update this checklist with evidence links as work is actually accepted; not merely when code is written.
