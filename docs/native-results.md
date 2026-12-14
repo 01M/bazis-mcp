@@ -1,5 +1,6 @@
-# Native protocol v3 observations
+# Historical native bridge and laboratory observations
 
+> Historical protocol v3 and synthetic laboratory evidence. Dates, pending checks and original scopes below are retained as recorded. For the later product worker, seed reuse, XML and composition chronology see [native transfer](cabinet-native-transfer.md); for current acceptance status use [status](status.md). Positive synthetic laboratory acceptance is not approval for arbitrary native writes.
 Date: 2026-12-06 (operator's local date). Tested source: `27752b7`.
 BAZIS-Mebelshchik 2026.12.3 (64-bit), Script API 9, embedded Node v22.14.0.
 Evidence: operator-provided PowerShell outputs and earlier scratch-panel creation experiment. No customer files, names, model paths, material records or tokens are included here.

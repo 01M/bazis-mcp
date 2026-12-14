@@ -1,10 +1,19 @@
 # Native First V2 — required delivery roadmap
 
-Owner approved the complete architecture on 2026-12-14. [Architecture](native-first-v2.md) is normative. Replace the old fixed 20-stage sequence with feature-sized increments A–E; production output and native capability investigation run alongside functional work. Do not start a framework-only rewrite or repeat Stage 1–14 primitives. No checkbox is complete without appropriate evidence. Preserve accepted Stage 14 baseline and regression cases.
+Owner approved the complete architecture on 2026-12-14. [Architecture](native-first-v2.md) is normative. Replace the old fixed 20-stage sequence with feature-sized increments A–E; production output and native capability investigation run alongside functional work. Do not start a framework-only rewrite or repeat Stage 1–14 primitives. No checkbox is complete without appropriate evidence. [Status](status.md) is the canonical implementation/acceptance matrix; [NEXT_SESSION](../NEXT_SESSION.md) prioritizes current work. Partial slices below do not close broader roadmap items. Preserve accepted Stage 14 baseline and regression cases.
+
+## Immediate cross-cutting gate — test and native evidence integrity
+
+- [x] Detect all original 19 targeted mutations in CI, enforce strict result and durable job evidence, provenance, independent bounded geometry and XML local drilling checks (CI #99).
+- [x] Implement candidate reload/publication/recovery gates and conservative composition mesh fingerprints with synthetic coverage; **native validation pending**.
+- [ ] Complete positive hinged/MOVENTO runtime harnesses, independent source-oracle binding, elastic metadata and finish placement checks, new mutation/fault cases.
+- [ ] Resolve native MOVENTO profile mismatch, verify real recovery and group fresh native acceptance on the hardened code. Do not waive geometry discrepancies or retest old primitives unnecessarily.
+
+This gate supports delivery A–E; it is not a separate replacement architecture or a claim of completed native acceptance. See [testing](testing.md).
 
 ## A — Common foundation with a new native feature (in progress)
 
-Accepted slice: b961648, CI #85, actual MCP two clean hinged seed depth jobs verified, complete native geometry/drilling/numbering/save/reload checks in the accepted runtime. Local seed manifest and optional depth request implemented. Combined X/Z change accepted at 790840a, CI #86, actual two verified native jobs from clean seed. Height is blocked for the reference's full-height correctors until a valid length-dependent fitting/boring solution is established. This does not close the overall A checklist.
+Accepted slice: b961648, CI #85, actual MCP two clean hinged seed depth jobs verified, complete native geometry/drilling/numbering/save/reload checks in the accepted runtime. Local seed manifest and optional depth request implemented. Combined X/Z change accepted at 790840a, CI #86, actual two verified native jobs from clean seed. Height is blocked for the reference's full-height correctors until a valid length-dependent fitting/boring solution is established. This does not close the overall A checklist. Clean-seed manifest, bounded width/depth tools and their two native cases are complete slices; height, general library and contracts remain open.
 
 - [ ] Define a minimal versioned semantic project/component contract, explicit frames, dimension meanings and capability ranges. Keep width-only calls compatible.
 - [ ] Register a clean numbered hinged seed and a clean MOVENTO seed in a local versioned library, using existing private files, not duplicate exports. Check immutability, provenance, roles, dimensions, native elastic metadata, identity, machining and numbering. No historical full-order import on the new hinged seed route.
@@ -16,7 +25,7 @@ Accepted slice: b961648, CI #85, actual MCP two clean hinged seed depth jobs ver
 
 ## B — Native composition, not more product families
 
-First slice implemented: immutable local mixed component manifest, two independent non-contact modules, prepared typed project layout and shared worker, global numbering and joint drilling verification. Native acceptance pending; not shared carcass or inter-section joining.
+First slice implemented: immutable local mixed component manifest, two independent non-contact modules, prepared typed project layout and shared worker, global numbering and joint drilling verification. **Native blocked:** MOVENTO internal profile size/bounds change during import/owner transfer. Strict comparison rejects it. Candidate/recovery and raw mesh evidence implemented, not yet tested live. See [status](status.md). Not shared carcass or inter-section joining.
 
 - [ ] Investigate native parametric sections (box datum and boxSize), nested elasticity and native joint schemes (joint datum, basePlane/basePoint, FindConnectedFasteners). Test actual count/spacing adaptation with new product functionality, not isolated repeated primitives; use actual locally available catalog/scheme assets.
 - [ ] Implement section/opening sizing, role-based interfaces, shared walls and partitions, shelf/rail/front/drawer modules, repeatable native assembly composition and explicit inter-component joints.

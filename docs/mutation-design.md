@@ -1,12 +1,13 @@
-# Safe Mutation API — staged design
+# Mutation design and authorization scopes
 
+> Current safety model plus preserved legacy laboratory protocol. The older synthetic-only scope below is not the scope of the dedicated worker. See [status](status.md) for actual accepted revisions and [testing](testing.md) for current evidence.
 Status: positive native MCP creation, separately authorized save, publication and independent reopen passed at d9d030f. Remaining negative native checks pending. Native evidence: [native-results.md](native-results.md).
 
-## Scope
+## Legacy single-panel laboratory scope
 
 One saved synthetic scratch document per session. Initial write capabilities will be limited to creating named blocks and rectangular panels with explicitly specified material and dimensions. No arbitrary script execution, free filesystem paths, customer models, deletion, bulk edits, or manufacturing export. No editing in the GUI while an authorized write session is active.
 
-## Gates
+## Legacy laboratory gates
 
 1. **Passed.** Run the independent compound transaction probe on a fresh lifecycle scratch copy. Verify a block plus panel created in an asynchronous callback, a deliberate failure followed by rollback, and a separately committed creation that survives script cancellation. Verify the source B3D hash is unchanged and compare the committed result in memory through the read-only bridge.
 2. Implement an operator-controlled local opt-in for one exact scratch file and a bounded session. Default startup must be read-only; a remotely callable tool must not be able to grant write access. Verify canonical path and scratch provenance, expected baseline, and scope before entering write mode. A directory name or modelContext alone is not authorization. Reject reparse points, unexpected paths, mismatched authorization or stale state. The preflight implementation uses scripts/Prepare-WriteLab.ps1 -SourceModel <known synthetic B3D> -Authorize, creating a new unique write-<GUID> directory in LocalAppData/BazisMcpLab with a verified byte-for-byte fixture and private runtime bridge.js. It embeds a path-bound scope and absolute 15-minute expiry in that copy, not in Git or the MCP request. The ordinary bridge template has no grant. Startup verifies exact file path, no symlinks/junctions, known fixture length and SHA-256, expiry and the observed synthetic model projection. A rejected preflight stops before listening. The v3 environment readOnly field is now boolean. A prepared scope create-panel-in-block permits one compound operation; recheck preflight and expiry before creation, then exclusively create a persistent write-attempted marker before native calls. Never delete that marker or restart to retry. Old preflight-only grants are rejected by the new scope. The local grant is a safety interlock, not a security boundary against arbitrary code running as the same Windows user. It does not prove a clean native undo history; the operator must open the fresh copy and not edit it manually.
@@ -20,3 +21,14 @@ One saved synthetic scratch document per session. Initial write capabilities wil
 Native history is not a general database transaction. Active material selection may be application/runtime state rather than a history-tracked model property. No claim that model rollback restores it. Structural context is not a complete geometry revision. GUI interaction is possible while scripts run, so operator isolation is mandatory until reliable native change detection is established. Do not use CancelExecution to erase pre-existing user edits.
 
 The first laboratory probe is intentionally independent of HTTP/MCP. It tests the embedded asynchronous callback and native object/history APIs without exposing new remote operations. No save or export is performed.
+
+
+## Dedicated product and project scopes
+
+The product worker is a separate locally prepared exception, accepted historically at Stage 10 and expanded for hinged and prepared projects. The ordinary bridge remains read-only. Product jobs operate on unique private scratch copies of hash-verified sources, a single locally allowed family/dimension range or clean seed. Project jobs use two fixed project IDs and immutable registered component sources. Product grant is normally one hour / up to eight jobs; project grant one hour / two jobs. Preparation authorizes both construction and save explicitly. Neither RPC nor an arbitrary path can expand the grant. No remote execution or arbitrary customer edits.
+
+Current worker gate: verify source identity and independent plan; register and apply native changes, inspect geometry/machining and positions, history commit, save private candidate, reopen and inspect it, exclusively publish final B3D, reopen final output and verify, then durably record verified. Failed/unknown outcomes fault the worker. The queue checks the result fields and state persistence before returning verified. Operator acceptance checks the prepared script/revision, plan, status records, B3D hashes and reports. The older standalone lab/manual-reopen path retains separate acceptance semantics.
+
+Native history rollback must not cross document loads/imports. The hardened worker tries recovery from a separate verified source copy; for clean seeds/templates semantic checks are repeated, for historical hinged originals recovery evidence is limited to verified bytes, tree inventory and matching historical source assembly. Composition recovery attempts full strict snapshot comparison. Recovery can fail, and an unverified output may remain if cleanup fails; report explicitly and do not accept it. Retain diagnostic candidates. No automatic retry of consumed/uncertain operations, no overwrite and no claim that a native candidate is production-ready.
+
+These new publication/recovery implementations pass synthetic CI, not fresh native acceptance. See [native acceptance](native-acceptance.md). The local grant is an interlock for trusted same-user operation, not a defense against arbitrary code running with that user's access.

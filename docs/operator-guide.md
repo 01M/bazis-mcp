@@ -1,0 +1,94 @@
+# Windows operator guide
+
+Use the [current handoff](../NEXT_SESSION.md) to decide **whether** a native run is needed. This is the command reference, not a request to repeat historical tests. Exact code status is in [status](status.md).
+
+## 1. Prepare the checkout
+
+PowerShell 7, Windows, external Node >=22.14.0, BAZIS-Mebelshchik 2026.12.3 / Script API 9 (observed). Work in a clean checkout of the exact approved revision of `feat/offline-cabinet-plan`. Fetch and use the explicit commit supplied by the developer, preserving the intentional detached worktree. Do not discard unrelated edits. Run `npm ci` when dependencies need installation. Preparation builds the server; verify exact CI before starting native acceptance. Current provenance requires a clean tracked checkout.
+
+Keep the same Windows profile for the bridge and MCP process. All prepared private artifacts live under `$env:LOCALAPPDATA\BazisMcpLab`. Customer originals must remain unchanged and closed for mutation runs. Never open a tracked JS in the native editor; it may rewrite formatting/BOM.
+
+## 2. Read-only MCP and local Codex
+
+```powershell
+npm run build
+.\scripts\New-BridgeToken.ps1
+$readScript = Join-Path $env:TEMP ('bazis-read-' + [guid]::NewGuid().ToString('N') + '.js')
+Copy-Item .\bridge\bazis-bridge.js $readScript
+Set-Clipboard $readScript
+```
+
+Open the intended saved disposable model in BAZIS. Open the copied script in its script editor and run once. Wait for readiness at 127.0.0.1:18765. From PowerShell:
+
+```powershell
+.\scripts\Test-NativeBridge.ps1 -Mode Ping
+.\scripts\Test-NativeBridge.ps1
+(Get-Command node.exe).Source
+(Join-Path $PWD 'dist\server.js')
+```
+
+Use expected object/panel counts with the smoke script when known. In local Codex configuration, preserve existing tables and add or update this one using actual absolute paths:
+
+```toml
+[mcp_servers.bazis]
+command = 'C:\path\to\node.exe'
+args = ['C:\path\to\bazis-mcp\dist\server.js']
+startup_timeout_sec = 30
+tool_timeout_sec = 15
+```
+
+The observed desktop UI route was Settings → Configuration → Codex → User configuration → Configuration file → Open; current UI labels may differ. Restart the client. No token in TOML. Model metadata returned to the AI enters its context, so only use approved data. Read tools obtain modelContext from `bazis_get_model_info`, then use that exact value for tree/panels/object. Pages default to 25, max 100; follow nextOffset until null. Null detailed values have readIssues, not zero. On MODEL_CONTEXT_CHANGED restart inspection.
+
+A different visible tab is not sufficient. To inspect another saved model, stop the read-only bridge, confirm the editor returned and the port is released, activate the intended model and launch a fresh script.
+
+```powershell
+.\scripts\Test-NativeBridge.ps1 -Mode Shutdown
+```
+
+Never use cancellation on unsaved customer work. If the bridge is unavailable, check the script, expected document, local ping and configuration before changing anything else.
+
+## 3. Prepare one dedicated worker
+
+Stop any previous bridge/idle worker and confirm native script termination. Select **one** of the commands below for the feature under acceptance. These examples describe historical accepted dimensions, not universal availability or acceptance of current code. Use explicitly selected local directories if automatic selection would choose the wrong seed.
+
+| Operation | Preparation command |
+| --- | --- |
+| MOVENTO width | `./scripts/MoventoBatch.ps1 -Action Prepare -Worker -WidthsMm 850,800` |
+| Hinged width (historical full reference copy) | `./scripts/MoventoBatch.ps1 -Action Prepare -Worker -Family hinged -WidthsMm 850,800` |
+| Hinged clean-seed depth, fixed seed width | `./scripts/MoventoBatch.ps1 -Action Prepare -Worker -Family hinged -DepthsMm 360,340` |
+| Hinged clean-seed combined width/depth | `./scripts/MoventoBatch.ps1 -Action Prepare -Worker -Family hinged -WidthsMm 780,760 -DepthsMm 360,340` |
+| Mixed project, native blocked / diagnostic acceptance only | `./scripts/MoventoBatch.ps1 -Action Prepare -Worker -Family project` |
+
+Product workers use an accepted wider seed or matching authorized historical reference and local catalog as appropriate. For clean hinged depth, omit WidthsMm to keep the seed width; explicitly supplied widths must be narrower. The examples require suitable existing seeds (800 mm width for the depth examples) and the actual oracle must accept the requested range. The preparer may need `-TemplateDirectory`, `-ReferencePath`, `-ReferenceModel` or `-UnitIndex`. Project selection accepts `-HingedDirectory` and `-MoventoDirectory`; it registers existing accepted component files with hashes and prepares two non-contact layouts. Do not run project mode as a supported production path while the profile discrepancy remains unresolved.
+
+Preparation outputs RunDirectory, ModelPath and ScriptPath, and copies ModelPath to clipboard. Record the exact RunDirectory. Open the copied private model in BAZIS. Copy its script:
+
+```powershell
+.\scripts\MoventoBatch.ps1 -Action Script -Worker
+```
+
+Use `-RunDirectory '<exact prepared worker directory>'` for Script/Test/Summary when more than one session exists; otherwise these select the latest matching worker session. Load worker.js in the editor and run it once, without editing the model or switching tabs.
+
+## 4. Submit and verify
+
+```powershell
+.\scripts\MoventoBatch.ps1 -Action Test -Worker
+```
+
+This real stdio acceptance submits two distinct jobs, polls the original IDs, checks duplicate-ID status, current worker provenance and private artifact evidence, then reports an aggregate. It verifies script and Git revision, persisted queued/running/verified states, plan, exact B3D SHA/size, saved/reopened manifests and inventory. It must not be run against an older prepared worker. A successful current run requires `verifiedJobs=2`, `fixtureFree=true`, `positionsVerified=true`, distinct outputs and idle worker with two fewer job slots. Status names: McpNumberedProductWorkerVerified, McpHingedProductWorkerVerified, McpHingedSeedDepthVerified, McpHingedSeedWidthDepthVerified, McpMixedProjectVerified (not yet natively observed). Product grants normally have 8 jobs / 60 minutes; project grants 2 jobs / 60 minutes. These are limits, not endurance guarantees.
+
+Direct MCP flow: `bazis_product_worker` → `bazis_plan_product` with widthMm, optional family and depthMm only for depth-scoped workers → `bazis_submit_product` with the same intent and unique stable jobId → `bazis_product_job`. Prepared project flow uses a projectId from worker status with `bazis_plan_project` / `bazis_build_project` / `bazis_get_job`. Job IDs accept lowercase ASCII letters, numbers, underscores and hyphens, 1–48 chars, beginning with a letter/number. Status may time out while native code blocks; retry only status with the original ID, not submission under a new ID. An identical ID returns existing state; a different intent conflicts. Never retry a failed or uncertain native mutation.
+
+Use `bazis_shutdown_product_worker` when idle; verify actual native script termination/port release, not just RPC acknowledgment. No automatic document close. Ordinary read-only shutdown is a separate command.
+
+## 5. Failure diagnosis
+
+```powershell
+.\scripts\MoventoBatch.ps1 -Action Summary -Worker
+```
+
+The worker job directory contains queued/running/verified/failed JSON and a location record pointing to its private job run. Project failures are printed by Test when available. For other families or additional details, inspect the job's `hinged-failure.json`, `build-failure.json`, `reopen-failure.json`, or for project `composition-failure.json`. Geometry mismatches can have detailed local snapshots and `composition-envelope-evidence.json`. Report the compact stage, field mismatch, recovery and publication outcome; keep private full geometry and paths local. Candidate files are diagnostic drafts. Do not delete consumption markers, restart an old scope or manually save over an original. If recovery is not verified, stop and inspect before a newly authorized run. A failed job is not a new acceptance even if a B3D exists.
+
+## 6. Production and legacy workflows
+
+Use [native specification](native-specification.md) for the actual XML command and comparator. Drawing flags do not create drawings. See [legacy workflows](legacy-workflows.md) for retained synthetic lab, reference extraction, one-shot and batch instructions; use those only for specific regression/diagnostic work, not as the primary current worker path.

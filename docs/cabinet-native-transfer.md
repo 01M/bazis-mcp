@@ -1,5 +1,6 @@
-# Cabinet native transfer — experimental plan
+# Cabinet and product native transfer — historical evidence
 
+> Chronological record of experiments and operator reports. Each section retains its historical scope and "pending"/"next" statements as of that stage, not as current instructions. [Status](status.md) is authoritative for the current acceptance matrix; [operator guide](operator-guide.md) contains current commands. No need to rerun completed primitives.
 Base: 25aaedf, feat/offline-cabinet-plan. Windows CI #18 passed on Node 22.14.0 and 26; the offline planner did not access BAZIS. Nominal native cabinet geometry, six native bands and one native drilling pair have been observed; full drilling and save/reopen acceptance are pending. Do not merge this work into main. The existing single-panel MCP write/save grant and its pending negative tests remain unchanged.
 
 ## Stage 1: nominal geometry probe (operator run)
@@ -138,3 +139,12 @@ Operator reported McpHingedSeedDepthVerified at b9616482fed5c9a12d05f2a81eafc079
 ## Increment A — combined X/Z accepted
 
 Operator reported McpHingedSeedWidthDepthVerified at 790840aaaa1f66f550175a1df2a2c0a0080eb481, CI #86 passed. Two distinct combined variants 780/360 and 760/340 mm from a clean numbered 800 mm width seed, 16 panels, two doors, six shelves, twelve hinge objects, 78 native fastener objects, 184 calculated holes per job. Distinct verified outputs, null diagnostics, idle worker with six remaining jobs. This establishes simultaneous native X/Z adaptation for the bounded reference construction. No universal height or factory approval established.
+
+
+## Increment B — mixed composition failures and integrity correction (not accepted)
+
+At 6a19446 native transfer/import failed without accepted output. At 48e6fd6 separated diagnostics located MOVENTO root import mismatch for internal profile row 2/1/1: GSize.x changed from 6.898296360991196 to 6.65339103765848 mm. At ac2afda, preserving MOVENTO as base and importing hinged instead, the same mismatch occurred after hinged owner transfer. The major runner and TIP-ON block dimensions and poses matched; the internal profile retained its 500 mm longitudinal extent but cross-section size/bounds changed. User screenshot showed an empty scratch document after failure; prior rollback was not independently verified.
+
+At 701d9d8 an experimental analytic-envelope exception was implemented; it is superseded by 59aa8d9 and subsequent integrity work. The strict comparison now rejects native differences; analytic extrusion bounds are diagnostic only. At e2d085c native triangle fingerprinting is implemented and CI-tested, not validated in BAZIS. Coordinate frame and tessellation behavior remain unproven. The new recovery mechanism attempts a separate hash-verified base/seed copy and readback, not native history rollback across document loads; its live behavior needs native acceptance.
+
+No accepted mixed B3D, no shared carcass, no new connections or engineering approval. The expected two-layout inventory of 29 panels and 358 calculated bores is a plan, not an accepted native result. See [status](status.md) and [testing](testing.md) for the current implementation.

@@ -1,0 +1,67 @@
+# Current implementation and evidence
+
+Updated 2026-12-14. Code baseline: [e2d085c](https://github.com/01M/bazis-mcp/commit/e2d085c8e73c54a19df85def3807dbf35d85f2a2), [CI #99](https://github.com/01M/bazis-mcp/actions/runs/49238971511): **110/110 tests and 19/19 targeted mutations detected on each of Windows Node 22.14.0 and 26**. CI does not contain BAZIS. Subsequent documentation-only revisions do not establish new native behavior. Check the exact code revision before preparing a worker.
+
+This file is the canonical status table; [NEXT_SESSION](../NEXT_SESSION.md) is the action-oriented handoff. [Roadmap](native-first-roadmap.md) is the required future scope. Historical evidence is not invalidated by new implementation, but it does not certify new code.
+
+## Evidence vocabulary
+
+| Status | Meaning |
+| --- | --- |
+| Native accepted (historical) | Operator reported successful native checks at a specific earlier revision; see the linked evidence. |
+| Offline compared | Independent calculation or file comparison performed without the native engine. |
+| Implemented / CI verified | Current code exists and automated tests passed; not a new native acceptance. |
+| Native blocked | A real native run failed or necessary native evidence is missing; no accepted output claim. |
+| Documented / planned | Vendor API or intended feature; availability/behavior not established in our native scope. |
+| Production approved | Requires actual engineering/manufacturing review; no current product has this status. |
+
+## Accepted native baseline
+
+Environment: BAZIS-Mebelshchik 2026.12.3, Script API 9, embedded Node 22.14.0. Operator evidence and its limits are in [native results](native-results.md) and [transfer history](cabinet-native-transfer.md).
+
+| Milestone | Native acceptance / evidence | Scope |
+| --- | --- | --- |
+| Protocol v3 and desktop Codex | 27752b7 and subsequent native read tests | Single script-owning saved document, read-only lifecycle; context is structural |
+| Scoped synthetic MCP create/save | d9d030f, CI #12 | Positive compound creation and independent reopen |
+| Integrated synthetic furniture | 61f9e73, CI #41/#42 | 77 objects, 10 panels including fixture, 14 bands, 4 hinges, 36 calculated holes |
+| MOVENTO original-size module | 0a75219, CI #60/#61 | 13 panels, 40 bands, 16 veneers, 76 joinery objects, 174 calculated holes |
+| MOVENTO elastic width and native reload | 1dd6abd, CI #65 | 900 mm; actual native elastic path, no manual reopen for this run |
+| MOVENTO template batch | 8f0a3e6, CI #68 | 850/800 from 900 mm template |
+| Persistent typed product worker | 25bc2ae, CI #71 | Two separate native stdio MCP jobs, idle afterward, duplicate ID status |
+| Clean MOVENTO output | 6e8804a, CI #73 | 875/825 mm, fixture-free |
+| Native XML (Stage 12) | Real private export after manual Fix Positions | Independent offline match 13 panels and 174 local bores; 40 bands and 16 veneers by count; uncoated dimensions present |
+| Numbered MOVENTO clean reuse | b7855a3, CI #78 | 850/800 from 875 mm clean template, native positioning and reload |
+| Hinged width | bb78da6, CI #81 | 850/800 mm, intact embedded source subtree transfer |
+| Hinged clean seed depth | b961648, CI #85 | 800 × 360 and 800 × 340 mm width/depth, seed depth 398.5 mm |
+| Hinged combined width/depth | 790840a, CI #86 | 780 × 360 and 760 × 340 mm, from 800 mm seed |
+
+The MOVENTO counts refer to the tested construction, not a universal rule. Each accepted hinged variant retains 16 panels, two doors, six shelves, 12 hinge objects, 78 native fastener objects and 184 calculated bores. These are native object/boring inventories, not procurement quantities. The hinged clean-seed route does not need the full historical B3D on each job. Fresh catalog installation is not proven by embedded hardware reuse.
+
+## Current code, not fresh native acceptance
+
+- One serial worker with locally authorized fixed family and dimension range, or fixed prepared project IDs. Product grant: one hour and up to eight jobs; project grant: two prepared layouts and two jobs. Actual native tests covered two jobs at a time, not maximum endurance.
+- Version-1 project layout combines two independently complete modules with a non-contact 20 or 40 mm gap; expected 29 panels and 358 bores. It is not a shared carcass, joint scheme, or general FurnitureProject implementation.
+- Independent hinged width/depth validation includes axis-aligned rectangular contours, hierarchy, volume intersections, world/local bounds and bore centreline checks. Historical archive offline comparison covered 184 bores at the four accepted X/Z variants; this is not a new native run, nor edge-distance or load validation.
+- All worker families now require candidate native reload before exclusive publication, final reload/readback and checks. Failure recovery attempts to reopen a verified original scratch/seed copy. An unverified result is not accepted; cleanup/recovery can itself fail and must be reported.
+- Prepared worker provenance records clean tracked Git revision, normalized bundled-source fingerprint and generated script SHA-256. Operator acceptance checks script, durable status records, local plan, output bytes and manifests. Trusted local evidence, not cryptographic attestation of native execution.
+- MOVENTO evidence v2 includes full observed wall contours/axes/finish details and local bore position/direction. Older accepted template evidence is compared through its historical projection after fresh native validation, not retrospectively upgraded.
+- Composition additionally fingerprints native triangle vertices, surface material, triangle winding and multiplicity. API availability, raw coordinate frame and tessellation stability require native observation; this is not proof of solid equivalence. No geometry tolerance waiver.
+- XML reader now requires local XYZ/direction as well as bore mode/diameter/depth and checks material code and finish counts. Actual export from the new numbered output and new reader against real XML are pending.
+
+## Active native blockers
+
+| Blocker | What is known | What is needed |
+| --- | --- | --- |
+| Mixed composition | At 6a19446 import failed; at 48e6fd6 and ac2afda internal MOVENTO profile GSize.x changed from ~6.8983 to ~6.6534 mm despite intact major assembly geometry. User saw empty scratch after failure. | Native profile/mesh evidence, exact operation diagnosis, verified recovery and strict composed geometry/readback. Do not waive differences. |
+| Height adaptation | Reference's length-dependent front straighteners span candidate Y planes. | Real compatible replacement or verified parameterized mount, correct hole and hinge placement; no uniform stretch. |
+| New geometry and common carcass | Bounded existing templates only; two-module layout not accepted natively. | Native component contracts, joints, configurable internal layout, true combined product. |
+| Manufacturing | Genuine XML available historically; uncoated dimensions present; drawing flags and positions observed. | Actual numbered export, stock allowance, material DB binding, finish placement, procurement, drawings and approved shop rules. |
+| Test coverage | All 19 original targeted mutations detected; composition lifecycle and adapter routing exercised synthetically. | Positive full hinged/MOVENTO runtime simulations, stronger source-oracle binding, elastic plane readback, additional mutation/fault tests, grouped native acceptance. |
+
+The earlier experimental profile-envelope exception at 701d9d8 is **superseded**. Analytic comparison is diagnostic only; the strict comparison rejects differences. An equal contour or envelope alone cannot establish equal internal geometry. Do not call the native composition accepted until this blocker is resolved.
+
+## Engineering approval
+
+`EngineeringApproved=false`, `ManufacturingBlankSizesVerified=false`. Material database binding, procurement, finish placement, motion/clearance/load, production documentation and factory sign-off are not complete. A verified B3D is a checked draft, not a machine-ready manufacturing release.
+
+See [testing](testing.md) for exact gates, [native acceptance](native-acceptance.md) for required fresh evidence, and [roadmap](native-first-roadmap.md) for all remaining scope.
