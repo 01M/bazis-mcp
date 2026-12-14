@@ -13,7 +13,7 @@ Code baseline [e2d085c](https://github.com/01M/bazis-mcp/commit/e2d085c8e73c54a1
 
 ## Preparation regression
 
-The shared local preparation helper is exercised against real temporary files for canonical paths, bounded reads, link rejection where required, exclusive model/script publication, correct adapter bundle selection and session evidence. All historical preparer entrypoints remain. No actual BAZIS model is used by these tests.
+The shared local preparation helper is exercised against real temporary files for canonical paths, bounded reads, link rejection where required, exclusive model/script publication, correct adapter bundle selection and session evidence. All historical preparer entrypoints remain. No actual BAZIS model is used by these tests. Windows operator regression checks parse the dependent PowerShell commands and exercise common local report selection, optional exact source hash, manifest selection and invariant dimension formatting.
 
 ## What the suites establish
 

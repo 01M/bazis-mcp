@@ -2,14 +2,11 @@
 param([switch]$Collect)
 $ErrorActionPreference = 'Stop'
 $lab = Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
+. (Join-Path $PSScriptRoot 'operator-common.ps1')
 if ($Collect) {
-    $file = Get-ChildItem -LiteralPath $lab -Directory -Filter 'reference-*' |
-        ForEach-Object {
-            $p = Join-Path $_.FullName 'reference.json'
-            if (Test-Path -LiteralPath $p -PathType Leaf) { Get-Item -LiteralPath $p }
-        } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    $file = Get-LatestReference $lab
     if (!$file) { throw 'No reference report found. Run the native script first.' }
-    $report = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+    $report = Read-Json $file.FullName
     $report.summary | Format-List | Out-Host
     Set-Clipboard -Value $file.FullName
     explorer.exe "/select,$($file.FullName)"

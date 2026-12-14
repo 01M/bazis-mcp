@@ -5,19 +5,14 @@ if (!$root.PSIsContainer -or $root.Name -notmatch '^cabinet-[0-9a-f]{32}$' -or
     $root.Parent.FullName -ine (Join-Path $env:LOCALAPPDATA 'BazisMcpLab')) {
     throw 'Expected a private cabinet laboratory run directory.'
 }
-function Read-Report([string]$Name) {
-    $file = Join-Path $root.FullName $Name
-    if (Test-Path -LiteralPath $file -PathType Leaf) {
-        Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
-    }
-}
+. (Join-Path $PSScriptRoot 'operator-common.ps1')
 foreach ($name in @('probe-failure.json','reopen-failure.json')) {
-    $failure = Read-Report $name
+    $failure = Read-Report $root.FullName $name
     if ($failure) { $failure | ConvertTo-Json -Depth 30; throw 'Acceptance failed or uncertain. Do not retry.' }
 }
-$build = Read-Report 'probe-result.json'
-$save = Read-Report 'save-result.json'
-$reopen = Read-Report 'reopen-result.json'
+$build = Read-Report $root.FullName 'probe-result.json'
+$save = Read-Report $root.FullName 'save-result.json'
+$reopen = Read-Report $root.FullName 'reopen-result.json'
 $source = Join-Path $root.FullName 'model.b3d'
 $sourceOk = (Get-FileHash -LiteralPath $source).Hash -ieq 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b'
 if (!$sourceOk) { throw 'Source hash changed.' }

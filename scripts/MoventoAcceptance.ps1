@@ -13,31 +13,17 @@ param(
 $ErrorActionPreference = 'Stop'
 $lab = Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
 $fixtureHash = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b'
-function Report([string]$Directory,[string]$Name) {
-    $p = Join-Path $Directory $Name
-    if (Test-Path -LiteralPath $p -PathType Leaf) { Get-Content -LiteralPath $p -Raw | ConvertFrom-Json }
-}
-function Copy-Path([string]$Path) {
-    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { throw "File not found: $Path" }
-    Set-Clipboard -Value $Path
-    Write-Host "Clipboard: $Path"
-}
+. (Join-Path $PSScriptRoot 'operator-common.ps1')
 if ($Action -eq 'Prepare') {
     if (!$ReferencePath) {
-        $ReferencePath = Get-ChildItem -LiteralPath $lab -Directory -Filter 'reference-*' |
-            ForEach-Object {
-                $p = Join-Path $_.FullName 'reference.json'
-                if (Test-Path -LiteralPath $p -PathType Leaf) { Get-Item -LiteralPath $p }
-            } | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+        $ReferencePath = (Get-LatestReference $lab).FullName
     }
     if (!$ReferencePath) { throw 'No reference report.' }
     $ReferencePath = (Resolve-Path -LiteralPath $ReferencePath).Path
-    $ref = Get-Content -LiteralPath $ReferencePath -Raw | ConvertFrom-Json
+    $ref = Read-Json $ReferencePath
     if (!$ReferenceModel) {
         # Only hash files of the reported size. Do not scan the whole PC or cloud folders.
-        $ReferenceModel = Get-ChildItem -LiteralPath (Join-Path $HOME 'Downloads') -Filter '*.b3d' -File -Recurse -ErrorAction SilentlyContinue |
-            Where-Object { $_.Length -eq $ref.source.bytes -and (Get-FileHash -LiteralPath $_.FullName).Hash -ieq $ref.source.sha256 } |
-            Select-Object -First 1 -ExpandProperty FullName
+        $ReferenceModel = Find-ReferenceInDownloads $ref.source
     }
     if (!$ReferenceModel) {
         Add-Type -AssemblyName System.Windows.Forms
@@ -72,16 +58,14 @@ if ($Action -eq 'Prepare') {
     return
 }
 if (!$RunDirectory) {
-    $RunDirectory = Get-ChildItem -LiteralPath $lab -Directory -Filter 'movento-*' |
-        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'session.json') -PathType Leaf } |
-        Sort-Object CreationTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+    $RunDirectory = Get-LatestRun $lab 'movento-'
 }
 if (!$RunDirectory) { throw 'No module session.' }
 $dir = (Resolve-Path -LiteralPath $RunDirectory).Path
 if ((Split-Path $dir -Parent) -ine $lab -or (Split-Path $dir -Leaf) -notmatch '^movento-[a-f0-9]{32}$') {
     throw 'Wrong module directory.'
 }
-$session = Report $dir 'session.json'
+$session = Read-Report $dir 'session.json'
 if (!$session -or $session.RunDirectory -ine $dir -or
     $session.ModelPath -ine (Join-Path $dir 'model.b3d') -or
     $session.ScriptPath -ine (Join-Path $dir 'build-movento.js') -or
@@ -89,13 +73,13 @@ if (!$session -or $session.RunDirectory -ine $dir -or
     $session.VerifierPath -ine (Join-Path $dir 'verify-movento.js')) { throw 'Wrong module session.' }
 if ($Action -eq 'Script') { Copy-Path $session.ScriptPath; return }
 foreach ($name in @('build-failure.json','reopen-failure.json')) {
-    $failed = Report $dir $name
+    $failed = Read-Report $dir $name
     if ($failed) {
         $failed | ConvertTo-Json -Depth 20 | Out-Host
         throw "Module failed at $name; do not retry this session."
     }
 }
-$build = Report $dir 'build-result.json'
+$build = Read-Report $dir 'build-result.json'
 if (!$build -or $build.status -ne 'saved-draft') { throw 'No completed module build. Check native log; do not rerun uncertain writes.' }
 $inputHash = if ($session.TemplateSha256) { $session.TemplateSha256 } else { $fixtureHash }
 if ($session.TemplateSha256 -and (Get-FileHash -LiteralPath $session.TemplatePath).Hash -ine $inputHash) { throw 'Original template changed.' }
@@ -104,7 +88,7 @@ if ((Get-FileHash -LiteralPath $session.ModelPath).Hash -ine $inputHash -or
     (Get-Item -LiteralPath $session.OutputPath).Length -ne $build.file.bytes) { throw 'File verification failed.' }
 if ($Action -eq 'Reopen') { Copy-Path $session.OutputPath; return }
 if ($Action -eq 'Verifier') { Copy-Path $session.VerifierPath; return }
-$reopen = Report $dir 'reopen-result.json'
+$reopen = Read-Report $dir 'reopen-result.json'
 if ($reopen -and ($reopen.status -ne 'reopened-draft' -or $reopen.file.sha256 -cne $build.file.sha256 -or
     !$reopen.inspection.runnerHolesMatched -or !$reopen.inspection.joineryHolesMatched)) { throw 'Reopen evidence mismatch.' }
 $b = $build.inspection

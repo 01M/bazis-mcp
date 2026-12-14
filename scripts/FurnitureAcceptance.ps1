@@ -9,17 +9,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $lab = Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
 $fixtureHash = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b'
-function Read-Report([string]$Directory,[string]$Name) {
-    $file = Join-Path $Directory $Name
-    if (Test-Path -LiteralPath $file -PathType Leaf) {
-        Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
-    }
-}
-function Copy-Path([string]$Path) {
-    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { throw "File missing: $Path" }
-    Set-Clipboard -Value $Path
-    Write-Host "Clipboard: $Path"
-}
+. (Join-Path $PSScriptRoot 'operator-common.ps1')
 if ($Action -eq 'Prepare') {
     Push-Location $repo
     try {

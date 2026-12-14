@@ -15,18 +15,11 @@ param(
 )
 $ErrorActionPreference='Stop'
 $lab=Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
-function Read-Json([string]$p) { Get-Content -LiteralPath $p -Raw | ConvertFrom-Json }
-function Copy-Path([string]$p) {
-    if (!(Test-Path -LiteralPath $p -PathType Leaf)) { throw "Missing file: $p" }
-    Set-Clipboard -Value $p
-    Write-Host "Clipboard: $p"
-}
+. (Join-Path $PSScriptRoot 'operator-common.ps1')
 if ($Action -eq 'Prepare') {
     if($Family -eq 'project'){
         if(!$Worker){throw 'Project composition requires -Worker.'}
-        & (Join-Path $PSScriptRoot 'New-BridgeToken.ps1')
-        Push-Location (Split-Path $PSScriptRoot -Parent)
-        try {npm run build;if($LASTEXITCODE -ne 0){throw 'MCP build failed.'}}finally{Pop-Location}
+        Initialize-ProductWorker $PSScriptRoot
         $prepArgs=@('--authorize','--authorize-save')
         if($HingedDirectory -or $MoventoDirectory){
             $prepArgs+=@($HingedDirectory,$MoventoDirectory)
@@ -54,19 +47,14 @@ if ($Action -eq 'Prepare') {
             $TemplateDirectory=(Resolve-Path -LiteralPath $TemplateDirectory).Path
             $seed=Read-Json (Join-Path $TemplateDirectory 'plan.json')
             if(!$ReferencePath){
-                $ReferencePath=Get-ChildItem -LiteralPath $lab -Directory -Filter 'reference-*' |
-                    ForEach-Object {$p=Join-Path $_.FullName 'reference.json';if(Test-Path -LiteralPath $p -PathType Leaf){Get-Item -LiteralPath $p}} |
-                    Where-Object {(Read-Json $_.FullName).source.sha256 -ceq $seed.source.sha256} |
-                    Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+                $ReferencePath=(Get-LatestReference $lab $seed.source.sha256).FullName
             }
             if(!$ReferencePath){throw 'No matching local reference report.'}
-            & (Join-Path $PSScriptRoot 'New-BridgeToken.ps1')
-            Push-Location (Split-Path $PSScriptRoot -Parent)
-            try {npm run build;if($LASTEXITCODE -ne 0){throw 'MCP build failed.'}}finally{Pop-Location}
-            $depthCsv=($DepthsMm | ForEach-Object {$_.ToString([Globalization.CultureInfo]::InvariantCulture)}) -join ','
+            Initialize-ProductWorker $PSScriptRoot
+            $depthCsv=(ConvertTo-DimensionCsv $DepthsMm)
             $prepArgs=@((Resolve-Path -LiteralPath $ReferencePath).Path,$TemplateDirectory,'--authorize','--authorize-save',$depthCsv,$UnitIndex)
             if($PSBoundParameters.ContainsKey('WidthsMm')){
-                $prepArgs+=(($WidthsMm | ForEach-Object {$_.ToString([Globalization.CultureInfo]::InvariantCulture)}) -join ',')
+                $prepArgs+=((ConvertTo-DimensionCsv $WidthsMm))
             }
             $out=node (Join-Path $PSScriptRoot 'Prepare-HingedSeed.mjs') @prepArgs
             if($LASTEXITCODE -ne 0){throw 'Hinged seed preparation failed.'}
@@ -76,9 +64,7 @@ if ($Action -eq 'Prepare') {
             return
         }
         if(!$ReferencePath){
-            $ReferencePath=Get-ChildItem -LiteralPath $lab -Directory -Filter 'reference-*' |
-                ForEach-Object {$p=Join-Path $_.FullName 'reference.json';if(Test-Path -LiteralPath $p -PathType Leaf){Get-Item -LiteralPath $p}} |
-                Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+            $ReferencePath=(Get-LatestReference $lab).FullName
         }
         if(!$ReferencePath){throw 'No local reference report.'}
         $ReferencePath=(Resolve-Path -LiteralPath $ReferencePath).Path
@@ -90,15 +76,11 @@ if ($Action -eq 'Prepare') {
                 Select-Object -First 1 -ExpandProperty FullName
         }
         if(!$ReferenceModel){
-            $ReferenceModel=Get-ChildItem -LiteralPath (Join-Path $HOME 'Downloads') -Filter '*.b3d' -File -Recurse -ErrorAction SilentlyContinue |
-                Where-Object {$_.Length -eq $ref.source.bytes -and (Get-FileHash -LiteralPath $_.FullName).Hash -ieq $ref.source.sha256} |
-                Select-Object -First 1 -ExpandProperty FullName
+            $ReferenceModel=Find-ReferenceInDownloads $ref.source
         }
         if(!$ReferenceModel){throw 'No hash-matching source B3D; use -ReferenceModel.'}
-        & (Join-Path $PSScriptRoot 'New-BridgeToken.ps1')
-        Push-Location (Split-Path $PSScriptRoot -Parent)
-        try {npm run build;if($LASTEXITCODE -ne 0){throw 'MCP build failed.'}}finally{Pop-Location}
-        $widthCsv=($WidthsMm | ForEach-Object {$_.ToString([Globalization.CultureInfo]::InvariantCulture)}) -join ','
+        Initialize-ProductWorker $PSScriptRoot
+        $widthCsv=(ConvertTo-DimensionCsv $WidthsMm)
         $out=node (Join-Path $PSScriptRoot 'Prepare-HingedWorker.mjs') $ReferencePath (Resolve-Path -LiteralPath $ReferenceModel).Path --authorize --authorize-save $widthCsv $UnitIndex
         if($LASTEXITCODE -ne 0){throw 'Hinged preparation failed.'}
         $session=$out | ConvertFrom-Json
@@ -125,19 +107,13 @@ if ($Action -eq 'Prepare') {
     $TemplateDirectory=(Resolve-Path -LiteralPath $TemplateDirectory).Path
     $seed=Read-Json (Join-Path $TemplateDirectory 'plan.json')
     if (!$ReferencePath) {
-        $ReferencePath=Get-ChildItem -LiteralPath $lab -Directory -Filter 'reference-*' |
-            ForEach-Object { $p=Join-Path $_.FullName 'reference.json'; if(Test-Path -LiteralPath $p -PathType Leaf){Get-Item -LiteralPath $p} } |
-            Sort-Object LastWriteTime -Descending |
-            Where-Object { (Read-Json $_.FullName).source.sha256 -ceq $seed.source.sha256 } |
-            Select-Object -First 1 -ExpandProperty FullName
+        $ReferencePath=(Get-LatestReference $lab $seed.source.sha256).FullName
     }
     if (!$ReferencePath) { throw 'No matching reference report.' }
     $catalog=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Bazis\Фурнитура\Antarion'
-    $widthCsv=($WidthsMm | ForEach-Object { $_.ToString([Globalization.CultureInfo]::InvariantCulture) }) -join ','
+    $widthCsv=(ConvertTo-DimensionCsv $WidthsMm)
     if($Worker){
-        & (Join-Path $PSScriptRoot 'New-BridgeToken.ps1')
-        Push-Location (Split-Path $PSScriptRoot -Parent)
-        try { npm run build; if($LASTEXITCODE -ne 0){throw 'MCP build failed.'} } finally { Pop-Location }
+        Initialize-ProductWorker $PSScriptRoot
         $widthCsv='worker:'+$widthCsv
     }
     $out=node (Join-Path $PSScriptRoot 'Prepare-MoventoBatch.mjs') $ReferencePath $TemplateDirectory $catalog --authorize --authorize-save $widthCsv $UnitIndex
@@ -149,9 +125,7 @@ if ($Action -eq 'Prepare') {
 }
 if($Worker -and $Action -eq 'Test'){
     if(!$RunDirectory){
-        $RunDirectory=Get-ChildItem -LiteralPath $lab -Directory -Filter 'movento-worker-*' |
-            Where-Object {Test-Path -LiteralPath (Join-Path $_.FullName 'session.json') -PathType Leaf} |
-            Sort-Object CreationTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+        $RunDirectory=Get-LatestRun $lab 'movento-worker-'
     }
     if(!$RunDirectory){throw 'No prepared worker session.'}
     $dir=(Resolve-Path -LiteralPath $RunDirectory).Path
@@ -180,9 +154,7 @@ if($Worker -and $Action -eq 'Test'){
 if($Action -eq 'Test'){throw 'Test requires -Worker.'}
 $prefix=if($Worker){'movento-worker-'}else{'movento-batch-'}
 if(!$RunDirectory){
-    $RunDirectory=Get-ChildItem -LiteralPath $lab -Directory -Filter ($prefix+'*') |
-        Where-Object {Test-Path -LiteralPath (Join-Path $_.FullName 'session.json') -PathType Leaf} |
-        Sort-Object CreationTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+    $RunDirectory=Get-LatestRun $lab $prefix
 }
 if(!$RunDirectory){throw 'No batch session.'}
 $dir=(Resolve-Path -LiteralPath $RunDirectory).Path

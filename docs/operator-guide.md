@@ -2,6 +2,8 @@
 
 Use the [current handoff](../NEXT_SESSION.md) to decide **whether** a native run is needed. This is the command reference, not a request to repeat historical tests. Exact code status is in [status](status.md).
 
+The existing command entrypoints share local selection and initialization helpers in `scripts/operator-common.ps1`; command arguments and evidence formats remain unchanged.
+
 ## 1. Prepare the checkout
 
 PowerShell 7, Windows, external Node >=22.14.0, BAZIS-Mebelshchik 2026.12.3 / Script API 9 (observed). Work in a clean checkout of the exact approved revision of `feat/offline-cabinet-plan`. Fetch and use the explicit commit supplied by the developer, preserving the intentional detached worktree. Do not discard unrelated edits. Run `npm ci` when dependencies need installation. Preparation builds the server; verify exact CI before starting native acceptance. Current provenance requires a clean tracked checkout.

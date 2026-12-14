@@ -10,7 +10,7 @@ Updated 2026-12-14. **Start here, then read [status](docs/status.md), [AGENTS](A
 
 ## Current maintenance
 
-Shared local preparation and native worker file-integrity helpers are consolidated without removing existing commands or changing accepted feature scope. This is a code reduction increment, not a new native acceptance. Verify exact revision CI and preserve the existing integrity/native blockers.
+Shared local preparation, PowerShell operator helpers and native worker file-integrity helpers are consolidated without removing existing commands or changing accepted feature scope. This is a code reduction increment, not a new native acceptance. Verify exact revision CI and preserve the existing integrity/native blockers.
 
 ## Immediate implementation queue
 
