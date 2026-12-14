@@ -7,7 +7,8 @@ import {currentCleanRevision} from './product-worker-bundle.mjs';
 import {localProjectLibrary} from './local-project-definition.mjs';
 import {equivalent} from './reference-plan.mjs';
 const [workerId,jobId,...extra]=process.argv.slice(2);
-check(process.platform==='win32'&&!extra.length&&/^movento-worker-[a-f0-9]{32}$/.test(workerId??'')&&/^accept-[a-f0-9]{32}$/.test(jobId??''),'Supply exact failed worker and job IDs on Windows.');
+const full=extra.length===1&&extra[0]==='--full';
+check(process.platform==='win32'&&(!extra.length||full)&&/^movento-worker-[a-f0-9]{32}$/.test(workerId??'')&&/^accept-[a-f0-9]{32}$/.test(jobId??''),'Supply exact failed worker and job IDs on Windows.');
 currentCleanRevision();
 const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),worker=path.join(lab,workerId);
 const json=f=>JSON.parse(read(f,128*1024*1024,{singleLink:true}).toString('utf8'));
@@ -37,8 +38,16 @@ for(const family of ['movento','hinged']){
 const source=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8').replace(/\r\n/g,'\n');
 function extract(s,a,b){const i=s.indexOf(a),j=s.indexOf(b,i);check(i>=0&&j>i,'Missing shared diagnostic function.');return s.slice(i,j);}
 const config={directory,...copies,row:expected.id,name:expected.name,material:expected.extrusion.material,thickness:expected.extrusion.thickness,expectedMesh:expected.mesh};
-const code=extract(source('../bridge/project-composition.js'),'function compositionMeshEvidence','function runNativeComposition')+'\n'+
-  extract(source('../bridge/build-reference-movento.js'),'function nativeMoventoArrange','// Shared publication gate')+'\n'+
+const composition=source('../bridge/project-composition.js');
+const arrange=extract(source('../bridge/build-reference-movento.js'),'function nativeMoventoArrange','// Shared publication gate');
+const planner=source('./reference-plan.mjs');
+const code=full?
+  'const productPlanner=(()=>{\n'+planner.replace(/^export /gm,'')+'\nreturn {equivalent};})();\n'+
+  composition.slice(0,composition.indexOf('function runNativeComposition'))+
+  'function makeProbeCapture(){\n'+extract(composition,'  const fs=require(\'fs\'),path=require(\'path\').win32,crypto=require(\'crypto\');','  const dir=path.dirname(g.filename)')+
+  '\nreturn {capture,shiftSnapshot};}\n'+arrange+'\n'+
+  source('../bridge/mesh-composition-probe.js')+'\nrunMeshCompositionProbe('+JSON.stringify(config)+');\n':
+  extract(composition,'function compositionMeshEvidence','function runNativeComposition')+'\n'+arrange+'\n'+
   source('../bridge/mesh-accuracy-probe.js')+'\nrunMeshAccuracyProbe('+JSON.stringify(config)+');\n';
 new vm.Script(code);
 const ScriptPath=path.join(directory,'probe.js');fs.writeFileSync(ScriptPath,code,{flag:'wx'});
