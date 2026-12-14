@@ -157,3 +157,20 @@ test('host reuse requires a healthy inactive worker and validates the current do
    else assert.equal(q.reuseDocument(),'verified private document');
  }
 });
+
+test('calibrated project results require explicit scoped quality evidence and never certify original accuracy',()=>{
+  const quality={policy:'calibrated-fine-v1',originalAccuracy:0.02711263857781887,verificationAccuracy:0.00903754619260629,
+    originalAccuracyRestored:true,originalAccuracyGeometryVerified:false};
+  for(const [optedIn,geometryQuality,valid] of [[true,quality,true],[true,undefined,false],[false,quality,false],
+    [true,{...quality,originalAccuracyRestored:false},false],[true,{...quality,originalAccuracyGeometryVerified:true},false]]){
+    const projectId='layout-'+'a'.repeat(32),scheduled=[];
+    const q=sandbox.createProductQueue({workerId:'worker',projectPlans:[{projectId,...(optedIn?{qualityPolicy:quality.policy}:{})}],maxJobs:2,expiresAt:100},{
+      now:()=>0,schedule:f=>scheduled.push(f),record:()=>{},log:()=>{},
+      build:()=>({...result('project'),...(geometryQuality?{geometryQuality}:{})})
+    },E);
+    q.dispatch('submitProject',{projectId,jobId:'one'});scheduled.shift()();
+    const j=q.dispatch('productJob',{jobId:'one'});
+    assert.equal(j.state,valid?'verified':'failed');
+    if(valid)assert.deepEqual(JSON.parse(JSON.stringify(j.geometryQuality)),quality);
+  }
+});

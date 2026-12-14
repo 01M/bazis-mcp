@@ -5,6 +5,8 @@ import {equivalent,projectBaseIndex,resolveProjectPlan} from './reference-plan.m
 import {compileLocalProjectDefinition,localProjectLibrary} from './local-project-definition.mjs';
 import {check,canonical,read,fileEvidence,newRun,prepareSession} from './local-preparation.mjs';
 const [a,s,...args]=process.argv.slice(2);
+const fine=args[0]==='--calibrated-fine';
+if(fine)args.shift();
 const [hingedDir='',moventoDir='']=args;
 check(process.platform==='win32','Project preparation requires Windows.');
 const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');canonical(lab);
@@ -28,7 +30,10 @@ if(args[0]==='--definition'){
     panels:sources.reduce((n,s)=>n+s.panels,0),calculatedHoles:sources.reduce((n,s)=>n+s.calculatedHoles,0),
     interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false}));
 }
-for(const plan of projectPlans)resolveProjectPlan(plan,sources);
+for(const plan of projectPlans){
+  if(fine)plan.qualityPolicy='calibrated-fine-v1';
+  resolveProjectPlan(plan,sources);
+}
 const base=sources[projectBaseIndex(sources)],first=read(base.path,64*1024*1024);
 check(equivalent(fileEvidence(first),base.file),'Base component changed during preparation.');
 const dir=newRun(lab,'movento-worker-');
@@ -36,6 +41,6 @@ const grant={mode:'project',sources,projectPlans,maxJobs:2,expiresAt:Date.now()+
 const session=prepareSession(dir,first,grant,{Mode:'project',BaseFamily:base.family,ProjectIds:projectPlans.map(p=>p.projectId),
   ExpectedPanels:projectPlans[0].panels,ExpectedCalculatedHoles:projectPlans[0].calculatedHoles,
   Layouts:projectPlans.map(p=>({ProjectId:p.projectId,Sections:p.components.length,Panels:p.panels,CalculatedHoles:p.calculatedHoles,GapMm:p.gapMm})),
-  ExpiresInMinutes:60,MaxJobs:2},
+  ...(fine?{QualityPolicy:'calibrated-fine-v1'}:{}),ExpiresInMinutes:60,MaxJobs:2},
   {'components.json':{schemaVersion:1,components:sources},'projects.json':projectPlans});
 console.log(JSON.stringify(session));

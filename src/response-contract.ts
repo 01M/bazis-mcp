@@ -100,12 +100,15 @@ const productJob=z.strictObject({jobId,widthMm:coordinate.positive(),depthMm:coo
     j.outputRelativePath!==null&&j.outputRelativePath.startsWith((j.family??'movento')+'-')&&j.sha256!==null&&j.bytes!==null&&j.diagnostic===null&&j.positionsVerified===true&&j.fixtureFree===true:
     j.fixtureFree===undefined&&j.positionsVerified===undefined&&j.outputRelativePath===null&&j.sha256===null&&j.bytes===null&&(j.state==='failed')===(j.diagnostic!==null));
 const projectId=z.string().regex(/^layout-[a-f0-9]{32}$/);
+const calibratedGeometryQuality=z.strictObject({policy:z.literal('calibrated-fine-v1'),
+  originalAccuracy:z.number().refine(n=>Math.abs(n-0.02711263857781887)<1e-8),verificationAccuracy:z.literal(0.00903754619260629),
+  originalAccuracyRestored:z.literal(true),originalAccuracyGeometryVerified:z.literal(false)});
 const projectJob=z.strictObject({jobId,projectId,state:z.enum(['queued','running','verified','failed']),
   outputRelativePath:z.string().regex(/^project-[a-f0-9]{32}\/export\/result\.b3d$/).nullable(),
   sha256:z.string().regex(/^[0-9a-f]{64}$/).nullable(),bytes:count.min(5).max(64*1024*1024).nullable(),
-  diagnostic:z.string().max(256).nullable(),fixtureFree:z.literal(true).optional(),positionsVerified:z.literal(true).optional()})
+  diagnostic:z.string().max(256).nullable(),fixtureFree:z.literal(true).optional(),positionsVerified:z.literal(true).optional(),geometryQuality:calibratedGeometryQuality.optional()})
   .refine(j=>j.state==='verified'?j.outputRelativePath!==null&&j.sha256!==null&&j.bytes!==null&&j.diagnostic===null&&
-    j.fixtureFree===true&&j.positionsVerified===true:j.fixtureFree===undefined&&j.positionsVerified===undefined&&
+    j.fixtureFree===true&&j.positionsVerified===true:j.fixtureFree===undefined&&j.positionsVerified===undefined&&j.geometryQuality===undefined&&
     j.outputRelativePath===null&&j.sha256===null&&j.bytes===null&&(j.state==='failed')===(j.diagnostic!==null));
 const provenance={revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),implementationSha256:z.string().regex(/^[a-f0-9]{64}$/).optional()};
 const projectWorker=z.strictObject({...provenance,workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
@@ -115,7 +118,8 @@ const projectPlan=z.strictObject({schemaVersion:z.union([z.literal(1),z.literal(
   components:z.array(z.strictObject({id:z.string().regex(/^(?:hinged|movento|section-[1-4])$/),family:z.enum(['hinged','movento']),
     componentId:z.string().regex(/^[0-9a-f]{64}$/)})).min(2).max(4),
   panels:count.positive(),calculatedHoles:count.positive(),interSectionJoinery:z.literal(false),
-  engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false)})
+  engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false),qualityPolicy:z.literal('calibrated-fine-v1').optional()})
+  .refine(p=>p.qualityPolicy===undefined||(p.components.length===2&&new Set(p.components.map(c=>c.family)).size===2))
   .refine(p=>p.schemaVersion===1?p.components.length===2&&p.components.every((c,i)=>c.id===['hinged','movento'][i]&&c.family===c.id):
     p.components.every((c,i)=>c.id==='section-'+(i+1)));
 const schemas: Readonly<Record<string, z.ZodType>> = {

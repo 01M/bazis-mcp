@@ -593,7 +593,9 @@ export function projectBaseIndex(sources){
 }
 export function resolveProjectPlan(p,sources){
   const keys=['schemaVersion','projectId','gapMm','components','panels','calculatedHoles','interSectionJoinery','engineeringApproved','manufacturingBlankSizesVerified'];
+  if(p&&Object.hasOwn(p,'qualityPolicy'))keys.push('qualityPolicy');
   check(p&&Object.keys(p).length===keys.length&&keys.every(k=>Object.hasOwn(p,k))&&
+    (!Object.hasOwn(p,'qualityPolicy')||(p.qualityPolicy==='calibrated-fine-v1'&&Array.isArray(p.components)&&p.components.length===2&&new Set(p.components.map(c=>c?.family)).size===2))&&
     [1,2].includes(p.schemaVersion)&&/^layout-[a-f0-9]{32}$/.test(p.projectId)&&
     Number.isFinite(p.gapMm)&&p.gapMm>=10&&p.gapMm<=100&&
     Array.isArray(p.components)&&p.components.length>=2&&p.components.length<=(p.schemaVersion===1?2:4)&&

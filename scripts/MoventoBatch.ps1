@@ -6,6 +6,7 @@ param(
     [string]$HingedDirectory,
     [string]$MoventoDirectory,
     [string]$ProjectDefinition,
+    [switch]$CalibratedFine,
     [string]$ReferenceModel,
     [double[]]$WidthsMm=@(850,800),
     [double[]]$DepthsMm,
@@ -20,6 +21,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $lab=Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
+if($CalibratedFine -and ($Family -ne 'project' -or $Action -notin @('Prepare','Run'))){throw 'CalibratedFine requires explicit project Prepare or Run.'}
 . (Join-Path $PSScriptRoot 'operator-common.ps1')
 function Complete-Preparation($session) {
     if($ReturnSession){return $session}
@@ -76,6 +78,7 @@ if ($Action -eq 'Prepare') {
         if(!$Worker){throw 'Project composition requires -Worker.'}
         Initialize-ProductWorker $PSScriptRoot | Out-Host
         $prepArgs=@('--authorize','--authorize-save')
+        if($CalibratedFine){$prepArgs+='--calibrated-fine'}
         if($ProjectDefinition){
             if($HingedDirectory -or $MoventoDirectory){throw 'Use either ProjectDefinition or individual component directories.'}
             $prepArgs+=@('--definition',(Resolve-Path -LiteralPath $ProjectDefinition).Path)

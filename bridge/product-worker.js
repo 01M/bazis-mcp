@@ -18,9 +18,11 @@ function createProductQueue(scope,ops,ErrorType){
       err(400,'INVALID_PRODUCT_DEPTH','Depth outside locally authorized scope.');
     try{return ops.plan(width,depth);}catch{err(422,'INVALID_PRODUCT_GEOMETRY','Dimensions do not satisfy the reference oracle.');}
   }
-  function verifiedOutput(result){
+  function verifiedOutput(result,recipe){
     const prefix=scope.projectPlans?'project':family;
     const keys=['outputRelativePath','sha256','bytes','diagnostic','fixtureFree','positionsVerified'];
+    const fine=Boolean(scope.projectPlans)&&recipe.qualityPolicy==='calibrated-fine-v1';
+    if(fine)keys.push('geometryQuality');
     if(!result||typeof result!=='object'||Array.isArray(result)||Object.keys(result).length!==keys.length||
       !keys.every(k=>Object.hasOwn(result,k))||
       typeof result.outputRelativePath!=='string'||!new RegExp('^'+prefix+'-[a-f0-9]{32}/export/result[.]b3d$').test(result.outputRelativePath)||
@@ -28,6 +30,13 @@ function createProductQueue(scope,ops,ErrorType){
       !Number.isSafeInteger(result.bytes)||result.bytes<5||result.bytes>64*1024*1024||
       result.diagnostic!==null||result.fixtureFree!==true||result.positionsVerified!==true)
       throw Error('Incomplete or inconsistent native verification evidence.');
+    if(fine){
+      const q=result.geometryQuality;
+      if(!q||Object.keys(q).length!==5||q.policy!=='calibrated-fine-v1'||
+        !Number.isFinite(q.originalAccuracy)||Math.abs(q.originalAccuracy-0.02711263857781887)>=1e-8||
+        q.verificationAccuracy!==0.00903754619260629||q.originalAccuracyRestored!==true||q.originalAccuracyGeometryVerified!==false)
+        throw Error('Incomplete calibrated geometry evidence.');
+    }
     return Object.fromEntries(keys.map(k=>[k,result[k]]));
   }
   function execute(j,recipe){
@@ -35,7 +44,7 @@ function createProductQueue(scope,ops,ErrorType){
       if(active!==j||j.state!=='queued'||faulted||stopped||ops.now()>=scope.expiresAt)
         throw Error('Queued job is no longer authorized.');
       j.state='running';ops.record(view(j));
-      const result=verifiedOutput(ops.build(Object.freeze(view(j)),recipe));
+      const result=verifiedOutput(ops.build(Object.freeze(view(j)),recipe),recipe);
       const verified={...j,...result,state:'verified'};
       ops.record(verified);Object.assign(j,verified);
     }catch(error){
@@ -268,7 +277,8 @@ function createNativeProjectWorker(grant,ErrorType){
       check(evidence.inspection?.fixtureFree===true&&evidence.inspection.positionsVerified===true&&
         evidence.inspection.components===plan.components.length&&evidence.inspection.panels===plan.panels&&
         evidence.inspection.calculatedHoles===plan.calculatedHoles,'Project runtime evidence differs from plan.');
-      return session.finish(job,evidence.file,verifyInput);
+      const result=session.finish(job,evidence.file,verifyInput);
+      return {...result,...(evidence.inspection.geometryQuality?{geometryQuality:evidence.inspection.geometryQuality}:{})};
     }
   },ErrorType);
 }

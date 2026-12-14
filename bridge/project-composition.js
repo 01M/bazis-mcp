@@ -316,6 +316,16 @@ function runNativeComposition(g,io){
   let stage='preflight',committing=false,diagnostic=null,envelopeReported=false;
   const candidate=path.join(dir,'candidate.b3d');
   const originals=[],derivedEnvelopeDifferences=[];
+  // Explicit local opt-in, limited to the calibrated two-family route. Never infer
+  // a setting from a triangle count or silently extend calibration to other profiles.
+  const fine=g.plan.qualityPolicy==='calibrated-fine-v1';
+  check(g.plan.qualityPolicy===undefined||(fine&&g.sources.length===2&&new Set(g.sources.map(s=>s.family)).size===2),'Unsupported composition quality policy.');
+  const originalAccuracy=fine?currentFileData.model.DS.ModelAccuracy:null;
+  const verificationAccuracy=0.00903754619260629;
+  const accuracyMatches=a=>Number.isFinite(currentFileData.model.DS.ModelAccuracy)&&Math.abs(currentFileData.model.DS.ModelAccuracy-a)<1e-8;
+  function assertAccuracy(a){if(fine)check(accuracyMatches(a),'Native model accuracy differs from declared profile.');}
+  function setAccuracy(a){if(!accuracyMatches(a))currentFileData.model.DS.ModelAccuracy=a;assertAccuracy(a);}
+  if(fine)check(Number.isFinite(originalAccuracy)&&Math.abs(originalAccuracy-0.02711263857781887)<1e-8,'Unsupported original accuracy for calibrated composition.');
   function compare(actual,expected,components=g.sources){
     check(actual.length===expected.length,'Component count differs.');
     for(let i=0;i<expected.length;i++){
@@ -351,12 +361,14 @@ function runNativeComposition(g,io){
       const current=currentFileData.filename;
       check(typeof current==='string'&&[...g.sources.map(s=>s.copy),candidate,g.output].some(p=>same(p,current)),
         'Document outside failed job scope; do not replace it.');
+      if(fine)setAccuracy(originalAccuracy);
       check(originals[baseIndex],'Base snapshot unavailable for independent recovery.');
       io.verifyInput();
       const f=path.join(dir,'recovery.b3d'),data=io.bytes(g.filename,g.sources[baseIndex].file);
       fs.writeFileSync(f,data,{flag:'wx'});io.bytes(f,g.sources[baseIndex].file);
       check(modelIOOperations.LoadModelFromFile(f)&&same(currentFileData.filename,f),'Native recovery load failed.');
       const model=currentFileData.model;
+      assertAccuracy(originalAccuracy);
       const restored=capture([model],[zero],false)[0];
       check(!compareCompositionComponent(originals[baseIndex],restored,eq),'Recovered base semantics differ.');
       nativeMoventoArrange(arrangePositions,model,'check');
@@ -378,6 +390,7 @@ function runNativeComposition(g,io){
     for(const s of g.sources){
       check(modelIOOperations.LoadModelFromFile(s.copy)&&same(currentFileData.filename,s.copy),'Cannot load verified component copy.');
       verify(s.copy,s.file);
+      assertAccuracy(originalAccuracy);
       const model=currentFileData.model;
       nativeMoventoArrange(arrangePositions,model,'check');
       const c=capture([model],[zero],false)[0];
@@ -394,6 +407,7 @@ function runNativeComposition(g,io){
     stage='reload-base';
     check(modelIOOperations.LoadModelFromFile(g.filename)&&same(currentFileData.filename,g.filename),'Cannot reload base scratch component.');
     verify(g.filename,g.sources[baseIndex].file);
+    assertAccuracy(originalAccuracy);
     let model=currentFileData.model;
     compare(capture([model],[zero],false),[originals[baseIndex]],[g.sources[baseIndex]]);
     const roots=list(model.Count,i=>model.Objects[i]);
@@ -419,14 +433,20 @@ function runNativeComposition(g,io){
       check(modelIOOperations.LoadFileIntoCurrentModel(g.sources[importIndex].copy,model),'Native component root import failed.');
       const importedRoots=list(model.Count,i=>model.Objects[i]).filter(o=>!oldRoots.has(String(o.UID)));
       check(importedRoots.length===source.roots&&model.Count===oldRoots.size+importedRoots.length,'Unexpected imported root inventory.');
-      // Verify previously installed components immediately after the import,
-      // before owner transfer, so a change can be attributed to the right operation.
-      verifyInstalled();
-      compare(capture([{Count:importedRoots.length,Objects:importedRoots}],[zero],false),[originals[importIndex]],[source]);
+      // Normal route retains immediate independent import checks. The opted-in
+      // root-fine-after route is verified after the demonstrated owner transfer
+      // and calibrated detail change; no mismatch is waived by the comparator.
+      if(!fine){
+        verifyInstalled();
+        compare(capture([{Count:importedRoots.length,Objects:importedRoots}],[zero],false),[originals[importIndex]],[source]);
+      }
       stage=source.id+'-owner-transfer';
       transfer(importedRoots,wrappers[importIndex]);installed.push(importIndex);
-      check(model.Count===count,'Unexpected composition root inventory.');verifyInstalled();
+      check(model.Count===count,'Unexpected composition root inventory.');
+      if(fine){stage='calibrated-fine-verification';setAccuracy(verificationAccuracy);}
+      verifyInstalled();
     }
+    assertAccuracy(verificationAccuracy);
     stage='placement';
     wrappers.forEach((o,i)=>{historyOperations.RegisterObjectChanging(o,true);o.Position=vec(layout.shifts[i]);});
     const shifts=wrappers.map(()=>zero),actual=capture(wrappers,shifts,false);
@@ -440,24 +460,28 @@ function runNativeComposition(g,io){
     stage='commit';committing=true;historyOperations.CommitCurrentChanges('Native independent-section project draft');
     compare(capture(wrappers,shifts,true),numbered);
     stage='save';verify(g.filename,g.sources[baseIndex].file);
+    assertAccuracy(verificationAccuracy);
     fs.writeFileSync(path.join(dir,'save-attempted'),'1',{flag:'wx'});
     check(!fs.existsSync(candidate),'Candidate already exists.');
     modelIOOperations.SaveModelToFile(candidate);
     const file={bytes:fs.statSync(candidate).size,sha256:crypto.createHash('sha256').update(fs.readFileSync(candidate)).digest('hex')};
     io.bytes(candidate,file);io.verifyInput();
     compare(capture(wrappers,shifts,true),numbered);
-    function reopenAndInspect(filename){
-      check(modelIOOperations.LoadModelFromFile(filename),'Composition native reload failed.');verify(filename,file);
+    function reopenedOwners(){
       model=currentFileData.model;check(model.Count===count,'Reopened component count differs.');
-      const reopened=g.sources.map(s=>{
+      return g.sources.map(s=>{
         const a=list(model.Count,i=>model.Objects[i]).filter(o=>o.Name==='Project section '+s.id);
         check(a.length===1&&a[0].List&&!a[0].IsAssemblyUnit,'Reopened section identity differs.');return a[0];
       });
-      const readback=capture(reopened,shifts,true);
+    }
+    function reopenAndInspect(filename){
+      check(modelIOOperations.LoadModelFromFile(filename),'Composition native reload failed.');verify(filename,file);
+      assertAccuracy(verificationAccuracy);
+      const reopened=reopenedOwners(),readback=capture(reopened,shifts,true);
       compare(readback,numbered);
       nativeMoventoArrange(arrangePositions,model,'check');
       compare(capture(reopened,shifts,true),numbered);
-      verify(filename,file);
+      verify(filename,file);assertAccuracy(verificationAccuracy);
       return readback;
     }
     return nativeCandidatePublication(candidate,g.output,file,{
@@ -469,12 +493,36 @@ function runNativeComposition(g,io){
         return actual;
       },
       complete(readback){
+        let geometryQuality;
+        if(fine){
+          // Publication is not complete until the operator's original setting
+          // is restored and the unchanged output is reopened at that setting.
+          // This second representation is diagnostic, NOT certified against the
+          // accepted source. Record its full snapshot and strict first differences.
+          stage='original-accuracy-restoration';
+          setAccuracy(originalAccuracy);
+          assertAccuracy(originalAccuracy);
+          const restored=capture(reopenedOwners(),shifts,true);
+          stage='original-accuracy-reload';
+          check(modelIOOperations.LoadModelFromFile(g.output)&&same(currentFileData.filename,g.output),'Original-accuracy output reload failed.');
+          verify(g.output,file);assertAccuracy(originalAccuracy);
+          const coarse=capture(reopenedOwners(),shifts,true);
+          compare(coarse,restored);
+          nativeMoventoArrange(arrangePositions,model,'check');
+          compare(capture(reopenedOwners(),shifts,true),coarse);
+          verify(g.output,file);assertAccuracy(originalAccuracy);
+          geometryQuality={policy:'calibrated-fine-v1',originalAccuracy,verificationAccuracy,
+            originalAccuracyRestored:true,originalAccuracyGeometryVerified:false};
+          report('composition-quality.json',{schemaVersion:1,projectId:g.plan.projectId,file,geometryQuality,
+            originalAccuracyReadback:coarse,originalAccuracyDifferences:coarse.map((c,i)=>compareCompositionComponent(readback[i],c,eq))});
+        }
         const inspection={components:count,panels:readback.reduce((n,c)=>n+c.panels,0),
           calculatedHoles:readback.reduce((n,c)=>n+c.bores.length,0),sizeMm:layout.size,
-          fixtureFree:true,positionsVerified:true,interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false};
+          fixtureFree:true,positionsVerified:true,interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false,
+          ...(geometryQuality?{geometryQuality}:{})};
         check(inspection.panels===g.plan.panels&&inspection.calculatedHoles===g.plan.calculatedHoles,'Final project inventory differs from plan.');
         const identified=rows=>rows.map((r,i)=>({...r,sectionId:g.sources[i].id,componentId:g.sources[i].file.sha256}));
-        report('build-result.json',{status:'saved-draft',file,inspection:identified(numbered)});
+        report('build-result.json',{status:'saved-draft',file,inspection:identified(numbered),...(geometryQuality?{geometryQuality}:{})});
         reportEnvelope();
         report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection,components:identified(readback)});
         return {file,inspection};
@@ -484,6 +532,7 @@ function runNativeComposition(g,io){
     const recovery=error.recovery??recoverBase();
     reportEnvelope();
     report('composition-failure.json',{stage,message:String(error.message),diagnostic,committing,recovery,
+      ...(fine?{originalAccuracy,verificationAccuracy,originalAccuracyRestored:accuracyMatches(originalAccuracy)}:{}),
       publication:error.publication??'not-published',retryAllowed:false});
     throw error;
   }

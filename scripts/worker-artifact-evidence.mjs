@@ -64,6 +64,18 @@ export function verifyWorkerArtifact(lab,worker,job,plan){
     check(catalog.schemaVersion===1&&exact(plans.find(p=>p.projectId===plan.projectId),plan),'Project was not locally registered.');
     const selected=resolveProjectPlan(plan,catalog.components),n=selected.length;
     const sections=reopened.components;
+    if(plan.qualityPolicy==='calibrated-fine-v1'){
+      const q=job.geometryQuality,quality=json(path.join(dir,'composition-quality.json'));
+      check(q&&Object.keys(q).length===5&&q.policy===plan.qualityPolicy&&Number.isFinite(q.originalAccuracy)&&
+        Math.abs(q.originalAccuracy-0.02711263857781887)<1e-8&&q.verificationAccuracy===0.00903754619260629&&
+        q.originalAccuracyRestored===true&&q.originalAccuracyGeometryVerified===false&&
+        exact(q,ins.geometryQuality)&&exact(q,saved.geometryQuality)&&exact(q,quality.geometryQuality)&&
+        quality.schemaVersion===1&&quality.projectId===plan.projectId&&exact(quality.file,file)&&
+        Array.isArray(quality.originalAccuracyReadback)&&quality.originalAccuracyReadback.length===n&&
+        Array.isArray(quality.originalAccuracyDifferences)&&quality.originalAccuracyDifferences.length===n,
+        'Missing or inconsistent calibrated geometry evidence.');
+    }else check(job.geometryQuality===undefined&&ins.geometryQuality===undefined&&saved.geometryQuality===undefined&&
+      !fs.existsSync(path.join(dir,'composition-quality.json')),'Unexpected calibrated geometry evidence.');
     check(equivalent(saved.inspection,sections)&&ins.components===n&&sections.length===n,'Project readback component evidence differs.');
     for(let i=0;i<n;i++){
       const a=sections[i],s=selected[i],b=a.envelope;

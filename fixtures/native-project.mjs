@@ -8,11 +8,19 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {equivalent,projectBaseIndex} from '../scripts/reference-plan.mjs';
 const p=path.win32,vec=(x,y,z)=>({x,y,z}),arr=v=>[v.x,v.y,v.z],add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]);
-export function nativeProjectFixture(source,fault='',families=['hinged','movento']){
+export function nativeProjectFixture(source,fault='',families=['hinged','movento'],fine=false){
   const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'project-'+'a'.repeat(32)),base=p.join(dir,'model.b3d'),
     output=p.join(dir,'export','result.b3d'),candidate=p.join(dir,'candidate.b3d');
   const files=new Map(),folders=new Set([lab,dir]),events=[],reports=new Map();
   let uid=0,committed=false,importedOnce=false,numbered=false,recovered=false,drills=0;
+  const originalAccuracy=0.02711263857781887,verificationAccuracy=0.00903754619260629;
+  let accuracy=originalAccuracy,restoreFailed=false;
+  const DS={get ModelAccuracy(){return accuracy;},set ModelAccuracy(a){
+    events.push('accuracy:'+a);
+    if(fault==='accuracy-write'&&a===verificationAccuracy)return;
+    if(fault==='accuracy-restore'&&a===originalAccuracy&&!restoreFailed){restoreFailed=true;return;}
+    accuracy=a;
+  }};
   const contour={Count:4,Objects:[[[0,0],[100,0]],[[100,0],[100,100]],[[100,100],[0,100]],[[0,100],[0,0]]].map(([a,b])=>({
     IsLine:()=>true,AsLine:()=>({Pos1:{x:a[0],y:a[1]},Pos2:{x:b[0],y:b[1]}})}))};
   const bounds=o=>{
@@ -31,7 +39,12 @@ export function nativeProjectFixture(source,fault='',families=['hinged','movento
       o.mesh=(data.mesh??[[0,0,0],[2,0,0],[0,2,0]]).map(v=>v.slice());
       o.TriListsCount=1;o.TriCount=()=>1;
       o.TriLists=[{Count:1,Material:{MaterialName:'Metal',DiffuseColor:0,Path:''},
-        get Triangles(){return [{Vertex1:vec(...o.mesh[0]),Vertex2:vec(...o.mesh[1]),Vertex3:vec(...o.mesh[2])}];}}];
+        get Triangles(){
+          // Model the observed setting-dependent fingerprint, not actual tessellation.
+          let top=o;while(top.Owner)top=top.Owner;
+          const coarse=fine&&importedOnce&&accuracy===originalAccuracy&&o.Name==='MOVENTO fitting'&&top.Count===2;
+          return [{Vertex1:vec(...o.mesh[0]),Vertex2:vec(...(coarse?[1,0,0]:o.mesh[1])),Vertex3:vec(...o.mesh[2])}];
+        }}];
     }
     let parent=owner??null;
     Object.defineProperties(o,{Count:{get:()=>o.Objects.length},Owner:{get:()=>parent,set(next){if(parent)parent.Objects.splice(parent.Objects.indexOf(o),1);parent=next;if(next)next.Objects.push(o);}},
@@ -41,7 +54,7 @@ export function nativeProjectFixture(source,fault='',families=['hinged','movento
     for(const c of data.children??[])object(c,o);
     return o;
   }
-  const root=children=>object({kind:'model',name:'Model',pos:[0,0,0],size:[0,0,0],children},null);
+  const root=children=>Object.assign(object({kind:'model',name:'Model',pos:[0,0,0],size:[0,0,0],children},null),{DS});
   const component=name=>[{kind:'block',name,pos:[0,0,0],size:[0,0,0],children:[
     {kind:'panel',name:name+' panel',pos:[0,0,0],size:[100,100,16]},
     {kind:'fastener',name:name+' fitting',pos:[10,10,0],size:[2,2,2]}]}];
@@ -100,6 +113,7 @@ export function nativeProjectFixture(source,fault='',families=['hinged','movento
       LoadFileIntoCurrentModel(f,owner){events.push('import:'+p.basename(f));importedOnce=true;if(fault==='import')return false;
         for(const d of JSON.parse(files.get(f).toString()))object(d,owner);
         if(fault==='import-corrupt')corrupt(owner);
+        if(fault==='fine-mesh-corrupt')descendants(owner).find(o=>o.Name==='MOVENTO fitting').mesh[1][0]=3;
       if(fault==='existing-corrupt')corrupt(owner.Objects.find(o=>o.Name==='Project section '+sources[baseIndex].id));return true;},
       SaveModelToFile(f){events.push('save:'+p.basename(f));if(fault==='save')throw Error('save failed');fs.writeFileSync(f,data(native.model.Objects.map(snapshot)),{flag:'wx'});}}
   };
@@ -110,7 +124,8 @@ export function nativeProjectFixture(source,fault='',families=['hinged','movento
   ctx.nativeMoventoArrange=arranger;
   vm.runInNewContext(source,ctx);
   const grant={filename:base,output,sources,baseIndex,plan:{projectId:'layout-'+'b'.repeat(32),gapMm:20,
-    components:sources.map(s=>({id:s.id,family:s.family,componentId:s.file.sha256})),panels:sources.length,calculatedHoles:sources.length},expiresAt:Date.now()+60000};
+    components:sources.map(s=>({id:s.id,family:s.family,componentId:s.file.sha256})),panels:sources.length,calculatedHoles:sources.length,
+    ...(fine?{qualityPolicy:'calibrated-fine-v1'}:{})},expiresAt:Date.now()+60000};
   return {run:()=>ctx.runNativeComposition(grant,io),files,reports,events,output,candidate,native,sources,io,
     facts:()=>({committed,importedOnce,numbered,recovered,drills})};
 }

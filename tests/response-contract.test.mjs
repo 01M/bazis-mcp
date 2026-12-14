@@ -168,3 +168,14 @@ test('version two project plans allow repeated assets but require ordered unique
    assert.equal(validResult('planProject',{projectId:id},{...plan,components:c}),false);
  assert.equal(validResult('planProject',{projectId:id},{...plan,schemaVersion:1}),false);
 });
+
+test('calibrated project contracts expose conditional quality and reject invalid restoration claims',()=>{
+  const projectId='layout-'+'a'.repeat(32);
+  const j={jobId:'one',projectId,state:'verified',outputRelativePath:'project-'+'c'.repeat(32)+'/export/result.b3d',
+    sha256:'b'.repeat(64),bytes:10,diagnostic:null,fixtureFree:true,positionsVerified:true};
+  const geometryQuality={policy:'calibrated-fine-v1',originalAccuracy:0.02711263857781887,verificationAccuracy:0.00903754619260629,
+    originalAccuracyRestored:true,originalAccuracyGeometryVerified:false};
+  assert.equal(validResult('submitProject',{jobId:'one',projectId},{...j,geometryQuality}),true);
+  assert.equal(validResult('submitProject',{jobId:'one',projectId},{...j,geometryQuality:{...geometryQuality,originalAccuracyGeometryVerified:true}}),false);
+  assert.equal(validResult('submitProject',{jobId:'one',projectId},{...j,geometryQuality:{...geometryQuality,originalAccuracyRestored:false}}),false);
+});

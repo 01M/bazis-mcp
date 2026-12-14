@@ -181,3 +181,28 @@ test('native composition rejects a consistently wrong source before import or pu
   assert.equal(f.events.some(e=>e.startsWith('import:')),false);
   assert.equal(f.files.has(f.output),false);
 });
+
+test('calibrated mixed composition verifies full fine snapshots and restores original accuracy before completion',()=>{
+  const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
+  const f=nativeProjectFixture(runtime,'',['hinged','movento'],true),r=f.run();
+  const q=JSON.parse(JSON.stringify(r.inspection.geometryQuality));
+  assert.deepEqual(q,{policy:'calibrated-fine-v1',originalAccuracy:0.02711263857781887,verificationAccuracy:0.00903754619260629,
+    originalAccuracyRestored:true,originalAccuracyGeometryVerified:false});
+  assert.equal(f.native.model.DS.ModelAccuracy,q.originalAccuracy);
+  assert.deepEqual(f.reports.get('composition-quality.json').geometryQuality,q);
+  assert.ok(f.reports.get('composition-quality.json').originalAccuracyDifferences.some(d=>d?.field==='row.mesh.sha256'));
+  assert.ok(f.events.indexOf('accuracy:'+q.verificationAccuracy)>f.events.findIndex(e=>e.startsWith('import:')));
+  assert.ok(f.events.indexOf('accuracy:'+q.originalAccuracy)>f.events.indexOf('publish'));
+  assert.equal(f.events.at(-1),'drill');
+  assert.equal(f.files.has(f.output),true);
+});
+test('calibrated mixed composition rejects fine corruption and recovers original setting on failures',()=>{
+  const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
+  for(const fault of ['fine-mesh-corrupt','accuracy-write','accuracy-restore','candidate-load','published-load','report','source-corrupt']){
+    const f=nativeProjectFixture(runtime,fault,['hinged','movento'],true);
+    assert.throws(()=>f.run(),undefined,fault);
+    assert.equal(f.native.model.DS.ModelAccuracy,0.02711263857781887,fault);
+    assert.equal(f.files.has(f.output),false,fault);
+    if(fault==='source-corrupt')assert.equal(f.events.some(e=>e.startsWith('accuracy:')),false);
+  }
+});
