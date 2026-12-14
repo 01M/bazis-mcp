@@ -6,6 +6,7 @@
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   if(process.platform!=='win32'||apiVersion.GetRealScriptApiVersion()!==9)throw Error('Requires native Script API 9.');
   if(globalThis[Symbol.for('bazis-mcp.bridge')])throw Error('Stop bridge first.');
+  const catalogCandidates = []; // BAZIS_REFERENCE_CATALOG
   const filename=currentFileData.filename,model=currentFileData.model;
   if(!filename||!path.isAbsolute(filename)||path.extname(filename).toLowerCase()!=='.b3d')
     throw Error('Open a saved B3D reference copy first.');
@@ -13,6 +14,7 @@
     const st=fs.statSync(filename);
     if(!st.isFile()||st.size<5||st.size>512*1024*1024)throw Error('Invalid reference file.');
     const data=fs.readFileSync(filename);
+    if(data.length!==st.size)throw Error('Reference file changed during read.');
     return {bytes:data.length,sha256:crypto.createHash('sha256').update(data).digest('hex')};
   }
   const initial=digest(),issues=[],entries=[],ids=new Set();
@@ -63,6 +65,10 @@
       const get=(k,fn)=>read(uid,k,fn);
       r.designation=get('designation',()=>o.Designation);
       r.articlePosition=get('articlePosition',()=>o.ArtPos);
+      r.productionFlags=get('productionFlags',()=>props(o,
+        ['IsAssemblyUnit','UseInDocs','UseInCutting','UseInCNC','UseInEstimate']));
+      r.additionalMaterials=get('additionalMaterials',()=>objectData.GetObjectAdditionalMaterials(o).map(m=>
+        props(m,['art','name','count','measure'])));
       r.position=get('position',()=>v(o.Position));
       r.localSize=get('localSize',()=>v(o.GSize));
       r.bounds=get('bounds',()=>({min:v(o.GabMin),max:v(o.GabMax)}));
@@ -89,7 +95,10 @@
         r.plastics=get('plastics',()=>list(o.Plastics.Count,i=>props(o.Plastics.Plastics[i],
           ['Material','MaterialWidth','Side','TextureOrientation','Thickness'])));
       }
-      if(kind==='fastener')r.holeDefinitions=get('holeDefinitions',()=>list(o.Holes.Count,i=>hole(o.Holes.Items[i])));
+      if(kind==='fastener'){
+        r.datumMode=get('datumMode',()=>o.DatumMode);
+        r.holeDefinitions=get('holeDefinitions',()=>list(o.Holes.Count,i=>hole(o.Holes.Items[i])));
+      } else if(kind==='block')r.datumMode=get('datumMode',()=>o.DatumMode);
       entries.push({object:o,row:r});
       if(r.list)walk(o,uid,depth+1);
     }
@@ -103,12 +112,12 @@
     calc.DrillHoles();
     return panels.map(e=>{
       const info=calc.Bodies.FindBodyInfo(e.object);
-      return {panelUid:e.row.uid,holes:info?list(info.Holes.Count,i=>{
+      return {panelUid:e.row.uid,holes:read(e.row.uid,'calculatedHoles',()=>info?list(info.Holes.Count,i=>{
         const h=info.Holes.Items[i],bodyUid=String(h.Body.UID),fastenerUid=String(h.Fastener.UID);
         if(bodyUid!==e.row.uid||!ids.has(fastenerUid))throw Error('Unknown drilling identity.');
         return {...hole(h),fastenerUid,localEntry:v(e.object.ToObject(h.Position)),
           localDirection:v(e.object.NToObject(h.Direction))};
-      }):[]};
+      }):[])};
     });
   });
   const result={schemaVersion:1,purpose:'read-only-order-reference',units:'mm',
@@ -116,12 +125,12 @@
       worldPose:'global origin and unit-axis endpoints',calculatedDrilling:'native result (observed global in synthetic cases)',
       localEntry:'native global-to-panel transform'},
     source:initial,sourceUnchanged:true,apiVersion:9,rows:entries.map(e=>e.row),
-    calculatedDrilling:drilling,readIssues:issues,
+    calculatedDrilling:drilling,readIssues:issues,catalogCandidates,
     summary:{objects:entries.length,panels:panels.length,fasteners:fasteners.length,
       purchasedAssemblies:entries.filter(e=>e.row.kind==='purchasedAssembly').length,
-      bands:panels.reduce((s,e)=>s+(e.row.bandCount??0),0),
-      cuts:panels.reduce((s,e)=>s+(e.row.cutCount??0),0),
-      calculatedHoles:drilling?drilling.reduce((s,e)=>s+e.holes.length,0):null,
+      bands:panels.every(e=>Number.isInteger(e.row.bandCount))?panels.reduce((s,e)=>s+e.row.bandCount,0):null,
+      cuts:panels.every(e=>Number.isInteger(e.row.cutCount))?panels.reduce((s,e)=>s+e.row.cutCount,0):null,
+      calculatedHoles:drilling&&drilling.every(e=>Array.isArray(e.holes))?drilling.reduce((s,e)=>s+e.holes.length,0):null,
       readIssues:issues.length},manufacturingBlankSizesVerified:false};
   if(currentFileData.filename!==filename||JSON.stringify(initial)!==JSON.stringify(digest()))
     throw Error('Reference file changed during capture.');
