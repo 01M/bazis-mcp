@@ -57,3 +57,7 @@ At 1dd6abd, CI #65 passed and the operator reported BuildMethod=native-elastic a
 ## Stage 9 follow-up
 
 Saved native elastic template reuse and sequential batch file lifecycle are **observed** for two distinct products in one native execution. Both jobs were saved and reloaded with complete semantic acceptance; the worker did not import the historical order. The original template remained unchanged. This removes the need for one native launch per product in the tested workflow. Persistent authenticated MCP job dispatch, clean production templates and native production output remain separate implementation tasks; see Stage 9 and NEXT_SESSION.md.
+
+## Stage 10 follow-up
+
+Persistent typed MCP product creation is **observed** through actual stdio MCP on the operator's Windows host. Two distinct submissions completed native save and semantic reload, with idempotent duplicate-ID status and an idle worker afterward. CI #71 passed. One manual worker launch now covers multiple separate requests within its local scope. Current limitations (one family, width range, eight-job budget, one-hour local grant, laboratory fixture) are implementation choices or unaccepted product capabilities, not proven limits of BAZIS. Next priority is clean production-oriented product templates and native manufacturing evidence, not another queue framework.
