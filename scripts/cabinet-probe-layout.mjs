@@ -26,3 +26,20 @@ export function cabinetProbeLayout() {
   });
   return { stage: 'nominal-geometry-only', spec, plan, blockOriginMm, placements };
 }
+
+export function edgeCalibrationLayout() {
+  const layout = cabinetProbeLayout();
+  const side = layout.placements[0];
+  const band = layout.plan.fabricationDraft.frontBands.find(b => b.panelId === side.panelId);
+  // Two isolated copies of the same side, not an assembled cabinet.
+  const placements = [true, false].map((clipPanel, i) => {
+    const shift = i * 500;
+    const shifted = v => [v[0] + shift, v[1], v[2]];
+    return { ...side, panelId: clipPanel ? 'clip-true' : 'clip-false',
+      ownerOriginMm: shifted(side.ownerOriginMm), worldMinMm: shifted(side.worldMinMm),
+      worldMaxMm: shifted(side.worldMaxMm),
+      band: { thicknessMm: band.thicknessMm, widthMm: band.widthMm,
+        lengthMm: band.lengthMm, clipPanel } };
+  });
+  return { ...layout, stage: 'edge-calibration', placements };
+}

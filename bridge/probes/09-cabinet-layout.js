@@ -1,6 +1,6 @@
 /* Operator-run synthetic geometry probe. Stop the bridge first.
  * Only run the generated private runtime copy on its fresh prepared model.
- * No MCP writes, edge treatments, drilling, or file save in this stage.
+ * Nominal cabinet or two isolated edge calibration panels. No MCP writes, drilling or file save.
  */
 (() => {
   'use strict';
@@ -10,7 +10,8 @@
   const crypto = require('crypto');
   const fixture = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
   const material = 'МДФ тестовый 16 мм\rLAB-MDF16';
-  const blockName = 'CABINET_GEOMETRY_PROBE';
+  const calibration = localGrant?.layout?.stage === 'edge-calibration';
+  const blockName = calibration ? 'EDGE_CALIBRATION_PROBE' : 'CABINET_GEOMETRY_PROBE';
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
   const v = value => [value.x, value.y, value.z];
@@ -73,9 +74,11 @@
     check(Number.isSafeInteger(localGrant.expiresAt) && localGrant.expiresAt > now &&
       localGrant.expiresAt <= now + 15 * 60 * 1000, 'Probe authorization expired.');
     const layout = localGrant.layout;
-    check(layout && layout.stage === 'nominal-geometry-only' && layout.placements.length === 6,
-      'Wrong probe plan.');
-    const marker = path.join(path.dirname(filename), 'geometry-attempted');
+    check(layout && ((layout.stage === 'nominal-geometry-only' && layout.placements.length === 6) ||
+      (calibration && layout.placements.length === 2 && layout.placements.every((p,i) =>
+        p.band && p.band.thicknessMm === 1 && p.band.widthMm === 16 && p.band.lengthMm === 720 &&
+        p.band.clipPanel === (i === 0)))), 'Wrong probe plan.');
+    const marker = path.join(path.dirname(filename), calibration ? 'edge-calibration-attempted' : 'geometry-attempted');
     check(!fs.existsSync(marker), 'Probe already consumed.');
     const rows = projection(), p = rows.find(row => row.uid === '107');
     check(currentFileData.model.Count === 2 && rows.length === 3 &&
@@ -137,6 +140,36 @@
       ...inspectContour(panel, placement) };
   }
 
+  // Observe the rebuilt geometry without assuming which contour/size semantics
+  // BAZIS uses. Manufacturing blank dimensions still need independent GUI evidence.
+  function edgeReport(panel, placement, baseline) {
+    check(panel.Butts.Count === 1 && panel.Cuts.Count === 0 && panel.Plastics.Count === 0 &&
+      panel.Thickness === 16 && panel.MaterialName === material && !panel.Bent, 'Unexpected edge features.');
+    const b = panel.Butts.Butts[0];
+    const edge = { material: b.Material, thickness: b.Thickness, width: b.Width,
+      clipPanel: b.ClipPanel, allowance: b.Allowance, overhung: b.Overhung,
+      sign: b.Sign, elemIndex: b.ElemIndex };
+    check(edge.material === 'LAB PVC 1' && near(edge.thickness, 1) && near(edge.width, 16) &&
+      edge.clipPanel === placement.band.clipPanel && near(edge.allowance, 0) &&
+      near(edge.overhung, 0) && edge.sign === 'E1' &&
+      edge.elemIndex === baseline.frontElemIndex, 'Unexpected native edge data.');
+    check(panel.Contour.Count === 4, 'Unexpected rebuilt contour count.');
+    const segments = [];
+    for (let i = 0; i < panel.Contour.Count; i++) {
+      const e = panel.Contour.Objects[i];
+      check(e.IsLine(), 'Unexpected rebuilt contour type.');
+      const line = e.AsLine();
+      const a = [line.Pos1.x, line.Pos1.y], b = [line.Pos2.x, line.Pos2.y];
+      check([...a,...b].every(Number.isFinite), 'Nonfinite contour.');
+      segments.push({ index: i, a, b, globalA: v(panel.ToGlobal(vec([...a,0]))),
+        globalB: v(panel.ToGlobal(vec([...b,0]))) });
+    }
+    const size = v(panel.GSize), boundsMin = v(panel.GabMin), boundsMax = v(panel.GabMax);
+    check([...size,...boundsMin,...boundsMax].every(Number.isFinite), 'Nonfinite geometry.');
+    return { panelId: placement.panelId, uid: String(panel.UID), edge,
+      before: baseline, after: { size, boundsMin, boundsMax, segments } };
+  }
+
   const initial = preflight();
   const before = JSON.stringify(initial.rows);
   execution.ContinueExecution();
@@ -170,11 +203,24 @@
           'Wrong panel identity.');
         return readback(panel, placement, layout.blockOriginMm);
       });
-      const actual = report();
+      const nominal = report();
+      if (calibration) {
+        for (const [i, {panel, placement}] of created.entries()) {
+          const band = placement.band;
+          const data = materialData.CreateButtMaterialData('LAB PVC 1', band.thicknessMm,
+            band.widthMm, true, 'E1', 0, band.clipPanel, 0);
+          panelOperations.AddButt(panel, nominal[i].frontElemIndex, data);
+          panel.Build();
+        }
+      }
+      const resultReport = () => calibration
+        ? created.map(({panel, placement}, i) => edgeReport(panel, placement, nominal[i]))
+        : report();
+      const actual = resultReport();
       const after = projection();
       const originalIds = new Set(initial.rows.map(r => r.uid));
       const blockUid = String(block.UID);
-      check(model.Count === 3 && after.length === 10 &&
+      check(model.Count === 3 && after.length === 4 + created.length &&
         JSON.stringify(after.filter(r => originalIds.has(r.uid))) === before &&
         after.some(r => r.uid === blockUid && r.kind === 'block' && r.parentUid === null &&
           r.list && r.name === blockName) &&
@@ -183,12 +229,13 @@
         'Unexpected assembly tree or baseline change.');
       verifyDisk();
       committing = true;
-      historyOperations.CommitCurrentChanges('BAZIS Lab: cabinet nominal geometry');
+      historyOperations.CommitCurrentChanges(calibration ? 'BAZIS Lab: edge calibration' : 'BAZIS Lab: cabinet nominal geometry');
       check(JSON.stringify(projection()) === JSON.stringify(after) &&
-        JSON.stringify(report()) === JSON.stringify(actual), 'Commit readback changed.');
+        JSON.stringify(resultReport()) === JSON.stringify(actual), 'Commit readback changed.');
       verifyDisk();
-      console.log('[CABINET GEOMETRY]', JSON.stringify({ blockUid, panels: actual,
-        objects: 10, panelCount: 7, saved: false, bandsApplied: 0, holesApplied: 0 }));
+      console.log(calibration ? '[EDGE CALIBRATION]' : '[CABINET GEOMETRY]', JSON.stringify({ blockUid, panels: actual,
+        objects: 4 + created.length, panelCount: 1 + created.length, saved: false,
+        bandsApplied: calibration ? 2 : 0, holesApplied: 0 }));
       console.log('[SOURCE UNCHANGED] true');
       console.log('[COMMITTED IN MEMORY; INDEPENDENT READ REQUIRED]');
     } catch (error) {

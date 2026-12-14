@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { cabinetProbeLayout } from './cabinet-probe-layout.mjs';
+import { cabinetProbeLayout, edgeCalibrationLayout } from './cabinet-probe-layout.mjs';
 
 const fixture = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
 function check(ok, message) { if (!ok) throw new Error(message); }
@@ -24,8 +24,8 @@ function checkFixture(filename) {
 }
 
 const [source, authorize, ...extra] = process.argv.slice(2);
-check(process.platform === 'win32' && source && authorize === '--authorize' && extra.length === 0,
-  'Usage on Windows: node scripts/Prepare-CabinetProbe.mjs <synthetic B3D> --authorize');
+check(process.platform === 'win32' && source && authorize === '--authorize' && (extra.length === 0 || (extra.length === 1 && extra[0] === '--edge-calibration')),
+  'Usage on Windows: node scripts/Prepare-CabinetProbe.mjs <synthetic B3D> --authorize [--edge-calibration]');
 checkFixture(path.resolve(source));
 const local = process.env.LOCALAPPDATA;
 check(local && path.isAbsolute(local), 'LOCALAPPDATA is unavailable.');
@@ -40,7 +40,7 @@ const filename = path.join(run, 'model.b3d');
 fs.copyFileSync(path.resolve(source), filename, fs.constants.COPYFILE_EXCL);
 checkFixture(filename);
 
-const layout = cabinetProbeLayout();
+const layout = extra.length ? edgeCalibrationLayout() : cabinetProbeLayout();
 const template = fs.readFileSync(new URL('../bridge/probes/09-cabinet-layout.js', import.meta.url), 'utf8');
 const marker = 'const localGrant = null; // BAZIS_CABINET_PROBE_GRANT';
 check(template.split(marker).length === 2, 'Unexpected probe template.');
@@ -51,4 +51,4 @@ fs.writeFileSync(scriptPath, template.replace(marker, () => 'const localGrant = 
 const planPath = path.join(run, 'expected-plan.json');
 fs.writeFileSync(planPath, JSON.stringify(layout, null, 2), { flag: 'wx' });
 console.log(JSON.stringify({ ModelPath: filename, ScriptPath: scriptPath, PlanPath: planPath,
-  ExpiresInMinutes: 15, Stage: layout.stage, ExpectedObjects: 10, ExpectedPanels: 7, SavesAuthorized: 0 }));
+  ExpiresInMinutes: 15, Stage: layout.stage, ExpectedObjects: 4 + layout.placements.length, ExpectedPanels: 1 + layout.placements.length, SavesAuthorized: 0 }));

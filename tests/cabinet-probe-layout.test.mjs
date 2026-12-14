@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { cabinetProbeLayout } from '../scripts/cabinet-probe-layout.mjs';
+import { cabinetProbeLayout, edgeCalibrationLayout } from '../scripts/cabinet-probe-layout.mjs';
 import { planCabinet } from '../dist/cabinet-plan.js';
 
 test('native probe layout uses the existing planner and maps all eight corners', () => {
@@ -38,4 +38,18 @@ test('native probe layout uses the existing planner and maps all eight corners',
 test('unprepared native probe stops before touching any native APIs or files', () => {
   const script = readFileSync(new URL('../bridge/probes/09-cabinet-layout.js', import.meta.url), 'utf8');
   assert.throws(() => runInNewContext(script, { require: () => ({}) }), /Prepare an authorized probe/);
+});
+
+test('edge calibration isolates two identical planner-derived side panels with opposite clip flags', () => {
+  const l = edgeCalibrationLayout();
+  assert.equal(l.stage, 'edge-calibration');
+  assert.equal(l.placements.length, 2);
+  const [a,b] = l.placements;
+  assert.deepEqual(a.faceSizeMm, [560,720,16]);
+  assert.deepEqual(a.faceSizeMm, b.faceSizeMm);
+  assert.deepEqual(a.band, { thicknessMm:1, widthMm:16, lengthMm:720, clipPanel:true });
+  assert.deepEqual(b.band, {...a.band, clipPanel:false});
+  assert.ok(a.worldMaxMm[0] < b.worldMinMm[0]);
+  assert.equal(a.frontPlaneZ, b.frontPlaneZ);
+  assert.deepEqual(l.plan, cabinetProbeLayout().plan);
 });
