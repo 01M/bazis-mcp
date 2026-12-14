@@ -28,11 +28,26 @@ test('trusted complete host reconstruction accepts actual spacing edits and reje
    // without changing tokens (TypeScript formatting edits, not printer).
    const sf=ts.createSourceFile('host.js',original,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
    assert.equal(sf.parseDiagnostics.length,0);
-   const formatted=original.replace('const productPlanner=(()=>{','const productPlanner = (() => {').replace('const near=(a,b)=>','const near = (a, b) => ');
+   // Reproduce both comment differences reported from the actual BAZIS host.
+   let comments=0;
+   const formatted=original.replace('const productPlanner=(()=>{','const productPlanner = (() => {').replace('const near=(a,b)=>','const near = (a, b) => ')
+     .replace(/\/\*\*[\s\S]*?\*\//g,doc=>{
+       if(!/^\/\*\* (Independent width oracle|Absolute reference width oracle)/.test(doc))return doc;
+       comments++;return doc.replace(/\n(?= \*)/g,'\r\n\t');
+     });
+   assert.equal(comments,2,'Both observed JSDoc comments must be exercised.');
    fs.writeFileSync(h.ScriptPath,formatted);
    assert.equal(verifyResidentSource(dir,h,revision),hash(formatted));
    fs.writeFileSync(h.ScriptPath,formatted.replace('Math.abs(a-b)<0.001','Math.abs(a-b)<0.002'));
    assert.throws(()=>verifyResidentSource(dir,h,revision),/source token differs/);
    assert.throws(()=>verifyResidentSource(dir,{...h,ScriptSha256:hash(fs.readFileSync(h.ScriptPath))},revision),/reconstruction differs/);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('BAZIS JSDoc indentation and CRLF changes are accepted, but text and executable tokens are not',()=>{
+ const original='/** Independent width oracle. The initial 80–100% range is a draft scope,\n * not a manufacturer limit.\n */\nfunction f(x){return x<2;}\n';
+ const formatted=original.replace(/\n(?= \*)/g,'\r\n\t').replace('f(x){return x<2;}','f(x) { return x < 2; }');
+ assert.doesNotThrow(()=>verifyFormatting(Buffer.from(original),Buffer.from(formatted)));
+ for(const change of [formatted.replace('draft scope','changed scope'),formatted.replace('x < 2','x < 3'),formatted.replace('return x','return\nx')])
+   assert.throws(()=>verifyFormatting(Buffer.from(original),Buffer.from(change)));
 });

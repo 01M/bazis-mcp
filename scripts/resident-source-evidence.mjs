@@ -16,14 +16,21 @@ export function verifyFormatting(expected,actual){
   // parser's complete node and token tree. Exact token spelling is required,
   // including literals, regex, operators, and template contents. AST shape
   // catches line-break-sensitive changes (return, postfix, async, etc.).
-  // Ordinary comments/trivia are not executable tokens; JSDoc nodes are
-  // compared conservatively if the parser exposes them.
+  // JSDoc is exposed by TypeScript as a node, not an executable token.
+  // Permit only the observed EOL and indentation before leading stars;
+  // preserve comment text, all other node kinds and all executable tokens.
   new vm.Script(a);new vm.Script(b);
   const parse=text=>ts.createSourceFile('host.js',text,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
   const left=parse(a),right=parse(b);
   check(!left.parseDiagnostics.length&&!right.parseDiagnostics.length,'Host source parse failed.');
+  const docText=s=>s.replace(/\r\n/g,'\n').replace(/\n[ \t]+(?=\*)/g,'\n');
   function compare(x,y){
     check(x.kind===y.kind,'Host source syntax differs at line '+(right.getLineAndCharacterOfPosition(y.getStart(right)).line+1));
+    if(x.kind===ts.SyntaxKind.JSDocComment){
+      check(docText(x.getText(left))===docText(y.getText(right)),
+        'Host JSDoc text differs at line '+(right.getLineAndCharacterOfPosition(y.getStart(right)).line+1));
+      return;
+    }
     const xc=x.getChildren(left),yc=y.getChildren(right);
     check(xc.length===yc.length,'Host source structure differs at line '+(right.getLineAndCharacterOfPosition(y.getStart(right)).line+1));
     if(!xc.length){
