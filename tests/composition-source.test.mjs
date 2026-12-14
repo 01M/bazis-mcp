@@ -12,6 +12,8 @@ const fitBounds={min:[10,10,0],max:[12,12,2]},fitPose=[[10,10,0],[11,10,0],[10,1
 const panel={id:'0/0',parent:'0',kind:'panel',name:'Panel',identity:[null,'p'],flags,additional:[],bounds,size:[100,100,16],pose,
  panel:{material:'MDF',thickness:16,face:0,texture:0,bent:false,cuts:[],contour:edges.map(([start,end])=>({type:'line',start,end})),bands:[{ElemIndex:0,...attrs}],plastics:[plastic]}};
 const fitting={id:'0/1',parent:'0',kind:'fastener',name:'Fitting',identity:[null,'f'],flags,additional:[],bounds:fitBounds,size:[2,2,2],pose:fitPose,holes:[hole],datumMode:0};
+// Clone the snapshot and oracle separately; mutations may never share references.
+const independent=({snapshot,source})=>({snapshot:structuredClone(snapshot),source:structuredClone(source)});
 function hinged(){
  const rows=[{id:'0',parent:null,kind:'block',name:'Cabinet',identity:[null,'r'],flags,additional:[],bounds,datumMode:0,elastic},
   panel,fitting,{id:'0/2',parent:'0',kind:'frame',name:'Hinged elastic frame'}];
@@ -22,7 +24,7 @@ function hinged(){
     material:'MDF',thickness:16,frontFace:0,textureOrientation:0,bands:[{edge:worldEdges[0],attrs}],plastics:[plastic]},
   {id:'f',parentId:'r',kind:'fastener',name:'Fitting',flags,additionalMaterials:[],bounds:fitBounds,size:[2,2,2],pose:fitPose,holeDefinitions:[hole],datumMode:0}],
  bores:[{panelId:'p',fittingId:'f',...hole}]};
- return structuredClone({snapshot:{rows,bores,panels:1},source:{family:'hinged',panels:1,calculatedHoles:1,roots:1,sourceEvidence:{plan,inspection:{objects:4,carcassSizeMm:plan.carcassSizeMm,elastic,fixtureFree:true,positionsVerified:true}}}});
+ return independent({snapshot:{rows,bores,panels:1},source:{family:'hinged',panels:1,calculatedHoles:1,roots:1,sourceEvidence:{plan,inspection:{objects:4,carcassSizeMm:plan.carcassSizeMm,elastic,fixtureFree:true,positionsVerified:true}}}});
 }
 function movento(){
  const p={...panel,identity:['DRAFT.WALL.p',null]},f={...fitting,identity:['DRAFT.FITTING.f',null]};
@@ -38,7 +40,7 @@ function movento(){
  expectedJoineryHoles:[{panelId:'p',fittingId:'f',...hole}],expectedRunnerHoles:[{panelId:'d',...hole}]};
  const inspection={objects:9,elastic:[elastic,elastic],fixtureFree:true,positionsVerified:true,evidenceVersion:2,
    panels:[{id:'p',veneerDetails:[plastic]},{id:'d',veneerDetails:[plastic]}],runnerArticles:[runnerFit.name],runnerGeometry:[{name:runnerFit.name,kind:'fastener',pose:fitPose,bounds:fitBounds}]};
- return structuredClone({snapshot:{rows,panels:2,bores:[{panel:'0/0',fitting:'0/1',...hole},{panel:'1/0',fitting:'2/0',...hole}]},
+ return independent({snapshot:{rows,panels:2,bores:[{panel:'0/0',fitting:'0/1',...hole},{panel:'1/0',fitting:'2/0',...hole}]},
  source:{family:'movento',panels:2,calculatedHoles:2,roots:3,sourceEvidence:{plan,inspection}}});
 }
 test('source oracle validates both families independently of subsequent snapshot equality',()=>{
