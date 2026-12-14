@@ -38,12 +38,15 @@ function startResidentHost(config){
     let workerDir;
     try{
       check(same(currentFileData.filename,config.anchor),'Host anchor changed.');
-      bytes(config.anchor,config.file);
       if(fs.existsSync(path.join(dir,'stop.json'))){
         check(!fs.existsSync(request),'Cannot stop with a pending request.');
         write(path.join(dir,'host-stopped.json'),{status:'stopped'});stop();return;
       }
       if(!fs.existsSync(request))return;
+      // The publisher links a complete request then removes its staging name.
+      // Do not observe a transient two-link request as a consumed grant.
+      canonical(request);if(fs.statSync(request).nlink===2)return;
+      bytes(config.anchor,config.file);
       const r=json(request);
       check(Object.keys(r).length===1&&typeof r.workerId==='string'&&/^movento-worker-[a-f0-9]{32}$/.test(r.workerId),'Invalid local host request.');
       workerDir=path.join(lab,r.workerId);canonical(workerDir);
@@ -73,6 +76,13 @@ function startResidentHost(config){
         onClosed(worker){
           try{
             worker.reuseDocument();
+            const receipt=json(path.join(workerDir,'host-acceptance.json'));
+            check(receipt.workerId===r.workerId&&receipt.revision===config.revision&&Array.isArray(receipt.jobs)&&
+              receipt.jobs.length===2&&new Set(receipt.jobs.map(j=>j.jobId)).size===2&&receipt.jobs.every(j=>{
+                const actual=worker.dispatch('productJob',{jobId:j.jobId});
+                return actual.state==='verified'&&actual.sha256===j.sha256&&actual.fixtureFree===true&&actual.positionsVerified===true;
+              })&&worker.dispatch('productWorker',{}).remainingJobs===grant.maxJobs-2,
+              'Independent acceptance not completed; host reuse forbidden.');
             bytes(config.anchor,config.file);
             check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot restore private host anchor.');
             bytes(config.anchor,config.file);

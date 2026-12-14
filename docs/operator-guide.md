@@ -63,7 +63,7 @@ Open its copied anchor model and load/run its generated host.js once in the nati
 .\scripts\MoventoBatch.ps1 -Action Run -Worker -Family project
 ```
 
-Existing width/depth and ProjectDefinition parameters work with Run. It prepares, waits for the exact native worker, runs the existing stdio acceptance, requests shutdown and verifies anchor restoration. It does not copy paths to the clipboard. A fault/uncertain result stops or blocks reuse; never clear request/claim records to retry. New revisions require a new host; no automatic code updates in the native process. The vendor documents automatic script launch and external debugging, but this implementation does not assume a CLI or event autostart works in the installed Node 22/API 9 environment. Native acceptance is still required. For ordinary manual launches use the existing commands below.
+Existing width/depth and ProjectDefinition parameters work with Run. It prepares, waits for the exact native worker, runs the existing stdio acceptance, requests shutdown and verifies anchor restoration. Reuse additionally requires a durable independent acceptance receipt binding both verified job IDs and hashes; a failed external check cannot silently advance to another session. It does not copy paths to the clipboard. A fault/uncertain result stops or blocks reuse; never clear request/claim records to retry. New revisions require a new host; no automatic code updates in the native process. The vendor documents automatic script launch and external debugging, but this implementation does not assume a CLI or event autostart works in the installed Node 22/API 9 environment. Native acceptance is still required. For ordinary manual launches use the existing commands below.
 
 ## 3. Prepare one dedicated worker
 

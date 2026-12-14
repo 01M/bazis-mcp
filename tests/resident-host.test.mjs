@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+import crypto from 'node:crypto';
+const workerCode=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
+const hostCode=fs.readFileSync(new URL('../bridge/resident-host.js',import.meta.url),'utf8');
+const p=path.win32,sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+function fixture(){
+ const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'host-'+'a'.repeat(32)),anchor=p.join(dir,'anchor.b3d'),script=p.join(dir,'host.js');
+ const files=new Map(),folders=new Set([lab,dir]),calls=[],bridges=[];
+ const put=(f,b)=>files.set(f,Buffer.from(b)),json=(f,v)=>put(f,JSON.stringify(v)),get=f=>JSON.parse(files.get(f).toString());
+ const data=Buffer.from('anchor model'),file={bytes:data.length,sha256:sha(data)},revision='a'.repeat(40),fingerprint='b'.repeat(64);
+ put(anchor,data);put(script,'fixed trusted host');
+ json(p.join(dir,'host.json'),{RunDirectory:dir,ModelPath:anchor,ScriptPath:script,Revision:revision,ScriptSha256:sha(files.get(script))});
+ const config={directory:dir,anchor,file,revision,fingerprints:{movento:fingerprint,hinged:fingerprint,project:fingerprint}};
+ const native={filename:anchor};let tick,continued=0,cancelled=0,links=1;
+ const fake={existsSync:f=>files.has(f)||folders.has(f),lstatSync:()=>({isSymbolicLink:()=>false}),realpathSync:f=>f,
+   statSync:f=>({isFile:()=>files.has(f),size:files.get(f)?.length,nlink:f===p.join(dir,'request.json')?links:1}),
+   readFileSync:f=>{if(!files.has(f))throw Error('missing '+f);return files.get(f);},
+   writeFileSync(f,b,o){assert.equal(o.flag,'wx');assert.ok(!files.has(f),'overwrite '+f);put(f,b);},
+   unlinkSync:f=>{assert.ok(files.delete(f));}};
+ const ctx={require:n=>n==='fs'?fake:n==='path'?path:n==='crypto'?crypto:null,process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Lab'}},
+   apiVersion:{GetRealScriptApiVersion:()=>9},currentFileData:native,console:{error(){}},
+   execution:{ContinueExecution(){continued++;},CancelExecution(){cancelled++;}},
+   setInterval(f){tick=f;return 1;},clearInterval(){tick=null;},
+   productPlanner:{projectBaseIndex:()=>0},
+   modelIOOperations:{LoadModelFromFile(f){calls.push(f);native.filename=f;return files.has(f);}},
+   startBazisBridge(options){bridges.push(options);options.onReady();}};
+ vm.runInNewContext(workerCode+'\n'+hostCode,ctx);ctx.startResidentHost(config);
+ function request(letter,patch={}){
+   const id='movento-worker-'+letter.repeat(32),wd=p.join(lab,id),model=p.join(wd,'model.b3d'),ws=p.join(wd,'worker.js');
+   folders.add(wd);put(model,data);put(ws,'do not execute me');
+   const grant={directory:wd,initialModel:model,file,maxJobs:2,expiresAt:Date.now()+60000,
+     provenance:{revision,implementationSha256:fingerprint},...patch};
+   json(p.join(wd,'grant.json'),grant);
+   json(p.join(wd,'session.json'),{Revision:revision,ImplementationSha256:fingerprint,GrantSha256:sha(files.get(p.join(wd,'grant.json'))),
+     RunDirectory:wd,ModelPath:model,ScriptPath:ws,ScriptSha256:sha(files.get(ws))});
+   json(p.join(dir,'request.json'),{workerId:id});
+   return {id,wd,model};
+ }
+ function finish(r,receipt=true){
+   const jobs=['a','b'].map(jobId=>({jobId,sha256:jobId.repeat(64)}));
+   if(receipt)json(p.join(r.wd,'host-acceptance.json'),{workerId:r.id,revision,jobs});
+   bridges.at(-1).onClosed({reuseDocument(){assert.equal(native.filename,r.model);},
+     dispatch(m,a){return m==='productWorker'?{remainingJobs:0}:{...jobs.find(j=>j.jobId===a.jobId),state:'verified',fixtureFree:true,positionsVerified:true};}});
+ }
+ return {dir,anchor,native,calls,bridges,files,get,put,json,request,finish,run:()=>tick?.(),links:n=>{links=n;},
+   facts:()=>({continued,cancelled})};
+}
+test('resident host consumes two distinct local sessions, automatically restores the anchor and never executes worker files',()=>{
+ const f=fixture();assert.deepEqual(f.facts(),{continued:1,cancelled:0});
+ for(const letter of ['c','d']){
+   const r=f.request(letter);
+   f.links(2);f.run();assert.equal(f.native.filename,f.anchor);
+   f.links(1);f.run();assert.equal(f.native.filename,r.model);
+   assert.equal(f.get(p.join(r.wd,'host-started.json')).workerId,r.id);
+   f.run();assert.equal(f.bridges.length,letter==='c'?1:2);
+   f.finish(r);
+   assert.equal(f.native.filename,f.anchor);
+   assert.equal(f.get(p.join(r.wd,'host-complete.json')).anchorRestored,true);
+   assert.equal(f.files.has(p.join(f.dir,'request.json')),false);
+ }
+ assert.equal(f.calls.length,4);assert.deepEqual(f.facts(),{continued:1,cancelled:0});
+ f.json(p.join(f.dir,'stop.json'),{});f.run();assert.equal(f.facts().cancelled,1);
+});
+test('resident host rejects wrong revision, changed data, consumed grant or changed native context before load',()=>{
+ for(const fault of ['revision','grant','script','model','consumed','context']){
+   const f=fixture(),r=f.request('c',fault==='revision'?{provenance:{revision:'c'.repeat(40),implementationSha256:'b'.repeat(64)}}:{});
+   if(fault==='grant')f.put(p.join(r.wd,'grant.json'),'{}');
+   if(fault==='script')f.put(p.join(r.wd,'worker.js'),'changed');
+   if(fault==='model')f.put(r.model,'changed');
+   if(fault==='consumed')f.put(p.join(r.wd,'worker-attempted'),'1');
+   if(fault==='context')f.native.filename='other';
+   f.run();assert.equal(f.calls.length,0,fault);assert.equal(f.bridges.length,0,fault);
+   assert.equal(f.facts().cancelled,1,fault);assert.equal(f.get(p.join(f.dir,'host-stopped.json')).retryAllowed,false);
+ }
+});
+test('resident host refuses automatic reuse when independent acceptance is missing or native outcome is uncertain',()=>{
+ for(const fault of ['receipt','native']){
+   const f=fixture(),r=f.request('c');f.run();
+   if(fault==='receipt')f.finish(r,false);
+   else f.bridges[0].onClosed({reuseDocument(){throw Error('uncertain');}});
+   assert.equal(f.native.filename,r.model);
+   assert.equal(f.files.has(p.join(r.wd,'host-complete.json')),false);
+   assert.equal(f.files.has(p.join(f.dir,'request.json')),true);
+   assert.equal(f.facts().cancelled,1);
+ }
+});

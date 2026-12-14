@@ -138,3 +138,22 @@ test('expired queued job and failed durable completion never become verified',()
     assert.equal(records.some(j=>j.state==='verified'),false);
   }
 });
+
+test('host reuse requires a healthy inactive worker and validates the current document',()=>{
+ const make=(bad=false)=>{
+   const tasks=[];
+   const q=sandbox.createProductQueue({workerId:'worker',templateWidthMm:900,minWidthMm:800,maxWidthMm:850,maxJobs:2,expiresAt:100},{
+     now:()=>0,plan:()=>({plan:{}}),record:()=>{},schedule:f=>tasks.push(f),log:()=>{},
+     reuseDocument:()=> 'verified private document',build:()=>{if(bad)throw Error('native');return result();}
+   },E);
+   return {q,run:()=>tasks.shift()()};
+ };
+ for(const bad of [false,true]){
+   const {q,run}=make(bad);
+   q.dispatch('submitProduct',{jobId:'one',widthMm:850});
+   assert.throws(()=>q.reuseDocument(),/reuse/);
+   run();q.dispatch('shutdownProductWorker',{});
+   if(bad)assert.throws(()=>q.reuseDocument(),/reuse/);
+   else assert.equal(q.reuseDocument(),'verified private document');
+ }
+});

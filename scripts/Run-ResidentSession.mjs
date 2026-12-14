@@ -29,7 +29,10 @@ async function waitFor(f,ms){
   const end=Date.now()+ms;
   while(Date.now()<end){
     if(fs.existsSync(path.join(dir,'host-failure.json'))||fs.existsSync(path.join(host,'host-stopped.json')))throw Error('Resident host stopped; inspect private failure report.');
-    if(fs.existsSync(f)){const r=json(f);check(r.workerId===id&&r.revision===revision,'Wrong resident response.');return r;}
+    if(fs.existsSync(f)){
+      let r;try{r=json(f);}catch(error){if(!(error instanceof SyntaxError))throw error;}
+      if(r){check(r.workerId===id&&r.revision===revision,'Wrong resident response.');return r;}
+    }
     await delay(250);
   }
   throw Error('Resident outcome uncertain; inspect existing request. Do not resubmit.');

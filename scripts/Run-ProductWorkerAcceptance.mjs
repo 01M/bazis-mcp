@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {currentCleanRevision} from './product-worker-bundle.mjs';
 import {verifyWorkerSession,verifyWorkerArtifact} from './worker-artifact-evidence.mjs';
+import {write} from './local-preparation.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 const child=spawn(process.execPath,[fileURLToPath(new URL('../dist/server.js',import.meta.url))],{stdio:['pipe','pipe','inherit']});
@@ -69,6 +70,7 @@ try{
   const after=await tool('bazis_product_worker');
   check(after.state==='idle'&&after.remainingJobs===w.remainingJobs-2,'Worker did not remain ready.');
   check(new Set(jobs.map(j=>j.outputRelativePath)).size===2,'Outputs not distinct.');
+  if(resident)write(path.join(lab,w.workerId,'host-acceptance.json'),{workerId:w.workerId,revision:w.revision,jobs:jobs.map(j=>({jobId:j.jobId,sha256:j.sha256}))});
   console.log(JSON.stringify({status:project?'McpMixedProjectVerified':w.templateDepthMm!==undefined?(w.minWidthMm===w.maxWidthMm?'McpHingedSeedDepthVerified':'McpHingedSeedWidthDepthVerified'):family==='hinged'?'McpHingedProductWorkerVerified':'McpNumberedProductWorkerVerified',...(project?{mode:'project'}:{family}),verifiedJobs:jobs.length,fixtureFree:true,positionsVerified:true,worker:after,engineeringApproved:false,manufacturingBlankSizesVerified:false}));
 }finally{
   try{

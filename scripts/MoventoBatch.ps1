@@ -37,12 +37,12 @@ if($Action -eq 'Run'){
     if(!$HostDirectory){$HostDirectory=Get-LatestRun $lab 'host-' 'host-ready.json'}
     if(!$HostDirectory){throw 'No launched resident host. Prepare and launch Host once.'}
     if($RunDirectory){throw 'Run prepares a new session; do not reuse an old worker.'}
-    $args=@{}
+    $prepareParams=@{}
     foreach($key in $PSBoundParameters.Keys){
-        if($key -notin @('Action','HostDirectory','ReturnSession','RunDirectory')){$args[$key]=$PSBoundParameters[$key]}
+        if($key -notin @('Action','HostDirectory','ReturnSession','RunDirectory')){$prepareParams[$key]=$PSBoundParameters[$key]}
     }
-    $args.Action='Prepare';$args.ReturnSession=$true
-    $session=& $PSCommandPath @args
+    $prepareParams.Action='Prepare';$prepareParams.ReturnSession=$true
+    $session=& $PSCommandPath @prepareParams
     & node (Join-Path $PSScriptRoot 'Run-ResidentSession.mjs') $HostDirectory $session.RunDirectory
     if($LASTEXITCODE -ne 0){throw 'Resident acceptance failed or uncertain; inspect private reports. Do not retry.'}
     return
@@ -67,7 +67,7 @@ if ($Action -eq 'Prepare') {
         if($LASTEXITCODE -ne 0){throw 'Project preparation failed.'}
         $session=$out | ConvertFrom-Json
         Complete-Preparation $session
-    return
+        return
     }
     if($Family -eq 'hinged'){
         if(!$Worker){throw 'Hinged family requires -Worker.'}
@@ -98,7 +98,7 @@ if ($Action -eq 'Prepare') {
             if($LASTEXITCODE -ne 0){throw 'Hinged seed preparation failed.'}
             $session=$out | ConvertFrom-Json
             Complete-Preparation $session
-    return
+            return
         }
         if(!$ReferencePath){
             $ReferencePath=(Get-LatestReference $lab).FullName
@@ -122,7 +122,7 @@ if ($Action -eq 'Prepare') {
         if($LASTEXITCODE -ne 0){throw 'Hinged preparation failed.'}
         $session=$out | ConvertFrom-Json
         Complete-Preparation $session
-    return
+        return
     }
     if (!$TemplateDirectory) {
         $TemplateDirectory=Get-ChildItem -LiteralPath $lab -Directory -Filter 'movento-*' |
