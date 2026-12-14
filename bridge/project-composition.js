@@ -149,8 +149,9 @@ function compareCompositionComponent(expected,actual,eq,onDerived){
       if(best&&onDerived){const d=compositionExtrusionEquivalence(row,best,eq);if(d)onDerived({...d,accepted:false});}
       const shapeDifference=best&&row.extrusion&&best.extrusion?
         compositionDifference(row.extrusion,best.extrusion,eq,'row.extrusion'):null;
+      const meshDifference=best&&(row.mesh||best.mesh)?compositionDifference(row.mesh,best.mesh,eq,'row.mesh'):null;
       return {row:row.id,kind:row.kind,reason:'No matching native row',
-        ...(best?{actualRow:best.id,...(shapeDifference??compositionDifference(payload(row),payload(best),eq,'row'))}:
+        ...(best?{actualRow:best.id,...(shapeDifference??meshDifference??compositionDifference(payload(row),payload(best),eq,'row'))}:
           {field:'hierarchy',expectedKind:row.kind,matchingSiblings:named.length,availableSiblings:candidates.length})};
     }
     const match=matches[0];
@@ -171,6 +172,41 @@ function compareCompositionComponent(expected,actual,eq,onDerived){
     remaining.splice(i,1);
   }
   return null;
+}
+
+// API 9 TTriMesh.TriLists, TTriangleList.Triangles, T3DTriangle.Vertex1..3.
+// Preserve winding and duplicate triangles; tolerate enumeration and cyclic vertex
+// permutations only. Hash quantized raw native coordinates at 0.0001 mm.
+// This is a conservative tessellation fingerprint, NOT a proof of solid equivalence.
+// The API documentation does not specify the vertex coordinate frame; never
+// assume a transform or waive an envelope mismatch based on this fingerprint.
+function compositionMeshEvidence(o,hash){
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const count=o.TriListsCount,total=o.TriCount();
+  check(Number.isSafeInteger(count)&&count>=0&&count<=10000&&Number.isSafeInteger(total)&&total>=0&&total<=250000,
+    'Invalid or unsupported native mesh inventory.');
+  const q=n=>{check(Number.isFinite(n)&&Math.abs(n)<=1000000,'Invalid native mesh coordinate.');return Math.round(n*10000);};
+  const point=p=>[q(p.x),q(p.y),q(p.z)];
+  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity],surfaces=[];
+  let observed=0;
+  for(let i=0;i<count;i++){
+    const surface=o.TriLists[i],n=surface.Count,material=surface.Material;
+    check(Number.isSafeInteger(n)&&n>=0&&observed+n<=total,'Invalid native mesh surface count.');
+    check(material&&typeof material.MaterialName==='string'&&Number.isFinite(material.DiffuseColor)&&typeof material.Path==='string',
+      'Incomplete native mesh surface material.');
+    const triangles=[];
+    for(let k=0;k<n;k++){
+      const t=surface.Triangles[k],vertices=[point(t.Vertex1),point(t.Vertex2),point(t.Vertex3)];
+      for(const p of vertices)for(let a=0;a<3;a++){min[a]=Math.min(min[a],p[a]);max[a]=Math.max(max[a],p[a]);}
+      const variants=[0,1,2].map(j=>JSON.stringify([vertices[j],vertices[(j+1)%3],vertices[(j+2)%3]]));
+      triangles.push(variants.sort()[0]);
+    }
+    observed+=n;
+    surfaces.push(JSON.stringify({material:{name:material.MaterialName,color:material.DiffuseColor,path:material.Path},triangles:triangles.sort()}));
+  }
+  check(observed===total,'Native mesh triangle total differs.');
+  return {method:'native-triangle-vertices-v1',triangles:total,surfaces:count,
+    rawBounds:total?{min:min.map(n=>n/10000),max:max.map(n=>n/10000)}:null,sha256:hash(JSON.stringify(surfaces.sort()))};
 }
 
 function runNativeComposition(g,io){
@@ -223,6 +259,11 @@ function runNativeComposition(g,io){
               'Incomplete native extrusion geometry.');
           }
           if(kind==='fastener'){r.datumMode=o.DatumMode;r.holes=list(o.Holes.Count,k=>hole(o.Holes.Items[k]));}
+          if(kind==='fastener'||(kind==='other'&&!o.List)){
+            check(typeof o.TriCount==='function','Unsupported native solid/mesh geometry: '+o.Name);
+            r.mesh=compositionMeshEvidence(o,s=>crypto.createHash('sha256').update(s).digest('hex'));
+            check(r.mesh.triangles>0||(kind==='fastener'&&r.holes.length>0),'Empty native mesh without drilling geometry: '+o.Name);
+          }
           if(kind==='block'||kind==='purchasedAssembly'){
             r.datumMode=o.DatumMode;
             if(elasticTransformation.ObjectIsElasticBlock(o)){

@@ -26,6 +26,12 @@ export function nativeProjectFixture(source,fault=''){
       Contour:contour,Butts:{Count:0,Butts:[]},Plastics:{Count:0,Plastics:[]},Cuts:{Count:0,Cuts:[]},Holes:{Count:0,Items:[]},
       ToGlobal(q){return vec(...add(globalPos(this),arr(q)));},ToObject(q){return vec(...sub(arr(q),globalPos(this)));},NToObject(q){return q;},
       ReTransform(old,next){this.pos=add(this.pos,sub(globalPos(old),globalPos(next)));events.push('transfer');}};
+    if(data.kind==='fastener'){
+      o.mesh=(data.mesh??[[0,0,0],[2,0,0],[0,2,0]]).map(v=>v.slice());
+      o.TriListsCount=1;o.TriCount=()=>1;
+      o.TriLists=[{Count:1,Material:{MaterialName:'Metal',DiffuseColor:0,Path:''},
+        get Triangles(){return [{Vertex1:vec(...o.mesh[0]),Vertex2:vec(...o.mesh[1]),Vertex3:vec(...o.mesh[2])}];}}];
+    }
     let parent=owner??null;
     Object.defineProperties(o,{Count:{get:()=>o.Objects.length},Owner:{get:()=>parent,set(next){if(parent)parent.Objects.splice(parent.Objects.indexOf(o),1);parent=next;if(next)next.Objects.push(o);}},
       Position:{get:()=>vec(...o.pos),set(v){o.pos=arr(v);}},GabMin:{get:()=>vec(...bounds(o).min)},GabMax:{get:()=>vec(...bounds(o).max)},
@@ -38,7 +44,7 @@ export function nativeProjectFixture(source,fault=''){
   const component=name=>[{kind:'block',name,pos:[0,0,0],size:[0,0,0],children:[
     {kind:'panel',name:name+' panel',pos:[0,0,0],size:[100,100,16]},
     {kind:'fastener',name:name+' fitting',pos:[10,10,0],size:[2,2,2]}]}];
-  const snapshot=o=>({kind:o.kind,name:o.Name,pos:o.pos,size:o.size,art:o.ArtPos,...(o.List?{children:o.Objects.map(snapshot)}:{})});
+  const snapshot=o=>({kind:o.kind,name:o.Name,pos:o.pos,size:o.size,art:o.ArtPos,...(o.mesh?{mesh:o.mesh}:{}),...(o.List?{children:o.Objects.map(snapshot)}:{})});
   const data=children=>Buffer.from(JSON.stringify(children));
   const digest=b=>({bytes:b.length,sha256:crypto.createHash('sha256').update(b).digest('hex')});
   files.set(base,data(component('MOVENTO')));files.set(imported,data(component('Hinged')));
@@ -76,6 +82,7 @@ export function nativeProjectFixture(source,fault=''){
       native.filename=f;native.model=root(JSON.parse(files.get(f).toString()));
       if(f.endsWith('recovery.b3d'))recovered=true;
       if(f===candidate&&fault==='candidate-corrupt')corrupt(native.model);
+      if(f===candidate&&fault==='mesh-corrupt')descendants(native.model).find(o=>o.kind==='fastener').mesh[1][0]=1;
       return true;},
       LoadFileIntoCurrentModel(f,owner){events.push('import:'+p.basename(f));importedOnce=true;if(fault==='import')return false;
         for(const d of JSON.parse(files.get(f).toString()))object(d,owner);

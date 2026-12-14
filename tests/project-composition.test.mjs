@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import crypto from 'node:crypto';
 import {equivalent} from '../scripts/reference-plan.mjs';
 import {nativeProjectFixture} from '../fixtures/native-project.mjs';
 const sandbox={};vm.runInNewContext(fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8'),sandbox);
@@ -129,7 +130,7 @@ test('native composition executes ownership, import, placement, drilling, number
 });
 test('native composition faults fail closed and recover a nonempty verified base; no failed output is published',()=>{
   const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
-  for(const fault of ['import','import-corrupt','numbering','commit-corrupt','save','candidate-load','candidate-corrupt','published-load']){
+  for(const fault of ['import','import-corrupt','numbering','commit-corrupt','save','candidate-load','candidate-corrupt','mesh-corrupt','published-load']){
     const f=nativeProjectFixture(runtime,fault);
     assert.throws(()=>f.run(),undefined,fault);
     assert.equal(f.files.has(f.output),false,fault);
@@ -140,4 +141,23 @@ test('native composition faults fail closed and recover a nonempty verified base
     assert.equal(f.native.model.Objects[0].Name,'MOVENTO',fault);f.io.verifyInput();
     if(fault!=='published-load')assert.equal(f.events.includes('publish'),false,fault);
   }
+});
+
+test('native mesh fingerprint rejects changed vertices with identical envelope and preserves winding and multiplicity',()=>{
+  const v=(x,y,z)=>({x,y,z}),a=v(0,0,0),b=v(2,0,0),c=v(0,2,0),d=v(2,2,0);
+  const tri=(a,b,c)=>({Vertex1:a,Vertex2:b,Vertex3:c});
+  const material={MaterialName:'Metal',DiffuseColor:0,Path:''};
+  const digest=s=>crypto.createHash('sha256').update(s).digest('hex');
+  const read=(ts,m=material)=>sandbox.compositionMeshEvidence({TriListsCount:1,TriCount:()=>ts.length,
+    TriLists:[{Count:ts.length,Material:m,Triangles:ts}]},digest);
+  const first=read([tri(a,b,c),tri(b,d,c)]),reordered=read([tri(d,c,b),tri(c,a,b)]);
+  assert.equal(first.sha256,reordered.sha256);
+  const changed=read([tri(a,v(1,0,0),c),tri(b,d,c)]);
+  assert.deepEqual(changed.rawBounds,first.rawBounds);
+  assert.notEqual(changed.sha256,first.sha256);
+  assert.notEqual(read([tri(a,c,b),tri(b,d,c)]).sha256,first.sha256);
+  assert.notEqual(read([tri(a,b,c),tri(a,b,c)]).sha256,first.sha256);
+  assert.notEqual(read([tri(a,b,c),tri(b,d,c)],{...material,DiffuseColor:1}).sha256,first.sha256);
+  assert.throws(()=>read([tri(a,v(NaN,0,0),c)]),/coordinate/);
+  assert.throws(()=>sandbox.compositionMeshEvidence({TriListsCount:1,TriCount:()=>2,TriLists:[{Count:1,Material:material,Triangles:[tri(a,b,c)]}]},digest),/total/);
 });
