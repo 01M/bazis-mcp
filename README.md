@@ -14,7 +14,7 @@ Local MCP integration for **BAZIS-Mebelshchik**. The goal is to automate custom 
 | Offline cabinet and TANDEM drawer drafts | Automated tests; not manufacturing plans |
 | Native MOVENTO reference-derived products, width adaptation and clean seed reuse | Historical native acceptance, including typed MCP jobs and numbering |
 | Native hinged products, clean seed reuse and combined width/depth adaptation | Historical native acceptance; fixed reference topology |
-| Prepared ordered row layout (2–4 independent sections) | Implemented and exercised with a synthetic runtime; **native blocked** |
+| Prepared ordered row layout (2–4 independent sections) | Two hinged-only two-section layouts accepted natively; mixed, repeats and 3–4 sections pending |
 | Unattended local acceptance | Revision-bound resident host, direct startup blocked on 2026.12.3; explicit experimental launch only, single Run command, independent receipt and compact diagnostics; native resident reuse accepted at 018d714 (four sessions/eight jobs), initial manual launch required |
 | Artifact provenance, private candidate reload, geometry and mesh checks | Implemented; code baseline CI #115 passed (130 tests and 19/19 targeted mutations per runtime); native hinged, MOVENTO and two hinged-only row layouts passed at 018d714; mixed composition pending |
 | XML specification comparison | Historical real export compared; strengthened current reader tested with synthetic XML |
@@ -65,7 +65,8 @@ Tool discovery does not grant authorization. Product/project operations only run
 | Need | Document |
 | --- | --- |
 | Current facts, accepted revisions and blockers | [Status and evidence](docs/status.md) |
-| Resume development | [NEXT_SESSION](NEXT_SESSION.md), [AGENTS](AGENTS.md) |
+| Resume development | [NEXT_SESSION](NEXT_SESSION.md), [AGENTS](AGENTS.md), read-only `node scripts/SessionBrief.mjs` |
+| Current mixed-geometry investigation | [Active experiment and decision tree](docs/active-mesh-investigation.md) |
 | Target architecture and required work | [Native First V2](docs/native-first-v2.md), [Roadmap A–E](docs/native-first-roadmap.md) |
 | Run / diagnose locally | [Operator guide](docs/operator-guide.md), [Native acceptance](docs/native-acceptance.md) |
 | Test and release gates | [Testing and evidence integrity](docs/testing.md) |

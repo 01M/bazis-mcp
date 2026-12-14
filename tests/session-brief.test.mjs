@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {tmpdir} from 'node:os';
+import {localSessionBrief,summarizeProbeReport} from '../scripts/SessionBrief.mjs';
+
+test('resume report distinguishes pending, completed and failed evidence without writes or liveness claims',()=>{
+ const lab=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'bazis-brief-')));
+ try{
+   const make=(prefix,letter,manifest,data)=>{const d=path.join(lab,prefix+letter.repeat(32));fs.mkdirSync(d);fs.writeFileSync(path.join(d,manifest),JSON.stringify(data));return d;};
+   const host=make('host-','a','host.json',{Revision:'abc'});
+   fs.writeFileSync(path.join(host,'host-ready.json'),'{}');
+   fs.writeFileSync(path.join(host,'host-stopped.json'),'{"message":"fault"}');
+   const pending=make('mesh-probe-','b','probe.json',{Mode:'full',Revision:'def'});
+   const completed=make('mesh-probe-','c','probe.json',{});
+   fs.writeFileSync(path.join(completed,'attempted'),'1');
+   fs.writeFileSync(path.join(completed,'report.json'),JSON.stringify({status:'ProbeCompleted',restored:true,results:[{mode:'root-baseline',status:'geometry-differs',placed:[null,{field:'row.mesh.triangles',row:'2/1/1',expected:44,actual:24}]}]}));
+   const worker=make('movento-worker-','d','session.json',{Revision:'abc'});
+   fs.mkdirSync(path.join(worker,'jobs'));
+   fs.writeFileSync(path.join(worker,'resident-result.json'),'{"status":"ResidentSessionFailedOrUncertain","stage":"acceptance"}');
+   const snapshot=()=>fs.readdirSync(lab,{recursive:true}).sort();
+   const before=snapshot(),r=localSessionBrief(lab);
+   assert.deepEqual(snapshot(),before);
+   assert.equal(r.hosts[0].liveness,'unknown');assert.equal(r.hosts[0].stoppedMarker,true);
+   assert.equal(r.workers[0].status,'ResidentSessionFailedOrUncertain');
+   assert.equal(r.probes.find(p=>p.id===path.basename(pending)).reportPresent,false);
+   const p=r.probes.find(p=>p.id===path.basename(completed));
+   assert.equal(p.revision,null);assert.equal(p.report.restored,true);assert.equal(p.report.results[0].placed[1].actual,24);
+   assert.equal(localSessionBrief(path.join(lab,'missing')).labPresent,false);
+ }finally{fs.rmSync(lab,{recursive:true,force:true});}
+});
+test('shaft summary preserves actual precision and boolean outcomes, not rounded display',()=>{
+ const r=summarizeProbeReport({status:'ProbeCompleted',restored:true,results:[{requested:0.00903754619260629,beforeImport:{mesh:{triangles:76}},afterImport:{mesh:{triangles:44}},exactOriginalMesh:true,restoreExactOriginalMesh:false}]});
+ assert.equal(r.results[0].requested,0.00903754619260629);assert.equal(r.results[0].exactImport,true);assert.equal(r.results[0].exactRestore,false);
+});
