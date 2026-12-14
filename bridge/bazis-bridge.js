@@ -1,5 +1,5 @@
 /* Open and run this entire file in the BAZIS script editor. */
-function startBazisBridge(hostConfig=null) {
+function startBazisBridge(hostConfig) {
   'use strict';
 
   const http = require('http');
