@@ -31,3 +31,33 @@ Mixed composition at 018d714 / CI #120 failed before publication, stage hinged-r
 Native coarse accuracy probe 83d1367 / CI #123: ProbeCompleted, restored true. Initial ModelAccuracy 0.02711263857781887, BuildAccuracy 0.7. Exact source fingerprint eab016b5ea0c607eae2b98f332feb8f4fbb575f5563d27e49654e9f28e141f11, 44 triangles; transfer did not change it. Requested accuracy -> triangles before/after import: unchanged 44/24; 0.1 20/8; 0.12 16/8; 0.05 28/16; 0.2 12/8; 0.3 8/12. Build() after import did not change any of those results. Radius 3.5 mm, depth 550 mm, center unchanged. No exact mesh match after import or Build. Restored source copy and setting matched original. This establishes that ModelAccuracy affects tessellation, but not a safe production correction. The next one-shot probe uses finer relative settings and records the mesh after restoring original accuracy within the still-combined scratch model, plus a post-import setting change on the baseline. Do not treat mesh count or equal bounds alone as equivalence. No output publication, no composition validator changes.
 
 Fine probe 784ed0e / CI #124 passed: baseline before/import/post-adjust/restore triangles 44/24/44/24. At original ModelAccuracy/3 (~0.0090375462), before/import/restore 76/44/24, ExactImport=true (full original mesh fingerprint). Other tested finer values did not match exactly. Original private source reopened and setting restored. The post-adjust 44 count alone does not establish exact hash (operator compact report did not include it). No safe setting-only solution demonstrated: restoring original accuracy within the imported model changes the mesh again. Next diagnostic --full compares complete native snapshots for both families under root vs direct-owner imports and accuracy changes before/after; only saves a strictly matched private candidate, checks numbering/reload/restored accuracy and never publishes an accepted artifact. No change to production validator or permission to waive any mesh mismatch.
+
+## Full native probe completed (20b4cca, CI #125)
+
+Operator report from private `mesh-probe-6b9aa8b3d82e4e7c91134f7cc74e7c54`, 2026-12-15: ProbeCompleted, restored=true, finalDifference=null, originalAccuracy=0.02711263857781887, fineAccuracy=0.00903754619260629. Both source copies verified unchanged. All differences reported were MOVENTO row 2/1/1 mesh triangle count. A first-mismatch report does not prove that no later mismatch exists at the original accuracy.
+
+| Mode | Import/adjusted | Placement and numbering | Commit | Saved/reopened at fine accuracy | Restored setting/reopen |
+| --- | --- | --- | --- | --- | --- |
+| root-baseline | 44 -> 24 | mismatch | not run | not run | not run |
+| direct-baseline | exact | exact | 44 -> 24 | not run | not run |
+| root-fine-before | exact | exact | exact | exact | 44 -> 24 |
+| root-fine-after | 44 -> 24, adjusted exact | exact | exact | exact | 44 -> 24 |
+| direct-fine-before | 44 -> 76 | mismatch | not run | not run | not run |
+| direct-fine-after | exact | exact | exact | exact | 44 -> 24 |
+
+Diagnostic candidates (private only, no publication or worker acceptance):
+- root-fine-before.b3d: 2621995 bytes, a003ffd817024cf3288615739c7eda19409bced1f550f42e7c73eb2a3fb9872c.
+- root-fine-after.b3d: 2621995 bytes, a15527e3af5a4621d73eb7130956402fa067b4bfc064dd111b5f62f43633636c.
+- direct-fine-after.b3d: 2617369 bytes, 4d7706fdac10bba62e94c69323207e4f5bd7fbc3fab97d36d9ec587aa6c6529b.
+
+All three saved candidates matched the full existing native comparator at fine accuracy, including their numbered snapshots and native reopen. After restoring the original setting, each first mismatch is again 44 -> 24, both in memory and on reopening. The original source itself reopens exactly with original accuracy. The fine shaft report additionally confirms the post-import adjustment has the exact original SHA-256, not just 44 triangles.
+
+Conclusion: strong evidence of native setting-dependent tessellation; a complete working mixed geometry path at one calibrated accuracy exists. No setting-independent exact mesh acceptance yet. The original coarse profile is not a suitable implicit invariant for every representation, but the strict full comparison remains mandatory at the declared verification accuracy. Official API describes ModelAccuracy as detail of objects during construction (0.001–1), not a per-file guarantee.
+
+## Next implementation decision
+
+Do not repeat shaft or six-mode probes. Prefer the already demonstrated root-fine-after route over adding an unnecessary new import path. Separate analytic/production semantics from rendered mesh and explicitly record the verification accuracy. Do not silently change the operator's installed accuracy, add a blanket mesh exception, treat 44 triangles alone as equivalence, or publish a candidate as unconditionally verified.
+
+Two possible product policies: an explicitly authorized dedicated high-detail workflow with the output's required verification/view setting recorded, or a setting-independent validation contract that independently proves equivalent analytic shape/topology/material and compares full exact mesh at a calibrated common accuracy while reporting any lower-detail representation. The latter requires evidence for all affected objects, not just first mismatch. Neither policy has been implemented or approved for general use. Keep the existing strict validator until the policy is chosen. If high-detail workflow is selected, source checks must run before changing accuracy; whole-source fidelity and both layouts must be verified, and the original setting and anchor must be restored on every failure/success path. Do not claim unconditional geometry acceptance from the current diagnostic files.
+
+Current CI baseline: 1e7f060 / CI #129 passed on Node 22.14 and 26, 144 tests and 20 targeted mutations; the new independent source-plan gate has not yet been natively accepted. The old host stopped on the failed mixed job; do not reuse it. Full probe is completed, no more manual launch for it.
