@@ -1,3 +1,34 @@
+// Pure geometry and semantic comparison contract, shared with offline tests.
+function furnitureAcceptanceContract(blindMode){
+  const near=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<0.001;
+  const eqVec=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((n,i)=>near(n,b[i]));
+  function expectedBores(site){
+    const [x,y,z]=site.worldPosition, sign=site.side==='left'?1:-1;
+    const hole=(panelId,position,direction,diameterMm,depthMm)=>({panelId,position,direction,
+      diameterMm,depthMm,drillMode:blindMode});
+    return [
+      hole('door-'+site.side,[x+sign*6.5,y,z],[0,0,-1],35,13),
+      ...[-22.5,22.5].map(d=>hole('door-'+site.side,[x+sign*16,y+d,z],[0,0,-1],2,10)),
+      ...[-16,16].map(d=>hole('side-'+site.side,[x,y+d,z+37],[-sign,0,0],2,10))
+    ];
+  }
+  function matchesBore(a,b){
+    return a.panelId===b.panelId&&a.drillMode===b.drillMode&&near(a.diameterMm,b.diameterMm)&&
+      near(a.depthMm,b.depthMm)&&eqVec(a.position,b.position)&&eqVec(a.direction,b.direction);
+  }
+  function exactBores(actual,expected){
+    return actual.length===expected.length&&actual.every(a=>expected.filter(b=>matchesBore(a,b)).length===1)&&
+      expected.every(b=>actual.filter(a=>matchesBore(a,b)).length===1);
+  }
+  function comparable(a,b){
+    if(typeof a==='number'||typeof b==='number')return typeof a==='number'&&typeof b==='number'&&near(a,b);
+    if(a===b)return true;
+    if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+    const keys=Object.keys(a);
+    return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&comparable(a[k],b[k]));
+  }
+  return {expectedBores,matchesBore,exactBores,comparable};
+}
 // Shared catalog mounting laboratory and integrated furniture acceptance.
 (() => {
   'use strict';
@@ -145,31 +176,12 @@
         ownerPosition:position,worldPosition};
     }));
   }
-  function expectedBores(site){
-    const [x,y,z]=site.worldPosition, sign=site.side==='left'?1:-1;
-    const hole=(panelId,position,direction,diameterMm,depthMm)=>({panelId,position,direction,
-      diameterMm,depthMm,drillMode:fastenerOperations.holeDrillMode.blind});
-    return [
-      hole('door-'+site.side,[x+sign*6.5,y,z],[0,0,-1],35,13),
-      ...[-22.5,22.5].map(d=>hole('door-'+site.side,[x+sign*16,y+d,z],[0,0,-1],2,10)),
-      ...[-16,16].map(d=>hole('side-'+site.side,[x,y+d,z+37],[-sign,0,0],2,10))
-    ];
-  }
-  function matchesBore(a,b){
-    return a.panelId===b.panelId&&a.drillMode===b.drillMode&&near(a.diameterMm,b.diameterMm)&&
-      near(a.depthMm,b.depthMm)&&eqVec(a.position,b.position)&&eqVec(a.direction,b.direction);
-  }
-  function exactBores(actual,expected){
-    return actual.length===expected.length&&actual.every(a=>expected.filter(b=>matchesBore(a,b)).length===1)&&
-      expected.every(b=>actual.filter(a=>matchesBore(a,b)).length===1);
-  }
-  function comparable(a,b){
-    if(typeof a==='number'||typeof b==='number')return typeof a==='number'&&typeof b==='number'&&near(a,b);
-    if(a===b)return true;
-    if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
-    const keys=Object.keys(a);
-    return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&comparable(a[k],b[k]));
-  }
+  // Evaluate the native blind-mode constant only after document authorization.
+  const contract=()=>furnitureAcceptanceContract(fastenerOperations.holeDrillMode.blind);
+  const expectedBores=site=>contract().expectedBores(site);
+  const matchesBore=(a,b)=>contract().matchesBore(a,b);
+  const exactBores=(a,b)=>contract().exactBores(a,b);
+  const comparable=(a,b)=>furnitureAcceptanceContract(null).comparable(a,b);
   function inspectFurniture(){
     const entries=tree(), cabinet=entries.find(e=>e.row.name==='DRILLED_CABINET_PROBE'&&e.row.parentUid===null);
     check(cabinet&&cabinet.row.list,'Missing cabinet block.');
