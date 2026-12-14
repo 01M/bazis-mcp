@@ -54,3 +54,10 @@ export function bandedCabinetLayout() {
   });
   return { ...layout, stage: 'banded-cabinet', placements };
 }
+
+export function drillingCalibrationLayout() {
+  const layout = bandedCabinetLayout();
+  const joint = layout.plan.fabricationDraft.dowelJoints.find(j => j.id === 'left-bottom-front');
+  const placements = layout.placements.filter(p => joint.holes.some(h => h.panelId === p.panelId));
+  return { ...layout, stage: 'drilling-calibration', placements, joint };
+}

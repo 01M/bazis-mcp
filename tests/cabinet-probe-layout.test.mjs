@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { cabinetProbeLayout, edgeCalibrationLayout, bandedCabinetLayout } from '../scripts/cabinet-probe-layout.mjs';
+import { cabinetProbeLayout, edgeCalibrationLayout, bandedCabinetLayout, drillingCalibrationLayout } from '../scripts/cabinet-probe-layout.mjs';
 import { planCabinet } from '../dist/cabinet-plan.js';
 
 test('native probe layout uses the existing planner and maps all eight corners', () => {
@@ -66,4 +66,16 @@ test('banded cabinet retains nominal panel geometry and maps all six planner fro
     const b = nominal.plan.fabricationDraft.frontBands.find(b => b.panelId === p.panelId);
     assert.deepEqual(p.band, { thicknessMm:b.thicknessMm, widthMm:b.widthMm, lengthMm:b.lengthMm, clipPanel:true });
   }
+});
+
+test('drilling calibration selects one existing planner joint and its two banded panels', () => {
+  const l = drillingCalibrationLayout(), full = bandedCabinetLayout();
+  assert.equal(l.stage,'drilling-calibration');
+  assert.deepEqual(l.plan,full.plan);
+  assert.deepEqual(l.placements,full.placements.filter(p=>['side-left','bottom'].includes(p.panelId)));
+  assert.deepEqual(l.joint,full.plan.fabricationDraft.dowelJoints[0]);
+  assert.deepEqual(l.joint.holes.map(h=>h.panelId),['side-left','bottom']);
+  assert.deepEqual(l.joint.holes.map(h=>h.depthMm),[12,20]);
+  assert.deepEqual(l.joint.holes.map(h=>h.entryMm),[{x:16,y:8,z:40},{x:16,y:8,z:40}]);
+  assert.deepEqual(l.joint.holes.map(h=>h.direction),[{x:-1,y:0,z:0},{x:1,y:0,z:0}]);
 });

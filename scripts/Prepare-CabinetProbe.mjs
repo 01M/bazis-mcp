@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { cabinetProbeLayout, edgeCalibrationLayout, bandedCabinetLayout } from './cabinet-probe-layout.mjs';
+import { cabinetProbeLayout, edgeCalibrationLayout, bandedCabinetLayout, drillingCalibrationLayout } from './cabinet-probe-layout.mjs';
 
 const fixture = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
 function check(ok, message) { if (!ok) throw new Error(message); }
@@ -24,8 +24,8 @@ function checkFixture(filename) {
 }
 
 const [source, authorize, ...extra] = process.argv.slice(2);
-check(process.platform === 'win32' && source && authorize === '--authorize' && (extra.length === 0 || (extra.length === 1 && ['--edge-calibration', '--banded-cabinet'].includes(extra[0]))),
-  'Usage on Windows: node scripts/Prepare-CabinetProbe.mjs <synthetic B3D> --authorize [--edge-calibration | --banded-cabinet]');
+check(process.platform === 'win32' && source && authorize === '--authorize' && (extra.length === 0 || (extra.length === 1 && ['--edge-calibration', '--banded-cabinet', '--drilling-calibration'].includes(extra[0]))),
+  'Usage on Windows: node scripts/Prepare-CabinetProbe.mjs <synthetic B3D> --authorize [--edge-calibration | --banded-cabinet | --drilling-calibration]');
 checkFixture(path.resolve(source));
 const local = process.env.LOCALAPPDATA;
 check(local && path.isAbsolute(local), 'LOCALAPPDATA is unavailable.');
@@ -40,7 +40,8 @@ const filename = path.join(run, 'model.b3d');
 fs.copyFileSync(path.resolve(source), filename, fs.constants.COPYFILE_EXCL);
 checkFixture(filename);
 
-const layout = extra[0] === '--banded-cabinet' ? bandedCabinetLayout() :
+const layout = extra[0] === '--drilling-calibration' ? drillingCalibrationLayout() :
+  extra[0] === '--banded-cabinet' ? bandedCabinetLayout() :
   extra[0] === '--edge-calibration' ? edgeCalibrationLayout() : cabinetProbeLayout();
 const template = fs.readFileSync(new URL('../bridge/probes/09-cabinet-layout.js', import.meta.url), 'utf8');
 const marker = 'const localGrant = null; // BAZIS_CABINET_PROBE_GRANT';
@@ -53,5 +54,6 @@ const planPath = path.join(run, 'expected-plan.json');
 fs.writeFileSync(planPath, JSON.stringify(layout, null, 2), { flag: 'wx' });
 console.log(JSON.stringify({ ModelPath: filename, ScriptPath: scriptPath, PlanPath: planPath,
   ReportPath: path.join(run, 'probe-result.json'), FailurePath: path.join(run, 'probe-failure.json'),
-  ExpiresInMinutes: 15, Stage: layout.stage, ExpectedObjects: 4 + layout.placements.length,
-  ExpectedPanels: 1 + layout.placements.length, ExpectedBands: layout.placements.filter(p => p.band).length, SavesAuthorized: 0 }));
+  ExpiresInMinutes: 15, Stage: layout.stage, ExpectedObjects: 4 + layout.placements.length + Number(layout.stage === 'drilling-calibration'),
+  ExpectedPanels: 1 + layout.placements.length, ExpectedBands: layout.placements.filter(p => p.band).length,
+  ExpectedDrilledHoles: layout.stage === 'drilling-calibration' ? 2 : 0, SavesAuthorized: 0 }));
