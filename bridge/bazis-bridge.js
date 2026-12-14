@@ -89,10 +89,10 @@
             !/^-?\d{1,20}$/.test(params.uid)) invalid();
         break;
       case 'planProduct':
-        if(keys.length!==1||!Number.isFinite(params.widthMm)||Math.abs(params.widthMm*10-Math.round(params.widthMm*10))>0.00001)invalid();
+        if(keys.length!==(params.family===undefined?1:2)||(params.family!==undefined&&!['movento','hinged'].includes(params.family))||!Number.isFinite(params.widthMm)||Math.abs(params.widthMm*10-Math.round(params.widthMm*10))>0.00001)invalid();
         break;
       case 'submitProduct':
-        if(keys.length!==2||typeof params.jobId!=='string'||!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(params.jobId)||
+        if(keys.length!==(params.family===undefined?2:3)||(params.family!==undefined&&!['movento','hinged'].includes(params.family))||typeof params.jobId!=='string'||!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(params.jobId)||
           !Number.isFinite(params.widthMm)||Math.abs(params.widthMm*10-Math.round(params.widthMm*10))>0.00001)invalid();
         break;
       case 'productJob':

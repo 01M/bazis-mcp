@@ -92,19 +92,20 @@ const runtimeEnvironment = environment.extend({
 });
 
 const jobId=z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
-const productJob=z.strictObject({jobId,widthMm:coordinate.positive(),state:z.enum(['queued','running','verified','failed']),
-  outputRelativePath:z.string().regex(/^movento-[a-f0-9]{32}\/export\/result\.b3d$/).nullable(),
+const productFamily=z.enum(['movento','hinged']).optional();
+const productJob=z.strictObject({jobId,widthMm:coordinate.positive(),family:productFamily,state:z.enum(['queued','running','verified','failed']),
+  outputRelativePath:z.string().regex(/^(?:movento|hinged)-[a-f0-9]{32}\/export\/result\.b3d$/).nullable(),
   sha256:z.string().regex(/^[0-9a-f]{64}$/).nullable(),bytes:count.min(5).max(64*1024*1024).nullable(),
   diagnostic:z.string().max(256).nullable(),fixtureFree:z.literal(true).optional(),positionsVerified:z.literal(true).optional()}).refine(j=>j.state==='verified'?
     j.outputRelativePath!==null&&j.sha256!==null&&j.bytes!==null&&j.diagnostic===null&&(!j.positionsVerified||j.fixtureFree===true):
     j.fixtureFree===undefined&&j.positionsVerified===undefined&&j.outputRelativePath===null&&j.sha256===null&&j.bytes===null&&(j.state==='failed')===(j.diagnostic!==null));
 const schemas: Readonly<Record<string, z.ZodType>> = {
   productWorker:z.strictObject({workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
-    state:z.enum(['idle','busy','faulted','expired','stopping']),templateWidthMm:coordinate.positive(),
+    state:z.enum(['idle','busy','faulted','expired','stopping']),family:productFamily,templateWidthMm:coordinate.positive(),
     minWidthMm:coordinate.positive(),maxWidthMm:coordinate.positive(),remainingJobs:count.max(8)})
     .refine(r=>r.minWidthMm<r.maxWidthMm&&r.maxWidthMm<r.templateWidthMm),
-  planProduct:z.strictObject({widthMm:coordinate.positive(),openingWidthMm:coordinate.positive(),templateWidthMm:coordinate.positive(),
-    panels:count.positive(),joinery:count.positive(),calculatedHoles:count.positive(),
+  planProduct:z.strictObject({widthMm:coordinate.positive(),family:productFamily,openingWidthMm:coordinate.positive(),templateWidthMm:coordinate.positive(),
+    panels:count.positive(),joinery:count.positive(),calculatedHoles:count.positive(),doors:count.positive().optional(),shelves:count.positive().optional(),hinges:count.positive().optional(),
     engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false)}),
   submitProduct:productJob,productJob,shutdownProductWorker:z.strictObject({stopping:z.literal(true)}),
   ping: z.strictObject({ ready: z.literal(true) }),
@@ -133,10 +134,13 @@ export function validResult(method: string, params: object, result: unknown): bo
   if (!schema?.safeParse(result).success) return false;
   if(method==='submitProduct'||method==='productJob'){
     const d=result as z.infer<typeof productJob>;
-    const p=params as {jobId?:string;widthMm?:number};
-    return d.jobId===p.jobId&&(method!=='submitProduct'||d.widthMm===p.widthMm);
+    const p=params as {jobId?:string;widthMm?:number;family?:string};
+    return d.jobId===p.jobId&&(method!=='submitProduct'||(d.widthMm===p.widthMm&&(!p.family||(d.family??'movento')===p.family)));
   }
-  if(method==='planProduct')return (result as {widthMm:number}).widthMm===(params as {widthMm?:number}).widthMm;
+  if(method==='planProduct'){
+    const d=result as {widthMm:number;family?:string},p=params as {widthMm?:number;family?:string};
+    return d.widthMm===p.widthMm&&(!p.family||(d.family??'movento')===p.family);
+  }
   if (method === 'buildPreparedCabinet') {
     const d = result as {modelContext:string;objects:number;panelCount:number;bandsApplied:number};
     return d.modelContext !== (params as {modelContext?:string}).modelContext &&

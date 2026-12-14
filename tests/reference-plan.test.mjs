@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
-import {compileMoventoUnit,summarizeReference,resizeMoventoWidth,planTemplateBatch,compileProductionProfile} from '../scripts/reference-plan.mjs';
+import {compileMoventoUnit,summarizeReference,resizeMoventoWidth,planTemplateBatch,compileProductionProfile,compileHingedUnit,resizeHingedWidth} from '../scripts/reference-plan.mjs';
 
 function reference(){
   const rows=[],calculatedDrilling=[];
@@ -171,4 +171,37 @@ test('reference production profile is independent of geometry plan and preserves
   assert.equal(JSON.stringify(base),before);
   delete ref.rows.find(r=>r.uid===base.walls[0].id).productionFlags.UseInDocs;
   assert.throws(()=>compileProductionProfile(ref,base),/Missing reference production flags/);
+});
+
+
+test('hinged width oracle moves rigid fittings, splits two doors and keeps drilling identity',()=>{
+  const pose=([x,y,z])=>[[x,y,z],[x+1,y,z],[x,y+1,z],[x,y,z+1]];
+  const bounds=(x,w)=>({min:[x,0,0],max:[x+w,200,20]});
+  const flags={IsAssemblyUnit:false,UseInDocs:true,UseInCutting:true,UseInCNC:true,UseInEstimate:true};
+  const row=(id,kind,name,x,w,parentUid)=>({uid:id,kind,name,parentUid,list:kind==='block',
+    localSize:[w,200,20],bounds:bounds(x,w),worldPose:pose([x,0,0]),productionFlags:flags,additionalMaterials:[]});
+  const root={...row('1','block','Шкаф тест',0,1000,null),datumMode:0,productionFlags:{...flags,IsAssemblyUnit:true}};
+  const panel=(id,name,x,w)=>({...row(id,'panel',name,x,w,'1'),material:'MDF',thickness:20,frontFace:2,textureOrientation:1,
+    bent:false,cutCount:0,cuts:[],bandCount:0,bands:[],plasticCount:0,plastics:[],
+    contour:[[[0,0],[w,0]],[[w,0],[w,200]],[[w,200],[0,200]],[[0,200],[0,0]]].map(([start,end])=>({type:'line',start,end}))});
+  const panels=[panel('2','Боковина левая',0,20),panel('3','Боковина правая',980,20),
+    panel('4','Полка',20,960),panel('5','Фасад',2,496),panel('6','Фасад',502,496)];
+  const fittings=[20,40,940,960].map((x,i)=>({...row(String(i+7),'fastener','71B3550',x,5,'1'),
+    datumMode:3,holeDefinitions:[]}));
+  const ref={schemaVersion:1,purpose:'read-only-order-reference',apiVersion:9,sourceUnchanged:true,readIssues:[],
+    source:{bytes:100,sha256:'a'.repeat(64)},rows:[root,...panels,...fittings],
+    calculatedDrilling:panels.map(p=>({panelUid:p.uid,holes:p.uid==='4'?[{fastenerUid:'7',
+      position:[20,50,5],direction:[1,0,0],diameterMm:5,depthMm:10,drillMode:2}]:[]}))};
+  const base=compileHingedUnit(ref),before=JSON.stringify(base);
+  const d=resizeHingedWidth(base,800);
+  assert.equal(d.summary.hinges,4);assert.equal(d.summary.doors,2);
+  assert.deepEqual(d.rows.find(r=>r.id==='5').size,[396,200,20]);
+  assert.deepEqual(d.rows.find(r=>r.id==='6').bounds.min,[402,0,0]);
+  assert.equal(d.rows.find(r=>r.id==='4').size[0],760);
+  assert.deepEqual(d.rows.find(r=>r.id==='9').pose[0],[740,0,0]);
+  assert.deepEqual(d.bores[0].position,[20,50,5]);
+  assert.equal(JSON.stringify(base),before);
+  assert.throws(()=>resizeHingedWidth(base,799),/scope/);
+  const bad=JSON.parse(before);bad.sourceRows.find(r=>r.uid==='7').bounds.max[0]=300;
+  assert.throws(()=>resizeHingedWidth(bad,850),/Rigid hardware/);
 });

@@ -40,3 +40,15 @@ test('failed or expired worker cannot consume new jobs; status is still availabl
   const g=fixture();g.expire();assert.equal(g.call('productWorker').state,'expired');
   assert.throws(()=>g.call('submitProduct',{jobId:'one',widthMm:850}),{code:'WORKER_NOT_IDLE'});
 });
+
+
+test('a hinged worker accepts only its locally selected family and reports native family counts',()=>{
+  const q=sandbox.createProductQueue({workerId:'worker',family:'hinged',templateWidthMm:930,minWidthMm:800,maxWidthMm:850,maxJobs:2,expiresAt:100},{
+    now:()=>0,plan:w=>({plan:{openingWidthMm:w-33,summary:{panels:16,joinery:78,calculatedHoles:184,doors:2,shelves:6,hinges:12}}}),
+    schedule:()=>{},record:()=>{},log:()=>{},build:()=>{throw Error('not executed');}
+  },E);
+  assert.equal(q.dispatch('productWorker',{}).family,'hinged');
+  assert.equal(q.dispatch('planProduct',{family:'hinged',widthMm:850}).hinges,12);
+  assert.throws(()=>q.dispatch('submitProduct',{family:'movento',widthMm:850,jobId:'wrong'}),{code:'INVALID_REQUEST'});
+  assert.equal(q.dispatch('submitProduct',{family:'hinged',widthMm:850,jobId:'right'}).family,'hinged');
+});

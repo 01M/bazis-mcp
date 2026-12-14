@@ -33,12 +33,12 @@ try{
   child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   const w=await tool('bazis_product_worker');
   check(w.state==='idle'&&w.remainingJobs>=2,'Worker is not ready for two jobs.');
-  const jobs=[];
+  const jobs=[],family=w.family??'movento';
   for(const widthMm of [w.maxWidthMm,w.minWidthMm]){
-    const plan=await tool('bazis_plan_product',{widthMm});
+    const plan=await tool('bazis_plan_product',{widthMm,family});
     const jobId='accept-'+randomUUID().replaceAll('-','');
     console.log(JSON.stringify({jobId,widthMm,plan}));
-    try{await tool('bazis_submit_product',{jobId,widthMm});}
+    try{await tool('bazis_submit_product',{jobId,widthMm,family});}
     catch(error){if(error.code!=='JOB_OUTCOME_UNKNOWN')throw error;}
     const deadline=Date.now()+100000;
     let job;
@@ -49,12 +49,12 @@ try{
       await delay(500);
     }
     check(job?.state==='verified'&&job.fixtureFree===true&&job.positionsVerified===true,'Clean product did not verify: '+jobId+' '+JSON.stringify(job));
-    const same=await tool('bazis_submit_product',{jobId,widthMm});
+    const same=await tool('bazis_submit_product',{jobId,widthMm,family});
     check(same.state==='verified'&&same.sha256===job.sha256,'Duplicate submission was not idempotent.');
     console.log(JSON.stringify(job));jobs.push(job);
   }
   const after=await tool('bazis_product_worker');
   check(after.state==='idle'&&after.remainingJobs===w.remainingJobs-2,'Worker did not remain ready.');
   check(new Set(jobs.map(j=>j.outputRelativePath)).size===2,'Outputs not distinct.');
-  console.log(JSON.stringify({status:'McpNumberedProductWorkerVerified',verifiedJobs:jobs.length,fixtureFree:true,positionsVerified:true,worker:after,engineeringApproved:false,manufacturingBlankSizesVerified:false}));
+  console.log(JSON.stringify({status:family==='hinged'?'McpHingedProductWorkerVerified':'McpNumberedProductWorkerVerified',family,verifiedJobs:jobs.length,fixtureFree:true,positionsVerified:true,worker:after,engineeringApproved:false,manufacturingBlankSizesVerified:false}));
 }finally{clearTimeout(watchdog);child.kill();await exited;}

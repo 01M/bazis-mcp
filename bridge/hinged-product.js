@@ -1,0 +1,191 @@
+/* Native hinged cabinet adapter. Source and output are private worker copies.
+ * Shared queue/transport/position arranger; no arbitrary script or path input.
+ */
+function runHingedProduct(g,io){
+  const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
+  const check=(ok,msg)=>{if(!ok)throw Error(msg);};
+  const eq=productPlanner.equivalent,dir=path.dirname(g.filename);
+  const v=p=>[p.x,p.y,p.z],vec=p=>geometry3d.VectorMake(...p);
+  const key='bazis-mcp.hinged.identity',frameName='Hinged elastic frame';
+  const props=(o,keys)=>Object.fromEntries(keys.map(k=>[k,o[k]]));
+  const flags=['IsAssemblyUnit','UseInDocs','UseInCutting','UseInCNC','UseInEstimate'];
+  const pose=o=>[[0,0,0],[1,0,0],[0,1,0],[0,0,1]].map(p=>v(o.ToGlobal(vec(p))));
+  const bounds=o=>({min:v(o.GabMin),max:v(o.GabMax)});
+  const type=o=>objectTypeChecker.ObjectIsPanel(o)?'panel':objectTypeChecker.ObjectIsFastener(o)?'fastener':
+    objectTypeChecker.ObjectIsLimits(o)?'frame':objectTypeChecker.ObjectIsBlock(o)?'block':'other';
+  const uid=o=>String(o.UID),id=o=>objectData.GetObjectUserProperties(o).get(key);
+  function tree(owner){
+    const rows=[],seen=new Set();
+    function walk(o,parent){
+      for(let j=0;j<o.Count;j++){
+        const c=o.Objects[j],u=uid(c);check(!seen.has(u)&&rows.length<50000,'Invalid native tree.');seen.add(u);
+        rows.push({o:c,uid:u,parent,kind:type(c),name:c.Name});if(c.List)walk(c,u);
+      }
+    }
+    walk(owner,null);return rows;
+  }
+  const holes=o=>Array.from({length:o.Holes.Count},(_,i)=>{
+    const h=o.Holes.Items[i];return {position:v(h.Position),direction:v(h.Direction),diameterMm:h.Diameter,depthMm:h.Depth,drillMode:h.DrillMode};
+  });
+  const additional=o=>objectData.GetObjectAdditionalMaterials(o).map(m=>props(m,['art','name','count','measure']));
+  const unordered=(a,b,cmp=eq)=>{
+    if(a.length!==b.length)return false;
+    const left=b.slice();
+    for(const x of a){const i=left.findIndex(y=>cmp(x,y));if(i<0)return false;left.splice(i,1);}
+    return !left.length;
+  };
+  const edgeEq=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&(eq(a,b)||eq(a,[b[1],b[0]]));
+  function edges(o){
+    return Array.from({length:o.Contour.Count},(_,i)=>{
+      const e=o.Contour.Objects[i];check(e.IsLine(),'Nonrectangular native panel.');const l=e.AsLine();
+      return [l.Pos1,l.Pos2].map(p=>v(o.ToGlobal(vec([p.x,p.y,0]))));
+    });
+  }
+  let model=currentFileData.model,stage='preflight',committed=false,committing=false;
+  const report=(name,data)=>io.write(path.join(dir,name),data);
+  function verifyScope(expected=g.filename){
+    check(process.platform==='win32'&&apiVersion.GetRealScriptApiVersion()===9&&
+      globalThis[Symbol.for('bazis-mcp.bridge')]===Symbol.for('bazis-mcp.product-worker')&&
+      path.dirname(dir).toLowerCase()===path.join(process.env.LOCALAPPDATA,'BazisMcpLab').toLowerCase()&&
+      /^hinged-[a-f0-9]{32}$/i.test(path.basename(dir))&&
+      path.basename(g.filename)==='model.b3d'&&g.output===path.join(dir,'export','result.b3d')&&
+      currentFileData.filename.toLowerCase()===expected.toLowerCase(),'Wrong hinged document scope.');
+    io.canonical(dir);io.verifyInput();
+  }
+  function verifyRow(e,r){
+    const o=e.o;
+    check(e.kind===r.kind&&e.name===r.name&&eq(bounds(o),r.bounds)&&eq(props(o,flags),r.flags)&&eq(additional(o),r.additionalMaterials),
+      'Native object or metadata mismatch: '+r.id+' '+r.name);
+    if(r.kind==='panel'){
+      const wp=pose(o),axes=wp.slice(1).map(p=>p.map((x,i)=>x-wp[0][i])),c=edges(o);
+      const bands=Array.from({length:o.Butts.Count},(_,i)=>{
+        const b=o.Butts.Butts[i];return {edge:c[b.ElemIndex],attrs:props(b,
+          ['Material','Thickness','Width','CutIndex','ClipPanel','Allowance','Overhung','Sign'])};
+      });
+      const plastics=Array.from({length:o.Plastics.Count},(_,i)=>props(o.Plastics.Plastics[i],
+        ['Material','MaterialWidth','Side','TextureOrientation','Thickness']));
+      check(eq(v(o.GSize),r.size)&&eq(axes,r.axes)&&o.MaterialName===r.material&&eq(o.Thickness,r.thickness)&&
+        !o.Bent&&o.Cuts.Count===0&&o.FrontFace===r.frontFace&&o.TextureOrientation===r.textureOrientation&&
+        unordered(c,r.edges,edgeEq)&&unordered(bands,r.bands,(a,b)=>edgeEq(a.edge,b.edge)&&eq(a.attrs,b.attrs))&&unordered(plastics,r.plastics),
+        'Native panel geometry/finish mismatch: '+r.id+' '+r.name);
+    }else if(r.kind==='fastener'){
+      check(eq(v(o.GSize),r.size)&&eq(pose(o),r.pose)&&eq(holes(o),r.holeDefinitions)&&o.DatumMode===r.datumMode,
+        'Rigid fitting mismatch: '+r.id+' '+r.name);
+    }else check(o.DatumMode===r.datumMode,'Block datum mismatch: '+r.id);
+  }
+  function inspect(plan,withFrame,numbered){
+    const entries=tree(model),root=entries.filter(e=>e.parent===null);
+    check(root.length===1&&id(root[0].o)===plan.rootId,'Hinged product is not an isolated assembly.');
+    const frames=entries.filter(e=>e.kind==='frame');
+    check(frames.length===(withFrame?1:0)&&frames.every(e=>e.parent===root[0].uid&&e.name===frameName),'Unexpected elastic frame.');
+    const normal=entries.filter(e=>e.kind!=='frame'),byId=new Map(normal.map(e=>[id(e.o),e])),byUid=new Map(normal.map(e=>[e.uid,id(e.o)]));
+    check(normal.length===plan.rows.length&&byId.size===normal.length,'Hinged subtree inventory mismatch.');
+    const metadata=[];
+    for(const r of plan.rows){
+      const e=byId.get(r.id);
+      check(e&&(e.parent===null?null:byUid.get(e.parent))===r.parentId,'Hinged hierarchy mismatch: '+r.id);
+      verifyRow(e,r);
+      if(numbered){
+        const position=e.o.ArtPos;
+        if(r.kind==='panel')check(typeof position==='string'&&position.trim().length>0,'Missing native panel position.');
+        metadata.push({id:r.id,designation:e.o.Designation,position,flags:props(e.o,flags),
+          drawing:e.o.MakeAssemblyDrawing,exploded:e.o.MakeExplodedView});
+      }
+    }
+    const panels=normal.filter(e=>e.kind==='panel'),fasteners=normal.filter(e=>e.kind==='fastener');
+    const calc=fastenerOperations.NewHoleDrilling();
+    panels.forEach(e=>calc.AddBody(e.o));fasteners.forEach(e=>calc.AddFastener(e.o));calc.DrillHoles();
+    const bores=[];
+    for(const e of panels){
+      const info=calc.Bodies.FindBodyInfo(e.o);if(!info)continue;
+      for(let i=0;i<info.Holes.Count;i++){
+        const h=info.Holes.Items[i],fittingId=byUid.get(uid(h.Fastener));
+        check(uid(h.Body)===e.uid&&fittingId,'Unexpected drilling carrier.');
+        bores.push({panelId:id(e.o),fittingId,position:v(h.Position),direction:v(h.Direction),
+          diameterMm:h.Diameter,depthMm:h.Depth,drillMode:h.DrillMode});
+      }
+    }
+    check(unordered(bores,plan.bores),'Native hinged drilling differs from independent oracle.');
+    const size=v(elasticTransformation.GetObjectLocalSize(root[0].o));
+    let elastic=null;
+    if(withFrame){
+      check(elasticTransformation.ObjectIsElasticBlock(root[0].o)&&eq(size,plan.carcassSizeMm),'Hinged elastic size mismatch.');
+      const p=elasticTransformation.LoadElasticParameters(root[0].o,false);
+      check(p&&p.planes.length===2,'Hinged elastic parameters missing.');
+      elastic={size,min:v(p.sizeMin),max:v(p.sizeMax),step:v(p.sizeStep),
+        planes:p.planes.map(x=>({axis:x.axis,position:x.position,weight:x.weight}))};
+    }
+    return {family:'hinged',fixtureFree:true,positionsVerified:numbered,carcassSizeMm:plan.carcassSizeMm,
+      ...plan.summary,objects:entries.length,elastic,positions:metadata,
+      engineeringApproved:false,manufacturingBlankSizesVerified:false};
+  }
+  verifyScope();check(Date.now()<g.expiresAt&&!fs.existsSync(path.join(dir,'attempted'))&&!fs.existsSync(path.dirname(g.output)),'Hinged job consumed or expired.');
+  fs.writeFileSync(path.join(dir,'attempted'),'1',{flag:'wx'});
+  try{
+    stage='clone';
+    const original=tree(model),p=g.plan.sourceRoot;
+    const matches=original.filter(e=>e.kind==='block'&&e.name===p.name&&eq(bounds(e.o),p.bounds)&&eq(pose(e.o),p.pose));
+    check(matches.length===1,'Missing or ambiguous source hinged assembly.');
+    const roots=original.filter(e=>e.parent===null);
+    const product=objects3d.CloneObject(matches[0].o,model);
+    check(product&&objectTypeChecker.ObjectIsBlock(product),'Native hinged block clone failed.');
+    product.Orient(vec([0,0,1]),vec([0,1,0]));product.Position=vec(g.plan.normalizedRootPose[0]);
+    const cloneUid=uid(product);
+    check(!original.some(e=>e.uid===cloneUid),'Clone reused source identity.');
+    for(const e of roots)objects3d.DeleteObject(e.o);
+    stage='associate';
+    const entries=tree(model),assigned=new Map(),used=new Set();
+    for(const r of g.baseline.rows){
+      const parent=r.parentId===null?null:assigned.get(r.parentId);
+      const candidates=entries.filter(e=>e.parent===parent&&e.kind===r.kind&&e.name===r.name&&eq(bounds(e.o),r.bounds)&&!used.has(e.uid));
+      check(candidates.length===1,'Missing or ambiguous cloned object: '+r.id+' '+r.name);
+      const e=candidates[0];verifyRow(e,r);
+      const old=id(e.o);check(old===undefined||old===r.id,'Conflicting hinged identity.');
+      objectData.AddObjectUserProperties(e.o,new Map([[key,r.id]]));check(id(e.o)===r.id,'Failed to persist hinged identity.');
+      assigned.set(r.id,e.uid);used.add(e.uid);
+    }
+    inspect(g.baseline,false,false);
+    stage='elastic';
+    const size=v(elasticTransformation.GetObjectLocalSize(product)),min=v(elasticTransformation.GetObjectMinLocalPoint(product));
+    check(eq(size,g.baseline.carcassSizeMm)&&!elasticTransformation.ObjectIsElasticBlock(product),'Unexpected baseline elasticity.');
+    const frame=objects3d.NewLimits(frameName,vec(size),product);frame.Position=vec(min);frame.Build();
+    const e=elasticTransformation.LoadElasticParameters(product,true);
+    e.planes=g.plan.planes.map(x=>({axis:elasticTransformation.ElasticAxis.x,
+      position:product.ToObject(vec([x,0,0])).x,weight:1}));
+    e.sizeMin=vec(g.plan.carcassSizeMm);e.sizeMax=vec(size);e.sizeStep=vec([0,0,0]);
+    elasticTransformation.SaveElasticParameters(product,e);
+    elasticTransformation.ResizeObject(product,vec(g.plan.carcassSizeMm));
+    inspect(g.plan,true,false);
+    stage='positions';
+    for(const r of tree(model).filter(x=>x.o.IsAssemblyUnit)){
+      historyOperations.RegisterObjectChanging(r.o,true);r.o.MakeAssemblyDrawing=true;r.o.MakeExplodedView=true;
+    }
+    nativeMoventoArrange(arrangePositions,model,'allObjects');nativeMoventoArrange(arrangePositions,model,'check');
+    const inspection=inspect(g.plan,true,true);
+    verifyScope();check(Date.now()<g.expiresAt,'Hinged authorization expired.');
+    stage='commit';committing=true;historyOperations.CommitCurrentChanges('Reference-derived hinged cabinet draft');committed=true;
+    check(eq(inspection,inspect(g.plan,true,true)),'Commit changed hinged product.');
+    stage='save';verifyScope();check(Date.now()<g.expiresAt,'Hinged save authorization expired.');
+    fs.writeFileSync(path.join(dir,'save-attempted'),'1',{flag:'wx'});
+    const folder=path.dirname(g.output);fs.mkdirSync(folder);io.canonical(folder);
+    const pending=path.join(folder,'pending.b3d');
+    modelIOOperations.SaveModelToFile(pending);
+    const st=fs.statSync(pending),file={bytes:st.size,sha256:crypto.createHash('sha256').update(fs.readFileSync(pending)).digest('hex')};
+    io.bytes(pending,file);verifyScope();check(eq(inspection,inspect(g.plan,true,true)),'Save changed hinged product.');
+    fs.linkSync(pending,g.output);fs.unlinkSync(pending);io.bytes(g.output,file);
+    report('build-result.json',{status:'saved-draft',buildMethod:'native-elastic-hinged',file,inspection});
+    stage='reload';
+    check(modelIOOperations.LoadModelFromFile(g.output),'Hinged native reload failed.');
+    verifyScope(g.output);model=currentFileData.model;io.bytes(g.output,file);
+    const reopened=inspect(g.plan,true,true);check(eq(inspection,reopened),'Hinged reopened semantics differ.');
+    nativeMoventoArrange(arrangePositions,model,'check');check(eq(reopened,inspect(g.plan,true,true)),'Reopened numbering changed.');
+    io.bytes(g.output,file);
+    report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection:reopened});
+    return {file,inspection:reopened};
+  }catch(error){
+    let rollback=null;
+    if(!committing){try{historyOperations.RevertCurrentChanges();rollback='requested-not-independently-verified';}catch{rollback='failed';}}
+    report('hinged-failure.json',{stage,message:String(error.message),committed,rollback,retryAllowed:false});
+    throw error;
+  }
+}

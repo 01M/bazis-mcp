@@ -3,7 +3,9 @@ function createProductQueue(scope,ops,ErrorType){
   const jobs=new Map();let active=null,faulted=false,stopped=false;
   const err=(status,code,message)=>{throw new ErrorType(status,code,message);};
   const state=()=>stopped?'stopping':faulted?'faulted':active?'busy':ops.now()>=scope.expiresAt?'expired':'idle';
-  const snapshot=()=>({workerId:scope.workerId,state:state(),templateWidthMm:scope.templateWidthMm,
+  const family=scope.family??'movento';
+  const familyField=scope.family?{family}:{};
+  const snapshot=()=>({workerId:scope.workerId,state:state(),...familyField,templateWidthMm:scope.templateWidthMm,
     minWidthMm:scope.minWidthMm,maxWidthMm:scope.maxWidthMm,remainingJobs:scope.maxJobs-jobs.size});
   const view=j=>({...j});
   function plan(width){
@@ -36,11 +38,15 @@ function createProductQueue(scope,ops,ErrorType){
       if(active)err(409,'WORKER_BUSY','Wait for the current job to finish before shutdown.');
       stopped=true;return {stopping:true};
     }
+    if((method==='planProduct'||method==='submitProduct')&&p.family!==undefined&&p.family!==family)
+      err(400,'INVALID_REQUEST','Product family is outside this locally authorized worker scope.');
     if(method==='planProduct'){
       const r=plan(p.widthMm).plan;
-      return {widthMm:p.widthMm,openingWidthMm:r.openingWidthMm,templateWidthMm:scope.templateWidthMm,
-        panels:r.walls.length+r.drawer.panels.length,joinery:r.joinery.length,
-        calculatedHoles:r.expectedJoineryHoles.length+r.expectedRunnerHoles.length,
+      const counts=family==='hinged'?{panels:r.summary.panels,joinery:r.summary.joinery,calculatedHoles:r.summary.calculatedHoles,
+        doors:r.summary.doors,shelves:r.summary.shelves,hinges:r.summary.hinges}:
+        {panels:r.walls.length+r.drawer.panels.length,joinery:r.joinery.length,
+        calculatedHoles:r.expectedJoineryHoles.length+r.expectedRunnerHoles.length};
+      return {widthMm:p.widthMm,...familyField,openingWidthMm:r.openingWidthMm,templateWidthMm:scope.templateWidthMm,...counts,
         engineeringApproved:false,manufacturingBlankSizesVerified:false};
     }
     if(method!=='submitProduct')err(400,'INVALID_REQUEST','Unknown product operation.');
@@ -52,7 +58,7 @@ function createProductQueue(scope,ops,ErrorType){
     if(state()!=='idle')err(409,'WORKER_NOT_IDLE','Worker is busy, faulted, expired or stopping.');
     if(jobs.size>=scope.maxJobs)err(403,'JOB_LIMIT','Local job budget exhausted.');
     const recipe=plan(p.widthMm);
-    const j={jobId:p.jobId,widthMm:p.widthMm,state:'queued',outputRelativePath:null,sha256:null,bytes:null,diagnostic:null};
+    const j={jobId:p.jobId,widthMm:p.widthMm,...familyField,state:'queued',outputRelativePath:null,sha256:null,bytes:null,diagnostic:null};
     jobs.set(j.jobId,j);active=j;
     try{ops.record(j);ops.schedule(()=>execute(j,recipe));}
     catch(error){faulted=true;active=null;j.state='failed';j.diagnostic='Job admission failed; inspect local records; do not retry.';
@@ -65,6 +71,7 @@ function createProductWorker(grant,ErrorType){
   'use strict';
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),dir=grant.directory;
+  const hinged=grant.family==='hinged';
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
   function canonical(f){
@@ -97,8 +104,9 @@ function createProductWorker(grant,ErrorType){
   fs.writeFileSync(path.join(dir,'worker-attempted'),'1',{flag:'wx'});
   let current={filename:grant.initialModel,file:grant.file};
   const scope={workerId:path.basename(dir),expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,
-    minWidthMm:grant.minWidthMm,maxWidthMm:grant.maxWidthMm,templateWidthMm:grant.seed.carcassSizeMm[0]};
+    minWidthMm:grant.minWidthMm,maxWidthMm:grant.maxWidthMm,templateWidthMm:grant.seed.carcassSizeMm[0],...(hinged?{family:'hinged'}:{})};
   function plan(width){
+    if(hinged)return {plan:productPlanner.resizeHingedWidth(grant.base,width)};
     const other=width===grant.minWidthMm?grant.maxWidthMm:grant.minWidthMm;
     return productPlanner.planTemplateBatch(grant.base,grant.seed,[width,other])[0];
   }
@@ -111,11 +119,26 @@ function createProductWorker(grant,ErrorType){
       check(Date.now()<grant.expiresAt&&same(currentFileData.filename,current.filename),'Worker document changed or grant expired.');
       bytes(current.filename,current.file);
       const data=bytes(templatePath,grant.file);
-      const d=path.join(lab,'movento-'+crypto.randomUUID().replaceAll('-',''));
+      const d=path.join(lab,(hinged?'hinged-':'movento-')+crypto.randomUUID().replaceAll('-',''));
       fs.mkdirSync(d);canonical(d);
       const filename=path.join(d,'model.b3d'),output=path.join(d,'export','result.b3d');
       fs.writeFileSync(filename,data,{flag:'wx'});
       const plan=recipe.plan;
+      if(hinged){
+        write(path.join(d,'plan.json'),plan);
+        write(path.join(d,'session.json'),{RunDirectory:d,ModelPath:filename,OutputPath:output,
+          Family:'hinged',CarcassWidthMm:plan.carcassSizeMm[0],SourceSha256:grant.file.sha256,EngineeringApproved:false});
+        write(path.join(records,j.jobId+'.location.json'),{directory:d});
+        check(modelIOOperations.LoadModelFromFile(filename)&&same(currentFileData.filename,filename),'Cannot load private hinged document.');
+        const baseline=productPlanner.resizeHingedWidth(grant.base,grant.base.carcassSizeMm[0]);
+        const evidence=runHingedProduct({filename,output,plan,baseline,expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
+          {verifyInput:()=>{bytes(filename,grant.file);bytes(templatePath,grant.file);},bytes,canonical,write});
+        bytes(output,evidence.file);bytes(templatePath,grant.file);
+        check(same(currentFileData.filename,output),'Hinged output not reopened.');
+        current={filename:output,file:evidence.file};
+        return {outputRelativePath:path.basename(d)+'/export/result.b3d',sha256:evidence.file.sha256,bytes:evidence.file.bytes,
+          diagnostic:null,fixtureFree:true,positionsVerified:true};
+      }
       const nativeGrant={mode:'build',filename,plan,catalog:grant.catalog,
         template:{originalPath:templatePath,file:grant.file,plan:grant.seed,inspection:grant.inspection,transition:recipe.transition},
         expiresAt:Math.min(grant.expiresAt,Date.now()+900000),authorizeSave:true,autoReopen:true,worker:true,cleanProduct:true,production:grant.production};

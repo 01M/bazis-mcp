@@ -324,3 +324,93 @@ export function compileProductionProfile(ref,recipe){
     panels:Object.fromEntries([...walls,...drawer].map(p=>[p.id,flags(i.byId.get(p.id))])),
     joinery:Object.fromEntries(recipe.joinery.map(p=>[p.id,flags(i.byId.get(p.id))]))};
 }
+
+
+// Second family: an intact, closed, rectangular two-door reference subtree.
+export function compileHingedUnit(ref,index=0){
+  const i=indexReference(ref);
+  check(Number.isSafeInteger(index)&&index>=0,'Invalid hinged module index.');
+  const candidates=ref.rows.filter(r=>r.kind==='block'&&r.productionFlags?.IsAssemblyUnit&&
+    /^Шкаф(?:\s|$)/u.test(r.name)&&i.direct(r).some(p=>p.kind==='panel'&&p.name==='Боковина левая')&&
+    i.direct(r).some(p=>p.kind==='panel'&&p.name==='Боковина правая')&&
+    i.descendants(r).filter(p=>p.kind==='panel'&&/^Фасад(?:\s|$)/u.test(p.name)).length===2);
+  check(index<candidates.length,'No matching hinged storage module.');
+  const root=candidates[index],sourceRows=[root,...i.descendants(root)],ids=new Set(sourceRows.map(r=>r.uid));
+  const panels=sourceRows.filter(r=>r.kind==='panel'),fasteners=sourceRows.filter(r=>r.kind==='fastener');
+  const a=axes(root);
+  check(equal(a.x,[1,0,0])&&equal(a.y,[0,1,0])&&equal(a.z,[0,0,1]),'Hinged root must have aligned axes.');
+  check(root.datumMode===0&&sourceRows.every(r=>['panel','fastener','block'].includes(r.kind)),
+    'Unsupported hinged subtree geometry.');
+  for(const r of panels)rect(r);
+  const doors=panels.filter(r=>/^Фасад(?:\s|$)/u.test(r.name)),shelves=panels.filter(r=>r.name==='Полка');
+  const hinges=fasteners.filter(r=>r.name.includes('71B3550'));
+  check(shelves.length>0&&hinges.length>=4&&hinges.length%2===0,'Incomplete hinged assembly.');
+  const sourceHoles=[];
+  for(const [panelId,holes] of i.holes)for(const h of holes){
+    const panel=ids.has(panelId),fitting=ids.has(h.fastenerUid);
+    check(panel===fitting,'Hinged module has cross-boundary drilling.');
+    if(panel)sourceHoles.push({panelId,fittingId:h.fastenerUid,position:h.position,direction:h.direction,
+      diameterMm:h.diameterMm,depthMm:h.depthMm,drillMode:h.drillMode});
+  }
+  check(sourceHoles.length>0,'Missing hinged drilling evidence.');
+  const carcassSizeMm=size(root).map(round);
+  check(carcassSizeMm.every(x=>x>0)&&equal(root.localSize,carcassSizeMm),'Hinged assembly size mismatch.');
+  const sideWidths=i.direct(root).filter(r=>r.kind==='panel'&&/^Боковина (левая|правая)$/u.test(r.name))
+    .map(r=>r.bounds.max[0]-r.bounds.min[0]);
+  check(sideWidths.length===2,'Missing side geometry.');
+  return {family:'hinged',schemaVersion:1,source:ref.source,unitCount:candidates.length,rootId:root.uid,
+    carcassSizeMm,openingWidthMm:round(carcassSizeMm[0]-sideWidths[0]-sideWidths[1]),sourceRows,sourceHoles,
+    summary:{panels:panels.length,joinery:fasteners.length,calculatedHoles:sourceHoles.length,
+      bands:panels.reduce((s,r)=>s+r.bandCount,0),veneers:panels.reduce((s,r)=>s+r.plasticCount,0),
+      doors:doors.length,shelves:shelves.length,hinges:hinges.length}};
+}
+
+export function resizeHingedWidth(base,widthMm){
+  check(base.family==='hinged','Wrong construction family.');
+  const root=base.sourceRows[0],original=base.carcassSizeMm[0];
+  check(Number.isFinite(widthMm)&&near(widthMm*10,Math.round(widthMm*10))&&widthMm>=original*0.8-0.001&&widthMm<=original,
+    'Hinged width outside initial narrowing scope.');
+  const delta=widthMm-original,lo=root.bounds.min,planes=[original/4,original*3/4];
+  const relative=p=>sub(p,lo);
+  const zone=x=>x<planes[0]?0:x>planes[1]?1:0.5;
+  const transform=p=>{const q=relative(p);return [q[0]+delta*zone(q[0]),q[1],q[2]];};
+  const move=(p,a)=>{const q=relative(p);return [q[0]+delta*a,q[1],q[2]];};
+  const anchors=new Map();
+  const rows=base.sourceRows.map(r=>{
+    const xmin=r.bounds.min[0]-lo[0],xmax=r.bounds.max[0]-lo[0],a=zone((xmin+xmax)/2);
+    const crossings=planes.filter(x=>x>xmin+0.001&&x<xmax-0.001).length;
+    const bounds={min:transform(r.bounds.min),max:transform(r.bounds.max)};
+    const row={id:r.uid,parentId:r.uid===base.rootId?null:r.parentUid,kind:r.kind,name:r.name,
+      flags:r.productionFlags,additionalMaterials:r.additionalMaterials,bounds};
+    if(r.kind==='fastener'){
+      check(crossings===0&&zone(xmin)===zone(xmax),'Rigid hardware crosses hinged elastic plane.');
+      anchors.set(r.uid,a);
+      Object.assign(row,{size:r.localSize,pose:r.worldPose.map(p=>move(p,a)),holeDefinitions:r.holeDefinitions,datumMode:r.datumMode});
+    }else if(r.kind==='panel'){
+      const v=axes(r),b=rect(r);
+      check(near(Math.abs(v.x[0]),1)||near(Math.abs(v.z[0]),1),'Unsupported angled hinged panel.');
+      check(near(v.y[0],0)&&(!crossings||near(v.x[0],1)),'Unsupported panel deformation axis.');
+      const world=p=>add(add(v.origin,scale(v.x,p[0])),scale(v.y,p[1]));
+      const edges=r.contour.map(c=>[transform(world(c.start)),transform(world(c.end))]);
+      const sz=r.localSize.slice();if(crossings)sz[0]+=delta*crossings/2;
+      check(sz.every(n=>n>0)&&b.width+delta*crossings/2>0,'Collapsed hinged panel.');
+      Object.assign(row,{size:sz,axes:[v.x,v.y,v.z],edges,material:r.material,thickness:r.thickness,
+        frontFace:r.frontFace,textureOrientation:r.textureOrientation,plastics:r.plastics,
+        bands:r.bands.map(b=>{const {ElemIndex,...attrs}=b;check(b.CutIndex===-1&&edges[ElemIndex],'Unsupported hinged band.');
+          return {edge:edges[ElemIndex],attrs};})});
+    }else row.datumMode=r.datumMode;
+    return row;
+  });
+  const panels=new Map(rows.filter(r=>r.kind==='panel').map(r=>[r.id,r]));
+  const bores=base.sourceHoles.map(h=>{
+    check(anchors.has(h.fittingId),'Unknown hinged fitting.');
+    const position=move(h.position,anchors.get(h.fittingId)),b=panels.get(h.panelId)?.bounds;
+    check(b&&[position[0],position[0]+h.direction[0]*h.depthMm].every(x=>inside(x,b.min[0],b.max[0])),
+      'Hinged bore axis leaves panel along X.');
+    return {...h,position};
+  });
+  return {family:'hinged',source:base.source,rootId:base.rootId,carcassSizeMm:[widthMm,...base.carcassSizeMm.slice(1)],
+    openingWidthMm:round(base.openingWidthMm+delta),originalWidthMm:original,delta,planes,
+    sourceRoot:{name:root.name,pose:root.worldPose,bounds:root.bounds},
+    normalizedRootPose:root.worldPose.map(relative),rows,bores,summary:base.summary};
+}

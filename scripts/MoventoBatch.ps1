@@ -2,6 +2,8 @@
 param(
     [ValidateSet('Prepare','Script','Summary','Test')][string]$Action='Prepare',
     [switch]$Worker,
+    [ValidateSet('movento','hinged')][string]$Family='movento',
+    [string]$ReferenceModel,
     [double[]]$WidthsMm=@(850,800),
     [string]$TemplateDirectory,
     [string]$ReferencePath,
@@ -17,6 +19,39 @@ function Copy-Path([string]$p) {
     Write-Host "Clipboard: $p"
 }
 if ($Action -eq 'Prepare') {
+    if($Family -eq 'hinged'){
+        if(!$Worker){throw 'Hinged family requires -Worker.'}
+        if(!$ReferencePath){
+            $ReferencePath=Get-ChildItem -LiteralPath $lab -Directory -Filter 'reference-*' |
+                ForEach-Object {$p=Join-Path $_.FullName 'reference.json';if(Test-Path -LiteralPath $p -PathType Leaf){Get-Item -LiteralPath $p}} |
+                Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+        }
+        if(!$ReferencePath){throw 'No local reference report.'}
+        $ReferencePath=(Resolve-Path -LiteralPath $ReferencePath).Path
+        $ref=Read-Json $ReferencePath
+        if(!$ReferenceModel){
+            $ReferenceModel=Get-ChildItem -LiteralPath $lab -Directory -Filter 'movento-*' |
+                ForEach-Object {$p=Join-Path $_.FullName 'reference-source.b3d';if(Test-Path -LiteralPath $p -PathType Leaf){Get-Item -LiteralPath $p}} |
+                Where-Object {$_.Length -eq $ref.source.bytes -and (Get-FileHash -LiteralPath $_.FullName).Hash -ieq $ref.source.sha256} |
+                Select-Object -First 1 -ExpandProperty FullName
+        }
+        if(!$ReferenceModel){
+            $ReferenceModel=Get-ChildItem -LiteralPath (Join-Path $HOME 'Downloads') -Filter '*.b3d' -File -Recurse -ErrorAction SilentlyContinue |
+                Where-Object {$_.Length -eq $ref.source.bytes -and (Get-FileHash -LiteralPath $_.FullName).Hash -ieq $ref.source.sha256} |
+                Select-Object -First 1 -ExpandProperty FullName
+        }
+        if(!$ReferenceModel){throw 'No hash-matching source B3D; use -ReferenceModel.'}
+        & (Join-Path $PSScriptRoot 'New-BridgeToken.ps1')
+        Push-Location (Split-Path $PSScriptRoot -Parent)
+        try {npm run build;if($LASTEXITCODE -ne 0){throw 'MCP build failed.'}}finally{Pop-Location}
+        $widthCsv=($WidthsMm | ForEach-Object {$_.ToString([Globalization.CultureInfo]::InvariantCulture)}) -join ','
+        $out=node (Join-Path $PSScriptRoot 'Prepare-HingedWorker.mjs') $ReferencePath (Resolve-Path -LiteralPath $ReferenceModel).Path --authorize --authorize-save $widthCsv $UnitIndex
+        if($LASTEXITCODE -ne 0){throw 'Hinged preparation failed.'}
+        $session=$out | ConvertFrom-Json
+        $session | Format-List | Out-Host
+        Copy-Path $session.ModelPath
+        return
+    }
     if (!$TemplateDirectory) {
         $TemplateDirectory=Get-ChildItem -LiteralPath $lab -Directory -Filter 'movento-*' |
             Where-Object { $_.Name -match '^movento-[a-f0-9]{32}$' } |

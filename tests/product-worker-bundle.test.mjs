@@ -8,6 +8,7 @@ const sources={
   runtime:read('../bridge/build-reference-movento.js'),
   planner:read('../scripts/reference-plan.mjs'),
   worker:read('../bridge/product-worker.js'),
+  hingedRuntime:read('../bridge/hinged-product.js'),
   bridge:read('../bridge/bazis-bridge.js')
 };
 test('worker bundler accepts real LF and Windows CRLF files, removes standalone invocation',()=>{

@@ -31,3 +31,8 @@ The existing MOVENTO path is already end-to-end. Work on furniture capabilities 
 - `docs/capability-audit.md`: native underused capabilities.
 
 Complete a functional increment with tests, exact revision CI and minimal operator actions. Protect original data; no overwrite, uncertain retry, arbitrary writes or production claims. Update checkpoint after acceptance.
+
+
+## Stage 14 implementation checkpoint
+
+Second typed family `hinged` is implemented through the existing worker. Local `MoventoBatch.ps1 -Worker -Family hinged -WidthsMm 800,850` selects a complete closed two-door rectangular reference subtree; independent oracle verifies panels, native finishes, rigid hardware, all drilling and hierarchy. Native clone/resize/number/save/reload still needs one grouped acceptance. Existing MOVENTO default remains unchanged. This first hinged route uses the private historical reference as seed for each job, not a clean numbered hinged template. Do not claim native acceptance until the operator reports `McpHingedProductWorkerVerified`. Width-only; height/depth and new hardware counts are next furniture features.
