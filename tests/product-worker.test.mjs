@@ -52,3 +52,20 @@ test('a hinged worker accepts only its locally selected family and reports nativ
   assert.throws(()=>q.dispatch('submitProduct',{family:'movento',widthMm:850,jobId:'wrong'}),{code:'INVALID_REQUEST'});
   assert.equal(q.dispatch('submitProduct',{family:'hinged',widthMm:850,jobId:'right'}).family,'hinged');
 });
+
+test('depth-scoped queue fixes seed width and distinguishes all dimension requests',()=>{
+  const scheduled=[],q=sandbox.createProductQueue({workerId:'worker',family:'hinged',templateWidthMm:850,minWidthMm:850,maxWidthMm:850,
+    templateDepthMm:400,minDepthMm:340,maxDepthMm:360,maxJobs:2,expiresAt:100},{
+    now:()=>0,plan:(w,d)=>({plan:{openingWidthMm:w-33,summary:{panels:16,joinery:78,calculatedHoles:184,doors:2,shelves:6,hinges:12}}}),
+    schedule:f=>scheduled.push(f),record:()=>{},log:()=>{},build:()=>({outputRelativePath:'path',sha256:'sha',bytes:10,diagnostic:null})
+  },E);
+  assert.equal(q.dispatch('productWorker',{}).templateDepthMm,400);
+  assert.throws(()=>q.dispatch('planProduct',{widthMm:850}),{code:'INVALID_PRODUCT_DEPTH'});
+  assert.throws(()=>q.dispatch('planProduct',{widthMm:849,depthMm:360}),{code:'INVALID_PRODUCT_WIDTH'});
+  assert.throws(()=>q.dispatch('planProduct',{widthMm:850,depthMm:361}),{code:'INVALID_PRODUCT_DEPTH'});
+  const request={jobId:'one',widthMm:850,depthMm:360,family:'hinged'};
+  assert.equal(q.dispatch('planProduct',request).depthMm,360);
+  assert.equal(q.dispatch('submitProduct',request).depthMm,360);
+  assert.throws(()=>q.dispatch('submitProduct',{...request,depthMm:340}),{code:'JOB_ID_CONFLICT'});
+  scheduled.shift()();assert.equal(q.dispatch('submitProduct',request).state,'verified');
+});

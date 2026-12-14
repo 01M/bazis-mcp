@@ -414,3 +414,54 @@ export function resizeHingedWidth(base,widthMm){
     sourceRoot:{name:root.name,pose:root.worldPose,bounds:root.bounds},
     normalizedRootPose:root.worldPose.map(relative),rows,bores,summary:base.summary};
 }
+
+
+/** Fixed-width clean seed depth oracle; never stretch rigid fittings. */
+export function resizeHingedDepth(seed,depthMm){
+  check(seed.family==='hinged'&&!seed.depthAdaptation,'Expected a width-only hinged seed.');
+  const original=seed.carcassSizeMm[2],delta=depthMm-original,plane=original/2;
+  check(Number.isFinite(depthMm)&&near(depthMm*10,Math.round(depthMm*10))&&
+    depthMm>=original*0.8-0.001&&depthMm<=original,'Hinged depth outside initial narrowing scope.');
+  const zone=z=>z>plane?1:0,onPlane=z=>Math.abs(z-plane)<=0.001;
+  const move=(p,a)=>[p[0],p[1],p[2]+a*delta],transform=p=>move(p,zone(p[2]));
+  const anchors=new Map();
+  const rows=seed.rows.map(r=>{
+    const lo=r.bounds.min[2],hi=r.bounds.max[2];
+    check(!onPlane(lo)&&!onPlane(hi),'Object touches hinged depth elastic plane.');
+    const crossing=zone(lo)!==zone(hi);
+    const bounds={min:transform(r.bounds.min),max:transform(r.bounds.max)};
+    check(bounds.max.every((n,i)=>n>=bounds.min[i]-0.001),'Collapsed depth bounds.');
+    const result={...r,bounds};
+    if(r.kind==='fastener'){
+      check(!crossing,'Rigid hardware crosses hinged depth elastic plane.');
+      const a=zone(lo);anchors.set(r.id,a);result.pose=r.pose.map(p=>move(p,a));
+    }else if(r.kind==='panel'){
+      const dimension=r.axes.findIndex(a=>near(Math.abs(a[2]),1));
+      check(dimension>=0&&r.axes.every((a,i)=>i===dimension||near(a[2],0)),'Unsupported angled hinged depth panel.');
+      check(!crossing||dimension<2,'Depth plane crosses panel thickness.');
+      check(r.edges.every(edge=>edge.every(p=>!onPlane(p[2]))),'Panel contour touches depth plane.');
+      result.size=r.size.slice();
+      if(crossing)result.size[dimension]+=delta;
+      check(result.size.every(n=>n>0),'Collapsed hinged depth panel.');
+      result.edges=r.edges.map(e=>e.map(transform));
+      result.bands=r.bands.map(b=>({...b,edge:b.edge.map(transform)}));
+      if(crossing){
+        const zs=result.edges.flat().map(p=>p[2]);
+        check(near(Math.max(...zs)-Math.min(...zs),result.size[dimension]),'Depth contour extent differs from expected local size.');
+      }
+    }else check(r.kind==='block','Unsupported depth object.');
+    return result;
+  });
+  const panels=new Map(rows.filter(r=>r.kind==='panel').map(r=>[r.id,r]));
+  const bores=seed.bores.map(h=>{
+    check(anchors.has(h.fittingId),'Unknown hinged depth fitting.');
+    const a=anchors.get(h.fittingId),end=add(h.position,scale(h.direction,h.depthMm));
+    check(!onPlane(h.position[2])&&!onPlane(end[2])&&zone(h.position[2])===a&&zone(end[2])===a,
+      'Bore crosses hinged depth elastic plane or differs from rigid anchor.');
+    const position=move(h.position,a),b=panels.get(h.panelId)?.bounds,tip=add(position,scale(h.direction,h.depthMm));
+    check(b&&[position[2],tip[2]].every(z=>inside(z,b.min[2],b.max[2])),'Hinged bore axis leaves panel along depth.');
+    return {...h,position};
+  });
+  return {...seed,carcassSizeMm:[seed.carcassSizeMm[0],seed.carcassSizeMm[1],depthMm],rows,bores,
+    depthAdaptation:{axis:'z',planeMm:plane,originalDepthMm:original,deltaMm:delta}};
+}

@@ -5,6 +5,7 @@ param(
     [ValidateSet('movento','hinged')][string]$Family='movento',
     [string]$ReferenceModel,
     [double[]]$WidthsMm=@(850,800),
+    [double[]]$DepthsMm,
     [string]$TemplateDirectory,
     [string]$ReferencePath,
     [string]$RunDirectory,
@@ -21,6 +22,37 @@ function Copy-Path([string]$p) {
 if ($Action -eq 'Prepare') {
     if($Family -eq 'hinged'){
         if(!$Worker){throw 'Hinged family requires -Worker.'}
+
+        if($DepthsMm){
+            if(!$TemplateDirectory){
+                $TemplateDirectory=Get-ChildItem -LiteralPath $lab -Directory -Filter 'hinged-*' |
+                    Where-Object { $_.Name -match '^hinged-[a-f0-9]{32}$' -and
+                        (Test-Path -LiteralPath (Join-Path $_.FullName 'build-result.json') -PathType Leaf) -and
+                        (Test-Path -LiteralPath (Join-Path $_.FullName 'reopen-result.json') -PathType Leaf) -and
+                        (Read-Json (Join-Path $_.FullName 'build-result.json')).buildMethod -eq 'native-elastic-hinged' } |
+                    Sort-Object CreationTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+            }
+            if(!$TemplateDirectory){throw 'No accepted numbered hinged seed.'}
+            $TemplateDirectory=(Resolve-Path -LiteralPath $TemplateDirectory).Path
+            $seed=Read-Json (Join-Path $TemplateDirectory 'plan.json')
+            if(!$ReferencePath){
+                $ReferencePath=Get-ChildItem -LiteralPath $lab -Directory -Filter 'reference-*' |
+                    ForEach-Object {$p=Join-Path $_.FullName 'reference.json';if(Test-Path -LiteralPath $p -PathType Leaf){Get-Item -LiteralPath $p}} |
+                    Where-Object {(Read-Json $_.FullName).source.sha256 -ceq $seed.source.sha256} |
+                    Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+            }
+            if(!$ReferencePath){throw 'No matching local reference report.'}
+            & (Join-Path $PSScriptRoot 'New-BridgeToken.ps1')
+            Push-Location (Split-Path $PSScriptRoot -Parent)
+            try {npm run build;if($LASTEXITCODE -ne 0){throw 'MCP build failed.'}}finally{Pop-Location}
+            $depthCsv=($DepthsMm | ForEach-Object {$_.ToString([Globalization.CultureInfo]::InvariantCulture)}) -join ','
+            $out=node (Join-Path $PSScriptRoot 'Prepare-HingedSeed.mjs') (Resolve-Path -LiteralPath $ReferencePath).Path $TemplateDirectory --authorize --authorize-save $depthCsv $UnitIndex
+            if($LASTEXITCODE -ne 0){throw 'Hinged seed preparation failed.'}
+            $session=$out | ConvertFrom-Json
+            $session | Format-List | Out-Host
+            Copy-Path $session.ModelPath
+            return
+        }
         if(!$ReferencePath){
             $ReferencePath=Get-ChildItem -LiteralPath $lab -Directory -Filter 'reference-*' |
                 ForEach-Object {$p=Join-Path $_.FullName 'reference.json';if(Test-Path -LiteralPath $p -PathType Leaf){Get-Item -LiteralPath $p}} |

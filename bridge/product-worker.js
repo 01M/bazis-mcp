@@ -5,13 +5,17 @@ function createProductQueue(scope,ops,ErrorType){
   const state=()=>stopped?'stopping':faulted?'faulted':active?'busy':ops.now()>=scope.expiresAt?'expired':'idle';
   const family=scope.family??'movento';
   const familyField=scope.family?{family}:{};
+  const depthScope=scope.templateDepthMm!==undefined;
+  const depthFields=depthScope?{templateDepthMm:scope.templateDepthMm,minDepthMm:scope.minDepthMm,maxDepthMm:scope.maxDepthMm}:{};
   const snapshot=()=>({workerId:scope.workerId,state:state(),...familyField,templateWidthMm:scope.templateWidthMm,
-    minWidthMm:scope.minWidthMm,maxWidthMm:scope.maxWidthMm,remainingJobs:scope.maxJobs-jobs.size});
+    minWidthMm:scope.minWidthMm,maxWidthMm:scope.maxWidthMm,...depthFields,remainingJobs:scope.maxJobs-jobs.size});
   const view=j=>({...j});
-  function plan(width){
+  function plan(width,depth){
     if(!Number.isFinite(width)||width<scope.minWidthMm||width>scope.maxWidthMm||
       Math.abs(width*10-Math.round(width*10))>0.00001)err(400,'INVALID_PRODUCT_WIDTH','Width outside locally authorized scope.');
-    try{return ops.plan(width);}catch{err(422,'INVALID_PRODUCT_GEOMETRY','Width does not satisfy the reference oracle.');}
+    if(depthScope?(!Number.isFinite(depth)||depth<scope.minDepthMm||depth>scope.maxDepthMm||Math.abs(depth*10-Math.round(depth*10))>0.00001):depth!==undefined)
+      err(400,'INVALID_PRODUCT_DEPTH','Depth outside locally authorized scope.');
+    try{return ops.plan(width,depth);}catch{err(422,'INVALID_PRODUCT_GEOMETRY','Dimensions do not satisfy the reference oracle.');}
   }
   function execute(j,recipe){
     try{
@@ -41,24 +45,24 @@ function createProductQueue(scope,ops,ErrorType){
     if((method==='planProduct'||method==='submitProduct')&&p.family!==undefined&&p.family!==family)
       err(400,'INVALID_REQUEST','Product family is outside this locally authorized worker scope.');
     if(method==='planProduct'){
-      const r=plan(p.widthMm).plan;
+      const r=plan(p.widthMm,p.depthMm).plan;
       const counts=family==='hinged'?{panels:r.summary.panels,joinery:r.summary.joinery,calculatedHoles:r.summary.calculatedHoles,
         doors:r.summary.doors,shelves:r.summary.shelves,hinges:r.summary.hinges}:
         {panels:r.walls.length+r.drawer.panels.length,joinery:r.joinery.length,
         calculatedHoles:r.expectedJoineryHoles.length+r.expectedRunnerHoles.length};
-      return {widthMm:p.widthMm,...familyField,openingWidthMm:r.openingWidthMm,templateWidthMm:scope.templateWidthMm,...counts,
+      return {widthMm:p.widthMm,...familyField,...(depthScope?{depthMm:p.depthMm,templateDepthMm:scope.templateDepthMm}:{}),openingWidthMm:r.openingWidthMm,templateWidthMm:scope.templateWidthMm,...counts,
         engineeringApproved:false,manufacturingBlankSizesVerified:false};
     }
     if(method!=='submitProduct')err(400,'INVALID_REQUEST','Unknown product operation.');
     const previous=jobs.get(p.jobId);
     if(previous){
-      if(previous.widthMm!==p.widthMm)err(409,'JOB_ID_CONFLICT','Job ID already belongs to a different width.');
+      if(previous.widthMm!==p.widthMm||previous.depthMm!==p.depthMm)err(409,'JOB_ID_CONFLICT','Job ID already belongs to different dimensions.');
       return view(previous);
     }
     if(state()!=='idle')err(409,'WORKER_NOT_IDLE','Worker is busy, faulted, expired or stopping.');
     if(jobs.size>=scope.maxJobs)err(403,'JOB_LIMIT','Local job budget exhausted.');
-    const recipe=plan(p.widthMm);
-    const j={jobId:p.jobId,widthMm:p.widthMm,...familyField,state:'queued',outputRelativePath:null,sha256:null,bytes:null,diagnostic:null};
+    const recipe=plan(p.widthMm,p.depthMm);
+    const j={jobId:p.jobId,widthMm:p.widthMm,...familyField,...(depthScope?{depthMm:p.depthMm}:{}),state:'queued',outputRelativePath:null,sha256:null,bytes:null,diagnostic:null};
     jobs.set(j.jobId,j);active=j;
     try{ops.record(j);ops.schedule(()=>execute(j,recipe));}
     catch(error){faulted=true;active=null;j.state='failed';j.diagnostic='Job admission failed; inspect local records; do not retry.';
@@ -71,7 +75,7 @@ function createProductWorker(grant,ErrorType){
   'use strict';
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),dir=grant.directory;
-  const hinged=grant.family==='hinged';
+  const hinged=grant.family==='hinged',seedDepth=hinged&&grant.seedInspection!==undefined;
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
   function canonical(f){
@@ -93,7 +97,10 @@ function createProductWorker(grant,ErrorType){
   check(process.platform==='win32'&&same(path.dirname(dir),lab)&&/^movento-worker-[a-f0-9]{32}$/i.test(path.basename(dir))&&
     grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+3600000&&
     Number.isInteger(grant.maxJobs)&&grant.maxJobs>=2&&grant.maxJobs<=8&&
-    grant.minWidthMm<grant.maxWidthMm&&grant.maxWidthMm<grant.seed.carcassSizeMm[0]&&
+    (seedDepth?(grant.minWidthMm===grant.maxWidthMm&&grant.maxWidthMm===grant.seed.carcassSizeMm[0]&&
+      grant.minDepthMm<grant.maxDepthMm&&grant.maxDepthMm<grant.seed.carcassSizeMm[2]&&grant.component?.schemaVersion===1&&
+      grant.component.family==='hinged'&&grant.component.file.sha256===grant.file.sha256):
+      grant.minWidthMm<grant.maxWidthMm&&grant.maxWidthMm<grant.seed.carcassSizeMm[0])&&
     same(grant.initialModel,path.join(dir,'model.b3d'))&&same(currentFileData.filename,grant.initialModel),
     'Wrong or expired local product worker scope.');
   canonical(dir);
@@ -104,13 +111,15 @@ function createProductWorker(grant,ErrorType){
   fs.writeFileSync(path.join(dir,'worker-attempted'),'1',{flag:'wx'});
   let current={filename:grant.initialModel,file:grant.file};
   const scope={workerId:path.basename(dir),expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,
-    minWidthMm:grant.minWidthMm,maxWidthMm:grant.maxWidthMm,templateWidthMm:grant.seed.carcassSizeMm[0],...(hinged?{family:'hinged'}:{})};
-  function plan(width){
+    minWidthMm:grant.minWidthMm,maxWidthMm:grant.maxWidthMm,templateWidthMm:grant.seed.carcassSizeMm[0],...(hinged?{family:'hinged'}:{}),
+    ...(seedDepth?{templateDepthMm:grant.seed.carcassSizeMm[2],minDepthMm:grant.minDepthMm,maxDepthMm:grant.maxDepthMm}:{})};
+  function plan(width,depth){
+    if(seedDepth)return {plan:productPlanner.resizeHingedDepth(grant.seed,depth)};
     if(hinged)return {plan:productPlanner.resizeHingedWidth(grant.base,width)};
     const other=width===grant.minWidthMm?grant.maxWidthMm:grant.minWidthMm;
     return productPlanner.planTemplateBatch(grant.base,grant.seed,[width,other])[0];
   }
-  plan(grant.minWidthMm);plan(grant.maxWidthMm);
+  plan(grant.minWidthMm,grant.minDepthMm);plan(grant.maxWidthMm,grant.maxDepthMm);
   return createProductQueue(scope,{
     now:()=>Date.now(),plan,schedule:fn=>setTimeout(fn,50),
     record:j=>write(path.join(records,j.jobId+'.'+j.state+'.json'),j),
@@ -130,8 +139,8 @@ function createProductWorker(grant,ErrorType){
           Family:'hinged',CarcassWidthMm:plan.carcassSizeMm[0],SourceSha256:grant.file.sha256,EngineeringApproved:false});
         write(path.join(records,j.jobId+'.location.json'),{directory:d});
         check(modelIOOperations.LoadModelFromFile(filename)&&same(currentFileData.filename,filename),'Cannot load private hinged document.');
-        const baseline=productPlanner.resizeHingedWidth(grant.base,grant.base.carcassSizeMm[0]);
-        const evidence=runHingedProduct({filename,output,plan,baseline,expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
+        const baseline=seedDepth?grant.seed:productPlanner.resizeHingedWidth(grant.base,grant.base.carcassSizeMm[0]);
+        const evidence=runHingedProduct({filename,output,plan,baseline,...(seedDepth?{seedInspection:grant.seedInspection}:{}),expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
           {verifyInput:()=>{bytes(filename,grant.file);bytes(templatePath,grant.file);},bytes,canonical,write});
         bytes(output,evidence.file);bytes(templatePath,grant.file);
         check(same(currentFileData.filename,output),'Hinged output not reopened.');

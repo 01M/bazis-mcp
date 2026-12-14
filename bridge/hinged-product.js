@@ -131,7 +131,9 @@ function runHingedProduct(g,io){
     if(withFrame){
       check(elasticTransformation.ObjectIsElasticBlock(root[0].o)&&eq(size,plan.carcassSizeMm),'Hinged elastic size mismatch.');
       const p=elasticTransformation.LoadElasticParameters(root[0].o,false);
-      check(p&&p.planes.length===2,'Hinged elastic parameters missing.');
+      check(p&&p.planes.length===(plan.depthAdaptation?3:2),'Hinged elastic parameters missing.');
+      if(plan.depthAdaptation)check(p.planes.filter(x=>x.axis===elasticTransformation.ElasticAxis.z&&eq(x.weight,1)).length===1&&
+        p.planes.filter(x=>x.axis===elasticTransformation.ElasticAxis.x).length===2,'Hinged depth plane metadata mismatch.');
       elastic={size,min:v(p.sizeMin),max:v(p.sizeMax),step:v(p.sizeStep),
         planes:p.planes.map(x=>({axis:x.axis,position:x.position,weight:x.weight}))};
     }
@@ -142,6 +144,29 @@ function runHingedProduct(g,io){
   verifyScope();check(Date.now()<g.expiresAt&&!fs.existsSync(path.join(dir,'attempted'))&&!fs.existsSync(path.dirname(g.output)),'Hinged job consumed or expired.');
   fs.writeFileSync(path.join(dir,'attempted'),'1',{flag:'wx'});
   try{
+    if(g.seedInspection){
+      stage='clean-seed';
+      check(!g.baseline.depthAdaptation&&g.plan.depthAdaptation&&g.seedInspection.positionsVerified===true,
+        'Expected numbered width-only seed and depth adaptation.');
+      check(eq(inspect(g.baseline,true,true),g.seedInspection),'Clean hinged seed semantic evidence differs.');
+      nativeMoventoArrange(arrangePositions,model,'check');
+      check(eq(inspect(g.baseline,true,true),g.seedInspection),'Seed position check changed semantics.');
+      const product=tree(model).find(e=>e.parent===null).o;
+      stage='depth-elastic';
+      const size=v(elasticTransformation.GetObjectLocalSize(product));
+      check(eq(size,g.baseline.carcassSizeMm),'Clean seed dimensions differ.');
+      const e=elasticTransformation.LoadElasticParameters(product,false);
+      check(e&&e.planes.length===2&&e.planes.every(p=>p.axis===elasticTransformation.ElasticAxis.x),'Seed width planes missing.');
+      const existing=e.planes.map(p=>({axis:p.axis,position:p.position,weight:p.weight}));
+      e.planes=[...existing,{axis:elasticTransformation.ElasticAxis.z,
+        position:product.ToObject(vec([0,0,g.plan.depthAdaptation.planeMm])).z,weight:1}];
+      e.sizeMin=vec(g.plan.carcassSizeMm);e.sizeMax=vec(size);e.sizeStep=vec([0,0,0]);
+      elasticTransformation.SaveElasticParameters(product,e);
+      elasticTransformation.ResizeObject(product,vec(g.plan.carcassSizeMm));
+      const after=inspect(g.plan,true,false);
+      check(eq(after.elastic.planes.filter(p=>p.axis===elasticTransformation.ElasticAxis.x),existing),
+        'Depth resize changed existing width planes.');
+    }else{
     stage='source-associate';
     const original=tree(model),p=g.plan.sourceRoot;
     const matches=original.filter(e=>e.kind==='block'&&e.name===p.name&&eq(bounds(e.o),p.bounds)&&eq(pose(e.o),p.pose));
@@ -200,6 +225,7 @@ function runHingedProduct(g,io){
     elasticTransformation.SaveElasticParameters(product,e);
     elasticTransformation.ResizeObject(product,vec(g.plan.carcassSizeMm));
     inspect(g.plan,true,false);
+    }
     stage='positions';
     for(const r of tree(model).filter(x=>x.o.IsAssemblyUnit)){
       historyOperations.RegisterObjectChanging(r.o,true);r.o.MakeAssemblyDrawing=true;r.o.MakeExplodedView=true;
@@ -217,7 +243,7 @@ function runHingedProduct(g,io){
     const st=fs.statSync(pending),file={bytes:st.size,sha256:crypto.createHash('sha256').update(fs.readFileSync(pending)).digest('hex')};
     io.bytes(pending,file);verifyScope();check(eq(inspection,inspect(g.plan,true,true)),'Save changed hinged product.');
     fs.linkSync(pending,g.output);fs.unlinkSync(pending);io.bytes(g.output,file);
-    report('build-result.json',{status:'saved-draft',buildMethod:'native-elastic-hinged',file,inspection});
+    report('build-result.json',{status:'saved-draft',buildMethod:g.seedInspection?'native-elastic-hinged-seed-depth':'native-elastic-hinged',file,inspection});
     stage='reload';
     check(modelIOOperations.LoadModelFromFile(g.output),'Hinged native reload failed.');
     verifyScope(g.output);model=currentFileData.model;io.bytes(g.output,file);

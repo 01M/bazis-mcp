@@ -19,8 +19,9 @@ const saveLab = z.strictObject({ modelContext });
 const jobId=z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
 const widthMm=z.number().finite().min(1).max(3000).refine(n=>Math.abs(n*10-Math.round(n*10))<0.00001);
 const family=z.enum(['movento','hinged']).optional();
-const productPlan=z.strictObject({widthMm,family});
-const productSubmit=z.strictObject({jobId,widthMm,family});
+const depthMm=widthMm.optional();
+const productPlan=z.strictObject({widthMm,depthMm,family});
+const productSubmit=z.strictObject({jobId,widthMm,depthMm,family});
 const productJob=z.strictObject({jobId});
 const createPair = z.strictObject({
   modelContext, blockName: labName.refine(value => value !== 'BAZIS Lab'),
@@ -70,9 +71,9 @@ export function createServer(callBridge = createBridgeClient()) {
     'Build the exact locally prepared synthetic cabinet plan once. Requires current modelContext and operator-prepared MCP cabinet session. No spec or path from RPC. Native panels, bands and calculated drillings verified before commit. No save. Never retry an uncertain build.',saveLab);
   register('bazis_save_prepared_cabinet','savePreparedCabinet',
     'Save the verified prepared cabinet once using the separately authorized local save scope in the same live session. Pass fresh post-build modelContext. No path argument. Independent reopen required. Never retry uncertain save.',saveLab);
-  register('bazis_product_worker','productWorker','Read the locally authorized furniture family, width range and remaining product jobs.',empty);
-  register('bazis_plan_product','planProduct','Plan a width variant of the locally authorized furniture family. Geometry draft only; no B3D write.',productPlan);
-  register('bazis_submit_product','submitProduct','Submit one locally authorized width variant. Choose a unique stable jobId before calling. Returns quickly with admission status; poll bazis_product_job using the same ID. Reusing the same ID only reads its status. Never submit a replacement for an uncertain outcome. Saves and reloads a private B3D automatically.',productSubmit);
+  register('bazis_product_worker','productWorker','Read the locally authorized furniture family, supported dimension ranges and remaining product jobs.',empty);
+  register('bazis_plan_product','planProduct','Plan a dimension variant of the locally authorized furniture family; depthMm is required only for a depth-scoped worker. Geometry draft only; no B3D write.',productPlan);
+  register('bazis_submit_product','submitProduct','Submit one locally authorized dimension variant. Choose a unique stable jobId before calling. Returns quickly with admission status; poll bazis_product_job using the same ID. Reusing the same ID only reads its status. Never submit a replacement for an uncertain outcome. Saves and reloads a private B3D automatically.',productSubmit);
   register('bazis_product_job','productJob','Read the state of an existing product job and verified relative B3D path/hash if complete. Status reads may time out during synchronous native work; retry only status.',productJob);
   register('bazis_shutdown_product_worker','shutdownProductWorker','Stop the dedicated worker when no job is active. Does not close BAZIS.',empty);
   server.registerTool('bazis_plan_cabinet', {
