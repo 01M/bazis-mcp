@@ -77,3 +77,21 @@ try{
  const r=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
  assert.ifError(r.error);assert.equal(r.status,0,r.stdout+'\n'+r.stderr);assert.match(r.stdout,/native-launch-gate-ok/);
 });
+
+test('Run without a ready host requires explicit experimental startup authorization',{skip:process.platform!=='win32'},()=>{
+ const script=fileURLToPath(new URL('../scripts/MoventoBatch.ps1',import.meta.url));
+ const ps=String.raw`
+$ErrorActionPreference='Stop'
+$root=Join-Path ([IO.Path]::GetTempPath()) ('bazis-nohost-'+[guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory $root)
+$env:LOCALAPPDATA=$root
+try {
+    try { & '`+script.replaceAll("'","''")+String.raw`' -Action Run -Worker -Family hinged; throw 'Unexpected success' }
+    catch { if($_.Exception.Message -notmatch 'No ready same-revision resident host'){throw} }
+    if(Test-Path (Join-Path $root 'BazisMcpLab')){throw 'Unexpected preparation effects'}
+    'explicit-startup-gate-ok'
+} finally { Remove-Item -LiteralPath $root -Recurse -Force }
+`;
+ const r=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
+ assert.ifError(r.error);assert.equal(r.status,0,r.stdout+'\n'+r.stderr);assert.match(r.stdout,/explicit-startup-gate-ok/);
+});

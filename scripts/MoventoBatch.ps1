@@ -47,6 +47,10 @@ if($Action -eq 'Run'){
         if($LASTEXITCODE -ne 0){throw 'Cannot determine current revision.'}
         $HostDirectory=Get-ReadyResidentHost $lab $revision
         if(!$HostDirectory){
+            # Native 2026.12.3 observation: direct JS argument opened the
+            # editor and startup model picker, but never became ready.
+            # Do not silently repeat this experimental launch.
+            if(!$Launch){throw 'No ready same-revision resident host. Prepare Host, open its private anchor and run host.js once. Direct startup is experimental and requires explicit -Launch.'}
             $hostSession=& $PSCommandPath -Action Host -Launch -ReturnSession -BazisExecutable $BazisExecutable
             $HostDirectory=$hostSession.RunDirectory
         }
