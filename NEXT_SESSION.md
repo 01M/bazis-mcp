@@ -34,3 +34,7 @@ Make the accepted complete constructor callable through MCP without a new manual
 - `docs/capability-audit.md`: use native elasticity, joint schemes, machining, metadata, native documents and event scripts rather than recreating the engine.
 
 Update this checkpoint after the next feature and acceptance. No claim of production readiness, arbitrary sizing, full headless operation or universal rollback.
+
+## Worker implementation checkpoint
+
+Dedicated authenticated worker, typed MCP planning/submission/status/shutdown and local durable job evidence implemented. Prepare using `MoventoBatch.ps1 -Worker -WidthsMm 800,850`, run one native worker script (`-Action Script -Worker`), then `-Action Test -Worker` for two real stdio MCP jobs with duplicate-ID checks. Expected `McpProductWorkerVerified`, two verified outputs, worker still idle. Native lifetime across separate MCP requests is pending. No fixture-free or production output claims; do not repeat already accepted batch primitives separately.

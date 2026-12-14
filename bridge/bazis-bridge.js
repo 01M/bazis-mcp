@@ -12,6 +12,7 @@
   // copy only. Never expose a remote method that sets or refreshes it.
   const localGrant = null; // BAZIS_LOCAL_GRANT
   const cabinetRuntime = null; // BAZIS_PREPARED_CABINET
+  const productGrant = null; // BAZIS_PRODUCT_WORKER
   const fixtureSha256 = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
 
   const version = 3;
@@ -38,6 +39,8 @@
       this.code = code;
     }
   }
+
+  const productWorker = productGrant ? createProductWorker(productGrant,BridgeError) : null;
 
   function invalid() {
     throw new BridgeError(400, 'INVALID_REQUEST', 'Invalid operation or parameters.');
@@ -85,6 +88,18 @@
         if (keys.length !== 2 || !validContext(params.modelContext) || typeof params.uid !== 'string' ||
             !/^-?\d{1,20}$/.test(params.uid)) invalid();
         break;
+      case 'planProduct':
+        if(keys.length!==1||!Number.isFinite(params.widthMm)||Math.abs(params.widthMm*10-Math.round(params.widthMm*10))>0.00001)invalid();
+        break;
+      case 'submitProduct':
+        if(keys.length!==2||typeof params.jobId!=='string'||!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(params.jobId)||
+          !Number.isFinite(params.widthMm)||Math.abs(params.widthMm*10-Math.round(params.widthMm*10))>0.00001)invalid();
+        break;
+      case 'productJob':
+        if(keys.length!==1||typeof params.jobId!=='string'||!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(params.jobId))invalid();
+        break;
+      case 'productWorker':
+      case 'shutdownProductWorker':
       case 'ping':
       case 'environment':
       case 'model':
@@ -554,6 +569,13 @@
 
   function dispatch(method, params) {
     if (method === 'ping') return { ready: true };
+    if(['productWorker','planProduct','submitProduct','productJob','shutdownProductWorker'].includes(method)){
+      if(!productWorker)throw new BridgeError(403,'WORKER_NOT_AUTHORIZED','No locally authorized product worker.');
+      return productWorker.dispatch(method,params);
+    }
+    if(productWorker&&!['environment','shutdown'].includes(method))
+      throw new BridgeError(403,'WORKER_SCOPE','Dedicated product worker; ordinary model operations are unavailable.');
+    if(productWorker&&method==='shutdown')return productWorker.dispatch('shutdownProductWorker',{});
     if (method === 'createPanelInBlock' && (!preflightPassed || writeAttempted)) mutationDenied();
     if (method === 'saveLabModel' && !saveAuthorized()) saveDenied();
     if (method === 'buildPreparedCabinet' && !cabinetRuntime?.canBuild()) mutationDenied();
@@ -561,7 +583,7 @@
     if (method === 'environment') return {
       bridge: '0.1.0', protocol: version, api, node: process.version,
       platform: process.platform, arch: process.arch,
-      readOnly: (!preflightPassed || writeAttempted || Date.now() >= localGrant.expiresAt) &&
+      readOnly: !productWorker && (!preflightPassed || writeAttempted || Date.now() >= localGrant.expiresAt) &&
         !saveAuthorized() && !cabinetRuntime?.canBuild() && !cabinetRuntime?.canSave()
     };
     if (method === 'shutdown') return { stopping: true };
@@ -700,7 +722,7 @@
         // Keep this synchronous. Native wrappers exist only inside this request.
         const result = dispatch(method, params);
         send(res, 200, { version, ok: true, result });
-        if (method === 'shutdown') {
+        if (method === 'shutdown' || method === 'shutdownProductWorker') {
           stopping = true;
           server.close(() => {
             delete globalThis[instance];
@@ -722,7 +744,7 @@
     console.error(error.code === 'EADDRINUSE' ? 'BAZIS bridge port already in use.' : 'BAZIS bridge listen failed.');
     execution.CancelExecution();
   });
-  globalThis[instance] = true;
+  globalThis[instance] = productWorker ? Symbol.for('bazis-mcp.product-worker') : true;
   execution.ContinueExecution();
   server.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
     if (preflightPassed) console.log('Local write-lab preflight passed; one compound creation attempt authorized.');

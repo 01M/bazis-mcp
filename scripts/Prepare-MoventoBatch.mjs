@@ -43,7 +43,8 @@ const source=read(templatePath,64*1024*1024);
 check(source.length===build.file.bytes&&hash(source)===build.file.sha256,'Accepted template changed.');
 const ref=json(path.resolve(reference),128*1024*1024);
 const base=compileMoventoUnit(ref,Number(indexArg));
-const widths=widthArg.split(',').map(x=>{
+const workerMode=widthArg.startsWith('worker:');
+const widths=(workerMode?widthArg.slice(7):widthArg).split(',').map(x=>{
   check(/^\d+(?:\.\d)?$/.test(x),'Invalid batch width.');return Number(x);
 });
 const plans=planTemplateBatch(base,seed,widths);
@@ -58,8 +59,29 @@ const catalog=[{filename:catalogFile,bytes:data.length,sha256:hash(data)}];
 const runtime=fs.readFileSync(new URL('../bridge/build-reference-movento.js',import.meta.url),'utf8');
 const slot='const grant=null; // BAZIS_MOVENTO_GRANT';
 check(runtime.split(slot).length===2,'Invalid runtime template.');
-const dir=path.join(lab,'movento-batch-'+crypto.randomUUID().replaceAll('-',''));
+const dir=path.join(lab,(workerMode?'movento-worker-':'movento-batch-')+crypto.randomUUID().replaceAll('-',''));
 fs.mkdirSync(dir);canonical(dir);
+if(workerMode){
+  check(widths.length===2,'Worker requires exactly two authorized range endpoints.');
+  const initialModel=path.join(dir,'model.b3d'),script=path.join(dir,'worker.js');
+  fs.writeFileSync(initialModel,source,{flag:'wx'});fs.mkdirSync(path.join(dir,'jobs'));
+  const grant={directory:dir,initialModel,templatePath,file:build.file,seed,base,inspection:reopen.inspection,catalog,
+    minWidthMm:Math.min(...widths),maxWidthMm:Math.max(...widths),maxJobs:8,expiresAt:Date.now()+3600000};
+  const planner=fs.readFileSync(new URL('./reference-plan.mjs',import.meta.url),'utf8').replace(/^export /gm,'');
+  const entry=runtime.lastIndexOf('(() => {\n  const grant=null; // BAZIS_MOVENTO_GRANT');
+  check(entry>0,'Missing standalone runtime entry.');
+  const core=runtime.slice(0,entry);
+  const worker=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
+  const bridge=fs.readFileSync(new URL('../bridge/bazis-bridge.js',import.meta.url),'utf8');
+  const marker='const productGrant = null; // BAZIS_PRODUCT_WORKER';
+  check(bridge.split(marker).length===2,'Missing worker grant marker.');
+  fs.writeFileSync(script,'const productPlanner=(()=>{\n'+planner+'\nreturn {planTemplateBatch,equivalent};})();\n'+
+    core+'\n'+worker+'\n'+bridge.replace(marker,()=> 'const productGrant = '+JSON.stringify(grant)+'; // BAZIS_PRODUCT_WORKER'),{flag:'wx'});
+  const session={RunDirectory:dir,ModelPath:initialModel,ScriptPath:script,TemplateWidthMm:seed.carcassSizeMm[0],
+    WidthsMm:widths,ExpiresInMinutes:60,MaxJobs:8};
+  fs.writeFileSync(path.join(dir,'session.json'),JSON.stringify(session,null,2),{flag:'wx'});
+  console.log(JSON.stringify(session));process.exit(0);
+}
 const script=path.join(dir,'build-batch.js'),expiresAt=Date.now()+900000;
 function bundle(g){return runtime.replace(slot,()=> 'const grant='+JSON.stringify(g)+'; // BAZIS_MOVENTO_GRANT');}
 function write(f,o){fs.writeFileSync(f,JSON.stringify(o,null,2),{flag:'wx'});}

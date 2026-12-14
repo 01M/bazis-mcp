@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Prepare','Script','Summary')][string]$Action='Prepare',
+    [ValidateSet('Prepare','Script','Summary','Test')][string]$Action='Prepare',
+    [switch]$Worker,
     [double[]]$WidthsMm=@(850,800),
     [string]$TemplateDirectory,
     [string]$ReferencePath,
@@ -44,6 +45,12 @@ if ($Action -eq 'Prepare') {
     if (!$ReferencePath) { throw 'No matching reference report.' }
     $catalog=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Bazis\Фурнитура\Antarion'
     $widthCsv=($WidthsMm | ForEach-Object { $_.ToString([Globalization.CultureInfo]::InvariantCulture) }) -join ','
+    if($Worker){
+        & (Join-Path $PSScriptRoot 'New-BridgeToken.ps1')
+        Push-Location (Split-Path $PSScriptRoot -Parent)
+        try { npm run build; if($LASTEXITCODE -ne 0){throw 'MCP build failed.'} } finally { Pop-Location }
+        $widthCsv='worker:'+$widthCsv
+    }
     $out=node (Join-Path $PSScriptRoot 'Prepare-MoventoBatch.mjs') $ReferencePath $TemplateDirectory $catalog --authorize --authorize-save $widthCsv $UnitIndex
     if($LASTEXITCODE -ne 0){throw 'Batch preparation failed.'}
     $session=$out | ConvertFrom-Json
@@ -51,17 +58,31 @@ if ($Action -eq 'Prepare') {
     Copy-Path $session.ModelPath
     return
 }
+if($Worker -and $Action -eq 'Test'){
+    & node (Join-Path $PSScriptRoot 'Test-ProductWorker.mjs')
+    if($LASTEXITCODE -ne 0){throw 'MCP worker acceptance failed.'}
+    return
+}
+if($Action -eq 'Test'){throw 'Test requires -Worker.'}
+$prefix=if($Worker){'movento-worker-'}else{'movento-batch-'}
 if(!$RunDirectory){
-    $RunDirectory=Get-ChildItem -LiteralPath $lab -Directory -Filter 'movento-batch-*' |
+    $RunDirectory=Get-ChildItem -LiteralPath $lab -Directory -Filter ($prefix+'*') |
         Where-Object {Test-Path -LiteralPath (Join-Path $_.FullName 'session.json') -PathType Leaf} |
         Sort-Object CreationTime -Descending | Select-Object -First 1 -ExpandProperty FullName
 }
 if(!$RunDirectory){throw 'No batch session.'}
 $dir=(Resolve-Path -LiteralPath $RunDirectory).Path
-if((Split-Path $dir -Parent) -ine $lab -or (Split-Path $dir -Leaf) -notmatch '^movento-batch-[a-f0-9]{32}$'){throw 'Wrong batch directory.'}
+if((Split-Path $dir -Parent) -ine $lab -or (Split-Path $dir -Leaf) -notmatch ('^'+$prefix+'[a-f0-9]{32}$')){throw 'Wrong batch directory.'}
 $session=Read-Json (Join-Path $dir 'session.json')
-if($session.RunDirectory -ine $dir -or $session.ScriptPath -ine (Join-Path $dir 'build-batch.js')){throw 'Wrong batch paths.'}
+$scriptName=if($Worker){'worker.js'}else{'build-batch.js'}
+if($session.RunDirectory -ine $dir -or $session.ScriptPath -ine (Join-Path $dir $scriptName)){throw 'Wrong batch paths.'}
 if($Action -eq 'Script'){Copy-Path $session.ScriptPath;return}
+if($Worker){
+    Get-ChildItem -LiteralPath (Join-Path $dir 'jobs') -File |
+        Where-Object {$_.Name -match '\.(queued|running|verified|failed)\.json$'} |
+        ForEach-Object {Read-Json $_.FullName} | Format-Table jobId,widthMm,state,outputRelativePath -AutoSize
+    return
+}
 $results=@(foreach($j in $session.Jobs){
     $jobDir=$j.RunDirectory
     if((Split-Path $jobDir -Parent) -ine $lab -or (Split-Path $jobDir -Leaf) -notmatch '^movento-[a-f0-9]{32}$'){throw 'Wrong job directory.'}

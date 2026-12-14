@@ -32,7 +32,8 @@ function runMovento(grant,inline){
   let plan=grant.plan;
   const template=grant.template??null;
   function verifyDisk(expectedFilename=verifying?resultPath:grant.filename){
-    check(!globalThis[Symbol.for('bazis-mcp.bridge')]&&
+    check((!globalThis[Symbol.for('bazis-mcp.bridge')]||
+      (inline&&grant.worker===true&&globalThis[Symbol.for('bazis-mcp.bridge')]===Symbol.for('bazis-mcp.product-worker')))&&
       same(path.dirname(dir),lab)&&/^movento-[a-f0-9]{32}$/i.test(path.basename(dir))&&
       path.basename(grant.filename)==='model.b3d'&&
       same(currentFileData.filename,expectedFilename),'Wrong laboratory document.');

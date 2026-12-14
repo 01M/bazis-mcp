@@ -1,0 +1,60 @@
+// Real stdio MCP acceptance, not direct HTTP. Run only on an authorized local worker.
+import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {once} from 'node:events';
+import {randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
+const child=spawn(process.execPath,[fileURLToPath(new URL('../dist/server.js',import.meta.url))],{stdio:['pipe','pipe','inherit']});
+const exited=once(child,'close'),lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+let id=0;
+async function call(method,params={}){
+  const seq=++id;
+  child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:seq,method,params})+'\n');
+  for(;;){
+    const line=await lines.next();
+    if(line.done)throw Error('MCP server exited.');
+    const reply=JSON.parse(line.value);
+    if(reply.id!==seq)continue;
+    if(reply.error)throw Error(JSON.stringify(reply.error));
+    return reply.result;
+  }
+}
+async function tool(name,args={}){
+  const r=await call('tools/call',{name,arguments:args});
+  const value=JSON.parse(r.content[0].text);
+  if(r.isError)throw Object.assign(Error(value.message),{code:value.code});
+  return value;
+}
+const check=(ok,msg)=>{if(!ok)throw Error(msg);};
+const watchdog=setTimeout(()=>child.kill(),240000);
+try{
+  await call('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'native-product-acceptance',version:'1'}});
+  child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+  const w=await tool('bazis_product_worker');
+  check(w.state==='idle'&&w.remainingJobs>=2,'Worker is not ready for two jobs.');
+  const jobs=[];
+  for(const widthMm of [w.maxWidthMm,w.minWidthMm]){
+    const plan=await tool('bazis_plan_product',{widthMm});
+    const jobId='accept-'+randomUUID().replaceAll('-','');
+    console.log(JSON.stringify({jobId,widthMm,plan}));
+    try{await tool('bazis_submit_product',{jobId,widthMm});}
+    catch(error){if(error.code!=='JOB_OUTCOME_UNKNOWN')throw error;}
+    const deadline=Date.now()+100000;
+    let job;
+    while(Date.now()<deadline){
+      try{job=await tool('bazis_product_job',{jobId});}
+      catch(error){if(!['TIMEOUT','BRIDGE_UNAVAILABLE','JOB_NOT_FOUND'].includes(error.code))throw error;await delay(500);continue;}
+      if(['verified','failed'].includes(job.state))break;
+      await delay(500);
+    }
+    check(job?.state==='verified','Job did not verify: '+jobId+' '+JSON.stringify(job));
+    const same=await tool('bazis_submit_product',{jobId,widthMm});
+    check(same.state==='verified'&&same.sha256===job.sha256,'Duplicate submission was not idempotent.');
+    console.log(JSON.stringify(job));jobs.push(job);
+  }
+  const after=await tool('bazis_product_worker');
+  check(after.state==='idle'&&after.remainingJobs===w.remainingJobs-2,'Worker did not remain ready.');
+  check(new Set(jobs.map(j=>j.outputRelativePath)).size===2,'Outputs not distinct.');
+  console.log(JSON.stringify({status:'McpProductWorkerVerified',verifiedJobs:jobs.length,worker:after,engineeringApproved:false,manufacturingBlankSizesVerified:false}));
+}finally{clearTimeout(watchdog);child.kill();await exited;}

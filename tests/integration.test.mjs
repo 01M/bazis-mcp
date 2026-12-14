@@ -83,6 +83,8 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
     await assert.rejects(client('savePreparedCabinet',{modelContext}),{code:'SAVE_NOT_AUTHORIZED'});
     await assert.rejects(client('buildPreparedCabinet',{modelContext,spec:{}}),{code:'INVALID_REQUEST'});
     assert.equal((await client('environment',{})).readOnly,true);
+    await assert.rejects(client('productWorker',{}),{code:'WORKER_NOT_AUTHORIZED'});
+    await assert.rejects(client('submitProduct',{jobId:'test',widthMm:850}),{code:'WORKER_NOT_AUTHORIZED'});
   });
 
   await t.test('authentication, version, shapes, invalid JSON and body limit', async () => {
@@ -324,7 +326,7 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
       const list = (await call('tools/list')).result.tools;
       assert.deepEqual(list.map(tool => tool.name).sort(), [
         'bazis_build_prepared_cabinet', 'bazis_create_panel_in_block', 'bazis_get_environment', 'bazis_get_model_info', 'bazis_get_model_tree',
-        'bazis_get_object', 'bazis_list_panels', 'bazis_ping', 'bazis_plan_cabinet', 'bazis_plan_drawer', 'bazis_save_lab_model', 'bazis_save_prepared_cabinet'
+        'bazis_get_object', 'bazis_list_panels', 'bazis_ping', 'bazis_plan_cabinet', 'bazis_plan_drawer', 'bazis_plan_product', 'bazis_product_job', 'bazis_product_worker', 'bazis_save_lab_model', 'bazis_save_prepared_cabinet', 'bazis_shutdown_product_worker', 'bazis_submit_product'
       ]);
       const ping = await call('tools/call', { name: 'bazis_ping', arguments: {} });
       assert.deepEqual(JSON.parse(ping.result.content[0].text), { ready: true });

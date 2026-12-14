@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const source=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
+const sandbox={};vm.runInNewContext(source,sandbox);
+class E extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
+function fixture(fail=false){
+  let now=0,builds=0;const scheduled=[],records=[];
+  const q=sandbox.createProductQueue({workerId:'worker',templateWidthMm:900,minWidthMm:800,maxWidthMm:850,maxJobs:2,expiresAt:100},{
+    now:()=>now,plan:w=>({plan:{openingWidthMm:w-33,walls:[1],drawer:{panels:[1]},joinery:[1],expectedJoineryHoles:[1],expectedRunnerHoles:[1]}}),
+    record:j=>records.push({...j}),schedule:f=>scheduled.push(f),log:()=>{},
+    build:j=>{builds++;if(fail)throw Error('native');return {outputRelativePath:'path',sha256:'sha',bytes:10,diagnostic:null};}
+  },E);
+  return {call:(m,p={})=>q.dispatch(m,p),run:()=>scheduled.shift()(),records,builds:()=>builds,expire:()=>{now=101;}};
+}
+test('queue authorizes bounded plans, persists admission, serializes jobs and returns stable duplicate status',()=>{
+  const f=fixture(),a={jobId:'one',widthMm:850},b={jobId:'two',widthMm:800};
+  assert.throws(()=>f.call('planProduct',{widthMm:851}),{code:'INVALID_PRODUCT_WIDTH'});
+  assert.equal(f.call('planProduct',{widthMm:825}).openingWidthMm,792);
+  assert.equal(f.call('submitProduct',a).state,'queued');
+  assert.equal(f.records[0].state,'queued');assert.equal(f.builds(),0);
+  assert.equal(f.call('submitProduct',a).state,'queued');
+  assert.throws(()=>f.call('submitProduct',{...a,widthMm:800}),{code:'JOB_ID_CONFLICT'});
+  assert.throws(()=>f.call('submitProduct',b),{code:'WORKER_NOT_IDLE'});
+  assert.throws(()=>f.call('shutdownProductWorker'),{code:'WORKER_BUSY'});
+  f.run();assert.equal(f.call('productJob',{jobId:'one'}).state,'verified');
+  assert.equal(f.call('submitProduct',a).state,'verified');assert.equal(f.builds(),1);
+  assert.equal(f.call('submitProduct',b).state,'queued');f.run();
+  assert.equal(f.builds(),2);assert.equal(f.call('productWorker').remainingJobs,0);
+  assert.throws(()=>f.call('submitProduct',{jobId:'three',widthMm:825}),{code:'JOB_LIMIT'});
+  assert.equal(f.call('shutdownProductWorker').stopping,true);
+});
+test('failed or expired worker cannot consume new jobs; status is still available',()=>{
+  const f=fixture(true);f.call('submitProduct',{jobId:'one',widthMm:850});f.run();
+  assert.equal(f.call('productJob',{jobId:'one'}).state,'failed');
+  assert.equal(f.call('productWorker').state,'faulted');
+  assert.throws(()=>f.call('submitProduct',{jobId:'two',widthMm:800}),{code:'WORKER_NOT_IDLE'});
+  assert.equal(f.call('submitProduct',{jobId:'one',widthMm:850}).state,'failed');assert.equal(f.builds(),1);
+  const g=fixture();g.expire();assert.equal(g.call('productWorker').state,'expired');
+  assert.throws(()=>g.call('submitProduct',{jobId:'one',widthMm:850}),{code:'WORKER_NOT_IDLE'});
+});

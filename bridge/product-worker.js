@@ -1,0 +1,141 @@
+/* Locally authorized fixed product worker. No remote paths or executable input. */
+function createProductQueue(scope,ops,ErrorType){
+  const jobs=new Map();let active=null,faulted=false,stopped=false;
+  const err=(status,code,message)=>{throw new ErrorType(status,code,message);};
+  const state=()=>stopped?'stopping':faulted?'faulted':active?'busy':ops.now()>=scope.expiresAt?'expired':'idle';
+  const snapshot=()=>({workerId:scope.workerId,state:state(),templateWidthMm:scope.templateWidthMm,
+    minWidthMm:scope.minWidthMm,maxWidthMm:scope.maxWidthMm,remainingJobs:scope.maxJobs-jobs.size});
+  const view=j=>({...j});
+  function plan(width){
+    if(!Number.isFinite(width)||width<scope.minWidthMm||width>scope.maxWidthMm||
+      Math.abs(width*10-Math.round(width*10))>0.00001)err(400,'INVALID_PRODUCT_WIDTH','Width outside locally authorized scope.');
+    try{return ops.plan(width);}catch{err(422,'INVALID_PRODUCT_GEOMETRY','Width does not satisfy the reference oracle.');}
+  }
+  function execute(j,recipe){
+    try{
+      j.state='running';ops.record(j);
+      const result=ops.build(j,recipe);
+      Object.assign(j,result,{state:'verified'});ops.record(j);
+    }catch(error){
+      faulted=true;
+      Object.assign(j,{state:'failed',outputRelativePath:null,sha256:null,bytes:null,
+        diagnostic:'Native job failed or outcome uncertain. Inspect private worker/job reports; do not retry.'});
+      try{ops.record(j);}catch{}
+      ops.log(error);
+    }finally{active=null;}
+  }
+  return {dispatch(method,p){
+    if(method==='productWorker')return snapshot();
+    if(method==='productJob'){
+      const j=jobs.get(p.jobId);
+      if(!j)err(404,'JOB_NOT_FOUND','Unknown job ID in this worker session.');
+      return view(j);
+    }
+    if(method==='shutdownProductWorker'){
+      if(active)err(409,'WORKER_BUSY','Wait for the current job to finish before shutdown.');
+      stopped=true;return {stopping:true};
+    }
+    if(method==='planProduct'){
+      const r=plan(p.widthMm).plan;
+      return {widthMm:p.widthMm,openingWidthMm:r.openingWidthMm,templateWidthMm:scope.templateWidthMm,
+        panels:r.walls.length+r.drawer.panels.length,joinery:r.joinery.length,
+        calculatedHoles:r.expectedJoineryHoles.length+r.expectedRunnerHoles.length,
+        engineeringApproved:false,manufacturingBlankSizesVerified:false};
+    }
+    if(method!=='submitProduct')err(400,'INVALID_REQUEST','Unknown product operation.');
+    const previous=jobs.get(p.jobId);
+    if(previous){
+      if(previous.widthMm!==p.widthMm)err(409,'JOB_ID_CONFLICT','Job ID already belongs to a different width.');
+      return view(previous);
+    }
+    if(state()!=='idle')err(409,'WORKER_NOT_IDLE','Worker is busy, faulted, expired or stopping.');
+    if(jobs.size>=scope.maxJobs)err(403,'JOB_LIMIT','Local job budget exhausted.');
+    const recipe=plan(p.widthMm);
+    const j={jobId:p.jobId,widthMm:p.widthMm,state:'queued',outputRelativePath:null,sha256:null,bytes:null,diagnostic:null};
+    jobs.set(j.jobId,j);active=j;
+    try{ops.record(j);ops.schedule(()=>execute(j,recipe));}
+    catch(error){faulted=true;active=null;j.state='failed';j.diagnostic='Job admission failed; inspect local records; do not retry.';
+      try{ops.record(j);}catch{}ops.log(error);err(500,'JOB_OUTCOME_UNKNOWN','Job admission uncertain; query its existing ID.');}
+    return view(j);
+  }};
+}
+
+function createProductWorker(grant,ErrorType){
+  'use strict';
+  const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
+  const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),dir=grant.directory;
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
+  function canonical(f){
+    check(path.isAbsolute(f)&&same(path.resolve(f),f),'Noncanonical worker path.');
+    for(let p=f;;p=path.dirname(p)){
+      check(!fs.lstatSync(p).isSymbolicLink(),'Link in worker path.');
+      if(path.dirname(p)===p)break;
+    }
+    check(same(fs.realpathSync(f),f),'Noncanonical worker path.');
+  }
+  function bytes(f,e){
+    canonical(f);const st=fs.statSync(f);
+    check(st.isFile()&&st.nlink===1&&st.size===e.bytes&&st.size>4&&st.size<=64*1024*1024,'Worker file size mismatch.');
+    const data=fs.readFileSync(f);
+    check(data.length===st.size&&crypto.createHash('sha256').update(data).digest('hex')===e.sha256,'Worker file hash mismatch.');
+    return data;
+  }
+  function write(f,o){fs.writeFileSync(f,JSON.stringify(o,null,2),{flag:'wx'});}
+  check(process.platform==='win32'&&same(path.dirname(dir),lab)&&/^movento-worker-[a-f0-9]{32}$/i.test(path.basename(dir))&&
+    grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+3600000&&
+    Number.isInteger(grant.maxJobs)&&grant.maxJobs>=2&&grant.maxJobs<=8&&
+    grant.minWidthMm<grant.maxWidthMm&&grant.maxWidthMm<grant.seed.carcassSizeMm[0]&&
+    same(grant.initialModel,path.join(dir,'model.b3d'))&&same(currentFileData.filename,grant.initialModel),
+    'Wrong or expired local product worker scope.');
+  canonical(dir);
+  const templatePath=grant.templatePath;
+  bytes(templatePath,grant.file);bytes(grant.initialModel,grant.file);
+  const records=path.join(dir,'jobs');canonical(records);
+  check(fs.readdirSync(records).length===0,'Worker job directory already used.');
+  fs.writeFileSync(path.join(dir,'worker-attempted'),'1',{flag:'wx'});
+  let current={filename:grant.initialModel,file:grant.file};
+  const scope={workerId:path.basename(dir),expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,
+    minWidthMm:grant.minWidthMm,maxWidthMm:grant.maxWidthMm,templateWidthMm:grant.seed.carcassSizeMm[0]};
+  function plan(width){
+    const other=width===grant.minWidthMm?grant.maxWidthMm:grant.minWidthMm;
+    return productPlanner.planTemplateBatch(grant.base,grant.seed,[width,other])[0];
+  }
+  plan(grant.minWidthMm);plan(grant.maxWidthMm);
+  return createProductQueue(scope,{
+    now:()=>Date.now(),plan,schedule:fn=>setTimeout(fn,50),
+    record:j=>write(path.join(records,j.jobId+'.'+j.state+'.json'),j),
+    log:error=>console.error('[PRODUCT WORKER]',String(error.message)),
+    build(j,recipe){
+      check(Date.now()<grant.expiresAt&&same(currentFileData.filename,current.filename),'Worker document changed or grant expired.');
+      bytes(current.filename,current.file);
+      const data=bytes(templatePath,grant.file);
+      const d=path.join(lab,'movento-'+crypto.randomUUID().replaceAll('-',''));
+      fs.mkdirSync(d);canonical(d);
+      const filename=path.join(d,'model.b3d'),output=path.join(d,'export','result.b3d');
+      fs.writeFileSync(filename,data,{flag:'wx'});
+      const plan=recipe.plan;
+      const nativeGrant={mode:'build',filename,plan,catalog:grant.catalog,
+        template:{originalPath:templatePath,file:grant.file,plan:grant.seed,inspection:grant.inspection,transition:recipe.transition},
+        expiresAt:Math.min(grant.expiresAt,Date.now()+900000),authorizeSave:true,autoReopen:true,worker:true};
+      write(path.join(d,'plan.json'),plan);
+      write(path.join(d,'session.json'),{RunDirectory:d,ModelPath:filename,ScriptPath:path.join(d,'build-movento.js'),
+        OutputPath:output,VerifierPath:path.join(d,'verify-movento.js'),CarcassWidthMm:plan.carcassSizeMm[0],
+        OpeningWidthMm:plan.openingWidthMm,TemplateWidthMm:grant.seed.carcassSizeMm[0],TemplatePath:templatePath,
+        TemplateSha256:grant.file.sha256,ExpectedWallPanels:plan.walls.length,ExpectedDrawerPanels:plan.drawer.panels.length,
+        ExpectedJoinery:plan.joinery.length,ExpectedJoineryHoles:plan.expectedJoineryHoles.length,
+        ExpectedRunnerHoles:plan.expectedRunnerHoles.length,AutoReopen:true,EngineeringApproved:false});
+      write(path.join(records,j.jobId+'.location.json'),{directory:d});
+      check(modelIOOperations.LoadModelFromFile(filename)&&same(currentFileData.filename,filename),'Cannot load private product document.');
+      check(runMovento(nativeGrant,true),'Product did not reach verified reload.');
+      const build=JSON.parse(fs.readFileSync(path.join(d,'build-result.json'),'utf8'));
+      const reopened=JSON.parse(fs.readFileSync(path.join(d,'reopen-result.json'),'utf8'));
+      check(build.status==='saved-draft'&&build.buildMethod==='native-elastic-template'&&reopened.status==='reopened-draft'&&
+        reopened.method==='native-reload'&&productPlanner.equivalent(build.inspection,reopened.inspection)&&
+        productPlanner.equivalent(build.file,reopened.file)&&same(currentFileData.filename,output),'Product verification evidence mismatch.');
+      bytes(output,build.file);bytes(templatePath,grant.file);
+      current={filename:output,file:build.file};
+      return {outputRelativePath:path.basename(d)+'/export/result.b3d',sha256:build.file.sha256,bytes:build.file.bytes,diagnostic:null};
+    }
+  },ErrorType);
+}

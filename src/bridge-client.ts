@@ -106,6 +106,11 @@ export function createBridgeClient(readToken = token, timeoutMs = 5000, port = 1
         throw new BridgeError('WRITE_OUTCOME_UNKNOWN',
           'Write outcome not confirmed. Inspect the scratch model; do not retry.');
       }
+      if(method==='submitProduct'&&(!(error instanceof BridgeError)||
+          !['WORKER_NOT_AUTHORIZED','INVALID_REQUEST','INVALID_PRODUCT_WIDTH','INVALID_PRODUCT_GEOMETRY','JOB_ID_CONFLICT',
+            'WORKER_NOT_IDLE','JOB_LIMIT','UNAUTHORIZED','JOB_OUTCOME_UNKNOWN'].includes(error.code))){
+        throw new BridgeError('JOB_OUTCOME_UNKNOWN','Query the original job ID; do not submit a replacement.');
+      }
       if (error instanceof BridgeError) throw error;
       if (timeout.aborted) throw new BridgeError('TIMEOUT', 'Bridge request deadline exceeded.');
       if (cancellation?.aborted) throw new BridgeError('CANCELLED', 'MCP request cancelled.');

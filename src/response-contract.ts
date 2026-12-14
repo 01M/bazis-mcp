@@ -91,7 +91,22 @@ const runtimeEnvironment = environment.extend({
   platform: z.string().min(1).max(32), arch: z.string().min(1).max(32)
 });
 
+const jobId=z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
+const productJob=z.strictObject({jobId,widthMm:coordinate.positive(),state:z.enum(['queued','running','verified','failed']),
+  outputRelativePath:z.string().regex(/^movento-[a-f0-9]{32}\/export\/result\.b3d$/).nullable(),
+  sha256:z.string().regex(/^[0-9a-f]{64}$/).nullable(),bytes:count.min(5).max(64*1024*1024).nullable(),
+  diagnostic:z.string().max(256).nullable()}).refine(j=>j.state==='verified'?
+    j.outputRelativePath!==null&&j.sha256!==null&&j.bytes!==null&&j.diagnostic===null:
+    j.outputRelativePath===null&&j.sha256===null&&j.bytes===null&&(j.state==='failed')===(j.diagnostic!==null));
 const schemas: Readonly<Record<string, z.ZodType>> = {
+  productWorker:z.strictObject({workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
+    state:z.enum(['idle','busy','faulted','expired','stopping']),templateWidthMm:coordinate.positive(),
+    minWidthMm:coordinate.positive(),maxWidthMm:coordinate.positive(),remainingJobs:count.max(8)})
+    .refine(r=>r.minWidthMm<r.maxWidthMm&&r.maxWidthMm<r.templateWidthMm),
+  planProduct:z.strictObject({widthMm:coordinate.positive(),openingWidthMm:coordinate.positive(),templateWidthMm:coordinate.positive(),
+    panels:count.positive(),joinery:count.positive(),calculatedHoles:count.positive(),
+    engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false)}),
+  submitProduct:productJob,productJob,shutdownProductWorker:z.strictObject({stopping:z.literal(true)}),
   ping: z.strictObject({ ready: z.literal(true) }),
   environment: runtimeEnvironment,
   model: z.strictObject({ filename: z.string().max(256), rootObjects: count, modelContext }),
@@ -116,6 +131,12 @@ export function validResult(method: string, params: object, result: unknown): bo
   if (!Object.hasOwn(schemas, method)) return false;
   const schema = schemas[method];
   if (!schema?.safeParse(result).success) return false;
+  if(method==='submitProduct'||method==='productJob'){
+    const d=result as z.infer<typeof productJob>;
+    const p=params as {jobId?:string;widthMm?:number};
+    return d.jobId===p.jobId&&(method!=='submitProduct'||d.widthMm===p.widthMm);
+  }
+  if(method==='planProduct')return (result as {widthMm:number}).widthMm===(params as {widthMm?:number}).widthMm;
   if (method === 'buildPreparedCabinet') {
     const d = result as {modelContext:string;objects:number;panelCount:number;bandsApplied:number};
     return d.modelContext !== (params as {modelContext?:string}).modelContext &&
