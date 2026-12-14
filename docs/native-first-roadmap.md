@@ -4,7 +4,7 @@ Owner approved the complete architecture on 2026-12-14. [Architecture](native-fi
 
 ## A — Common foundation with a new native feature (in progress)
 
-Accepted slice: b961648, CI #85, actual MCP two clean hinged seed depth jobs verified, complete native geometry/drilling/numbering/save/reload checks in the accepted runtime. Local seed manifest and optional depth request implemented. Combined X/Z change implemented next, native acceptance pending. Height is blocked for the reference's full-height correctors until a valid length-dependent fitting/boring solution is established. This does not close the overall A checklist.
+Accepted slice: b961648, CI #85, actual MCP two clean hinged seed depth jobs verified, complete native geometry/drilling/numbering/save/reload checks in the accepted runtime. Local seed manifest and optional depth request implemented. Combined X/Z change accepted at 790840a, CI #86, actual two verified native jobs from clean seed. Height is blocked for the reference's full-height correctors until a valid length-dependent fitting/boring solution is established. This does not close the overall A checklist.
 
 - [ ] Define a minimal versioned semantic project/component contract, explicit frames, dimension meanings and capability ranges. Keep width-only calls compatible.
 - [ ] Register a clean numbered hinged seed and a clean MOVENTO seed in a local versioned library, using existing private files, not duplicate exports. Check immutability, provenance, roles, dimensions, native elastic metadata, identity, machining and numbering. No historical full-order import on the new hinged seed route.
@@ -15,6 +15,8 @@ Accepted slice: b961648, CI #85, actual MCP two clean hinged seed depth jobs ver
 - [ ] Record native capability gaps and next step in NEXT_SESSION; exact revision CI and compact operator handoff. No separate seed-only repeated native test if reuse can be accepted with new dimensions.
 
 ## B — Native composition, not more product families
+
+First slice implemented: immutable local mixed component manifest, two independent non-contact modules, prepared typed project layout and shared worker, global numbering and joint drilling verification. Native acceptance pending; not shared carcass or inter-section joining.
 
 - [ ] Investigate native parametric sections (box datum and boxSize), nested elasticity and native joint schemes (joint datum, basePlane/basePoint, FindConnectedFasteners). Test actual count/spacing adaptation with new product functionality, not isolated repeated primitives; use actual locally available catalog/scheme assets.
 - [ ] Implement section/opening sizing, role-based interfaces, shared walls and partitions, shelf/rail/front/drawer modules, repeatable native assembly composition and explicit inter-component joints.

@@ -127,3 +127,21 @@ test('depth worker contract checks fixed width, dimension bounds and matching jo
   assert.equal(validResult('submitProduct',{...p,jobId:'one'},j),true);
   assert.equal(validResult('submitProduct',{...p,depthMm:340,jobId:'one'},j),false);
 });
+
+test('project response contracts require authorized identity and a verified relative result',()=>{
+  const id='layout-'+'a'.repeat(32),other='layout-'+'b'.repeat(32);
+  const w={workerId:'movento-worker-'+'c'.repeat(32),state:'idle',mode:'project',projectIds:[id,other],remainingJobs:2};
+  assert.equal(validResult('productWorker',{},w),true);
+  assert.equal(validResult('productWorker',{}, {...w,projectIds:[id,id]}),false);
+  const plan={schemaVersion:1,projectId:id,gapMm:20,components:[
+    {id:'hinged',family:'hinged',componentId:'a'.repeat(64)},{id:'movento',family:'movento',componentId:'b'.repeat(64)}],
+    panels:29,calculatedHoles:358,interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false};
+  assert.equal(validResult('planProject',{projectId:id},plan),true);
+  assert.equal(validResult('planProject',{projectId:other},plan),false);
+  const j={jobId:'one',projectId:id,state:'verified',outputRelativePath:'project-'+'c'.repeat(32)+'/export/result.b3d',
+    sha256:'d'.repeat(64),bytes:1000,diagnostic:null,fixtureFree:true,positionsVerified:true};
+  assert.equal(validResult('submitProject',{jobId:'one',projectId:id},j),true);
+  assert.equal(validResult('productJob',{jobId:'one'},j),true);
+  assert.equal(validResult('submitProject',{jobId:'one',projectId:other},j),false);
+  assert.equal(validResult('productJob',{jobId:'one'},{...j,positionsVerified:undefined}),false);
+});

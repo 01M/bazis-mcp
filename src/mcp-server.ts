@@ -23,6 +23,9 @@ const depthMm=widthMm.optional();
 const productPlan=z.strictObject({widthMm,depthMm,family});
 const productSubmit=z.strictObject({jobId,widthMm,depthMm,family});
 const productJob=z.strictObject({jobId});
+const projectId=z.string().regex(/^layout-[a-f0-9]{32}$/);
+const projectPlan=z.strictObject({projectId});
+const projectSubmit=z.strictObject({projectId,jobId});
 const createPair = z.strictObject({
   modelContext, blockName: labName.refine(value => value !== 'BAZIS Lab'),
   panelName: labName, width: z.number().int().min(1).max(3000),
@@ -33,9 +36,9 @@ export function createServer(callBridge = createBridgeClient()) {
   const server = new McpServer({ name: 'bazis-mcp', version: '0.1.0' });
 
   function register(
-    name: string, method: string, description: string, inputSchema: typeof empty | typeof page | typeof object | typeof createPair | typeof saveLab | typeof productPlan | typeof productSubmit | typeof productJob
+    name: string, method: string, description: string, inputSchema: typeof empty | typeof page | typeof object | typeof createPair | typeof saveLab | typeof productPlan | typeof productSubmit | typeof productJob | typeof projectPlan | typeof projectSubmit
   ) {
-    const modifies = ['createPanelInBlock','saveLabModel','buildPreparedCabinet','savePreparedCabinet','submitProduct','shutdownProductWorker'].includes(method);
+    const modifies = ['createPanelInBlock','saveLabModel','buildPreparedCabinet','savePreparedCabinet','submitProduct','submitProject','shutdownProductWorker'].includes(method);
     server.registerTool(name, {
       description, inputSchema,
       annotations: { readOnlyHint: !modifies,
@@ -51,7 +54,7 @@ export function createServer(callBridge = createBridgeClient()) {
             ? { code: 'SAVE_OUTCOME_UNKNOWN', message: 'Save outcome not confirmed. Inspect laboratory output; do not retry.' }
             : (method === 'createPanelInBlock' || method === 'buildPreparedCabinet')
             ? { code: 'WRITE_OUTCOME_UNKNOWN', message: 'Write outcome not confirmed. Inspect the scratch model; do not retry.' }
-            : method === 'submitProduct'
+            : (method === 'submitProduct'||method === 'submitProject')
               ? {code:'JOB_OUTCOME_UNKNOWN',message:'Query the original job ID; do not submit a replacement.'}
               : { code: 'INTERNAL_ERROR', message: 'Unexpected bridge client error.' };
         return { isError: true, content: [{ type: 'text', text: JSON.stringify(detail) }] };
@@ -74,6 +77,9 @@ export function createServer(callBridge = createBridgeClient()) {
   register('bazis_product_worker','productWorker','Read the locally authorized furniture family, supported dimension ranges and remaining product jobs.',empty);
   register('bazis_plan_product','planProduct','Plan a dimension variant of the locally authorized furniture family; depthMm is required only for a depth-scoped worker. Geometry draft only; no B3D write.',productPlan);
   register('bazis_submit_product','submitProduct','Submit one locally authorized dimension variant. Choose a unique stable jobId before calling. Returns quickly with admission status; poll bazis_product_job using the same ID. Reusing the same ID only reads its status. Never submit a replacement for an uncertain outcome. Saves and reloads a private B3D automatically.',productSubmit);
+  register('bazis_plan_project','planProject','Read a locally prepared versioned project layout; no native write. Use projectIds from bazis_product_worker.',projectPlan);
+  register('bazis_build_project','submitProject','Submit one locally authorized project composition; poll the original jobId with bazis_get_job. Never replace an uncertain job.',projectSubmit);
+  register('bazis_get_job','productJob','Read the existing product or project job by stable jobId.',productJob);
   register('bazis_product_job','productJob','Read the state of an existing product job and verified relative B3D path/hash if complete. Status reads may time out during synchronous native work; retry only status.',productJob);
   register('bazis_shutdown_product_worker','shutdownProductWorker','Stop the dedicated worker when no job is active. Does not close BAZIS.',empty);
   server.registerTool('bazis_plan_cabinet', {

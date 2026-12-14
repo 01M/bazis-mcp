@@ -133,3 +133,8 @@ The first implementation at 87d1bbd failed before commit while associating the c
 ## Increment A — clean numbered hinged seed and native depth (accepted)
 
 Operator reported McpHingedSeedDepthVerified at b9616482fed5c9a12d05f2a81eafc079063aeccb, CI #85 passed. Two distinct depth requests, 360 and 340 mm, from the same clean numbered 800 mm width seed: verifiedJobs=2, fixtureFree=true, positionsVerified=true, idle worker with six remaining jobs. Each plan had 16 panels, two doors, six shelves, twelve hinge objects, 78 native fastener objects and 184 calculated holes. Actual output paths distinct, diagnostics null. This proves native Z resizing of the accepted seed and reusing it without the original full historical B3D. Native runtime requires immutable input, matched prior build/reopen evidence, complete native row/bore inspection, exclusive save and semantic reload. Evidence is operator summary, not independent review of private outputs. Combined width/depth and height are not established by this acceptance; factory/blank size approval remains false.
+
+
+## Increment A — combined X/Z accepted
+
+Operator reported McpHingedSeedWidthDepthVerified at 790840aaaa1f66f550175a1df2a2c0a0080eb481, CI #86 passed. Two distinct combined variants 780/360 and 760/340 mm from a clean numbered 800 mm width seed, 16 panels, two doors, six shelves, twelve hinge objects, 78 native fastener objects, 184 calculated holes per job. Distinct verified outputs, null diagnostics, idle worker with six remaining jobs. This establishes simultaneous native X/Z adaptation for the bounded reference construction. No universal height or factory approval established.

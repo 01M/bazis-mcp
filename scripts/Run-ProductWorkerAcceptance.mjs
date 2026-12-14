@@ -32,16 +32,18 @@ try{
   await call('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'native-product-acceptance',version:'1'}});
   child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   const w=await tool('bazis_product_worker');
+  if(process.argv[2])check(w.workerId===process.argv[2],'Wrong worker: stop the old script and open the latest prepared model/script.');
   check(w.state==='idle'&&w.remainingJobs>=2,'Worker is not ready for two jobs.');
-  const jobs=[],family=w.family??'movento';
-  const cases=w.templateDepthMm===undefined?[{widthMm:w.maxWidthMm},{widthMm:w.minWidthMm}]:
+  const jobs=[],family=w.family??'movento',project=w.mode==='project';
+  const cases=project?w.projectIds.map(projectId=>({projectId})):w.templateDepthMm===undefined?[{widthMm:w.maxWidthMm},{widthMm:w.minWidthMm}]:
     [{widthMm:w.maxWidthMm,depthMm:w.maxDepthMm},{widthMm:w.minWidthMm,depthMm:w.minDepthMm}];
   for(const dimensions of cases){
-    const plan=await tool('bazis_plan_product',{...dimensions,family});
-    check(plan.widthMm===dimensions.widthMm&&plan.depthMm===dimensions.depthMm,'Plan dimensions differ.');
+    const args=project?dimensions:{...dimensions,family};
+    const plan=await tool(project?'bazis_plan_project':'bazis_plan_product',args);
+    check(project?plan.projectId===dimensions.projectId:plan.widthMm===dimensions.widthMm&&plan.depthMm===dimensions.depthMm,'Plan intent differs.');
     const jobId='accept-'+randomUUID().replaceAll('-','');
     console.log(JSON.stringify({jobId,...dimensions,plan}));
-    try{await tool('bazis_submit_product',{jobId,...dimensions,family});}
+    try{await tool(project?'bazis_build_project':'bazis_submit_product',{jobId,...args});}
     catch(error){if(error.code!=='JOB_OUTCOME_UNKNOWN')throw error;}
     const deadline=Date.now()+100000;
     let job;
@@ -52,13 +54,13 @@ try{
       await delay(500);
     }
     check(job?.state==='verified'&&job.fixtureFree===true&&job.positionsVerified===true,'Clean product did not verify: '+jobId+' '+JSON.stringify(job));
-    check(job.widthMm===dimensions.widthMm&&job.depthMm===dimensions.depthMm,'Job dimensions differ.');
-    const same=await tool('bazis_submit_product',{jobId,...dimensions,family});
+    check(project?job.projectId===dimensions.projectId:job.widthMm===dimensions.widthMm&&job.depthMm===dimensions.depthMm,'Job intent differs.');
+    const same=await tool(project?'bazis_build_project':'bazis_submit_product',{jobId,...args});
     check(same.state==='verified'&&same.sha256===job.sha256,'Duplicate submission was not idempotent.');
     console.log(JSON.stringify(job));jobs.push(job);
   }
   const after=await tool('bazis_product_worker');
   check(after.state==='idle'&&after.remainingJobs===w.remainingJobs-2,'Worker did not remain ready.');
   check(new Set(jobs.map(j=>j.outputRelativePath)).size===2,'Outputs not distinct.');
-  console.log(JSON.stringify({status:w.templateDepthMm!==undefined?(w.minWidthMm===w.maxWidthMm?'McpHingedSeedDepthVerified':'McpHingedSeedWidthDepthVerified'):family==='hinged'?'McpHingedProductWorkerVerified':'McpNumberedProductWorkerVerified',family,verifiedJobs:jobs.length,fixtureFree:true,positionsVerified:true,worker:after,engineeringApproved:false,manufacturingBlankSizesVerified:false}));
+  console.log(JSON.stringify({status:project?'McpMixedProjectVerified':w.templateDepthMm!==undefined?(w.minWidthMm===w.maxWidthMm?'McpHingedSeedDepthVerified':'McpHingedSeedWidthDepthVerified'):family==='hinged'?'McpHingedProductWorkerVerified':'McpNumberedProductWorkerVerified',...(project?{mode:'project'}:{family}),verifiedJobs:jobs.length,fixtureFree:true,positionsVerified:true,worker:after,engineeringApproved:false,manufacturingBlankSizesVerified:false}));
 }finally{clearTimeout(watchdog);child.kill();await exited;}

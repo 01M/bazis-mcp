@@ -83,3 +83,18 @@ test('combined clean seed scope authorizes both dimensions and preserves exact j
   assert.throws(()=>q.dispatch('submitProduct',{...req,widthMm:760}),{code:'JOB_ID_CONFLICT'});
   assert.throws(()=>q.dispatch('submitProduct',{...req,depthMm:340}),{code:'JOB_ID_CONFLICT'});
 });
+
+test('prepared project plans share existing serial job queue without accepting arbitrary dimensions',()=>{
+  const ids=['layout-'+'a'.repeat(32),'layout-'+'b'.repeat(32)],scheduled=[];
+  const q=sandbox.createProductQueue({workerId:'worker',projectPlans:ids.map((projectId,i)=>({projectId,gapMm:20+i*20})),maxJobs:2,expiresAt:100},{
+    now:()=>0,schedule:f=>scheduled.push(f),record:()=>{},log:()=>{},build:()=>({outputRelativePath:'path',sha256:'sha',bytes:10,diagnostic:null,fixtureFree:true,positionsVerified:true})
+  },E);
+  assert.equal(q.dispatch('productWorker',{}).mode,'project');
+  assert.equal(q.dispatch('planProject',{projectId:ids[1]}).gapMm,40);
+  assert.throws(()=>q.dispatch('planProduct',{widthMm:800}),{code:'INVALID_REQUEST'});
+  assert.throws(()=>q.dispatch('submitProject',{projectId:'outside',jobId:'one'}),{code:'INVALID_REQUEST'});
+  const p={projectId:ids[0],jobId:'one'};
+  assert.equal(q.dispatch('submitProject',p).state,'queued');
+  assert.throws(()=>q.dispatch('submitProject',{...p,projectId:ids[1]}),{code:'JOB_ID_CONFLICT'});
+  scheduled.shift()();assert.equal(q.dispatch('submitProject',p).state,'verified');
+});

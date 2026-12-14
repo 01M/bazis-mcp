@@ -2,7 +2,9 @@
 param(
     [ValidateSet('Prepare','Script','Summary','Test')][string]$Action='Prepare',
     [switch]$Worker,
-    [ValidateSet('movento','hinged')][string]$Family='movento',
+    [ValidateSet('movento','hinged','project')][string]$Family='movento',
+    [string]$HingedDirectory,
+    [string]$MoventoDirectory,
     [string]$ReferenceModel,
     [double[]]$WidthsMm=@(850,800),
     [double[]]$DepthsMm,
@@ -20,6 +22,22 @@ function Copy-Path([string]$p) {
     Write-Host "Clipboard: $p"
 }
 if ($Action -eq 'Prepare') {
+    if($Family -eq 'project'){
+        if(!$Worker){throw 'Project composition requires -Worker.'}
+        & (Join-Path $PSScriptRoot 'New-BridgeToken.ps1')
+        Push-Location (Split-Path $PSScriptRoot -Parent)
+        try {npm run build;if($LASTEXITCODE -ne 0){throw 'MCP build failed.'}}finally{Pop-Location}
+        $prepArgs=@('--authorize','--authorize-save')
+        if($HingedDirectory -or $MoventoDirectory){
+            $prepArgs+=@($HingedDirectory,$MoventoDirectory)
+        }
+        $out=node (Join-Path $PSScriptRoot 'Prepare-ProjectWorker.mjs') @prepArgs
+        if($LASTEXITCODE -ne 0){throw 'Project preparation failed.'}
+        $session=$out | ConvertFrom-Json
+        $session | Format-List | Out-Host
+        Copy-Path $session.ModelPath
+        return
+    }
     if($Family -eq 'hinged'){
         if(!$Worker){throw 'Hinged family requires -Worker.'}
 
@@ -130,7 +148,15 @@ if ($Action -eq 'Prepare') {
     return
 }
 if($Worker -and $Action -eq 'Test'){
-    & node (Join-Path $PSScriptRoot 'Run-ProductWorkerAcceptance.mjs')
+    if(!$RunDirectory){
+        $RunDirectory=Get-ChildItem -LiteralPath $lab -Directory -Filter 'movento-worker-*' |
+            Where-Object {Test-Path -LiteralPath (Join-Path $_.FullName 'session.json') -PathType Leaf} |
+            Sort-Object CreationTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
+    if(!$RunDirectory){throw 'No prepared worker session.'}
+    $dir=(Resolve-Path -LiteralPath $RunDirectory).Path
+    if((Split-Path $dir -Parent) -ine $lab -or (Split-Path $dir -Leaf) -notmatch '^movento-worker-[a-f0-9]{32}$'){throw 'Wrong worker directory.'}
+    & node (Join-Path $PSScriptRoot 'Run-ProductWorkerAcceptance.mjs') (Split-Path $dir -Leaf)
     if($LASTEXITCODE -ne 0){throw 'MCP worker acceptance failed.'}
     return
 }

@@ -98,6 +98,11 @@
           (submit&&(typeof params.jobId!=='string'||!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(params.jobId))))invalid();
         break;
       }
+      case 'planProject':
+      case 'submitProject':
+        if(keys.length!==(method==='submitProject'?2:1)||typeof params.projectId!=='string'||!/^layout-[a-f0-9]{32}$/.test(params.projectId)||
+          (method==='submitProject'&&(typeof params.jobId!=='string'||!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(params.jobId))))invalid();
+        break;
       case 'productJob':
         if(keys.length!==1||typeof params.jobId!=='string'||!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(params.jobId))invalid();
         break;
@@ -572,7 +577,7 @@
 
   function dispatch(method, params) {
     if (method === 'ping') return { ready: true };
-    if(['productWorker','planProduct','submitProduct','productJob','shutdownProductWorker'].includes(method)){
+    if(['productWorker','planProduct','submitProduct','planProject','submitProject','productJob','shutdownProductWorker'].includes(method)){
       if(!productWorker)throw new BridgeError(403,'WORKER_NOT_AUTHORIZED','No locally authorized product worker.');
       return productWorker.dispatch(method,params);
     }

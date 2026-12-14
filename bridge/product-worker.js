@@ -7,7 +7,7 @@ function createProductQueue(scope,ops,ErrorType){
   const familyField=scope.family?{family}:{};
   const depthScope=scope.templateDepthMm!==undefined;
   const depthFields=depthScope?{templateDepthMm:scope.templateDepthMm,minDepthMm:scope.minDepthMm,maxDepthMm:scope.maxDepthMm}:{};
-  const snapshot=()=>({workerId:scope.workerId,state:state(),...familyField,templateWidthMm:scope.templateWidthMm,
+  const snapshot=()=>scope.projectPlans?{workerId:scope.workerId,state:state(),mode:'project',projectIds:scope.projectPlans.map(p=>p.projectId),remainingJobs:scope.maxJobs-jobs.size}:({workerId:scope.workerId,state:state(),...familyField,templateWidthMm:scope.templateWidthMm,
     minWidthMm:scope.minWidthMm,maxWidthMm:scope.maxWidthMm,...depthFields,remainingJobs:scope.maxJobs-jobs.size});
   const view=j=>({...j});
   function plan(width,depth){
@@ -42,6 +42,12 @@ function createProductQueue(scope,ops,ErrorType){
       if(active)err(409,'WORKER_BUSY','Wait for the current job to finish before shutdown.');
       stopped=true;return {stopping:true};
     }
+    const projectMode=Boolean(scope.projectPlans);
+    if(projectMode){
+      if(!['planProject','submitProject'].includes(method))err(400,'INVALID_REQUEST','Worker is authorized only for prepared projects.');
+      if(!scope.projectPlans.some(x=>x.projectId===p.projectId))err(400,'INVALID_REQUEST','Project is outside local scope.');
+      if(method==='planProject')return scope.projectPlans.find(x=>x.projectId===p.projectId);
+    }else if(['planProject','submitProject'].includes(method))err(400,'INVALID_REQUEST','Worker is not authorized for projects.');
     if((method==='planProduct'||method==='submitProduct')&&p.family!==undefined&&p.family!==family)
       err(400,'INVALID_REQUEST','Product family is outside this locally authorized worker scope.');
     if(method==='planProduct'){
@@ -53,16 +59,16 @@ function createProductQueue(scope,ops,ErrorType){
       return {widthMm:p.widthMm,...familyField,...(depthScope?{depthMm:p.depthMm,templateDepthMm:scope.templateDepthMm}:{}),openingWidthMm:r.openingWidthMm,templateWidthMm:scope.templateWidthMm,...counts,
         engineeringApproved:false,manufacturingBlankSizesVerified:false};
     }
-    if(method!=='submitProduct')err(400,'INVALID_REQUEST','Unknown product operation.');
+    if(method!=='submitProduct'&&method!=='submitProject')err(400,'INVALID_REQUEST','Unknown product operation.');
     const previous=jobs.get(p.jobId);
     if(previous){
-      if(previous.widthMm!==p.widthMm||previous.depthMm!==p.depthMm)err(409,'JOB_ID_CONFLICT','Job ID already belongs to different dimensions.');
+      if(projectMode?previous.projectId!==p.projectId:previous.widthMm!==p.widthMm||previous.depthMm!==p.depthMm)err(409,'JOB_ID_CONFLICT','Job ID already belongs to different dimensions.');
       return view(previous);
     }
     if(state()!=='idle')err(409,'WORKER_NOT_IDLE','Worker is busy, faulted, expired or stopping.');
     if(jobs.size>=scope.maxJobs)err(403,'JOB_LIMIT','Local job budget exhausted.');
-    const recipe=plan(p.widthMm,p.depthMm);
-    const j={jobId:p.jobId,widthMm:p.widthMm,...familyField,...(depthScope?{depthMm:p.depthMm}:{}),state:'queued',outputRelativePath:null,sha256:null,bytes:null,diagnostic:null};
+    const recipe=projectMode?scope.projectPlans.find(x=>x.projectId===p.projectId):plan(p.widthMm,p.depthMm);
+    const j={jobId:p.jobId,...(projectMode?{projectId:p.projectId}:{widthMm:p.widthMm,...familyField,...(depthScope?{depthMm:p.depthMm}:{})}),state:'queued',outputRelativePath:null,sha256:null,bytes:null,diagnostic:null};
     jobs.set(j.jobId,j);active=j;
     try{ops.record(j);ops.schedule(()=>execute(j,recipe));}
     catch(error){faulted=true;active=null;j.state='failed';j.diagnostic='Job admission failed; inspect local records; do not retry.';
@@ -75,6 +81,7 @@ function createProductWorker(grant,ErrorType){
   'use strict';
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),dir=grant.directory;
+  if(grant.mode==='project')return createNativeProjectWorker(grant,ErrorType);
   const hinged=grant.family==='hinged',seedDepth=hinged&&grant.seedInspection!==undefined;
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
@@ -171,6 +178,72 @@ function createProductWorker(grant,ErrorType){
       bytes(output,build.file);bytes(templatePath,grant.file);
       current={filename:output,file:build.file};
       return {outputRelativePath:path.basename(d)+'/export/result.b3d',sha256:build.file.sha256,bytes:build.file.bytes,diagnostic:null,fixtureFree:true,positionsVerified:true};
+    }
+  },ErrorType);
+}
+
+
+function createNativeProjectWorker(grant,ErrorType){
+  const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
+  const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),dir=grant.directory;
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
+  function canonical(f){
+    check(path.isAbsolute(f)&&same(path.resolve(f),f),'Noncanonical project path.');
+    for(let p=f;;p=path.dirname(p)){
+      check(!fs.lstatSync(p).isSymbolicLink(),'Link in project path.');if(path.dirname(p)===p)break;
+    }
+    check(same(fs.realpathSync(f),f),'Noncanonical project path.');
+  }
+  function bytes(f,e){
+    canonical(f);const st=fs.statSync(f);
+    check(st.isFile()&&st.nlink===1&&st.size===e.bytes&&st.size>4&&st.size<=64*1024*1024,'Project file size mismatch.');
+    const data=fs.readFileSync(f);check(data.length===st.size&&crypto.createHash('sha256').update(data).digest('hex')===e.sha256,'Project file hash mismatch.');
+    return data;
+  }
+  const write=(f,o)=>fs.writeFileSync(f,JSON.stringify(o,null,2),{flag:'wx'});
+  check(process.platform==='win32'&&same(path.dirname(dir),lab)&&/^movento-worker-[a-f0-9]{32}$/i.test(path.basename(dir))&&
+    grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+3600000&&grant.maxJobs===2&&
+    Array.isArray(grant.sources)&&grant.sources.length===2&&grant.sources[0].family==='hinged'&&grant.sources[1].family==='movento'&&
+    grant.sources.every(s=>same(path.dirname(path.dirname(path.dirname(s.path))),lab)&&
+      path.basename(s.path)==='result.b3d'&&path.basename(path.dirname(s.path))==='export'&&
+      /^[a-z]+-[a-f0-9]{32}$/i.test(path.basename(path.dirname(path.dirname(s.path))))&&
+      Number.isInteger(s.panels)&&s.panels>0&&Number.isInteger(s.calculatedHoles)&&s.calculatedHoles>0&&
+      Number.isInteger(s.roots)&&s.roots>0)&&
+    Array.isArray(grant.projectPlans)&&grant.projectPlans.length===2&&new Set(grant.projectPlans.map(p=>p.projectId)).size===2&&
+    grant.projectPlans.every(p=>/^layout-[a-f0-9]{32}$/.test(p.projectId)&&p.gapMm>=10&&p.gapMm<=100&&
+      p.schemaVersion===1&&p.interSectionJoinery===false&&p.engineeringApproved===false&&
+      p.manufacturingBlankSizesVerified===false&&p.panels===grant.sources.reduce((n,s)=>n+s.panels,0)&&
+      p.calculatedHoles===grant.sources.reduce((n,s)=>n+s.calculatedHoles,0)&&
+      productPlanner.equivalent(p.components,grant.sources.map(s=>({id:s.family,family:s.family,componentId:s.file.sha256}))))&&
+    same(grant.initialModel,path.join(dir,'model.b3d'))&&same(currentFileData.filename,grant.initialModel),'Wrong project grant.');
+  canonical(dir);const verifySources=()=>grant.sources.forEach(s=>bytes(s.path,s.file));
+  verifySources();bytes(grant.initialModel,grant.sources[0].file);
+  const records=path.join(dir,'jobs');canonical(records);check(fs.readdirSync(records).length===0,'Project worker already used.');
+  fs.writeFileSync(path.join(dir,'worker-attempted'),'1',{flag:'wx'});
+  let current={filename:grant.initialModel,file:grant.sources[0].file};
+  return createProductQueue({workerId:path.basename(dir),expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,projectPlans:grant.projectPlans},{
+    now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:j=>write(path.join(records,j.jobId+'.'+j.state+'.json'),j),
+    log:error=>console.error('[PROJECT WORKER]',String(error.message)),
+    build(j,plan){
+      check(Date.now()<grant.expiresAt&&same(currentFileData.filename,current.filename),'Project worker context changed.');
+      bytes(current.filename,current.file);verifySources();
+      const d=path.join(lab,'project-'+crypto.randomUUID().replaceAll('-',''));fs.mkdirSync(d);canonical(d);
+      const filename=path.join(d,'model.b3d'),output=path.join(d,'export','result.b3d');
+      const sources=grant.sources.map((s,i)=>{
+        const copy=i===0?filename:path.join(d,'component-'+i+'.b3d');
+        fs.writeFileSync(copy,bytes(s.path,s.file),{flag:'wx'});return {...s,copy};
+      });
+      const verifyInput=()=>{verifySources();sources.forEach(s=>bytes(s.copy,s.file));};
+      write(path.join(d,'plan.json'),plan);write(path.join(records,j.jobId+'.location.json'),{directory:d});
+      check(modelIOOperations.LoadModelFromFile(filename)&&same(currentFileData.filename,filename),'Cannot load project scratch model.');
+      const evidence=runNativeComposition({filename,output,sources,plan,expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
+        {verifyInput,canonical,bytes,write});
+      verifyInput();bytes(output,evidence.file);
+      check(same(currentFileData.filename,output),'Project output not reopened.');
+      current={filename:output,file:evidence.file};
+      return {outputRelativePath:path.basename(d)+'/export/result.b3d',sha256:evidence.file.sha256,bytes:evidence.file.bytes,
+        diagnostic:null,fixtureFree:true,positionsVerified:true};
     }
   },ErrorType);
 }
