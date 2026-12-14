@@ -121,6 +121,7 @@ if (!$b.runnerHolesMatched -or !$b.joineryHolesMatched -or
     ElasticDiagnostic = $build.elasticDiagnostic
     ReopenMethod = $reopen.method
     FixtureFree = ($b.fixtureFree -eq $true -and $reopen.inspection.fixtureFree -eq $true)
+    PositionsVerified = ($b.positionsVerified -eq $true -and $reopen.inspection.positionsVerified -eq $true)
     Panels = $b.panels.Count
     Bands = ($b.panels | Measure-Object bands -Sum).Sum
     Veneers = ($b.panels | Measure-Object veneers -Sum).Sum

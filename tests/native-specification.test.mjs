@@ -34,6 +34,11 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
     assert.equal(report.Summary.EngineeringApproved,false);
     assert.equal(report.Summary.PanelsWithNativeUncoatedDimensions,1);
     assert.equal(report.Panels[0].UncoatedLengthMm,199);
+    assert.equal(report.Summary.PanelsWithUnresolvedMaterialId,1);
+    assert.equal(report.Summary.MaterialDatabaseBindingVerified,false);
+    assert.equal(report.NativeItems.length,1);
+    assert.equal(report.NativeItems[0].Type,'Панель');
+    assert.equal(report.ProcurementApproved,false);
     assert.equal(report.Summary.ExportedThroughHoles,1);
     assert.equal(report.Summary.ExportedBlindHoles,1);
     assert.equal(report.Summary.PanelsWithMatchingHoleDiameterDepthInventory,1);

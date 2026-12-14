@@ -109,6 +109,7 @@ function runMovento(grant,inline){
   const report=(name,data)=>fs.writeFileSync(path.join(dir,name),JSON.stringify(data,null,2),{flag:'wx'});
   let model=currentFileData.model;
   const diagnostics={};
+  const productionKeys=['IsAssemblyUnit','UseInDocs','UseInCutting','UseInCNC','UseInEstimate'];
   const tree=owner=>{
     const out=[];
     function walk(o,parent){
@@ -445,7 +446,6 @@ function runMovento(grant,inline){
       'Fixture removal changed product geometry, finishes, elasticity or drilling.');
     stage.push({fixtureRemoved:3,productObjects:after.objects,productPanels:after.panels.length});
   }
-  const productionKeys=['IsAssemblyUnit','UseInDocs','UseInCutting','UseInCNC','UseInEstimate'];
   function productionFlags(o){
     return Object.fromEntries(productionKeys.map(k=>[k,o[k]]));
   }

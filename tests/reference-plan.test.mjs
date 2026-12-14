@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
-import {compileMoventoUnit,summarizeReference,resizeMoventoWidth,planTemplateBatch} from '../scripts/reference-plan.mjs';
+import {compileMoventoUnit,summarizeReference,resizeMoventoWidth,planTemplateBatch,compileProductionProfile} from '../scripts/reference-plan.mjs';
 
 function reference(){
   const rows=[],calculatedDrilling=[];
@@ -155,4 +155,20 @@ test('batch dispatcher loads next document only after verified preceding job, st
   const ok=sandbox.dispatchMoventoBatch(jobs,ops);
   assert.equal(ok.status,'reopened-batch');assert.equal(ok.completed.length,3);
   assert.deepEqual(events,['run:1','result:1','load:2:1','run:2','result:2','load:3:2','run:3','result:3']);
+});
+
+
+test('reference production profile is independent of geometry plan and preserves source flags',()=>{
+  const ref=reference();
+  for(const r of ref.rows)Object.assign(r.productionFlags,{UseInDocs:true,UseInCutting:true,UseInCNC:false,UseInEstimate:true});
+  const base=compileMoventoUnit(ref),before=JSON.stringify(base);
+  const production=compileProductionProfile(ref,base);
+  assert.equal(production.groups.carcass.IsAssemblyUnit,true);
+  assert.equal(production.groups.drawer.IsAssemblyUnit,false);
+  assert.equal(Object.keys(production.panels).length,13);
+  assert.equal(Object.keys(production.joinery).length,1);
+  assert.equal(production.panels[base.walls[0].id].UseInCNC,false);
+  assert.equal(JSON.stringify(base),before);
+  delete ref.rows.find(r=>r.uid===base.walls[0].id).productionFlags.UseInDocs;
+  assert.throws(()=>compileProductionProfile(ref,base),/Missing reference production flags/);
 });
