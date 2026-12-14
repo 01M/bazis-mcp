@@ -2,7 +2,7 @@
 
 Use the [current handoff](../NEXT_SESSION.md) to decide **whether** a native run is needed. This is the command reference, not a request to repeat historical tests. Exact code status is in [status](status.md).
 
-The existing command entrypoints share local selection and initialization helpers in `scripts/operator-common.ps1` and session preparation in `scripts/local-preparation.mjs`; command arguments and evidence formats remain unchanged. Current code baseline passes CI #109; no new native acceptance is implied. Use a newly prepared worker for the selected revision.
+The existing command entrypoints share local selection and initialization helpers in `scripts/operator-common.ps1` and session preparation in `scripts/local-preparation.mjs`; command arguments and evidence formats remain unchanged. Current code baseline passes CI #115; no new native acceptance is implied. Use a newly prepared worker for the selected revision.
 
 ## 1. Prepare the checkout
 

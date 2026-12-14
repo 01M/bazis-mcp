@@ -9,7 +9,7 @@ npm run test:mutations
 
 The first command compiles strict TypeScript and runs Node test suites; the second runs `scripts/MutationIntegrity.mjs` against a temporary copy. CI uses Windows Node 22.14.0 and 26, with both commands mandatory in [.github/workflows/ci.yml](../.github/workflows/ci.yml). CI never launches licensed BAZIS. Synthetic tokens, temporary directories and OS-assigned test ports are used; no customer geometry or real local bridge access.
 
-Code baseline [3f41479](https://github.com/01M/bazis-mcp/commit/3f41479a4bebce7c6634f1ad2810869b26efa838), [CI #109](https://github.com/01M/bazis-mcp/actions/runs/49245725583): 121/121 tests on each runtime, 19/19 targeted mutations killed. Both jobs succeeded. A later documentation revision does not constitute a native retest.
+Code baseline [9f2b825](https://github.com/01M/bazis-mcp/commit/9f2b825686003acff85d2b229acccdc03a62340f), [CI #115](https://github.com/01M/bazis-mcp/actions/runs/49383589086): 130/130 tests on each runtime, 19/19 targeted mutations killed. Both jobs succeeded. A later documentation revision does not constitute a native retest.
 
 ## Preparation regression
 
@@ -80,4 +80,4 @@ Do not treat passing tests, a matching SHA, count or screenshot as manufacturing
 
 CI #108 passed on both runtimes (119/119 tests, 19/19 targeted mutations). Version-2 row composition tests exercise 2–4 sections, repeated assets, both base-family choices and exact per-instance placement on the stateful double. CI #109 passed (121/121 tests and 19/19 targeted mutations on both runtimes). Additional local registry and operator artifact regressions cover actual temporary source files, failure records, source digests, repeated section identity and per-section inventory/gap. Native validation remains pending.
 
-Resident host regressions exercise two local sessions in one host, anchor restoration, changed grant/script/model, stale revision, consumed grant, wrong native context, missing independent receipt and uncertain worker outcome. Windows launcher tests use a mocked process to verify exact script argument and refusal of existing processes or modified code; no actual BAZIS launch in CI. The controller gathers compact local failure diagnostics without resubmission.
+CI #115 passed (130/130 tests, 19/19 original targeted mutations on each runtime). Resident host regressions exercise two local sessions in one host, anchor restoration, changed grant/script/model, stale revision, consumed grant, wrong native context, missing independent receipt and uncertain worker outcome. Windows launcher tests use a mocked process to verify exact script argument and refusal of existing processes or modified code; no actual BAZIS launch in CI. The controller gathers compact local failure diagnostics without resubmission.

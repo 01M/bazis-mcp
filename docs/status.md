@@ -1,6 +1,6 @@
 # Current implementation and evidence
 
-Updated 2026-12-14. Code baseline: [3f41479](https://github.com/01M/bazis-mcp/commit/3f41479a4bebce7c6634f1ad2810869b26efa838), [CI #109](https://github.com/01M/bazis-mcp/actions/runs/49245725583): **121/121 tests and 19/19 targeted mutations detected on each of Windows Node 22.14.0 and 26**. CI does not contain BAZIS. Subsequent documentation-only revisions do not establish new native behavior. Check the exact code revision before preparing a worker.
+Updated 2026-12-14. Code baseline: [9f2b825](https://github.com/01M/bazis-mcp/commit/9f2b825686003acff85d2b229acccdc03a62340f), [CI #115](https://github.com/01M/bazis-mcp/actions/runs/49383589086): **130/130 tests and 19/19 targeted mutations detected on each of Windows Node 22.14.0 and 26**. CI does not contain BAZIS. Subsequent documentation-only revisions do not establish new native behavior. Check the exact code revision before preparing a worker.
 
 **Branch policy:** the owner approved moving development to `main` by fast-forward, preserving all 89 former feature-branch commits. The former `main` (`28b1e92`) is retained as `archive/main-before-native-first-v2`; `feat/offline-cabinet-plan` is a historical reference, not a second development line. CI #105 passed on the pre-migration feature tip (`75e8f1b`). Branch consolidation does not change any native or production acceptance status.
 
@@ -71,6 +71,6 @@ See [testing](testing.md) for exact gates, [native acceptance](native-acceptance
 
 CI #108 passed (119/119 tests) for bounded version-2 row layouts; CI #109 passed (121/121 tests) with local library discovery and operator artifact regressions. Both detect 19/19 targeted mutations on each runtime. Library discovery uses the same eligibility checks as registration, reports nominal dimensions and distinguishes durable worker status from historical native reload evidence. No new native or production acceptance.
 
-Resident host increment: one initial dedicated private native script launch per revision; subsequent local prepared data-only requests can run the existing acceptance automatically and return to the verified anchor. No native validation yet; no unattended headless or cross-revision claim. Faulted/uncertain sessions are not retried.
+Resident host increment: a revision-bound dedicated private script accepts locally prepared data-only requests, runs the existing acceptance automatically and returns to the verified anchor only with an independent two-job receipt. CI #113–115 passed. No native validation yet; no unattended headless or automatic cross-revision claim. Faulted/uncertain sessions are not retried. The controller writes compact failure or success evidence.
 
 Automatic startup candidate: vendor debugger source shows direct script argument without inspector in noDebug mode. Local Run can try a fresh dedicated process with exact executable/script and revision handshake; native guard permits only a new empty unnamed document or the private anchor. Existing running processes are not terminated or automated. No native startup success has been observed yet.
