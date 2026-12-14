@@ -1,0 +1,64 @@
+// Repeatable targeted mutation gate. Never mutate the working tree or a B3D.
+import {cpSync,mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+const root=fileURLToPath(new URL('../',import.meta.url)),temp=mkdtempSync(join(tmpdir(),'bazis-mutation-'));
+const project='tests/project-composition.test.mjs',queue='tests/product-worker.test.mjs',adapters='tests/native-worker-adapters.test.mjs',
+  depth='tests/hinged-depth.test.mjs',hinge='tests/hinged-source.test.mjs',positions='tests/production-positions.test.mjs';
+const comp='bridge/project-composition.js',worker='bridge/product-worker.js',planner='scripts/reference-plan.mjs',
+  nativeHinge='bridge/hinged-product.js',movento='bridge/build-reference-movento.js';
+const compositionSuccess='native composition executes ownership, import, placement, drilling, numbering and independent candidate reload before publication';
+const compositionFault='native composition faults fail closed and recover a nonempty verified base; no failed output is published';
+const adapterSuccess='real worker adapters route the exact authorized job to each native runtime and verify output';
+const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
+const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
+const mutations=[
+ ['composition-noop',comp,project,compositionSuccess,[["function runNativeComposition(g,io){","function runNativeComposition(g,io){ return {file:null,inspection:null};"]]],
+ ['skip-import',comp,project,compositionSuccess,[["check(modelIOOperations.LoadFileIntoCurrentModel(g.sources[importIndex].copy,model)","if(false)check(modelIOOperations.LoadFileIntoCurrentModel(g.sources[importIndex].copy,model)"]]],
+ ['skip-reload',comp,project,compositionSuccess,[["check(modelIOOperations.LoadModelFromFile(filename),'Composition native reload failed.');","if(false)check(modelIOOperations.LoadModelFromFile(filename),'Composition native reload failed.');"]]],
+ ['skip-recovery',comp,project,compositionFault,[["let recovery={status:'not-attempted'};\n    try{","let recovery={status:'not-attempted'};\n    try{throw Error('disabled recovery');"]]],
+ ['skip-comparisons',comp,project,compositionFault,[["function compare(actual,expected,components=g.sources){","function compare(actual,expected,components=g.sources){ return;"]]],
+ ['skip-drilling',comp,project,compositionSuccess,[["calc.DrillHoles();","if(false)calc.DrillHoles();"]]],
+ ['skip-numbering',comp,project,compositionSuccess,[["nativeMoventoArrange(arrangePositions,model,'allObjects');","if(false)nativeMoventoArrange(arrangePositions,model,'allObjects');"]]],
+ ['project-adapter-disabled',worker,adapters,adapterSuccess,[["function createNativeProjectWorker(grant,ErrorType){","function createNativeProjectWorker(grant,ErrorType){throw Error('disabled');"]]],
+ ['product-adapter-disabled',worker,adapters,adapterSuccess,[["function createProductWorker(grant,ErrorType){","function createProductWorker(grant,ErrorType){throw Error('disabled');"]]],
+ ['drop-depth',worker,queue,queueSuccess,[["return ops.plan(width,depth);","return ops.plan(width);"]]],
+ ['drop-recipe',worker,queue,queueSuccess,[["ops.build(Object.freeze(view(j)),recipe)","ops.build(Object.freeze(view(j)),null)"]]],
+ ['drop-durable-status',worker,queue,queueSuccess,[["j.state='running';ops.record(view(j));","j.state='running';"],["ops.record(verified);Object.assign(j,verified);","Object.assign(j,verified);"]]],
+ ['stale-depth-bounds',planner,depth,depthSuccess,[["const result={...r,bounds};","const result={...r,bounds:r.bounds};"]]],
+ ['corrupt-rigid-basis',planner,depth,depthSuccess,[["result.pose=r.pose.map(p=>move(p,a));","result.pose=r.pose.map((p,i)=>move(p,a).map((x,j)=>x+(i>0&&j===0?10:0)));"]]],
+ ['corrupt-drill-mode',planner,depth,depthSuccess,[["const draft={...seed,carcassSizeMm:[seed.carcassSizeMm[0],seed.carcassSizeMm[1],depthMm],rows,bores,","const draft={...seed,carcassSizeMm:[seed.carcassSizeMm[0],seed.carcassSizeMm[1],depthMm],rows,bores:bores.map(h=>({...h,drillMode:99})),"]]],
+ ['corrupt-drill-dimensions',planner,depth,depthSuccess,[["const draft={...seed,carcassSizeMm:[seed.carcassSizeMm[0],seed.carcassSizeMm[1],depthMm],rows,bores,","const draft={...seed,carcassSizeMm:[seed.carcassSizeMm[0],seed.carcassSizeMm[1],depthMm],rows,bores:bores.map(h=>({...h,diameterMm:999,depthMm:999})),"]]],
+ ['corrupt-opening-width',planner,depth,depthSuccess,[["const draft={...seed,carcassSizeMm:[seed.carcassSizeMm[0],seed.carcassSizeMm[1],depthMm],rows,bores,","const draft={...seed,openingWidthMm:1,carcassSizeMm:[seed.carcassSizeMm[0],seed.carcassSizeMm[1],depthMm],rows,bores,"]]],
+ ['hinged-noop',nativeHinge,hinge,'native hinged runtime rejects unauthorized document before any native mutation',[["function runHingedProduct(g,io){","function runHingedProduct(g,io){return null;"]]],
+ ['disable-position-comparisons',movento,positions,'native arranger loads installed settings, compares finish and drilling, rejects native errors',[["'compareMaterialAttendance'])o[k]=true;","'compareMaterialAttendance'])o[k]=(k==='comparePanelHoles');"]]]
+];
+function run(file){
+ const r=spawnSync(process.execPath,['--test','--test-reporter=tap',file],{cwd:temp,encoding:'utf8',timeout:30000,env:{...process.env,NO_COLOR:'1'}});
+ if(r.error||r.signal)throw Error('Test execution failed: '+(r.error??r.signal));
+ return {status:r.status,log:r.stdout+'\n'+r.stderr};
+}
+try{
+ for(const d of ['bridge','scripts','tests','fixtures'])cpSync(join(root,d),join(temp,d),{recursive:true});
+ for(const target of new Set(mutations.map(m=>m[2]))){
+   const b=run(target);if(b.status!==0)throw Error('Mutation baseline failed '+target+'\n'+b.log);
+ }
+ let killed=0;
+ for(const [name,file,target,expected,edits] of mutations){
+   const filename=join(temp,file),original=readFileSync(filename,'utf8');let mutated=original.replace(/\r\n/g,'\n');
+   try{
+     for(const [before,after] of edits){
+       // A changed target must be deliberately reviewed; do not silently skip.
+       if(mutated.split(before).length!==2)throw Error('Missing/ambiguous mutation target '+name);
+       mutated=mutated.replace(before,()=>after);
+     }
+     writeFileSync(filename,mutated);
+     const r=run(target),namedFailure=r.log.split(/\r?\n/).some(l=>l.startsWith('not ok ')&&l.includes(' - '+expected));
+     if(r.status!==1||!namedFailure)throw Error('Mutation survived or failed for wrong reason: '+name+'\n'+r.log);
+     killed++;console.log('KILLED '+name);
+   }finally{writeFileSync(filename,original);}
+ }
+ console.log('Mutation integrity: '+killed+'/'+mutations.length+' killed');
+}finally{rmSync(temp,{recursive:true,force:true});}

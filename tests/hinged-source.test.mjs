@@ -20,3 +20,11 @@ test('associate native nested source before normalizing an offset block origin',
   assert.throws(()=>sandbox.associateHingedSource([...source,duplicate],recipe,'native1',[865,0,0],eq),/ambiguous source/);
   assert.throws(()=>sandbox.associateHingedSource(source,recipe,'native1',[0,0,0],eq),/source object/);
 });
+
+test('native hinged runtime rejects unauthorized document before any native mutation',()=>{
+  const runtime=fs.readFileSync(new URL('../bridge/hinged-product.js',import.meta.url),'utf8');
+  const ctx={require:n=>n==='path'?{win32:{dirname:()=>'',join:()=>'',basename:()=>''}}:{},
+    productPlanner:{equivalent:eq},currentFileData:{model:{},filename:'outside.b3d'},process:{platform:'linux'}};
+  vm.runInNewContext(runtime,ctx);
+  assert.throws(()=>ctx.runHingedProduct({filename:'outside.b3d'}, {canonical(){throw Error('must not touch disk');}}),/Wrong hinged document scope/);
+});

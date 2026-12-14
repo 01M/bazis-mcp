@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {equivalent} from '../scripts/reference-plan.mjs';
+const source=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
+const p=path.win32;
+const sha=b=>({bytes:b.length,sha256:crypto.createHash('sha256').update(b).digest('hex')});
+class E extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
+function launch(family,fault=''){
+  const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'movento-worker-'+'a'.repeat(32)),initialModel=p.join(dir,'model.b3d'),
+    files=new Map(),folders=new Set([dir,p.join(dir,'jobs')]),scheduled=[],calls=[];
+  const data=Buffer.from('synthetic immutable component');
+  const templatePath=p.join(lab,'seed.b3d');files.set(templatePath,data);files.set(initialModel,data);
+  const native={filename:initialModel};
+  const put=(f,b)=>{assert.ok(!files.has(f),'overwrite');files.set(f,Buffer.from(b));};
+  const json=(f,o)=>put(f,JSON.stringify(o));
+  const read=(f,enc)=>{assert.ok(files.has(f),'missing '+f);return enc?files.get(f).toString(enc):files.get(f);};
+  const ffs={lstatSync:()=>({isSymbolicLink:()=>false}),realpathSync:f=>f,readdirSync:()=>[],
+    statSync:f=>({isFile:()=>files.has(f),size:files.get(f)?.length,nlink:1}),readFileSync:read,
+    writeFileSync(f,b,opts){assert.equal(opts.flag,'wx');put(f,b);},
+    mkdirSync:f=>{assert.ok(!folders.has(f));folders.add(f);}};
+  const inspection=(plan,extra={})=>({fixtureFree:true,positionsVerified:true,...extra});
+  function writeOutput(output,ins){
+    if(fault==='bad-inspection')ins.fixtureFree=false;
+    const b=Buffer.from('synthetic native output '+JSON.stringify(ins));const file=sha(b);
+    if(fault!=='no-file')put(output,b);
+    native.filename=fault==='wrong-context'?initialModel:output;
+    return {file,inspection:ins};
+  }
+  const hingedPlan=w=>({carcassSizeMm:[w,600,400],openingWidthMm:w-32,summary:{panels:1,joinery:1,calculatedHoles:1,doors:2,shelves:1,hinges:4}});
+  const moventoPlan=w=>({carcassSizeMm:[w,600,400],openingWidthMm:w-32,walls:[{}],drawer:{panels:[{}]},joinery:[{}],expectedJoineryHoles:[{}],expectedRunnerHoles:[{}]});
+  const ctx={require:n=>n==='fs'?ffs:n==='path'?path:n==='crypto'?crypto:null,
+    process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Lab'}},currentFileData:native,console:{error(){}},setTimeout:f=>scheduled.push(f),
+    productPlanner:{equivalent,resizeHingedWidth:(_base,w)=>hingedPlan(w),planTemplateBatch:(_base,_seed,widths)=>widths.map(w=>({plan:moventoPlan(w),transition:{}}))},
+    modelIOOperations:{LoadModelFromFile(f){calls.push('load');native.filename=f;return files.has(f);}},
+    runHingedProduct(g){calls.push({kind:'hinged',plan:g.plan});return writeOutput(g.output,inspection(g.plan,{carcassSizeMm:g.plan.carcassSizeMm,panels:1,calculatedHoles:1}));},
+    runNativeComposition(g){calls.push({kind:'project',plan:g.plan});return writeOutput(g.output,inspection(g.plan,{components:2,panels:g.plan.panels,calculatedHoles:g.plan.calculatedHoles}));},
+    runMovento(g){calls.push({kind:'movento',plan:g.plan});const d=p.dirname(g.filename),output=p.join(d,'export','result.b3d'),
+      evidence=writeOutput(output,inspection(g.plan,{panels:[{},{}],joineryHoles:[{}],runnerHoles:[{}]}));
+      json(p.join(d,'build-result.json'),{status:'saved-draft',buildMethod:'native-elastic-template',...evidence});
+      json(p.join(d,'reopen-result.json'),{status:'reopened-draft',method:'native-reload',...evidence});return true;}
+  };
+  let grant={directory:dir,initialModel,templatePath,file:sha(data),seed:{carcassSizeMm:[900,600,400]},base:{family:'hinged'},
+    minWidthMm:800,maxWidthMm:850,maxJobs:2,expiresAt:Date.now()+60000,...(family==='hinged'?{family}:{}),
+    catalog:[],production:{},inspection:{}};
+  if(family==='project'){
+    const sources=['hinged','movento'].map((family,i)=>{
+      const filename=p.join(lab,family+'-'+String(i+1).repeat(32),'export','result.b3d');
+      files.set(filename,data);return {family,path:filename,file:sha(data),panels:1,calculatedHoles:1,roots:1};
+    });
+    const components=sources.map(s=>({id:s.family,family:s.family,componentId:s.file.sha256}));
+    grant={mode:'project',directory:dir,initialModel,sources,maxJobs:2,expiresAt:Date.now()+60000,
+      projectPlans:[20,40].map((gapMm,i)=>({schemaVersion:1,projectId:'layout-'+String(i+1).repeat(32),gapMm,components,
+        panels:2,calculatedHoles:2,interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false}))};
+  }
+  vm.runInNewContext(source,ctx);
+  const q=ctx.createProductWorker(grant,E);
+  const args=family==='project'?{projectId:grant.projectPlans[0].projectId,jobId:'one'}:{widthMm:850,jobId:'one'};
+  q.dispatch(family==='project'?'submitProject':'submitProduct',args);scheduled.shift()();
+  return {job:q.dispatch('productJob',{jobId:'one'}),calls,files,worker:q.dispatch('productWorker',{}),grant};
+}
+test('real worker adapters route the exact authorized job to each native runtime and verify output',()=>{
+  for(const family of ['hinged','movento','project']){
+    const f=launch(family);assert.equal(f.job.state,'verified',family);
+    const call=f.calls.find(x=>x.kind===family);assert.ok(call,family);
+    if(family==='project')assert.equal(call.plan.projectId,f.grant.projectPlans[0].projectId);
+    else assert.equal(call.plan.carcassSizeMm[0],850);
+    assert.equal(f.worker.state,'idle');assert.equal(f.job.fixtureFree,true);assert.equal(f.job.positionsVerified,true);
+  }
+});
+test('real worker adapters reject invalid native evidence, missing files and wrong reopened context',()=>{
+  for(const family of ['hinged','movento','project'])for(const fault of ['bad-inspection','no-file','wrong-context']){
+    const f=launch(family,fault);assert.equal(f.job.state,'failed',family+' '+fault);
+    assert.equal(f.worker.state,'faulted');assert.equal(f.job.outputRelativePath,null);
+  }
+});
