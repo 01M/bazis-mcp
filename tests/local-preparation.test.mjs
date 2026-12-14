@@ -40,3 +40,21 @@ test('all prepared worker modes preserve immutable model, grant and adapter sele
     }
   }finally{f.close();}
 });
+
+test('resident host and prepared data are revision-bound and include only trusted bundled code',async()=>{
+ const {prepareResidentHost,workerSources}=await import('../scripts/local-preparation.mjs');
+ const f=temp();try{
+   const revision='a'.repeat(40),data=Buffer.from('synthetic fixture');
+   const h=prepareResidentHost(newRun(f.lab,'host-'),data,revision);
+   const script=fs.readFileSync(h.ScriptPath,'utf8');
+   assert.equal(createHash('sha256').update(script).digest('hex'),h.ScriptSha256);
+   assert.deepEqual(fs.readFileSync(h.ModelPath),data);
+   for(const grant of [{},{family:'hinged'},{mode:'project'}]){
+     const dir=newRun(f.lab,'movento-worker-'),session=prepareSession(dir,data,grant,{}, {},revision);
+     const bytes=fs.readFileSync(path.join(dir,'grant.json')),g=JSON.parse(bytes);
+     assert.equal(createHash('sha256').update(bytes).digest('hex'),session.GrantSha256);
+     assert.equal(g.provenance.implementationSha256,session.ImplementationSha256);
+     assert.ok(script.includes(session.ImplementationSha256));
+   }
+ }finally{f.close();}
+});

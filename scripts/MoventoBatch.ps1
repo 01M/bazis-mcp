@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Prepare','Script','Summary','Test','Library')][string]$Action='Prepare',
+    [ValidateSet('Prepare','Script','Summary','Test','Library','Host','Run')][string]$Action='Prepare',
     [switch]$Worker,
     [ValidateSet('movento','hinged','project')][string]$Family='movento',
     [string]$HingedDirectory,
@@ -12,11 +12,41 @@ param(
     [string]$TemplateDirectory,
     [string]$ReferencePath,
     [string]$RunDirectory,
+    [string]$HostDirectory,
+    [switch]$ReturnSession,
     [ValidateRange(0,100)][int]$UnitIndex=0
 )
 $ErrorActionPreference='Stop'
 $lab=Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
 . (Join-Path $PSScriptRoot 'operator-common.ps1')
+function Complete-Preparation($session) {
+    if($ReturnSession){return $session}
+    $session | Format-List | Out-Host
+    Copy-Path $session.ModelPath
+}
+if($Action -eq 'Host'){
+    Initialize-ProductWorker $PSScriptRoot | Out-Host
+    $out=node (Join-Path $PSScriptRoot 'Prepare-ResidentHost.mjs') --authorize
+    if($LASTEXITCODE -ne 0){throw 'Resident host preparation failed.'}
+    $session=$out | ConvertFrom-Json
+    Complete-Preparation $session
+    return
+}
+if($Action -eq 'Run'){
+    if(!$Worker){throw 'Run requires -Worker.'}
+    if(!$HostDirectory){$HostDirectory=Get-LatestRun $lab 'host-' 'host-ready.json'}
+    if(!$HostDirectory){throw 'No launched resident host. Prepare and launch Host once.'}
+    if($RunDirectory){throw 'Run prepares a new session; do not reuse an old worker.'}
+    $args=@{}
+    foreach($key in $PSBoundParameters.Keys){
+        if($key -notin @('Action','HostDirectory','ReturnSession','RunDirectory')){$args[$key]=$PSBoundParameters[$key]}
+    }
+    $args.Action='Prepare';$args.ReturnSession=$true
+    $session=& $PSCommandPath @args
+    & node (Join-Path $PSScriptRoot 'Run-ResidentSession.mjs') $HostDirectory $session.RunDirectory
+    if($LASTEXITCODE -ne 0){throw 'Resident acceptance failed or uncertain; inspect private reports. Do not retry.'}
+    return
+}
 if($Action -eq 'Library'){
     node (Join-Path $PSScriptRoot 'Prepare-ProjectWorker.mjs') --list
     if($LASTEXITCODE -ne 0){throw 'Project library inspection failed.'}
@@ -25,7 +55,7 @@ if($Action -eq 'Library'){
 if ($Action -eq 'Prepare') {
     if($Family -eq 'project'){
         if(!$Worker){throw 'Project composition requires -Worker.'}
-        Initialize-ProductWorker $PSScriptRoot
+        Initialize-ProductWorker $PSScriptRoot | Out-Host
         $prepArgs=@('--authorize','--authorize-save')
         if($ProjectDefinition){
             if($HingedDirectory -or $MoventoDirectory){throw 'Use either ProjectDefinition or individual component directories.'}
@@ -36,9 +66,8 @@ if ($Action -eq 'Prepare') {
         $out=node (Join-Path $PSScriptRoot 'Prepare-ProjectWorker.mjs') @prepArgs
         if($LASTEXITCODE -ne 0){throw 'Project preparation failed.'}
         $session=$out | ConvertFrom-Json
-        $session | Format-List | Out-Host
-        Copy-Path $session.ModelPath
-        return
+        Complete-Preparation $session
+    return
     }
     if($Family -eq 'hinged'){
         if(!$Worker){throw 'Hinged family requires -Worker.'}
@@ -59,7 +88,7 @@ if ($Action -eq 'Prepare') {
                 $ReferencePath=(Get-LatestReference $lab $seed.source.sha256).FullName
             }
             if(!$ReferencePath){throw 'No matching local reference report.'}
-            Initialize-ProductWorker $PSScriptRoot
+            Initialize-ProductWorker $PSScriptRoot | Out-Host
             $depthCsv=(ConvertTo-DimensionCsv $DepthsMm)
             $prepArgs=@((Resolve-Path -LiteralPath $ReferencePath).Path,$TemplateDirectory,'--authorize','--authorize-save',$depthCsv,$UnitIndex)
             if($PSBoundParameters.ContainsKey('WidthsMm')){
@@ -68,9 +97,8 @@ if ($Action -eq 'Prepare') {
             $out=node (Join-Path $PSScriptRoot 'Prepare-HingedSeed.mjs') @prepArgs
             if($LASTEXITCODE -ne 0){throw 'Hinged seed preparation failed.'}
             $session=$out | ConvertFrom-Json
-            $session | Format-List | Out-Host
-            Copy-Path $session.ModelPath
-            return
+            Complete-Preparation $session
+    return
         }
         if(!$ReferencePath){
             $ReferencePath=(Get-LatestReference $lab).FullName
@@ -88,14 +116,13 @@ if ($Action -eq 'Prepare') {
             $ReferenceModel=Find-ReferenceInDownloads $ref.source
         }
         if(!$ReferenceModel){throw 'No hash-matching source B3D; use -ReferenceModel.'}
-        Initialize-ProductWorker $PSScriptRoot
+        Initialize-ProductWorker $PSScriptRoot | Out-Host
         $widthCsv=(ConvertTo-DimensionCsv $WidthsMm)
         $out=node (Join-Path $PSScriptRoot 'Prepare-HingedWorker.mjs') $ReferencePath (Resolve-Path -LiteralPath $ReferenceModel).Path --authorize --authorize-save $widthCsv $UnitIndex
         if($LASTEXITCODE -ne 0){throw 'Hinged preparation failed.'}
         $session=$out | ConvertFrom-Json
-        $session | Format-List | Out-Host
-        Copy-Path $session.ModelPath
-        return
+        Complete-Preparation $session
+    return
     }
     if (!$TemplateDirectory) {
         $TemplateDirectory=Get-ChildItem -LiteralPath $lab -Directory -Filter 'movento-*' |
@@ -122,14 +149,13 @@ if ($Action -eq 'Prepare') {
     $catalog=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Bazis\Фурнитура\Antarion'
     $widthCsv=(ConvertTo-DimensionCsv $WidthsMm)
     if($Worker){
-        Initialize-ProductWorker $PSScriptRoot
+        Initialize-ProductWorker $PSScriptRoot | Out-Host
         $widthCsv='worker:'+$widthCsv
     }
     $out=node (Join-Path $PSScriptRoot 'Prepare-MoventoBatch.mjs') $ReferencePath $TemplateDirectory $catalog --authorize --authorize-save $widthCsv $UnitIndex
     if($LASTEXITCODE -ne 0){throw 'Batch preparation failed.'}
     $session=$out | ConvertFrom-Json
-    $session | Select-Object RunDirectory,ModelPath,ScriptPath,TemplateWidthMm,WidthsMm,ExpiresInMinutes | Format-List | Out-Host
-    Copy-Path $session.ModelPath
+    Complete-Preparation $session
     return
 }
 if($Worker -and $Action -eq 'Test'){

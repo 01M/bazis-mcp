@@ -1,5 +1,5 @@
 /* Open and run this entire file in the BAZIS script editor. */
-(() => {
+function startBazisBridge(hostConfig=null) {
   'use strict';
 
   const http = require('http');
@@ -40,7 +40,8 @@
     }
   }
 
-  const productWorker = productGrant ? createProductWorker(productGrant,BridgeError) : null;
+  const authorizedProductGrant=hostConfig?hostConfig.grant:productGrant;
+  const productWorker = authorizedProductGrant ? createProductWorker(authorizedProductGrant,BridgeError) : null;
 
   function invalid() {
     throw new BridgeError(400, 'INVALID_REQUEST', 'Invalid operation or parameters.');
@@ -734,7 +735,8 @@
           stopping = true;
           server.close(() => {
             delete globalThis[instance];
-            execution.CancelExecution();
+            if(hostConfig)hostConfig.onClosed(productWorker);
+            else execution.CancelExecution();
           });
           const drain = setTimeout(() => server.closeAllConnections(), 5500);
           server.once('close', () => clearTimeout(drain));
@@ -750,13 +752,16 @@
   server.once('error', error => {
     delete globalThis[instance];
     console.error(error.code === 'EADDRINUSE' ? 'BAZIS bridge port already in use.' : 'BAZIS bridge listen failed.');
-    execution.CancelExecution();
+    if(hostConfig)hostConfig.onError(error);
+    else execution.CancelExecution();
   });
   globalThis[instance] = productWorker ? Symbol.for('bazis-mcp.product-worker') : true;
-  execution.ContinueExecution();
+  if(!hostConfig)execution.ContinueExecution();
   server.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
     if (preflightPassed) console.log('Local write-lab preflight passed; one compound creation attempt authorized.');
     if (preflightPassed && localGrant.scope === 'create-panel-in-block-and-save') console.log('One separate save attempt authorized after verified creation.');
     console.log('BAZIS bridge ready at 127.0.0.1:18765');
+    if(hostConfig)hostConfig.onReady();
   });
-})();
+}
+startBazisBridge();

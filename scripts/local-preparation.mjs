@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {prepareWorkerBundle} from './product-worker-bundle.mjs';
+import {prepareWorkerBundle,bundleResidentHost,currentCleanRevision} from './product-worker-bundle.mjs';
 
 export const check=(ok,message)=>{if(!ok)throw Error(message);};
 export const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
@@ -30,15 +30,30 @@ const source=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
 // Preserve each original bundle's optional adapter set and grant/session fields.
 export function prepareSession(dir,data,grant,metadata,extras={},revision){
   const initialModel=path.join(dir,'model.b3d'),script=path.join(dir,'worker.js');
-  const bundled=prepareWorkerBundle({runtime:source('../bridge/build-reference-movento.js'),
-    planner:source('./reference-plan.mjs'),worker:source('../bridge/product-worker.js'),
-    bridge:source('../bridge/bazis-bridge.js'),
-    ...(grant.family==='hinged'?{hingedRuntime:source('../bridge/hinged-product.js')}:{}),
-    ...(grant.mode==='project'?{compositionRuntime:source('../bridge/project-composition.js')}:{}),
-    grant:{...grant,directory:dir,initialModel}},revision);
+  const bundled=prepareWorkerBundle({...workerSources(grant),grant:{...grant,directory:dir,initialModel}},revision);
+  const grantText=JSON.stringify(bundled.grant);
   fs.writeFileSync(initialModel,data,{flag:'wx'});fs.mkdirSync(path.join(dir,'jobs'));
   for(const [name,value] of Object.entries(extras))write(path.join(dir,name),value);
   fs.writeFileSync(script,bundled.script,{flag:'wx'});
-  const session={...bundled.session,...metadata,RunDirectory:dir,ModelPath:initialModel,ScriptPath:script};
+  fs.writeFileSync(path.join(dir,'grant.json'),grantText,{flag:'wx'});
+  const session={...bundled.session,GrantSha256:hash(grantText),...metadata,RunDirectory:dir,ModelPath:initialModel,ScriptPath:script};
   write(path.join(dir,'session.json'),session);return session;
+}
+
+export function workerSources(grant){
+  return {runtime:source('../bridge/build-reference-movento.js'),
+    planner:source('./reference-plan.mjs'),worker:source('../bridge/product-worker.js'),
+    bridge:source('../bridge/bazis-bridge.js'),
+    ...(grant.family==='hinged'||grant.all?{hingedRuntime:source('../bridge/hinged-product.js')}:{}),
+    ...(grant.mode==='project'||grant.all?{compositionRuntime:source('../bridge/project-composition.js')}:{})};
+}
+export function prepareResidentHost(dir,data,revision=currentCleanRevision()){
+  const model=path.join(dir,'anchor.b3d'),scriptPath=path.join(dir,'host.js');
+  const fingerprints=Object.fromEntries([['movento',{}],['hinged',{family:'hinged'}],['project',{mode:'project'}]]
+    .map(([family,grant])=>[family,prepareWorkerBundle({...workerSources(grant),grant:{}},revision).session.ImplementationSha256]));
+  const config={directory:dir,anchor:model,file:fileEvidence(data),revision,fingerprints};
+  const script=bundleResidentHost(workerSources({all:true}),source('../bridge/resident-host.js'),config);
+  fs.writeFileSync(model,data,{flag:'wx'});fs.writeFileSync(scriptPath,script,{flag:'wx'});
+  const session={RunDirectory:dir,ModelPath:model,ScriptPath:scriptPath,Revision:revision,ScriptSha256:hash(script),AnchorFile:config.file};
+  write(path.join(dir,'host.json'),session);return session;
 }

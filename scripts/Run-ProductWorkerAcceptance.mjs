@@ -31,6 +31,7 @@ async function tool(name,args={}){
 }
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const watchdog=setTimeout(()=>child.kill(),240000);
+const resident=process.argv[3]==='--resident';let authorized=false;
 try{
   await call('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'native-product-acceptance',version:'1'}});
   child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
@@ -39,7 +40,7 @@ try{
   check(w.state==='idle'&&w.remainingJobs>=2,'Worker is not ready for two jobs.');
   const jobs=[],family=w.family??'movento',project=w.mode==='project';
   const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');
-  verifyWorkerSession(lab,w,process.argv[2],currentCleanRevision());
+  verifyWorkerSession(lab,w,process.argv[2],currentCleanRevision());authorized=true;
   const cases=project?w.projectIds.map(projectId=>({projectId})):w.templateDepthMm===undefined?[{widthMm:w.maxWidthMm},{widthMm:w.minWidthMm}]:
     [{widthMm:w.maxWidthMm,depthMm:w.maxDepthMm},{widthMm:w.minWidthMm,depthMm:w.minDepthMm}];
   for(const dimensions of cases){
@@ -69,4 +70,11 @@ try{
   check(after.state==='idle'&&after.remainingJobs===w.remainingJobs-2,'Worker did not remain ready.');
   check(new Set(jobs.map(j=>j.outputRelativePath)).size===2,'Outputs not distinct.');
   console.log(JSON.stringify({status:project?'McpMixedProjectVerified':w.templateDepthMm!==undefined?(w.minWidthMm===w.maxWidthMm?'McpHingedSeedDepthVerified':'McpHingedSeedWidthDepthVerified'):family==='hinged'?'McpHingedProductWorkerVerified':'McpNumberedProductWorkerVerified',...(project?{mode:'project'}:{family}),verifiedJobs:jobs.length,fixtureFree:true,positionsVerified:true,worker:after,engineeringApproved:false,manufacturingBlankSizesVerified:false}));
-}finally{clearTimeout(watchdog);child.kill();await exited;}
+}finally{
+  try{
+    if(resident&&authorized){
+      const state=await tool('bazis_product_worker');
+      if(state.workerId===process.argv[2]&&['idle','faulted','expired'].includes(state.state))await tool('bazis_shutdown_product_worker');
+    }
+  }finally{clearTimeout(watchdog);child.kill();await exited;}
+}

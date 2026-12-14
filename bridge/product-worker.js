@@ -47,7 +47,10 @@ function createProductQueue(scope,ops,ErrorType){
       ops.log(error);
     }finally{active=null;}
   }
-  return {dispatch(method,p){
+  return {reuseDocument(){
+    if(active||faulted||!ops.reuseDocument)throw Error('Worker outcome does not permit automatic reuse.');
+    return ops.reuseDocument();
+  },dispatch(method,p){
     if(method==='productWorker')return snapshot();
     if(method==='productJob'){
       const j=jobs.get(p.jobId);
@@ -127,6 +130,10 @@ function nativeWorkerSession(grant,initialFile,fs,path,crypto,io){
   return {
     scope:{workerId:path.basename(dir),provenance:grant.provenance,expiresAt:grant.expiresAt,maxJobs:grant.maxJobs},
     record:j=>write(path.join(records,j.jobId+'.'+j.state+'.json'),j),
+    reuseDocument(){
+      check(same(currentFileData.filename,current.filename),'Worker document changed.');
+      bytes(current.filename,current.file);return current.filename;
+    },
     begin(family,readInputs){
       check(Date.now()<grant.expiresAt&&same(currentFileData.filename,current.filename),'Worker document changed or grant expired.');
       bytes(current.filename,current.file);
@@ -182,7 +189,7 @@ function createProductWorker(grant,ErrorType){
   plan(grant.minWidthMm,grant.minDepthMm);plan(grant.maxWidthMm,grant.maxDepthMm);
   return createProductQueue(scope,{
     now:()=>Date.now(),plan,schedule:fn=>setTimeout(fn,50),
-    record:session.record,
+    record:session.record,reuseDocument:session.reuseDocument,
     log:error=>console.error('[PRODUCT WORKER]',String(error.message)),
     build(j,recipe){
       const job=session.begin(hinged?'hinged':'movento',()=>bytes(templatePath,grant.file));
@@ -245,7 +252,7 @@ function createNativeProjectWorker(grant,ErrorType){
   verifySources();bytes(grant.initialModel,initial.file);
   const session=nativeWorkerSession(grant,initial.file,fs,path,crypto,{check,same,canonical,bytes,write});
   return createProductQueue({...session.scope,projectPlans:grant.projectPlans},{
-    now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:session.record,
+    now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:session.record,reuseDocument:session.reuseDocument,
     log:error=>console.error('[PROJECT WORKER]',String(error.message)),
     build(j,plan){
       const job=session.begin('project',verifySources),{d,filename,output}=job;

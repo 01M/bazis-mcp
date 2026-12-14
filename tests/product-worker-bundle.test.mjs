@@ -47,3 +47,11 @@ test('prepared worker binds normalized implementation, revision and complete gen
   assert.notEqual(c.session.ImplementationSha256,a.session.ImplementationSha256);
   assert.throws(()=>prepareWorkerBundle({...sources,grant},'unknown'));
 });
+
+test('resident bundle embeds fixed adapters without automatically starting ordinary bridge',async()=>{
+ const {bundleResidentHost}=await import('../scripts/product-worker-bundle.mjs');
+ const script=bundleResidentHost(sources,read('../bridge/resident-host.js'),{test:true});
+ assert.doesNotThrow(()=>new vm.Script(script));assert.ok(!script.includes('\nstartBazisBridge();'));
+ assert.ok(script.includes('startResidentHost({"test":true});'));
+ assert.ok(script.includes('function runHingedProduct')&&script.includes('function runNativeComposition'));
+});

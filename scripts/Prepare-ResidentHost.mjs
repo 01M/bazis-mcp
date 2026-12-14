@@ -1,0 +1,12 @@
+import path from 'node:path';
+import {localProjectLibrary} from './local-project-definition.mjs';
+import {check,canonical,read,newRun,prepareResidentHost,fileEvidence} from './local-preparation.mjs';
+import {equivalent} from './reference-plan.mjs';
+check(process.platform==='win32'&&process.argv[2]==='--authorize','Explicit dedicated host authorization required.');
+const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');canonical(lab);
+const library=localProjectLibrary(lab),asset=library.list()[0];
+check(asset,'No eligible private anchor source.');
+const source=library.register(asset.family,asset.runDirectory),data=read(source.path,64*1024*1024,{singleLink:true});
+check(equivalent(fileEvidence(data),source.file),'Anchor source changed.');
+const dir=newRun(lab,'host-');
+console.log(JSON.stringify(prepareResidentHost(dir,data)));

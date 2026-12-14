@@ -70,3 +70,5 @@ The earlier experimental profile-envelope exception at 701d9d8 is **superseded**
 See [testing](testing.md) for exact gates, [native acceptance](native-acceptance.md) for required fresh evidence, and [roadmap](native-first-roadmap.md) for all remaining scope.
 
 CI #108 passed (119/119 tests) for bounded version-2 row layouts; CI #109 passed (121/121 tests) with local library discovery and operator artifact regressions. Both detect 19/19 targeted mutations on each runtime. Library discovery uses the same eligibility checks as registration, reports nominal dimensions and distinguishes durable worker status from historical native reload evidence. No new native or production acceptance.
+
+Resident host increment: one initial dedicated private native script launch per revision; subsequent local prepared data-only requests can run the existing acceptance automatically and return to the verified anchor. No native validation yet; no unattended headless or cross-revision claim. Faulted/uncertain sessions are not retried.

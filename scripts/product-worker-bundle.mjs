@@ -36,5 +36,14 @@ export function prepareWorkerBundle(input,revision=currentCleanRevision()){
   const implementationSha256=sha(JSON.stringify(sources));
   const provenance={revision,implementationSha256};
   const script=bundleProductWorker({...input,grant:{...input.grant,provenance}});
-  return {script,session:{Revision:revision,ImplementationSha256:implementationSha256,ScriptSha256:sha(script)}};
+  return {script,grant:{...input.grant,provenance},session:{Revision:revision,ImplementationSha256:implementationSha256,ScriptSha256:sha(script)}};
+}
+
+// Build one trusted resident host. It executes only compiled-in adapters,
+// never the code in a prepared worker file or a request.
+export function bundleResidentHost(input,hostSource,config){
+  const script=bundleProductWorker({...input,grant:null});
+  const marker='\nstartBazisBridge();';
+  if(script.split(marker).length!==2)throw Error('Missing or ambiguous bridge startup.');
+  return script.replace(marker,'\n')+'\n'+hostSource.replace(/\r\n?/g,'\n')+'\nstartResidentHost('+JSON.stringify(config)+');\n';
 }

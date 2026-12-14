@@ -1,0 +1,91 @@
+// Explicitly launched in a dedicated private anchor model, once per revision.
+// Local JSON requests only. No eval, remote launch RPC, or arbitrary script loading.
+function startResidentHost(config){
+  const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
+  const io=nativeWorkerIO(fs,path,crypto),{check,same,canonical,bytes,write}=io;
+  const dir=config.directory,lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),request=path.join(dir,'request.json');
+  const symbol=Symbol.for('bazis-mcp.resident-host');
+  const digest=b=>crypto.createHash('sha256').update(b).digest('hex');
+  function read(f,max){
+    canonical(f);const st=fs.statSync(f);
+    check(st.isFile()&&st.nlink===1&&st.size>0&&st.size<=max,'Invalid host input file.');
+    const data=fs.readFileSync(f);check(data.length===st.size,'Host input changed.');return data;
+  }
+  const json=f=>JSON.parse(read(f,128*1024*1024).toString('utf8'));
+  check(process.platform==='win32'&&apiVersion.GetRealScriptApiVersion()===9&&
+    same(path.dirname(dir),lab)&&/^host-[a-f0-9]{32}$/.test(path.basename(dir))&&
+    same(config.anchor,path.join(dir,'anchor.b3d'))&&same(currentFileData.filename,config.anchor)&&
+    !globalThis[symbol]&&!globalThis[Symbol.for('bazis-mcp.bridge')],'Wrong private host context.');
+  canonical(dir);bytes(config.anchor,config.file);
+  const manifest=json(path.join(dir,'host.json'));
+  check(manifest.Revision===config.revision&&same(manifest.ModelPath,config.anchor)&&
+    same(manifest.RunDirectory,dir)&&same(manifest.ScriptPath,path.join(dir,'host.js'))&&
+    digest(read(manifest.ScriptPath,16*1024*1024))===manifest.ScriptSha256,'Host manifest differs.');
+  fs.writeFileSync(path.join(dir,'host-attempted'),'1',{flag:'wx'});
+  let active=false,stopped=false,timer;
+  function stop(){
+    stopped=true;clearInterval(timer);delete globalThis[symbol];execution.CancelExecution();
+  }
+  function failed(error,workerDir){
+    if(stopped)return;
+    const failure={status:'host-failed',message:String(error.message).slice(0,500),retryAllowed:false};
+    try{write(path.join(workerDir??dir,'host-failure.json'),failure);}catch{}
+    try{write(path.join(dir,'host-stopped.json'),failure);}catch{}
+    console.error('[RESIDENT HOST]',failure.message);stop();
+  }
+  function tick(){
+    if(active||stopped)return;
+    let workerDir;
+    try{
+      check(same(currentFileData.filename,config.anchor),'Host anchor changed.');
+      bytes(config.anchor,config.file);
+      if(fs.existsSync(path.join(dir,'stop.json'))){
+        check(!fs.existsSync(request),'Cannot stop with a pending request.');
+        write(path.join(dir,'host-stopped.json'),{status:'stopped'});stop();return;
+      }
+      if(!fs.existsSync(request))return;
+      const r=json(request);
+      check(Object.keys(r).length===1&&typeof r.workerId==='string'&&/^movento-worker-[a-f0-9]{32}$/.test(r.workerId),'Invalid local host request.');
+      workerDir=path.join(lab,r.workerId);canonical(workerDir);
+      const session=json(path.join(workerDir,'session.json')),grantData=read(path.join(workerDir,'grant.json'),128*1024*1024);
+      const grant=JSON.parse(grantData.toString('utf8'));
+      const family=grant.mode==='project'?'project':grant.family??'movento';
+      check(Object.hasOwn(config.fingerprints,family)&&
+        session.Revision===config.revision&&grant.provenance?.revision===config.revision&&
+        session.ImplementationSha256===config.fingerprints[family]&&grant.provenance.implementationSha256===config.fingerprints[family]&&
+        digest(grantData)===session.GrantSha256&&
+        same(session.RunDirectory,workerDir)&&same(grant.directory,workerDir)&&
+        same(grant.initialModel,path.join(workerDir,'model.b3d'))&&same(session.ModelPath,grant.initialModel)&&
+        same(session.ScriptPath,path.join(workerDir,'worker.js'))&&digest(read(session.ScriptPath,16*1024*1024))===session.ScriptSha256&&
+        Number.isFinite(grant.expiresAt)&&grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+3600000&&
+        !fs.existsSync(path.join(workerDir,'worker-attempted')),'Prepared grant identity, revision or expiry differs.');
+      const initial=grant.mode==='project'?grant.sources[productPlanner.projectBaseIndex(grant.sources)].file:grant.file;
+      bytes(grant.initialModel,initial);
+      fs.writeFileSync(path.join(workerDir,'host-claimed'),'1',{flag:'wx'});
+      active=true;
+      check(modelIOOperations.LoadModelFromFile(grant.initialModel)&&same(currentFileData.filename,grant.initialModel),'Cannot open prepared worker model.');
+      startBazisBridge({grant,
+        onReady(){
+          try{write(path.join(workerDir,'host-started.json'),{workerId:r.workerId,revision:config.revision});}
+          catch(error){failed(error,workerDir);}
+        },
+        onError:error=>failed(error,workerDir),
+        onClosed(worker){
+          try{
+            worker.reuseDocument();
+            bytes(config.anchor,config.file);
+            check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot restore private host anchor.');
+            bytes(config.anchor,config.file);
+            check(json(request).workerId===r.workerId,'Host request changed during execution.');
+            write(path.join(workerDir,'host-complete.json'),{workerId:r.workerId,revision:config.revision,anchorRestored:true});
+            fs.unlinkSync(request);active=false;
+          }catch(error){failed(error,workerDir);}
+        }
+      });
+    }catch(error){failed(error,workerDir);}
+  }
+  globalThis[symbol]=true;
+  execution.ContinueExecution();
+  write(path.join(dir,'host-ready.json'),{revision:config.revision});
+  timer=setInterval(tick,500);
+}

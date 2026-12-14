@@ -49,6 +49,22 @@ A different visible tab is not sufficient. To inspect another saved model, stop 
 
 Never use cancellation on unsaved customer work. If the bridge is unavailable, check the script, expected document, local ping and configuration before changing anything else.
 
+## Resident host (one initial launch per revision; native validation pending)
+
+Use only a dedicated private BAZIS session with no unsaved customer documents. Stop old bridges first. Prepare the host:
+
+```powershell
+.\scripts\MoventoBatch.ps1 -Action Host
+```
+
+Open its copied anchor model and load/run its generated host.js once in the native editor. The path is printed as ScriptPath. The host uses fixed compiled-in adapters and accepts only local data requests for newly prepared worker grants from the same revision. Then use:
+
+```powershell
+.\scripts\MoventoBatch.ps1 -Action Run -Worker -Family project
+```
+
+Existing width/depth and ProjectDefinition parameters work with Run. It prepares, waits for the exact native worker, runs the existing stdio acceptance, requests shutdown and verifies anchor restoration. It does not copy paths to the clipboard. A fault/uncertain result stops or blocks reuse; never clear request/claim records to retry. New revisions require a new host; no automatic code updates in the native process. The vendor documents automatic script launch and external debugging, but this implementation does not assume a CLI or event autostart works in the installed Node 22/API 9 environment. Native acceptance is still required. For ordinary manual launches use the existing commands below.
+
 ## 3. Prepare one dedicated worker
 
 Stop any previous bridge/idle worker and confirm native script termination. Select **one** of the commands below for the feature under acceptance. These examples describe historical accepted dimensions, not universal availability or acceptance of current code. Use explicitly selected local directories if automatic selection would choose the wrong seed.
