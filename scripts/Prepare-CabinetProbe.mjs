@@ -2,7 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { cabinetProbeLayout, edgeCalibrationLayout, bandedCabinetLayout, drillingCalibrationLayout, drilledCabinetLayout } from './cabinet-probe-layout.mjs';
+import { cabinetProbeLayout, edgeCalibrationLayout, bandedCabinetLayout, drillingCalibrationLayout, drilledCabinetLayout, cabinetAcceptanceLayout } from './cabinet-probe-layout.mjs';
+
+import { parseCabinetProbeOptions } from './cabinet-acceptance-options.mjs';
 
 const fixture = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
 function check(ok, message) { if (!ok) throw new Error(message); }
@@ -23,9 +25,21 @@ function checkFixture(filename) {
     'Wrong synthetic fixture hash.');
 }
 
-const [source, authorize, ...extra] = process.argv.slice(2);
-check(process.platform === 'win32' && source && authorize === '--authorize' && (extra.length === 0 || (extra.length === 1 && ['--edge-calibration', '--banded-cabinet', '--drilling-calibration', '--drilled-cabinet'].includes(extra[0]))),
-  'Usage on Windows: node scripts/Prepare-CabinetProbe.mjs <synthetic B3D> --authorize [--edge-calibration | --banded-cabinet | --drilling-calibration | --drilled-cabinet]');
+check(process.platform === 'win32', 'Run on the local Windows operator PC.');
+const {source,stage,authorizeSave,specPath} = parseCabinetProbeOptions(process.argv.slice(2));
+let spec;
+if (specPath) {
+  const file = path.resolve(specPath);
+  canonical(file);
+  const stat = fs.statSync(file);
+  check(stat.isFile() && stat.size <= 16384, 'Invalid spec file.');
+  spec = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+}
+const layout = stage === 'acceptance' ? cabinetAcceptanceLayout(spec) :
+  stage === '--drilled-cabinet' ? drilledCabinetLayout() :
+  stage === '--drilling-calibration' ? drillingCalibrationLayout() :
+  stage === '--banded-cabinet' ? bandedCabinetLayout() :
+  stage === '--edge-calibration' ? edgeCalibrationLayout() : cabinetProbeLayout();
 checkFixture(path.resolve(source));
 const local = process.env.LOCALAPPDATA;
 check(local && path.isAbsolute(local), 'LOCALAPPDATA is unavailable.');
@@ -40,21 +54,28 @@ const filename = path.join(run, 'model.b3d');
 fs.copyFileSync(path.resolve(source), filename, fs.constants.COPYFILE_EXCL);
 checkFixture(filename);
 
-const layout = extra[0] === '--drilled-cabinet' ? drilledCabinetLayout() :
-  extra[0] === '--drilling-calibration' ? drillingCalibrationLayout() :
-  extra[0] === '--banded-cabinet' ? bandedCabinetLayout() :
-  extra[0] === '--edge-calibration' ? edgeCalibrationLayout() : cabinetProbeLayout();
 const template = fs.readFileSync(new URL('../bridge/probes/09-cabinet-layout.js', import.meta.url), 'utf8');
 const marker = 'const localGrant = null; // BAZIS_CABINET_PROBE_GRANT';
 check(template.split(marker).length === 2, 'Unexpected probe template.');
-const grant = { filename, expiresAt: Date.now() + 15 * 60 * 1000, layout };
+const grant = { filename, expiresAt: Date.now() + 15 * 60 * 1000, layout,
+  mode: 'build', authorizeSave };
 const scriptPath = path.join(run, 'probe.js');
 fs.writeFileSync(scriptPath, template.replace(marker, () => 'const localGrant = ' + JSON.stringify(grant) +
   '; // BAZIS_CABINET_PROBE_GRANT'), { flag: 'wx' });
+let verifierPath = null;
+if (authorizeSave) {
+  verifierPath = path.join(run, 'verify-reopened.js');
+  const readGrant = { filename, layout, mode: 'verify', authorizeSave: false };
+  fs.writeFileSync(verifierPath, template.replace(marker, () => 'const localGrant = ' +
+    JSON.stringify(readGrant) + '; // BAZIS_CABINET_PROBE_GRANT'), { flag: 'wx' });
+}
 const planPath = path.join(run, 'expected-plan.json');
 fs.writeFileSync(planPath, JSON.stringify(layout, null, 2), { flag: 'wx' });
 console.log(JSON.stringify({ ModelPath: filename, ScriptPath: scriptPath, PlanPath: planPath,
   ReportPath: path.join(run, 'probe-result.json'), FailurePath: path.join(run, 'probe-failure.json'),
+  VerifierPath: verifierPath, OutputPath: authorizeSave ? path.join(run,'export','result.b3d') : null,
+  SaveReportPath: authorizeSave ? path.join(run,'save-result.json') : null,
+  ReopenReportPath: authorizeSave ? path.join(run,'reopen-result.json') : null,
   ExpiresInMinutes: 15, Stage: layout.stage, ExpectedObjects: 4 + layout.placements.length + (layout.joints?.length ?? Number(layout.stage === 'drilling-calibration')),
   ExpectedPanels: 1 + layout.placements.length, ExpectedBands: layout.placements.filter(p => p.band).length,
-  ExpectedDrilledHoles: layout.joints ? layout.joints.length * 2 : layout.stage === 'drilling-calibration' ? 2 : 0, SavesAuthorized: 0 }));
+  ExpectedDrilledHoles: layout.joints ? layout.joints.length * 2 : layout.stage === 'drilling-calibration' ? 2 : 0, SavesAuthorized: Number(authorizeSave) }));

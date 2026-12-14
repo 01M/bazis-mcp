@@ -1,11 +1,10 @@
 import { planCabinet } from '../dist/cabinet-plan.js';
 
-// Fixed, synthetic acceptance case, not an arbitrary production build request.
-// Identity cabinet-to-owner axes are intentional for this experiment only.
-export function cabinetProbeLayout() {
-  const spec = { widthMm: 800, heightMm: 720, depthMm: 560, panelThicknessMm: 16,
-    shelfCount: 2, shelfFrontInsetMm: 20, frontEdgeBandThicknessMm: 1,
-    carcassJoinery: 'dowel8x30' };
+// Identity cabinet-to-owner axes are intentional for these laboratory builds.
+const defaultSpec = Object.freeze({ widthMm: 800, heightMm: 720, depthMm: 560,
+  panelThicknessMm: 16, shelfCount: 2, shelfFrontInsetMm: 20,
+  frontEdgeBandThicknessMm: 1, carcassJoinery: 'dowel8x30' });
+export function cabinetProbeLayout(spec = defaultSpec) {
   const plan = planCabinet(spec);
   const blockOriginMm = [1000, 0, 0]; // Separate from the original fixture panel.
   const placements = plan.panels.map(part => {
@@ -44,8 +43,8 @@ export function edgeCalibrationLayout() {
   return { ...layout, stage: 'edge-calibration', placements };
 }
 
-export function bandedCabinetLayout() {
-  const layout = cabinetProbeLayout();
+export function bandedCabinetLayout(spec) {
+  const layout = cabinetProbeLayout(spec);
   const placements = layout.placements.map(p => {
     const band = layout.plan.fabricationDraft.frontBands.find(b => b.panelId === p.panelId);
     if (!band || band.edge !== 'front') throw new Error('Missing front band for ' + p.panelId);
@@ -62,7 +61,17 @@ export function drillingCalibrationLayout() {
   return { ...layout, stage: 'drilling-calibration', placements, joint };
 }
 
-export function drilledCabinetLayout() {
-  const layout = bandedCabinetLayout();
+export function drilledCabinetLayout(spec) {
+  const layout = bandedCabinetLayout(spec);
   return { ...layout, stage: 'drilled-cabinet', joints: layout.plan.fabricationDraft.dowelJoints };
+}
+
+/** Bounded, synthetic native builder v0.1. Never authorizes a live write. */
+export function cabinetAcceptanceLayout(spec = defaultSpec) {
+  if (!spec || spec.panelThicknessMm !== 16 || spec.frontEdgeBandThicknessMm !== 1 ||
+      spec.carcassJoinery !== 'dowel8x30' || !Number.isInteger(spec.shelfCount) ||
+      spec.shelfCount < 0 || spec.shelfCount > 8) {
+    throw new Error('Acceptance supports MDF16, front band 1 mm, dowel8x30 and 0–8 shelves only.');
+  }
+  return drilledCabinetLayout(spec);
 }

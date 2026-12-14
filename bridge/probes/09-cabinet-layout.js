@@ -1,6 +1,7 @@
 /* Operator-run synthetic geometry probe. Stop the bridge first.
  * Only run the generated private runtime copy on its fresh prepared model.
- * Nominal or banded cabinet, edge calibration, or one synthetic drilling joint. No MCP writes or B3D save.
+ * Laboratory native builder and acceptance verifier. No MCP writes.
+ * B3D save is permitted ONLY with the separately prepared save scope.
  */
 (() => {
   'use strict';
@@ -24,21 +25,26 @@
   const equalVec = (a, b) => a.length === b.length && a.every((n, i) => near(n, b[i]));
   const add = (a, b) => a.map((n, i) => n + b[i]);
 
-  function verifyDisk() {
-    check(localGrant && process.platform === 'win32' && apiVersion.GetRealScriptApiVersion() === 9,
-      'Prepare an authorized probe on API 9.');
-    check(!globalThis[Symbol.for('bazis-mcp.bridge')], 'Stop the bridge first.');
-    const filename = currentFileData.filename;
-    const lab = path.join(process.env.LOCALAPPDATA || '', 'BazisMcpLab');
-    check(path.isAbsolute(lab) && same(filename, localGrant.filename) &&
-      same(path.resolve(filename), filename) && path.basename(filename).toLowerCase() === 'model.b3d' &&
-      same(path.dirname(path.dirname(filename)), lab) &&
-      /^cabinet-[a-f0-9]{32}$/i.test(path.basename(path.dirname(filename))), 'Wrong laboratory document.');
+  function assertCanonical(filename) {
+    check(path.isAbsolute(filename) && same(path.resolve(filename), filename), 'Invalid canonical path.');
     for (let cursor = filename; ; cursor = path.dirname(cursor)) {
       check(!fs.lstatSync(cursor).isSymbolicLink(), 'Link in laboratory path.');
       if (path.dirname(cursor) === cursor) break;
     }
-    check(same(fs.realpathSync(filename), filename), 'Noncanonical model path.');
+    check(same(fs.realpathSync(filename), filename), 'Noncanonical path.');
+  }
+
+  function verifySource() {
+    check(localGrant && process.platform === 'win32' && apiVersion.GetRealScriptApiVersion() === 9,
+      'Prepare an authorized probe on API 9.');
+    check(!globalThis[Symbol.for('bazis-mcp.bridge')], 'Stop the bridge first.');
+    const filename = localGrant.filename;
+    const lab = path.join(process.env.LOCALAPPDATA || '', 'BazisMcpLab');
+    check(path.isAbsolute(lab) &&
+      same(path.resolve(filename), filename) && path.basename(filename).toLowerCase() === 'model.b3d' &&
+      same(path.dirname(path.dirname(filename)), lab) &&
+      /^cabinet-[a-f0-9]{32}$/i.test(path.basename(path.dirname(filename))), 'Wrong laboratory document.');
+    assertCanonical(filename);
     const stat = fs.statSync(filename);
     check(stat.isFile() && stat.nlink === 1 && stat.size === 31158 &&
       crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex') === fixture,
@@ -46,12 +52,18 @@
     return filename;
   }
 
+  function verifyDisk() {
+    const source = verifySource();
+    check(same(currentFileData.filename, source), 'Wrong laboratory document.');
+    return source;
+  }
+
   function projection() {
     const rows = [], seen = new Set();
     function walk(list, parentUid) {
       for (let i = 0; i < list.Count; i++) {
         const o = list.Objects[i], uid = String(o.UID);
-        check(rows.length < (fullDrilling ? 18 : 10) && !seen.has(uid), 'Unexpected tree.');
+        check(rows.length < (fullDrilling ? 24 : 10) && !seen.has(uid), 'Unexpected tree.');
         seen.add(uid);
         const row = { uid, parentUid, name: o.Name, list: Boolean(o.List),
           kind: objectTypeChecker.ObjectIsPanel(o) ? 'panel' :
@@ -74,6 +86,27 @@
     return rows;
   }
 
+  function validFullLayout(layout) {
+    const s = layout.spec;
+    if (!s || s.panelThicknessMm !== 16 || s.frontEdgeBandThicknessMm !== 1 ||
+        s.carcassJoinery !== 'dowel8x30' || !Number.isInteger(s.shelfCount) ||
+        s.shelfCount < 0 || s.shelfCount > 8 ||
+        ![s.widthMm,s.heightMm,s.depthMm].every(n=>Number.isInteger(n) && n>0 && n<=3000) ||
+        !Array.isArray(layout.placements) || !Array.isArray(layout.joints) ||
+        layout.placements.length !== 4 + s.shelfCount ||
+        layout.joints.length !== 8 || new Set(layout.joints.map(j=>j.id)).size !== 8 ||
+        !equalVec(layout.blockOriginMm,[1000,0,0])) return false;
+    const ids = ['side-left','side-right','bottom','top',
+      ...Array.from({length:s.shelfCount},(_,i)=>'shelf-'+(i+1))];
+    for (const [i,p] of layout.placements.entries()) {
+      if (p.panelId !== ids[i] || !p.faceSizeMm.every(n=>Number.isFinite(n) && n>0 && n<=3000) ||
+          p.faceSizeMm[2] !== 16 || !p.band || p.band.thicknessMm !== 1 || p.band.widthMm !== 16 ||
+          p.band.clipPanel !== true || p.band.lengthMm !== p.faceSizeMm[i<2 ? 1 : 0]) return false;
+    }
+    for (const joint of layout.joints) validateJoint(joint);
+    return true;
+  }
+
   function preflight() {
     const filename = verifyDisk();
     const now = Date.now();
@@ -84,17 +117,19 @@
       (calibration && layout.placements.length === 2 && layout.placements.every((p,i) =>
         p.band && p.band.thicknessMm === 1 && p.band.widthMm === 16 && p.band.lengthMm === 720 &&
         p.band.clipPanel === (i === 0))) ||
-      ((banded || fullDrilling) && layout.placements.length === 6 && layout.placements.every(p =>
+      (banded && layout.placements.length === 6 && layout.placements.every(p =>
         p.band && p.band.thicknessMm === 1 && p.band.widthMm === 16 && p.band.clipPanel === true &&
         p.band.lengthMm === (p.panelId.startsWith('side-') ? 720 : 768))) ||
+      (fullDrilling && validFullLayout(layout)) ||
       (drilling && layout.placements.length === 2 &&
         layout.placements.map(p => p.panelId).join(',') === 'side-left,bottom' &&
         layout.placements.every(p => p.band && p.band.clipPanel === true && p.band.thicknessMm === 1 && p.band.widthMm === 16) &&
         layout.joint?.id === 'left-bottom-front' && layout.joint.holes.length === 2)), 'Wrong probe plan.');
-    if (fullDrilling) {
-      check(Array.isArray(layout.joints) && layout.joints.length === 8 &&
-        new Set(layout.joints.map(j => j.id)).size === 8, 'Wrong full joint count.');
-      for (const joint of layout.joints) validateJoint(joint);
+    check(localGrant.mode !== 'verify' &&
+      (localGrant.authorizeSave !== true || fullDrilling), 'Wrong build/save scope.');
+    if (localGrant.authorizeSave === true) {
+      for (const name of ['save-attempted','save-result.json','export','reopen-result.json','reopen-failure.json'])
+        check(!fs.existsSync(path.join(path.dirname(filename),name)), 'Save or verification already attempted.');
     }
     const marker = path.join(path.dirname(filename), fullDrilling ? 'drilled-cabinet-attempted' : drilling ? 'drilling-calibration-attempted' : calibration ? 'edge-calibration-attempted' : banded ? 'banded-cabinet-attempted' : 'geometry-attempted');
     check(!fs.existsSync(marker), 'Probe already consumed.');
@@ -141,7 +176,7 @@
     return { segments, frontElemIndex: front[0] };
   }
 
-  function readback(panel, placement, blockOrigin) {
+  function readback(panel, placement, blockOrigin, edgeCount = 0) {
     const pos = add(blockOrigin, placement.ownerOriginMm);
     check(equalVec(v(panel.ToGlobal(vec([0, 0, 0]))), pos), 'Wrong global panel origin.');
     for (const [axis, local] of [[placement.localX, [1,0,0]], [placement.localY, [0,1,0]],
@@ -153,7 +188,7 @@
       equalVec(v(panel.GabMin), placement.worldMinMm) && equalVec(v(panel.GabMax), placement.worldMaxMm),
       'Wrong native geometry.');
     check(panel.MaterialName === material && panel.Thickness === 16 && panel.Bent === false &&
-      panel.Butts.Count === 0 && panel.Cuts.Count === 0 && panel.Plastics.Count === 0,
+      panel.Butts.Count === edgeCount && panel.Cuts.Count === 0 && panel.Plastics.Count === 0,
       'Unexpected panel features.');
     return { panelId: placement.panelId, uid: String(panel.UID), position: v(panel.Position),
       size: v(panel.GSize), boundsMin: v(panel.GabMin), boundsMax: v(panel.GabMax),
@@ -211,7 +246,9 @@
       Array.isArray(joint.holes) && joint.holes.length === 2, 'Invalid joint.');
     const [side, horizontal, depth] = joint.id.split('-');
     const left = side === 'left';
-    const entry = [left ? 16 : 784, horizontal === 'bottom' ? 8 : 712, depth === 'front' ? 40 : 520];
+    const s = localGrant.layout.spec;
+    const entry = [left ? 16 : s.widthMm-16, horizontal === 'bottom' ? 8 : s.heightMm-8,
+      depth === 'front' ? 40 : s.depthMm-40];
     const sign = left ? -1 : 1;
     check(joint.holes.every((h,i) =>
       equalVec([h.entryMm.x,h.entryMm.y,h.entryMm.z], entry) &&
@@ -226,6 +263,7 @@
     const expected = joint.holes;
     const entry = validateJoint(joint);
     const fastener = objects3d.NewFastener('LAB DRILLING CARRIER D8', block);
+    if (fullDrilling) fastener.Name = 'LAB.D8.' + joint.id;
     fastener.Orient(vec([0,0,1]), vec([0,1,0]));
     fastener.Position = vec(entry);
     check(equalVec(v(fastener.ToGlobal(vec([0,0,0]))), add(localGrant.layout.blockOriginMm, entry)),
@@ -368,21 +406,144 @@
     return { coordinateFrame:'global', input,expected,bodies,matched,calculatedHoleCount };
   }
 
-  function publishReport(name, report) {
-    const filename = verifyDisk();
-    const output = path.join(path.dirname(filename), name);
-    const fd = fs.openSync(output, 'wx');
+  function writeReport(run, name, report) {
+    const fd = fs.openSync(path.join(run,name), 'wx');
     try {
       fs.writeFileSync(fd, JSON.stringify(report, null, 2), 'utf8');
       fs.fsyncSync(fd);
     } finally { fs.closeSync(fd); }
   }
 
+  function publishReport(name, report) {
+    writeReport(path.dirname(verifyDisk()),name,report);
+  }
+
+  function outputDigest(filename) {
+    assertCanonical(filename);
+    const stat = fs.statSync(filename);
+    check(stat.isFile() && stat.nlink === 1 && stat.size > 4 &&
+      stat.size <= 64*1024*1024, 'Invalid laboratory output.');
+    const bytes = fs.readFileSync(filename);
+    check(bytes.length === stat.size && bytes.subarray(0,4).toString('ascii') === 'BZ85',
+      'Invalid B3D header or length.');
+    const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+    check(sha256 !== fixture, 'Output equals source fixture.');
+    return {bytes:bytes.length,sha256};
+  }
+
+  function saveCabinet(result, verifyCommitted) {
+    const source = verifyDisk(), run = path.dirname(source);
+    check(fullDrilling && localGrant.mode === 'build' && localGrant.authorizeSave === true &&
+      Date.now() < localGrant.expiresAt && result.drilling?.matched &&
+      result.nativeCalculatedHoles === 16, 'Separate save authorization required.');
+    const buildMarker = path.join(run,'drilled-cabinet-attempted');
+    assertCanonical(buildMarker);
+    const mark = fs.statSync(buildMarker);
+    check(mark.isFile() && mark.nlink === 1 && mark.size === 0, 'Invalid build marker.');
+    verifyCommitted();
+    const fd = fs.openSync(path.join(run,'save-attempted'),'wx');
+    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    const dir = path.join(run,'export');
+    fs.mkdirSync(dir);
+    assertCanonical(dir);
+    const pending = path.join(dir,'pending.b3d'), output = path.join(dir,'result.b3d');
+    check(!fs.existsSync(pending) && !fs.existsSync(output), 'Output already exists.');
+    modelIOOperations.SaveModelToFile(pending);
+    const digest = outputDigest(pending);
+    verifyDisk();
+    verifyCommitted();
+    fs.linkSync(pending,output);
+    fs.unlinkSync(pending);
+    const published = outputDigest(output);
+    check(JSON.stringify(published) === JSON.stringify(digest), 'Output changed during publication.');
+    publishReport('save-result.json',{status:'saved-reopen-required', saved:true, sourceUnchanged:true,
+      relativePath:'export/result.b3d', ...published});
+  }
+
+  // A fresh script on a manually reopened, hash-verified output. No history
+  // mutations, no save, no dependency on UIDs remaining stable across reopen.
+  function verifyReopened() {
+    check(fullDrilling && localGrant.mode === 'verify' && localGrant.authorizeSave === false &&
+      validFullLayout(localGrant.layout), 'Wrong read-only acceptance scope.');
+    const run = path.dirname(verifySource());
+    const output = path.join(run,'export','result.b3d');
+    check(same(currentFileData.filename,output), 'Open the published result.b3d first.');
+    const manifestPath = path.join(run,'save-result.json');
+    assertCanonical(manifestPath);
+    const stat=fs.statSync(manifestPath);
+    check(stat.isFile() && stat.nlink===1 && stat.size<=4096,'Invalid save manifest.');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath,'utf8'));
+    const digest = outputDigest(output);
+    check(manifest.status==='saved-reopen-required' && manifest.saved===true &&
+      manifest.relativePath==='export/result.b3d' && manifest.bytes===digest.bytes &&
+      manifest.sha256===digest.sha256,'Saved B3D hash mismatch.');
+    check(!fs.existsSync(path.join(run,'reopen-result.json')) &&
+      !fs.existsSync(path.join(run,'reopen-failure.json')), 'Verification already recorded.');
+    try {
+      const layout = localGrant.layout, model=currentFileData.model, rows=projection();
+      const roots=Array.from({length:model.Count},(_,i)=>model.Objects[i]);
+      const one = (objects,predicate,message) => {
+        const matches=objects.filter(predicate); check(matches.length===1,message); return matches[0];
+      };
+      check(roots.length===3 && rows.length===4+layout.placements.length+layout.joints.length,
+        'Unexpected reopened tree.');
+      const frame=one(roots,o=>objectTypeChecker.ObjectIsLimits(o)&&o.Name==='Габаритная рамка','Missing frame.');
+      const original=one(roots,o=>objectTypeChecker.ObjectIsBlock(o)&&o.Name==='BAZIS Lab','Missing fixture block.');
+      const block=one(roots,o=>objectTypeChecker.ObjectIsBlock(o)&&o.Name===blockName,'Missing cabinet block.');
+      check(!frame.List && original.Count===1 && block.Count===layout.placements.length+layout.joints.length,
+        'Wrong reopened ownership.');
+      const fixturePanel=original.Objects[0];
+      check(objectTypeChecker.ObjectIsPanel(fixturePanel) && fixturePanel.Name==='Тестовая панель' &&
+        fixturePanel.Designation==='LAB.01.001' && fixturePanel.MaterialName===material &&
+        fixturePanel.Thickness===16 && equalVec(v(fixturePanel.Position),[0,0,0]) &&
+        equalVec(v(fixturePanel.GSize),[600,400,16.5]) &&
+        equalVec(v(fixturePanel.GabMin),[0,0,0]) && equalVec(v(fixturePanel.GabMax),[600,400,16.5]) &&
+        fixturePanel.Contour.Count===4 && fixturePanel.Butts.Count===0 &&
+        fixturePanel.Cuts.Count===0 && fixturePanel.Plastics.Count===1 &&
+        fixturePanel.Bent===false && fixturePanel.TextureOrientation===0,'Reopened fixture changed.');
+      check(equalVec(v(block.ToGlobal(vec([0,0,0]))),layout.blockOriginMm),'Wrong block origin.');
+      const children=Array.from({length:block.Count},(_,i)=>block.Objects[i]);
+      const created=layout.placements.map(placement=>({
+        placement,panel:one(children,o=>objectTypeChecker.ObjectIsPanel(o) &&
+          o.Name===placement.panelId && o.Designation==='LAB.CAB.'+placement.panelId,'Missing panel '+placement.panelId)
+      }));
+      const panels=created.map(({panel,placement})=>{
+        const baseline=readback(panel,placement,layout.blockOriginMm,1);
+        return edgeReport(panel,placement,baseline);
+      });
+      const carriers=layout.joints.map(joint=>({joint,fastener:one(children,
+        o=>objectTypeChecker.ObjectIsFastener(o)&&o.Name==='LAB.D8.'+joint.id,'Missing joint '+joint.id)}));
+      const drilling=fullDrillingReport(carriers,created,fixturePanel);
+      check(drilling.matched,'Reopened drilling mismatch.');
+      const totalBandLengthMm=panels.reduce((n,p)=>n+p.edge.lengthMm,0);
+      check(near(totalBandLengthMm,layout.plan.fabricationDraft.frontBands.reduce((n,b)=>n+b.lengthMm,0)),
+        'Reopened band length mismatch.');
+      verifySource();
+      check(same(currentFileData.filename,output) &&
+        JSON.stringify(outputDigest(output))===JSON.stringify(digest) &&
+        JSON.stringify(projection())===JSON.stringify(rows),'Readback changed file or model.');
+      writeReport(run,'reopen-result.json',{status:'reopened-verified',sourceUnchanged:true,
+        ...digest,objects:rows.length,panelCount:1+created.length,bandsApplied:panels.length,
+        totalBandLengthMm,nativeCalculatedHoles:drilling.calculatedHoleCount,panels,drilling,tree:rows,
+        manufacturingBlankSizesVerified:false});
+    } catch (error) {
+      // Only after verified output and source. No native mutation or save here.
+      verifySource();
+      writeReport(run,'reopen-failure.json',{status:'verification-failed',message:String(error.message)});
+      throw error;
+    }
+  }
+
+  if (localGrant?.mode === 'verify') {
+    verifyReopened();
+    return;
+  }
+
   const initial = preflight();
   const before = JSON.stringify(initial.rows);
   execution.ContinueExecution();
   setTimeout(() => {
-    let started = false, committing = false, drillingEvidence = null;
+    let started = false, committing = false, saveStarted = false, drillingEvidence = null;
     try {
       const fresh = preflight();
       check(JSON.stringify(fresh.rows) === before, 'Baseline changed.');
@@ -459,7 +620,8 @@
           after.some(a => a.uid === r.uid && a.kind === 'panel' && a.parentUid === blockUid)),
         'Unexpected assembly tree or baseline change.');
       const totalBandLengthMm = applyBands ? actual.reduce((sum, p) => sum + p.edge.lengthMm, 0) : 0;
-      if (banded || fullDrilling) check(near(totalBandLengthMm, 4512), 'Unexpected total band length.');
+      if (banded || fullDrilling) check(near(totalBandLengthMm,
+        layout.plan.fabricationDraft.frontBands.reduce((n,b)=>n+b.lengthMm,0)), 'Unexpected total band length.');
       verifyDisk();
       committing = true;
       historyOperations.CommitCurrentChanges(fullDrilling ? 'BAZIS Lab: drilled cabinet' : drilling ? 'BAZIS Lab: drilling calibration' : calibration ? 'BAZIS Lab: edge calibration' :
@@ -477,6 +639,15 @@
         drilling: drillingEvidence, nativeCalculatedHoles: drillingEvidence?.calculatedHoleCount ?? 0,
         manufacturingBlankSizesVerified: false };
       publishReport('probe-result.json', result);
+      if (localGrant.authorizeSave === true) {
+        saveStarted = true;
+        saveCabinet(result, () => {
+          check(JSON.stringify(projection()) === JSON.stringify(after) &&
+            JSON.stringify(resultReport()) === JSON.stringify(actual) &&
+            JSON.stringify(fullDrillingReport(carriers,created,fixturePanel)) === JSON.stringify(drillingEvidence),
+            'Committed cabinet changed before/after save.');
+        });
+      }
       console.log('[PROBE RESULT]', JSON.stringify(result));
       console.log('[SOURCE UNCHANGED] true');
       console.log('[COMMITTED IN MEMORY; INDEPENDENT READ REQUIRED]');
@@ -495,8 +666,8 @@
       if (started) {
         try {
           publishReport('probe-failure.json', {
-            stage: localGrant.layout.stage, status: committing ? 'commit-outcome-unknown' : 'failed',
-            message: String(error.message), rollbackProjection, drilling: drillingEvidence, saved: false, retryAllowed: false
+            stage: localGrant.layout.stage, status: saveStarted ? 'save-outcome-unknown' : committing ? 'commit-outcome-unknown' : 'failed',
+            message: String(error.message), rollbackProjection, drilling: drillingEvidence, saved: saveStarted ? null : false, retryAllowed: false
           });
         } catch (reportError) { console.error('[FAILURE REPORT UNAVAILABLE]', reportError.message); }
       }

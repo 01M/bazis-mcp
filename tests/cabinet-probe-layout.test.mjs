@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { cabinetProbeLayout, edgeCalibrationLayout, bandedCabinetLayout, drillingCalibrationLayout, drilledCabinetLayout } from '../scripts/cabinet-probe-layout.mjs';
+import { cabinetProbeLayout, edgeCalibrationLayout, bandedCabinetLayout, drillingCalibrationLayout, drilledCabinetLayout, cabinetAcceptanceLayout } from '../scripts/cabinet-probe-layout.mjs';
 import { planCabinet } from '../dist/cabinet-plan.js';
 
 test('native probe layout uses the existing planner and maps all eight corners', () => {
@@ -89,4 +89,22 @@ test('full drilling retains the validated cabinet and selects all eight existing
   const holes = l.joints.flatMap(j=>j.holes);
   assert.equal(holes.length,16);
   assert.deepEqual(l.placements.map(p=>holes.filter(h=>h.panelId===p.panelId).length),[4,4,4,4,0,0]);
+});
+
+test('bounded acceptance uses actual planner for variable geometry and shelf counts', () => {
+  for (const [w,h,d,count,inset] of [[450,601,350,0,0],[900,1000,420,4,35],[800,1800,560,8,20]]) {
+    const spec={widthMm:w,heightMm:h,depthMm:d,panelThicknessMm:16,shelfCount:count,
+      shelfFrontInsetMm:inset,frontEdgeBandThicknessMm:1,carcassJoinery:'dowel8x30'};
+    const l=cabinetAcceptanceLayout(spec);
+    assert.deepEqual(l.plan,planCabinet(spec));
+    assert.equal(l.placements.length,4+count);
+    assert.equal(l.joints.length,8);
+    assert.deepEqual(l.placements.map(p=>p.band.lengthMm),[h,h,...Array(2+count).fill(w-32)]);
+    assert.equal(l.placements.at(-1).worldMaxMm[2],d);
+    assert.ok(l.joints.every(j=>j.holes.every(hole=>[16,w-16].includes(hole.entryMm.x))));
+  }
+  for(const override of [{panelThicknessMm:18},{frontEdgeBandThicknessMm:2},{shelfCount:9},{carcassJoinery:undefined}]){
+    assert.throws(()=>cabinetAcceptanceLayout({...cabinetProbeLayout().spec,...override}),/Acceptance supports/);
+  }
+  assert.throws(()=>cabinetAcceptanceLayout({...cabinetProbeLayout().spec,widthMm:10}));
 });
