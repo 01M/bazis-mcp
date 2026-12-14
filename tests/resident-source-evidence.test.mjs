@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -50,4 +51,16 @@ test('BAZIS JSDoc indentation and CRLF changes are accepted, but text and execut
  assert.doesNotThrow(()=>verifyFormatting(Buffer.from(original),Buffer.from(formatted)));
  for(const change of [formatted.replace('draft scope','changed scope'),formatted.replace('x < 2','x < 3'),formatted.replace('return x','return\nx')])
    assert.throws(()=>verifyFormatting(Buffer.from(original),Buffer.from(change)));
+});
+
+test('property: editor whitespace and JSDoc variants preserve tokens; semantic changes fail',()=>{
+  property('editor-formatting',64,r=>{
+    const n=r.int(1,999),indent=' '.repeat(r.int(0,8)),nl=r.pick(['\n','\r\n']);
+    const original='/** Width oracle.\n * Keep source.\n */\nfunction f(x){return x<'+n+';}\n';
+    const formatted=['/** Width oracle.',indent+' * Keep source.',indent+' */','function f(x) { return x < '+n+'; }',''].join(nl);
+    const encoded=Buffer.from((r.pick([true,false])?'\uFEFF':'')+formatted);
+    assert.doesNotThrow(()=>verifyFormatting(Buffer.from(original),encoded));
+    for(const bad of [formatted.replace('Keep source','Change source'),formatted.replace('x < '+n,'x < '+(n+1)),formatted.replace('return x','return\nx')])
+      assert.throws(()=>verifyFormatting(Buffer.from(original),Buffer.from(bad)));
+  });
 });

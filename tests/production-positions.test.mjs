@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,4 +30,13 @@ test('native arranger loads installed settings, compares finish and drilling, re
   sandbox.nativeMoventoArrange(api,model,'check');assert.equal(parameters.arrangeMode,2);
   arranger.errors=[{message:'conflict'}];
   assert.throws(()=>sandbox.nativeMoventoArrange(api,model,'check'),/conflict/);
+});
+
+test('property: native numbering never substitutes production designation for durable identity',()=>{
+  property('numbering-identity',64,r=>{
+    const identity='DRAFT.WALL.12',o={Designation:'P.'+r.int(1,100000)},m=new Map([['bazis-mcp.identity',identity]]),api={GetObjectUserProperties:()=>m};
+    assert.equal(sandbox.moventoIdentity(o,api,true),identity);
+    assert.equal(sandbox.moventoIdentity(o,api,false),null);
+    m.set('bazis-mcp.identity','invalid-'+r.int(1,10000));assert.throws(()=>sandbox.moventoIdentity(o,api,true));
+  });
 });

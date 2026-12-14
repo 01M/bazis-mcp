@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,4 +30,14 @@ test('fixture removal fails closed if identity or hierarchy changes',()=>{
     r=>r[2].bounds.max[0]=599,
     r=>r[1].isBlock=false
   ]){const r=fixture();mutate(r);assert.throws(()=>sandbox.selectMoventoLabFixture(r));}
+});
+
+test('property: changing unrelated native objects never removes them; changed fixture geometry is rejected',()=>{
+  property('fixture-removal',64,r=>{
+    const rows=fixture(),n=r.int(1,8);
+    for(let i=0;i<n;i++)rows.push({uid:String(100+i),parent:'4',kind:'panel',name:'Product '+r.int(1,10000)});
+    assert.deepEqual(Array.from(sandbox.selectMoventoLabFixture(rows).all),['2','1','3']);
+    rows[2].bounds.max[0]-=r.int(1,100);
+    assert.throws(()=>sandbox.selectMoventoLabFixture(rows));
+  });
 });

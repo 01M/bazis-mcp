@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -229,4 +230,28 @@ test('optional overlays preserve carcass and produce correct front gaps and sepa
       q.originMm[k]+q.sizeMm[k]<=p.originMm[k]));
   }
   assert.ok(a.exclusions.includes('hinge selection and drilling'));
+});
+
+test('property: banded carcasses keep finished geometry and paired blind bore invariants',()=>{
+  property('cabinet-fabrication',96,r=>{
+    const t=r.int(16,38),widthMm=r.int(2*t+80,1400),heightMm=r.int(400,1800),depthMm=r.int(180,700),shelfCount=r.int(0,5),
+      input={widthMm,heightMm,depthMm,panelThicknessMm:t,shelfCount,shelfFrontInsetMm:shelfCount?r.int(0,40):0};
+    const plain=planCabinet(input),band=r.pick([0.5,1,2]),p=planCabinet({...input,frontEdgeBandThicknessMm:band,carcassJoinery:'dowel8x30'});
+    assert.deepEqual(p.panels,plain.panels);assert.deepEqual(p.overallMm,plain.overallMm);
+    const draft=p.fabricationDraft;
+    assert.equal(draft.dowelJoints.length,8);
+    for(const panel of p.panels){
+      const core=draft.partCores.find(x=>x.panelId===panel.id);
+      assert.equal(core.sizeMm.z,panel.sizeMm.z-band);
+    }
+    for(const {holes,dowel} of draft.dowelJoints){
+      const [a,b]=holes;assert.deepEqual(a.entryMm,b.entryMm);
+      assert.equal(a.direction.x,-b.direction.x);assert.equal(a.depthMm+b.depthMm,dowel.lengthMm+2);
+      for(const h of holes){
+        const core=draft.partCores.find(x=>x.panelId===h.panelId),tip=h.entryMm.x+h.direction.x*h.depthMm;
+        assert.ok(tip>=core.originMm.x+4&&tip<=core.originMm.x+core.sizeMm.x-4);
+        for(const axis of ['y','z'])assert.ok(h.entryMm[axis]-h.diameterMm/2>=core.originMm[axis]&&h.entryMm[axis]+h.diameterMm/2<=core.originMm[axis]+core.sizeMm[axis]);
+      }
+    }
+  });
 });

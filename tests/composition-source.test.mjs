@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {verifyCompositionSource} from '../scripts/reference-plan.mjs';
@@ -76,4 +77,22 @@ test('source oracle rejects absent accepted evidence and changed runner geometry
  assert.deepEqual(fitting,before,'runner mutation must not affect joinery');
  assert.deepEqual(m.source,oracle,'runner mutation must not affect registered evidence');
  assert.throws(()=>verifyCompositionSource(m.snapshot,m.source),/runner geometry/);
+});
+
+test('property: source oracle rejects independent randomized bore, material, contour, finish and elastic mutations',()=>{
+  property('source-oracle',96,r=>{
+    const {snapshot,source}=r.pick([hinged,movento])(),before=structuredClone(source);
+    assert.equal(verifyCompositionSource(snapshot,source),true);
+    const p=snapshot.rows.find(x=>x.kind==='panel'),f=snapshot.rows.find(x=>x.kind==='fastener');
+    const changes=[()=>{p.panel.material='Other-'+r.int(1,10000);},
+      ()=>{p.panel.contour[0].end=[r.int(1,95),0];},
+      ()=>{p.panel.bands[0].ElemIndex=r.int(1,3);},
+      ()=>{p.panel.plastics[0].MaterialWidth=r.int(1,100);},
+      ()=>{f.pose[0][0]+=r.int(1,100);},
+      ()=>{snapshot.bores[0].diameterMm+=r.int(1,20);},
+      ()=>{snapshot.rows.find(x=>x.elastic).elastic.planes[0].weight+=r.int(1,20);}];
+    // Exercise every fault in its own fresh source/native pair, with independent data.
+    r.pick(changes)();
+    assert.deepEqual(source,before);assert.throws(()=>verifyCompositionSource(snapshot,source),/Registered/);
+  });
 });

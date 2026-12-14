@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -216,4 +217,35 @@ test('hinged width oracle moves rigid fittings, splits two doors and keeps drill
   assert.throws(()=>resizeHingedWidth(base,799),/scope/);
   const bad=JSON.parse(before);bad.sourceRows.find(r=>r.uid==='7').bounds.max[0]=300;
   assert.throws(()=>resizeHingedWidth(bad,850),/Rigid hardware/);
+});
+
+test('property: incremental template widths agree with absolute oracle without moving rigid anchors',()=>{
+  property('reference-width',96,r=>{
+    const base=widthRecipe(),seedWidth=r.int(920,990),width=r.int(800,seedWidth-1),delta=width-1000;
+    base.joinery[0].position[0]=1225;base.joinery[0].expectedBounds={min:[1223,0,0],max:[1227,1,1]};
+    base.expectedJoineryHoles[0].position[0]=1225;
+    const seed=resizeMoventoWidth(base,seedWidth),before=structuredClone(seed);
+    const result=planTemplateWidth(base,seed,width);
+    assert.deepEqual(result.plan,resizeMoventoWidth(base,width));
+    assert.deepEqual(result,planTemplateBatch(base,seed,[width,width===800?801:800])[0]);
+    assert.deepEqual(seed,before);
+    assert.deepEqual(result.plan.joinery.map(f=>f.position[0]),[1225,1500+delta/2,1900+delta]);
+    assert.deepEqual(result.plan.joinery.map(f=>f.holeDefinitions),base.joinery.map(f=>f.holeDefinitions));
+    assert.equal(result.plan.walls[2].bands[0].end[0],968+delta);
+    const corrupted=structuredClone(seed);corrupted.walls[r.int(0,6)].position[0]+=r.int(1,20);
+    assert.throws(()=>planTemplateWidth(base,corrupted,width));
+  });
+});
+test('property: batch dispatcher never loads or runs a later recipe after failure',()=>{
+  const source=fs.readFileSync(new URL('../bridge/build-reference-movento.js',import.meta.url),'utf8');
+  const box={require:createRequire(import.meta.url),process};
+  assert.throws(()=>vm.runInNewContext(source,box),/Prepare module first/);
+  property('batch-stop',32,r=>{
+    const n=r.int(2,8),stop=r.int(0,n-1),jobs=Array.from({length:n},(_,id)=>({id})),events=[];
+    const result=box.dispatchMoventoBatch(jobs,{load:j=>events.push(['load',j.id]),
+      run:j=>{events.push(['run',j.id]);return j.id!==stop;},result:j=>({id:j.id})});
+    assert.equal(result.status,'stopped');assert.equal(result.failedIndex,stop);
+    assert.equal(result.completed.length,stop);assert.deepEqual(events.filter(e=>e[0]==='run').map(e=>e[1]),jobs.slice(0,stop+1).map(j=>j.id));
+    assert.ok(events.every(e=>e[1]<=stop));
+  });
 });

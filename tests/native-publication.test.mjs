@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -42,4 +43,15 @@ test('exclusive publication never replaces a pre-existing output',()=>{
    fs.mkdirSync(path.dirname(f.output));fs.writeFileSync(f.output,'existing output');
    assert.throws(f.run);assert.equal(fs.readFileSync(f.output,'utf8'),'existing output');
  }finally{f.close();}
+});
+
+test('property: arbitrary pre-existing output bytes survive a rejected publication unchanged',()=>{
+  property('publication-exclusive',24,r=>{
+    const f=fixture();try{
+      const data=Buffer.from(Array.from({length:r.int(5,128)},()=>r.int(0,255)));
+      fs.mkdirSync(path.dirname(f.output));fs.writeFileSync(f.output,data);
+      assert.throws(f.run);assert.deepEqual(fs.readFileSync(f.output),data);
+      assert.equal(fs.existsSync(f.candidate),true);
+    }finally{f.close();}
+  });
 });

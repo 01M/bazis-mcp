@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DrawerGeometryError,planDrawer} from '../dist/drawer-plan.js';
@@ -36,4 +37,18 @@ test('drawer planner rejects incompatible dimensions instead of guessing',()=>{
  for(const patch of [{nominalLengthMm:451},{sideThicknessMm:18},{bottomRecessMm:11},{runner:'unknown'}]){
    assert.throws(()=>planDrawer({...spec,...patch}),{name:'ZodError'});
  }
+});
+
+test('property: generated TANDEM widths preserve groove coverage and five cut parts',()=>{
+  property('drawer-groove',96,r=>{
+    const p=planDrawer({...spec,openingWidthMm:r.int(300,900)}),b=p.panels[4];
+    assert.equal(p.panels.length,5);assert.equal(p.runner.articleVerified,false);
+    for(const wall of p.panels.slice(0,4)){
+      const g=p.grooves.find(x=>x.panelId===wall.id);
+      for(const a of ['x','y','z']){
+        const min=Math.max(b.originMm[a],wall.originMm[a]),max=Math.min(b.originMm[a]+b.sizeMm[a],wall.originMm[a]+wall.sizeMm[a]);
+        assert.ok(max>min);assert.ok(g.originMm[a]<=min&&g.originMm[a]+g.sizeMm[a]>=max);
+      }
+    }
+  });
 });

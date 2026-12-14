@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -54,4 +55,17 @@ test('resident bundle embeds fixed adapters without automatically starting ordin
  assert.doesNotThrow(()=>new vm.Script(script));assert.ok(!script.includes('\nstartBazisBridge();'));
  assert.ok(script.includes('startResidentHost({"test":true});'));
  assert.ok(script.includes('function runHingedProduct')&&script.includes('function runNativeComposition'));
+});
+
+test('property: independent LF/CRLF source variants produce identical trusted implementation',()=>{
+  property('bundle-eol',16,r=>{
+    const grant={test:r.int(1,1000)},revision='a'.repeat(40);
+    const expected=prepareWorkerBundle({...sources,grant},revision);
+    const mixed=Object.fromEntries(Object.entries(sources).map(([k,v])=>[k,v.replace(/\r?\n/g,r.pick(['\n','\r\n']))]));
+    const actual=prepareWorkerBundle({...mixed,grant},revision);
+    assert.equal(actual.script,expected.script);assert.deepEqual(actual.session,expected.session);
+    assert.doesNotThrow(()=>new vm.Script(actual.script));
+    const key=r.pick(Object.keys(sources)),changed={...sources,[key]:sources[key]+'\n// revision '+r.int(1,1000)};
+    assert.notEqual(prepareWorkerBundle({...changed,grant},revision).session.ImplementationSha256,expected.session.ImplementationSha256);
+  });
 });

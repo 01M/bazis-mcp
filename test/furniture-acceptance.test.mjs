@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -40,4 +41,18 @@ test('semantic readback comparison tolerates numerical noise but not changed hie
   b.hardware[1].parentIndex=1;assert.equal(c.comparable(a,b),false);
   assert.equal(c.comparable({a:1},{a:1,b:2}),false);
   assert.equal(c.comparable([1,2],[2,1]),false);
+});
+
+test('property: translated left/right hinges retain measured coaxial bore semantics and reject changed drilling',()=>{
+  property('hinge-drilling',96,r=>{
+    const side=r.pick(['left','right']),p=[r.int(100,2000),r.int(100,2000),r.int(-20,20)],expected=clone(c.expectedBores({side,worldPosition:p}));
+    const sign=side==='left'?1:-1;
+    assert.deepEqual(expected[0].position,[p[0]+6.5*sign,p[1],p[2]]);
+    assert.equal(c.exactBores(r.shuffle(clone(expected)),expected),true);
+    const bad=clone(expected),i=r.int(0,bad.length-1);
+    bad[i].position[r.int(0,2)]+=r.int(1,20);
+    assert.equal(c.exactBores(bad,expected),false);
+    const duplicate=clone(expected);duplicate[i]=duplicate[(i+1)%duplicate.length];
+    assert.equal(c.exactBores(duplicate,expected),false);
+  });
 });

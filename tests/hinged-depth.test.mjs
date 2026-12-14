@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resizeHingedDepth,validateHingedDraft} from '../scripts/reference-plan.mjs';
@@ -53,4 +54,24 @@ test('generated tenth-millimetre depth cases preserve rigid geometry, contour to
    assert.equal(d.bores[0].position[2],380+delta);assert.deepEqual(d.bores[0].direction,base.bores[0].direction);
    assert.equal(d.bores[0].diameterMm,base.bores[0].diameterMm);assert.equal(d.bores[0].depthMm,base.bores[0].depthMm);
  }
+});
+
+test('property: depth changes preserve full rigid basis, finish and drilling for tenth-mm inputs',()=>{
+  property('hinged-depth',96,r=>{
+    const d=r.int(3200,4000)/10,base=seed(),copy=structuredClone(base),p=resizeHingedDepth(base,d),delta=d-400;
+    validateHingedDraft(p);
+    assert.deepEqual(base,copy);
+    assert.equal(p.carcassSizeMm[2],d);
+    assert.deepEqual(p.rows[2].size,base.rows[2].size);
+    for(let i=0;i<4;i++)assert.ok(Math.abs(p.rows[2].pose[i][2]-base.rows[2].pose[i][2]-delta)<1e-8);
+    assert.deepEqual(p.rows[2].pose.map(v=>v.slice(0,2)),base.rows[2].pose.map(v=>v.slice(0,2)));
+    assert.ok(Math.abs(p.bores[0].position[2]-380-delta)<1e-8);
+    assert.deepEqual({...p.bores[0],position:base.bores[0].position},base.bores[0]);
+    assert.ok(Math.abs(p.rows[1].bands[0].edge[0][2]-d)<1e-8);
+    assert.equal(p.openingWidthMm,base.openingWidthMm);
+    for(const bad of [d=>{d.bores[0].depthMm=r.int(100,999);},d=>{d.bores[0].drillMode=r.int(10,99);},
+      d=>{d.rows[2].pose[1][0]+=r.int(2,20);},d=>{d.rows[0].edges[0][0][1]+=r.int(1,20);}]){
+      const x=seed();bad(x);assert.throws(()=>resizeHingedDepth(x,360));
+    }
+  });
 });

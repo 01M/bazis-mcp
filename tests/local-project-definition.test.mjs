@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -71,4 +72,19 @@ test('local library lists only immutable eligible assets, rejects failed worker 
    assert.throws(()=>localProjectLibrary(lab).register('hinged',a.dir));
    assert.equal(localProjectLibrary(lab).register('movento',b.dir).evidence,'historical-native-reload');
  }finally{fs.rmSync(lab,{recursive:true,force:true});}
+});
+
+test('property: local layout inventory and ordered identities remain exact under repeated assets',()=>{
+  property('local-layout',96,r=>{
+    const {def,register,nextId}=fixture(),sections=r.shuffle(['a','b',...Array.from({length:r.int(0,2)},()=>r.pick(['a','b']))]);
+    const gap=r.int(10,99);def.layouts=[{sections,gapMm:gap},{sections:sections.slice().reverse(),gapMm:gap+1}];
+    const {sources,projectPlans}=compileLocalProjectDefinition(def,register,nextId),p=projectPlans[0];
+    const selected=resolveProjectPlan(p,sources);
+    assert.deepEqual(selected.map(x=>x.family),sections.map(s=>s==='a'?'hinged':'movento'));
+    assert.equal(p.panels,sections.reduce((n,s)=>n+(s==='a'?16:13),0));
+    assert.equal(p.calculatedHoles,sections.reduce((n,s)=>n+(s==='a'?184:174),0));
+    const bad=structuredClone(p);bad.components[r.int(0,sections.length-1)].componentId='f'.repeat(64);
+    assert.throws(()=>resolveProjectPlan(bad,sources));
+    assert.throws(()=>resolveProjectPlan({...p,panels:p.panels+r.int(1,20)},sources));
+  });
 });

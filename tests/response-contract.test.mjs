@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { validResult } from '../dist/response-contract.js';
@@ -178,4 +179,31 @@ test('calibrated project contracts expose conditional quality and reject invalid
   assert.equal(validResult('submitProject',{jobId:'one',projectId},{...j,geometryQuality}),true);
   assert.equal(validResult('submitProject',{jobId:'one',projectId},{...j,geometryQuality:{...geometryQuality,originalAccuracyGeometryVerified:true}}),false);
   assert.equal(validResult('submitProject',{jobId:'one',projectId},{...j,geometryQuality:{...geometryQuality,originalAccuracyRestored:false}}),false);
+});
+
+test('property: read contracts bind generated identities and reject malformed partial geometry',()=>{
+  property('read-contract',96,r=>{
+    const uid=String(r.int(10,100000)),d={...structuredClone(detailed),uid,modelContext};
+    assert.equal(validResult('object',{uid,modelContext},d),true);
+    assert.equal(validResult('object',{uid:String(Number(uid)+1),modelContext},d),false);
+    const p={...d,position:null,readIssues:[{field:'position',code:'UNAVAILABLE'}]};
+    assert.equal(validResult('object',{uid,modelContext},p),true);
+    assert.equal(validResult('object',{uid,modelContext},{...p,readIssues:[]}),false);
+    assert.equal(validResult('object',{uid,modelContext},{...d,size:{...d.size,z:-r.int(1,100)}}),false);
+    const total=r.int(2,100),page={modelContext,offset:0,total,nextOffset:1,items:[{...item,uid}]};
+    assert.equal(validResult('tree',{limit:1,modelContext},page),true);
+    assert.equal(validResult('tree',{limit:1,modelContext},{...page,nextOffset:null}),false);
+  });
+});
+test('property: verified job response cannot change generated intent, family, or evidence flags',()=>{
+  property('job-contract',96,r=>{
+    const family=r.pick(['movento','hinged']),widthMm=r.int(800,850),jobId='job-'+r.int(1,100000);
+    const j={jobId,widthMm,family,state:'verified',outputRelativePath:family+'-'+'a'.repeat(32)+'/export/result.b3d',
+      sha256:'b'.repeat(64),bytes:r.int(5,100000),diagnostic:null,fixtureFree:true,positionsVerified:true};
+    const args={jobId,widthMm,family};
+    assert.equal(validResult('submitProduct',args,j),true);
+    for(const bad of [{...j,widthMm:widthMm+1},{...j,fixtureFree:undefined},{...j,positionsVerified:undefined},
+      {...j,outputRelativePath:(family==='hinged'?'movento':'hinged')+'-'+'a'.repeat(32)+'/export/result.b3d'}])
+      assert.equal(validResult('submitProduct',args,bad),false);
+  });
 });

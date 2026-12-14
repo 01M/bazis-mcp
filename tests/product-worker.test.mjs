@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -173,4 +174,19 @@ test('calibrated project results require explicit scoped quality evidence and ne
     assert.equal(j.state,valid?'verified':'failed');
     if(valid)assert.deepEqual(JSON.parse(JSON.stringify(j.geometryQuality)),quality);
   }
+});
+
+test('property: serial queue preserves arbitrary valid request identity and fails on contradictory evidence',()=>{
+  property('queue-intent',96,r=>{
+    const width=r.int(800,850),other=width===850?849:width+1,jobId='job-'+r.int(1,100000);
+    const f=fixture(),p={jobId,widthMm:width};
+    assert.equal(f.call('submitProduct',p).state,'queued');
+    for(let i=0;i<r.int(1,8);i++)assert.equal(f.call('submitProduct',p).state,'queued');
+    assert.throws(()=>f.call('submitProduct',{...p,widthMm:other}),{code:'JOB_ID_CONFLICT'});
+    assert.equal(f.builds(),0);f.run();assert.equal(f.call('submitProduct',p).state,'verified');assert.equal(f.builds(),1);
+    assert.deepEqual(f.records.map(j=>j.state),['queued','running','verified']);
+    const g=fixture(true);g.call('submitProduct',p);g.run();
+    assert.equal(g.call('submitProduct',p).state,'failed');assert.equal(g.builds(),1);
+    assert.throws(()=>g.call('submitProduct',{jobId:jobId+'x',widthMm:other}),{code:'WORKER_NOT_IDLE'});
+  });
 });

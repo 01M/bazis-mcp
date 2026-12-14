@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -212,4 +213,50 @@ test('calibrated mixed composition rejects fine corruption and recovers original
     assert.equal(f.files.has(f.output),false,fault);
     if(fault==='source-corrupt')assert.equal(f.events.some(e=>e.startsWith('accuracy:')),false);
   }
+});
+
+test('property: arbitrary bounded section envelopes translate to non-overlapping exact gaps',()=>{
+  property('composition-layout',128,r=>{
+    const n=r.int(2,4),gap=r.int(10,100),bounds=Array.from({length:n},()=>{
+      const min=Array.from({length:3},()=>r.int(-1000,1000)),size=Array.from({length:3},()=>r.int(1,2000));
+      return {min,max:min.map((x,i)=>x+size[i])};
+    });
+    const layout=sandbox.compositionLayout(bounds,gap);let next=0;
+    for(let i=0;i<n;i++){
+      const b=bounds[i],d=layout.shifts[i];
+      assert.deepEqual(Array.from(b.min,(x,j)=>x+d[j]),[next,0,0]);next+=b.max[0]-b.min[0]+gap;
+    }
+    assert.deepEqual(Array.from(layout.size),[next-gap,...[1,2].map(j=>Math.max(...bounds.map(b=>b.max[j]-b.min[j])))]);
+  });
+});
+test('property: mesh fingerprints preserve cyclic ordering only, reject same-envelope shape changes',()=>{
+  const v=(x,y,z)=>({x,y,z}),tri=(a,b,c)=>({Vertex1:a,Vertex2:b,Vertex3:c});
+  const digest=s=>crypto.createHash('sha256').update(s).digest('hex');
+  property('mesh-shape',96,r=>{
+    const x=r.int(10,100),y=r.int(10,100),z=r.int(-100,100),a=v(0,0,z),b=v(x,0,z),c=v(0,y,z),d=v(x,y,z);
+    const m={MaterialName:'Metal',DiffuseColor:r.int(0,100),Path:''};
+    const read=(ts,mat=m)=>sandbox.compositionMeshEvidence({TriListsCount:1,TriCount:()=>ts.length,
+      TriLists:[{Count:ts.length,Material:mat,Triangles:ts}]},digest);
+    const first=read([tri(a,b,c),tri(b,d,c)]);
+    const cycled=read(r.shuffle([[a,b,c],[b,d,c]].map(t=>{const k=r.int(0,2);return tri(t[k],t[(k+1)%3],t[(k+2)%3]);})));
+    assert.equal(cycled.sha256,first.sha256);
+    const changed=read([tri(a,v(r.int(1,x-1),0,z),c),tri(b,d,c)]);
+    assert.deepEqual(changed.rawBounds,first.rawBounds);assert.notEqual(changed.sha256,first.sha256);
+    assert.notEqual(read([tri(a,c,b),tri(b,d,c)]).sha256,first.sha256);
+    assert.notEqual(read([tri(a,b,c),tri(a,b,c)]).sha256,first.sha256);
+    assert.notEqual(read([tri(a,b,c),tri(b,d,c)],{...m,DiffuseColor:m.DiffuseColor+1}).sha256,first.sha256);
+  });
+});
+test('property: native row composition handles repeated families and fails closed at lifecycle faults',()=>{
+  const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
+  property('native-composition',32,r=>{
+    const families=Array.from({length:r.int(2,4)},()=>r.pick(['hinged','movento']));
+    const f=nativeProjectFixture(runtime,'',families),result=f.run();
+    assert.equal(result.inspection.panels,families.length);
+    assert.equal(result.inspection.calculatedHoles,families.length);
+    assert.deepEqual(f.reports.get('reopen-result.json').components.map(c=>c.envelope.min[0]),families.map((_,i)=>120*i));
+    const fault=r.pick(['candidate-load','candidate-corrupt','published-load','numbering','commit-corrupt','report','import','source-corrupt']);
+    const bad=nativeProjectFixture(runtime,fault,families);
+    assert.throws(()=>bad.run());assert.equal(bad.files.has(bad.output),false);
+  });
 });
