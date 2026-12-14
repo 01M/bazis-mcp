@@ -1,6 +1,25 @@
 /* Build a real reference-derived drawer module in an authorized private fixture.
  * Rebuilds panels, mounts vendor MOVENTO, clones genuine reference fittings.
  */
+// Only the original laboratory fixture is removable. The native elastic
+// frames are nested in product groups and cannot satisfy this selection.
+function selectMoventoLabFixture(rows){
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const equal=(a,b)=>Array.isArray(a)&&a.length===b.length&&a.every((x,i)=>Number.isFinite(x)&&Math.abs(x-b[i])<0.001);
+  const roots=rows.filter(r=>r.parent===null);
+  const frames=roots.filter(r=>r.kind==='frame'&&r.name==='Габаритная рамка');
+  const blocks=roots.filter(r=>r.kind==='other'&&r.name==='BAZIS Lab'&&r.isBlock===true);
+  check(frames.length===1&&blocks.length===1,'Missing or ambiguous original lab fixture.');
+  const frame=frames[0],block=blocks[0],children=rows.filter(r=>r.parent===block.uid);
+  check(children.length===1&&!rows.some(r=>r.parent===frame.uid),'Unexpected lab fixture hierarchy.');
+  const p=children[0];
+  check(p.kind==='panel'&&p.name==='Тестовая панель'&&p.designation==='LAB.01.001'&&
+    p.material==='МДФ тестовый 16 мм\rLAB-MDF16'&&p.thickness===16&&p.bands===0&&p.cuts===0&&p.veneers===1&&
+    p.contour?.length===4&&equal(p.size,[600,400,16.5])&&equal(p.bounds?.min,[0,0,0])&&
+    equal(p.bounds?.max,[600,400,16.5])&&!rows.some(r=>r.parent===p.uid),'Original test panel differs.');
+  return {roots:[block.uid,frame.uid],all:[block.uid,frame.uid,p.uid]};
+}
+
 function runMovento(grant,inline){
   'use strict';
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
@@ -31,6 +50,7 @@ function runMovento(grant,inline){
   const resultPath=path.join(dir,'export','result.b3d'),sourcePath=path.join(dir,'reference-source.b3d');
   let plan=grant.plan;
   const template=grant.template??null;
+  let clean=verifying?grant.cleanProduct===true:template?.inspection?.fixtureFree===true;
   function verifyDisk(expectedFilename=verifying?resultPath:grant.filename){
     check((!globalThis[Symbol.for('bazis-mcp.bridge')]||
       (inline&&grant.worker===true&&globalThis[Symbol.for('bazis-mcp.bridge')]===Symbol.for('bazis-mcp.product-worker')))&&
@@ -220,7 +240,7 @@ function runMovento(grant,inline){
       check(matches.length===1,'Missing panel '+p.id);
       return {...wallEvidence(matches[0].object,p),uid:matches[0].uid};
     });
-    check(entries.filter(e=>e.kind==='panel').length===panels.length+1,'Unexpected panel count.');
+    check(entries.filter(e=>e.kind==='panel').length===panels.length+(clean?0:1),'Unexpected panel count.');
     const joinery=plan.joinery.map(p=>{
       const matches=entries.filter(e=>e.kind==='fastener'&&e.object.Designation==='DRAFT.FITTING.'+p.id&&
         e.parent===(p.group==='carcass'?carcass.uid:drawer.uid));
@@ -240,7 +260,7 @@ function runMovento(grant,inline){
   function inspect(){
     const {entries,roots,panels,joinery,elastic}=inspectGroups();
     const runners=roots.filter(e=>e.object.Designation==='DRAFT.MOVENTO.RUNNER');
-    check(runners.length===1&&roots.length===5,'Unexpected root assembly tree.');
+    check(runners.length===1&&roots.length===(clean?3:5),'Unexpected root assembly tree.');
     const runner=runners[0];
     check(equal(v(runner.object.Position),plan.runner.position),'Runner position changed.');
     const rs=tree(runner.object),frames=rs.filter(x=>x.parent===null&&x.kind==='frame');
@@ -251,7 +271,16 @@ function runMovento(grant,inline){
     check(entries.filter(e=>e.kind==='fastener').length===joinery.length+rs.filter(e=>e.kind==='fastener').length,
       'Unexpected fastener count.');
     const bores=drilling(entries,panels,runner.object,joinery);
-    return {objects:entries.length,elastic,panels:panels.map(({uid,...p})=>p),
+    if(clean){
+      check(!entries.some(e=>e.name==='BAZIS Lab'||e.object.Designation==='LAB.01.001'),'Lab object remains.');
+      check(roots.every(e=>e.name==='MOVENTO reference carcass'||e.name===plan.drawer.name||e.uid===runner.uid),'Unexpected clean root.');
+    }
+    const metadata=clean?panels.map(p=>{
+      const e=entries.find(x=>x.uid===p.uid),o=e.object;
+      return {id:p.id,designation:o.Designation,articlePosition:o.ArtPos,
+        isAssemblyUnit:o.IsAssemblyUnit,makeAssemblyDrawing:o.MakeAssemblyDrawing,makeExplodedView:o.MakeExplodedView};
+    }):null;
+    return {objects:entries.length,...(clean?{fixtureFree:true,productionMetadata:metadata}:{}),elastic,panels:panels.map(({uid,...p})=>p),
       joinery:joinery.map(({uid,...p})=>p),runnerArticles:rs.filter(e=>e.name.includes('\r')).map(e=>e.name).sort(),
       runnerGeometry:rs.map(e=>({name:e.name,kind:e.kind,pose:pose(e.object),bounds:bounds(e.object)})),
       ...bores,runnerHolesMatched:true,joineryHolesMatched:true,
@@ -267,6 +296,7 @@ function runMovento(grant,inline){
     try{
       verifyDisk(resultPath);model=currentFileData.model;
       const manifest=JSON.parse(fs.readFileSync(path.join(dir,'build-result.json'),'utf8'));
+      clean=manifest.inspection.fixtureFree===true;
       check(manifest.status==='saved-draft'&&comparable(manifest.file,digest(resultPath)),'Output changed.');
       const actual=inspect();
       check(comparable(manifest.inspection,actual),'Reopened module differs.');
@@ -302,7 +332,8 @@ function runMovento(grant,inline){
   }
   function fixtureProjection(){
     return tree(model).map(e=>({uid:e.uid,parent:e.parent,name:e.name,kind:e.kind,
-      pose:pose(e.object),bounds:bounds(e.object),
+      pose:pose(e.object),bounds:bounds(e.object),designation:e.object.Designation,
+      isBlock:objectTypeChecker.ObjectIsBlock(e.object),size:v(e.object.GSize),
       ...(e.kind==='panel'?{material:e.object.MaterialName,thickness:e.object.Thickness,
         contour:rect(e.object),bands:e.object.Butts.Count,cuts:e.object.Cuts.Count,veneers:e.object.Plastics.Count}:{})}));
   }
@@ -332,14 +363,14 @@ function runMovento(grant,inline){
     check(inspectGroups().elastic.every(Boolean),'Native elastic metadata missing.');
   }
   function inspectTemplate(){
-    const target=plan;
+    const target=plan,wasClean=clean;
     try{
-      plan=template.plan;
+      plan=template.plan;clean=template.inspection.fixtureFree===true;
       const actual=inspect();
       check(comparable(actual,template.inspection),'Saved template semantic mismatch.');
       check(actual.elastic.every(Boolean),'Template lacks elastic metadata.');
       return actual;
-    }finally{plan=target;}
+    }finally{plan=target;clean=wasClean;}
   }
   function reuseTemplate(stage){
     const roots=tree(model).filter(e=>e.parent===null);
@@ -356,6 +387,23 @@ function runMovento(grant,inline){
       'Invalid template transition.');
     resizeGroups(groups,template.transition,true);
     stage.push({templateReused:true,fromWidthMm:template.plan.carcassSizeMm[0]});
+  }
+  function removeLabFixture(stage){
+    if(clean)return;
+    const before=inspect(),rows=fixtureProjection();
+    const selection=selectMoventoLabFixture(rows);
+    const keep=rows.filter(r=>!selection.all.includes(r.uid));
+    for(const id of selection.roots){
+      const matches=tree(model).filter(r=>r.uid===id&&r.parent===null);
+      check(matches.length===1,'Fixture root changed before deletion.');
+      objects3d.DeleteObject(matches[0].object);
+    }
+    clean=true;
+    check(comparable(keep,fixtureProjection()),'Fixture removal changed surviving objects.');
+    const after=inspect(),{fixtureFree,productionMetadata,...semantic}=after;
+    check(fixtureFree===true&&comparable({...before,objects:before.objects-3},semantic),
+      'Fixture removal changed product geometry, finishes, elasticity or drilling.');
+    stage.push({fixtureRemoved:3,productObjects:after.objects,productPanels:after.panels.length});
   }
   check(grant.mode==='build'&&grant.authorizeSave===true&&grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+900000,
     'Wrong or expired authorization.');
@@ -398,6 +446,7 @@ function runMovento(grant,inline){
       }
       const runner=mount(0,plan.runner);
       stage.push({runner:runner.Name,position:v(runner.Position),size:v(runner.GSize)});
+      if(grant.cleanProduct===true)removeLabFixture(stage);
       const inspection=inspect();
       verifyDisk();committing=true;
       historyOperations.CommitCurrentChanges('Reference-derived MOVENTO module draft');

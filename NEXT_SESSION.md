@@ -32,3 +32,7 @@ The full design-to-B3D route already works through MCP. Now remove the laborator
 ## Completion standard
 
 Feature-sized source/tests/docs commits, exact revision green CI before handoff, minimal operator actions. Test actual bundling on LF/CRLF and keep live native acceptance outside automatic CI discovery. Protect original data, exclusive private output, no uncertain retry. Update this checkpoint after acceptance.
+
+## Clean output implementation checkpoint
+
+Clean worker product output and native specification evidence intake are implemented. The next acceptance must exercise fixture removal and preserved product geometry in the actual native worker, then one configured XML export. Do not mark blank sizes or engineering approved from model geometry alone.

@@ -18,6 +18,7 @@ function createProductQueue(scope,ops,ErrorType){
       Object.assign(j,result,{state:'verified'});ops.record(j);
     }catch(error){
       faulted=true;
+      delete j.fixtureFree;
       Object.assign(j,{state:'failed',outputRelativePath:null,sha256:null,bytes:null,
         diagnostic:'Native job failed or outcome uncertain. Inspect private worker/job reports; do not retry.'});
       try{ops.record(j);}catch{}
@@ -117,7 +118,7 @@ function createProductWorker(grant,ErrorType){
       const plan=recipe.plan;
       const nativeGrant={mode:'build',filename,plan,catalog:grant.catalog,
         template:{originalPath:templatePath,file:grant.file,plan:grant.seed,inspection:grant.inspection,transition:recipe.transition},
-        expiresAt:Math.min(grant.expiresAt,Date.now()+900000),authorizeSave:true,autoReopen:true,worker:true};
+        expiresAt:Math.min(grant.expiresAt,Date.now()+900000),authorizeSave:true,autoReopen:true,worker:true,cleanProduct:true};
       write(path.join(d,'plan.json'),plan);
       write(path.join(d,'session.json'),{RunDirectory:d,ModelPath:filename,ScriptPath:path.join(d,'build-movento.js'),
         OutputPath:output,VerifierPath:path.join(d,'verify-movento.js'),CarcassWidthMm:plan.carcassSizeMm[0],
@@ -131,11 +132,11 @@ function createProductWorker(grant,ErrorType){
       const build=JSON.parse(fs.readFileSync(path.join(d,'build-result.json'),'utf8'));
       const reopened=JSON.parse(fs.readFileSync(path.join(d,'reopen-result.json'),'utf8'));
       check(build.status==='saved-draft'&&build.buildMethod==='native-elastic-template'&&reopened.status==='reopened-draft'&&
-        reopened.method==='native-reload'&&productPlanner.equivalent(build.inspection,reopened.inspection)&&
+        reopened.method==='native-reload'&&reopened.inspection.fixtureFree===true&&productPlanner.equivalent(build.inspection,reopened.inspection)&&
         productPlanner.equivalent(build.file,reopened.file)&&same(currentFileData.filename,output),'Product verification evidence mismatch.');
       bytes(output,build.file);bytes(templatePath,grant.file);
       current={filename:output,file:build.file};
-      return {outputRelativePath:path.basename(d)+'/export/result.b3d',sha256:build.file.sha256,bytes:build.file.bytes,diagnostic:null};
+      return {outputRelativePath:path.basename(d)+'/export/result.b3d',sha256:build.file.sha256,bytes:build.file.bytes,diagnostic:null,fixtureFree:true};
     }
   },ErrorType);
 }
