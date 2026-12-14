@@ -95,9 +95,9 @@ const jobId=z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
 const productJob=z.strictObject({jobId,widthMm:coordinate.positive(),state:z.enum(['queued','running','verified','failed']),
   outputRelativePath:z.string().regex(/^movento-[a-f0-9]{32}\/export\/result\.b3d$/).nullable(),
   sha256:z.string().regex(/^[0-9a-f]{64}$/).nullable(),bytes:count.min(5).max(64*1024*1024).nullable(),
-  diagnostic:z.string().max(256).nullable(),fixtureFree:z.literal(true).optional()}).refine(j=>j.state==='verified'?
-    j.outputRelativePath!==null&&j.sha256!==null&&j.bytes!==null&&j.diagnostic===null:
-    j.fixtureFree===undefined&&j.outputRelativePath===null&&j.sha256===null&&j.bytes===null&&(j.state==='failed')===(j.diagnostic!==null));
+  diagnostic:z.string().max(256).nullable(),fixtureFree:z.literal(true).optional(),positionsVerified:z.literal(true).optional()}).refine(j=>j.state==='verified'?
+    j.outputRelativePath!==null&&j.sha256!==null&&j.bytes!==null&&j.diagnostic===null&&(!j.positionsVerified||j.fixtureFree===true):
+    j.fixtureFree===undefined&&j.positionsVerified===undefined&&j.outputRelativePath===null&&j.sha256===null&&j.bytes===null&&(j.state==='failed')===(j.diagnostic!==null));
 const schemas: Readonly<Record<string, z.ZodType>> = {
   productWorker:z.strictObject({workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
     state:z.enum(['idle','busy','faulted','expired','stopping']),templateWidthMm:coordinate.positive(),

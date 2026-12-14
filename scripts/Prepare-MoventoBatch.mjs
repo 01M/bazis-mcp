@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {compileMoventoUnit,planTemplateBatch,equivalent} from './reference-plan.mjs';
+import {compileMoventoUnit,planTemplateBatch,equivalent,compileProductionProfile} from './reference-plan.mjs';
 import {bundleProductWorker} from './product-worker-bundle.mjs';
 const check=(ok,message)=>{if(!ok)throw Error(message);};
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
@@ -66,7 +66,8 @@ if(workerMode){
   check(widths.length===2,'Worker requires exactly two authorized range endpoints.');
   const initialModel=path.join(dir,'model.b3d'),script=path.join(dir,'worker.js');
   fs.writeFileSync(initialModel,source,{flag:'wx'});fs.mkdirSync(path.join(dir,'jobs'));
-  const grant={directory:dir,initialModel,templatePath,file:build.file,seed,base,inspection:reopen.inspection,catalog,
+  const production=compileProductionProfile(ref,base);
+  const grant={directory:dir,initialModel,templatePath,file:build.file,seed,base,inspection:reopen.inspection,catalog,production,
     minWidthMm:Math.min(...widths),maxWidthMm:Math.max(...widths),maxJobs:8,expiresAt:Date.now()+3600000};
   const planner=fs.readFileSync(new URL('./reference-plan.mjs',import.meta.url),'utf8');
   const worker=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
@@ -87,7 +88,8 @@ for(const {plan,transition} of plans){
   const filename=path.join(d,'model.b3d'),verifier=path.join(d,'verify-movento.js');
   fs.writeFileSync(filename,source,{flag:'wx'});
   const template={originalPath:templatePath,file:build.file,plan:seed,inspection:reopen.inspection,transition};
-  const g={mode:'build',filename,plan,catalog,template,expiresAt,authorizeSave:true,autoReopen:true,nativeElastic:true};
+  const g={mode:'build',filename,plan,catalog,template,expiresAt,authorizeSave:true,autoReopen:true,nativeElastic:true,
+    ...(reopen.inspection.positionsVerified?{production:compileProductionProfile(ref,base)}:{})};
   jobs.push(g);
   fs.writeFileSync(verifier,bundle({...g,mode:'verify',authorizeSave:false}),{flag:'wx'});
   const session={RunDirectory:d,ModelPath:filename,ScriptPath:path.join(d,'build-movento.js'),

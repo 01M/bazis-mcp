@@ -20,6 +20,41 @@ function selectMoventoLabFixture(rows){
   return {roots:[block.uid,frame.uid],all:[block.uid,frame.uid,p.uid]};
 }
 
+// Production position labels are deliberately independent of internal identity.
+const moventoIdentityKey='bazis-mcp.identity';
+function moventoDraftIdentity(o){
+  const d=o.Designation;
+  return typeof d==='string'&&/^DRAFT\.(?:WALL\.\d+|FITTING\.\d+|MOVENTO\.RUNNER)$/.test(d)?d:null;
+}
+function moventoIdentity(o,data,numbered){
+  if(numbered){
+    const value=data.GetObjectUserProperties(o).get(moventoIdentityKey);
+    if(value!==undefined){
+      if(typeof value!=='string'||!/^DRAFT\.(?:WALL\.\d+|FITTING\.\d+|MOVENTO\.RUNNER)$/.test(value))
+        throw Error('Invalid internal product identity.');
+      return value;
+    }
+  }
+  return moventoDraftIdentity(o);
+}
+function nativeMoventoArrange(api,model,mode){
+  const a=api.NewArranger(),p=a.parameters,o=p.options;
+  p.list=model;p.selectedOnly=false;
+  o.LoadFromSettings();
+  // Preserve the installed numbering style, but require comparisons of
+  // machining and finish. Unique internal IDs must not split identical parts.
+  for(const k of ['arrangeAssemblies','arrangeFasteners','comparePanelButts','comparePanelButtOrder',
+    'comparePanelCuts','comparePanelFaceType','comparePanelHoles','comparePanelNames',
+    'comparePanelPlastics','comparePanelTexture','comparePanelThickness','compareThroughHolesDir',
+    'compareMaterialAttendance'])o[k]=true;
+  o.compareUserProperties=false;
+  o.comparisonAccuracyType=api.ArrangeAccuarcy.thousandth;
+  p.arrangeMode=api.ArrangeMode[mode];
+  const ok=a.ArrangeObjects();
+  if(ok!==true||!Array.isArray(a.errors)||a.errors.length)
+    throw Error('Native position '+mode+' failed: '+(Array.isArray(a.errors)?a.errors.slice(0,5).map(e=>String(e.message)).join('; '):'missing errors'));
+}
+
 function runMovento(grant,inline){
   'use strict';
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
@@ -51,6 +86,8 @@ function runMovento(grant,inline){
   let plan=grant.plan;
   const template=grant.template??null;
   let clean=verifying?grant.cleanProduct===true:template?.inspection?.fixtureFree===true;
+  let numbered=template?.inspection?.positionsVerified===true;
+  const identity=o=>moventoIdentity(o,objectData,numbered);
   function verifyDisk(expectedFilename=verifying?resultPath:grant.filename){
     check((!globalThis[Symbol.for('bazis-mcp.bridge')]||
       (inline&&grant.worker===true&&globalThis[Symbol.for('bazis-mcp.bridge')]===Symbol.for('bazis-mcp.product-worker')))&&
@@ -236,13 +273,13 @@ function runMovento(grant,inline){
     const named=n=>{const a=roots.filter(e=>e.name===n);check(a.length===1,'Missing or duplicate '+n);return a[0];};
     const carcass=named('MOVENTO reference carcass'),drawer=named(plan.drawer.name);
     const panels=[...plan.walls.map(p=>({p,owner:carcass})),...plan.drawer.panels.map(p=>({p,owner:drawer}))].map(({p,owner})=>{
-      const matches=entries.filter(e=>e.parent===owner.uid&&e.object.Designation==='DRAFT.WALL.'+p.id&&e.kind==='panel');
+      const matches=entries.filter(e=>e.parent===owner.uid&&e.kind==='panel'&&identity(e.object)==='DRAFT.WALL.'+p.id);
       check(matches.length===1,'Missing panel '+p.id);
       return {...wallEvidence(matches[0].object,p),uid:matches[0].uid};
     });
     check(entries.filter(e=>e.kind==='panel').length===panels.length+(clean?0:1),'Unexpected panel count.');
     const joinery=plan.joinery.map(p=>{
-      const matches=entries.filter(e=>e.kind==='fastener'&&e.object.Designation==='DRAFT.FITTING.'+p.id&&
+      const matches=entries.filter(e=>e.kind==='fastener'&&identity(e.object)==='DRAFT.FITTING.'+p.id&&
         e.parent===(p.group==='carcass'?carcass.uid:drawer.uid));
       check(matches.length===1,'Missing native fitting '+p.id);
       return {...fittingEvidence(matches[0].object,p),uid:matches[0].uid};
@@ -259,7 +296,7 @@ function runMovento(grant,inline){
   }
   function inspect(){
     const {entries,roots,panels,joinery,elastic}=inspectGroups();
-    const runners=roots.filter(e=>e.object.Designation==='DRAFT.MOVENTO.RUNNER');
+    const runners=roots.filter(e=>identity(e.object)==='DRAFT.MOVENTO.RUNNER');
     check(runners.length===1&&roots.length===(clean?3:5),'Unexpected root assembly tree.');
     const runner=runners[0];
     check(equal(v(runner.object.Position),plan.runner.position),'Runner position changed.');
@@ -280,7 +317,8 @@ function runMovento(grant,inline){
       return {id:p.id,designation:o.Designation,articlePosition:o.ArtPos,
         isAssemblyUnit:o.IsAssemblyUnit,makeAssemblyDrawing:o.MakeAssemblyDrawing,makeExplodedView:o.MakeExplodedView};
     }):null;
-    return {objects:entries.length,...(clean?{fixtureFree:true,productionMetadata:metadata}:{}),elastic,panels:panels.map(({uid,...p})=>p),
+    return {objects:entries.length,...(clean?{fixtureFree:true,productionMetadata:metadata}:{}),
+      ...(numbered?{positionsVerified:true,positioning:positionSnapshot(entries)}:{}),elastic,panels:panels.map(({uid,...p})=>p),
       joinery:joinery.map(({uid,...p})=>p),runnerArticles:rs.filter(e=>e.name.includes('\r')).map(e=>e.name).sort(),
       runnerGeometry:rs.map(e=>({name:e.name,kind:e.kind,pose:pose(e.object),bounds:bounds(e.object)})),
       ...bores,runnerHolesMatched:true,joineryHolesMatched:true,
@@ -297,9 +335,11 @@ function runMovento(grant,inline){
       verifyDisk(resultPath);model=currentFileData.model;
       const manifest=JSON.parse(fs.readFileSync(path.join(dir,'build-result.json'),'utf8'));
       clean=manifest.inspection.fixtureFree===true;
+      numbered=manifest.inspection.positionsVerified===true;
       check(manifest.status==='saved-draft'&&comparable(manifest.file,digest(resultPath)),'Output changed.');
       const actual=inspect();
       check(comparable(manifest.inspection,actual),'Reopened module differs.');
+      if(numbered){nativeMoventoArrange(arrangePositions,model,'check');check(comparable(actual,inspect()),'Position check changed saved model.');}
       verifyDisk(resultPath);check(comparable(manifest.file,digest(resultPath)),'Readback changed output.');
       report('reopen-result.json',{status:'reopened-draft',method,file:manifest.file,inspection:actual});
       console.log('[MOVENTO REOPEN VERIFIED]',method);
@@ -363,14 +403,14 @@ function runMovento(grant,inline){
     check(inspectGroups().elastic.every(Boolean),'Native elastic metadata missing.');
   }
   function inspectTemplate(){
-    const target=plan,wasClean=clean;
+    const target=plan,wasClean=clean,wasNumbered=numbered;
     try{
-      plan=template.plan;clean=template.inspection.fixtureFree===true;
+      plan=template.plan;clean=template.inspection.fixtureFree===true;numbered=template.inspection.positionsVerified===true;
       const actual=inspect();
       check(comparable(actual,template.inspection),'Saved template semantic mismatch.');
       check(actual.elastic.every(Boolean),'Template lacks elastic metadata.');
       return actual;
-    }finally{plan=target;clean=wasClean;}
+    }finally{plan=target;clean=wasClean;numbered=wasNumbered;}
   }
   function reuseTemplate(stage){
     const roots=tree(model).filter(e=>e.parent===null);
@@ -379,10 +419,10 @@ function runMovento(grant,inline){
       check(matches.length===1,'Missing template group.');
       return matches[0].object;
     });
-    const runner=roots.filter(e=>e.object.Designation==='DRAFT.MOVENTO.RUNNER');
+    const runner=roots.filter(e=>identity(e.object)==='DRAFT.MOVENTO.RUNNER');
     check(runner.length===1,'Missing template runner.');
     objects3d.DeleteObject(runner[0].object);
-    check(!tree(model).some(e=>e.object.Designation==='DRAFT.MOVENTO.RUNNER'),'Old runner not removed.');
+    check(!tree(model).some(e=>identity(e.object)==='DRAFT.MOVENTO.RUNNER'),'Old runner not removed.');
     check(near(template.transition.deltaMm,plan.carcassSizeMm[0]-template.plan.carcassSizeMm[0]),
       'Invalid template transition.');
     resizeGroups(groups,template.transition,true);
@@ -404,6 +444,76 @@ function runMovento(grant,inline){
     check(fixtureFree===true&&comparable({...before,objects:before.objects-3},semantic),
       'Fixture removal changed product geometry, finishes, elasticity or drilling.');
     stage.push({fixtureRemoved:3,productObjects:after.objects,productPanels:after.panels.length});
+  }
+  const productionKeys=['IsAssemblyUnit','UseInDocs','UseInCutting','UseInCNC','UseInEstimate'];
+  function productionFlags(o){
+    return Object.fromEntries(productionKeys.map(k=>[k,o[k]]));
+  }
+  function positionSnapshot(entries){
+    const rows=[];
+    for(const e of entries){
+      const o=e.object,id=identity(o);
+      const group=e.parent===null&&(e.name==='MOVENTO reference carcass'?'carcass':e.name===plan.drawer.name?'drawer':null);
+      if(!id&&!group)continue;
+      rows.push({id:id||group,designation:o.Designation,position:o.ArtPos,flags:productionFlags(o),
+        assemblyDrawing:o.MakeAssemblyDrawing,explodedView:o.MakeExplodedView,
+        identityStored:id?objectData.GetObjectUserProperties(o).get(moventoIdentityKey)===id:null});
+    }
+    return rows.sort((a,b)=>a.id.localeCompare(b.id));
+  }
+  function arrangeProduct(stage){
+    check(clean&&grant.production,'Expected a clean product with a local reference production profile.');
+    const before=inspect();
+    const geometry=({productionMetadata,positionsVerified,positioning,...rest})=>rest;
+    const entries=tree(model),roots=entries.filter(e=>e.parent===null);
+    const expected=new Map([
+      ...[...plan.walls,...plan.drawer.panels].map(p=>['DRAFT.WALL.'+p.id,grant.production.panels[p.id]]),
+      ...plan.joinery.map(p=>['DRAFT.FITTING.'+p.id,grant.production.joinery[p.id]]),
+      ['DRAFT.MOVENTO.RUNNER',null]
+    ]);
+    const identified=entries.map(e=>({e,id:identity(e.object)})).filter(x=>x.id);
+    check(identified.length===expected.size&&new Set(identified.map(x=>x.id)).size===expected.size&&
+      identified.every(x=>expected.has(x.id)),'Unexpected internal identities before numbering.');
+    const changes=[];
+    for(const root of roots)historyOperations.RegisterObjectChanging(root.object,true);
+    function apply(o,flags){
+      check(flags&&productionKeys.every(k=>typeof flags[k]==='boolean'),'Incomplete production profile.');
+      for(const k of productionKeys)o[k]=flags[k];
+      check(comparable(productionFlags(o),flags),'Native production flags not applied.');
+    }
+    for(const {e,id} of identified){
+      const o=e.object,properties=objectData.GetObjectUserProperties(o),old=properties.get(moventoIdentityKey);
+      check(old===undefined||old===id,'Conflicting existing internal identity.');
+      objectData.AddObjectUserProperties(o,new Map([[moventoIdentityKey,id]]));
+      check(objectData.GetObjectUserProperties(o).get(moventoIdentityKey)===id,'Native identity property did not persist.');
+      if(moventoDraftIdentity(o))o.Designation='';
+      if(expected.get(id)){apply(o,expected.get(id));changes.push({id,flags:expected.get(id)});}
+    }
+    for(const [name,key] of [['MOVENTO reference carcass','carcass'],[plan.drawer.name,'drawer']]){
+      const matches=roots.filter(e=>e.name===name);
+      check(matches.length===1,'Missing production assembly.');
+      const o=matches[0].object;apply(o,grant.production.groups[key]);
+      // Request native assembly drawing and exploded view for reference assembly units.
+      if(o.IsAssemblyUnit){o.MakeAssemblyDrawing=true;o.MakeExplodedView=true;}
+      changes.push({id:key,flags:grant.production.groups[key]});
+    }
+    numbered=true;
+    nativeMoventoArrange(arrangePositions,model,'allObjects');
+    nativeMoventoArrange(arrangePositions,model,'check');
+    const after=inspect();
+    check(comparable(geometry(before),geometry(after)),'Position arrangement changed product semantics.');
+    check(after.positioning.length===expected.size+2&&after.positioning.filter(r=>r.identityStored===true).length===expected.size&&
+      after.positioning.every(r=>!moventoDraftIdentity({Designation:r.designation})),'Internal identities or designations invalid after arrangement.');
+    for(const r of after.positioning.filter(r=>r.id.startsWith('DRAFT.WALL.')))
+      check(typeof r.position==='string'&&r.position.trim().length>0,'Missing native panel position.');
+    for(const c of changes){
+      const r=after.positioning.find(x=>x.id===c.id);
+      check(r&&comparable(r.flags,c.flags),'Position arrangement changed production flags.');
+      if((c.id==='carcass'||c.id==='drawer')&&c.flags.IsAssemblyUnit)
+        check(r.assemblyDrawing===true&&r.explodedView===true,'Native drawing flags did not persist.');
+    }
+    stage.push({positionsVerified:true,assemblyUnits:after.positioning.filter(r=>r.flags.IsAssemblyUnit).length,
+      numberedPanels:after.positioning.filter(r=>r.id.startsWith('DRAFT.WALL.')).length});
   }
   check(grant.mode==='build'&&grant.authorizeSave===true&&grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+900000,
     'Wrong or expired authorization.');
@@ -447,6 +557,7 @@ function runMovento(grant,inline){
       const runner=mount(0,plan.runner);
       stage.push({runner:runner.Name,position:v(runner.Position),size:v(runner.GSize)});
       if(grant.cleanProduct===true)removeLabFixture(stage);
+      if(grant.production)arrangeProduct(stage);
       const inspection=inspect();
       verifyDisk();committing=true;
       historyOperations.CommitCurrentChanges('Reference-derived MOVENTO module draft');

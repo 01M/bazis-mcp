@@ -79,7 +79,7 @@ foreach($p in $expected){$pending.Add($p)}
 $holes=@($native.joineryHoles)+@($native.runnerHoles)
 $rows=[Collections.Generic.List[object]]::new()
 $issues=[Collections.Generic.List[string]]::new()
-$quantity=0;$holeCount=0;$blankCount=0;$matched=0;$matchedBores=0;$throughCount=0;$edgeCount=0;$veneerCount=0
+$quantity=0;$holeCount=0;$blankCount=0;$matched=0;$matchedBores=0;$throughCount=0;$edgeCount=0;$veneerCount=0;$unresolvedMaterialCount=0;$matchedFinishCounts=0
 $nodes=@($doc.SelectNodes("//Объект[ТипОбъекта='Панель']"))
 Require ($nodes.Count -gt 0 -and $nodes.Count -le 100) 'No supported panel rows in XML.'
 foreach($node in $nodes){
@@ -90,6 +90,8 @@ foreach($node in $nodes){
     $name=Text $node 'Наименование';$designation=Text $node 'Обозначение'
     $material=Text $node 'ОсновнойМатериал/Наименование'
     $materialCode=Text $node 'ОсновнойМатериал/Код'
+    $materialId=Number $node 'ОсновнойМатериал/ID'
+    if($null -eq $materialId -or $materialId -lt 0){$unresolvedMaterialCount+=[int]$n}
     $core=Number $node 'ОсновнойМатериал/Толщина'
     $finishL=Number $node 'Длина_готовой_детали';$finishW=Number $node 'Ширина_готовой_детали'
     $blankL=Number $node 'Длина_детали_без_облицовки';$blankW=Number $node 'Ширина_детали_без_облицовки'
@@ -120,12 +122,14 @@ foreach($node in $nodes){
         if(!$candidates.Count){$issues.Add("Unmatched exported panel: $name / $designation");continue}
         $selected=$candidates | Sort-Object bores -Descending | Select-Object -First 1
         $ids+=$selected.id;$matched++
+        $matchedPanel=$pending[$selected.index]
+        if($null -ne $matchedPanel.bands -and $null -ne $matchedPanel.veneers -and $matchedPanel.bands -eq $edges.Count -and $matchedPanel.veneers -eq $veneers.Count){$matchedFinishCounts++}
         if($selected.bores){$matchedBores++}else{$issues.Add("Hole diameter/depth inventory differs for panel: $name")}
         $pending.RemoveAt($selected.index)
     }
     $rows.Add([pscustomobject]@{
         Name=$name;Designation=$designation;Position=(Text $node 'Позиция');Quantity=[int]$n
-        Material=$material;MaterialCode=$materialCode;CoreThicknessMm=$core;TotalThicknessMm=$totalThickness
+        Material=$material;MaterialCode=$materialCode;MaterialId=$materialId;CoreThicknessMm=$core;TotalThicknessMm=$totalThickness
         FinishedLengthMm=$finishL;FinishedWidthMm=$finishW;UncoatedLengthMm=$blankL;UncoatedWidthMm=$blankW
         HolesPerPanel=$nativeHoles.Count;ThroughHolesPerPanel=@($nativeHoles | Where-Object {$_.drillMode -eq 1}).Count;EdgeCountPerPanel=$edges.Count;VeneerCountPerPanel=$veneers.Count;MatchedPanelIds=$ids
     })
@@ -137,12 +141,31 @@ $summary=[ordered]@{
     ExpectedPanels=$expected.Count;ExportedPanelQuantity=$quantity;MatchedFinishedGeometryAndMaterial=$matched
     PanelsWithMatchingHoleDiameterDepthInventory=$matchedBores;ExpectedCalculatedHoles=$holes.Count;ExportedHoleCount=$holeCount
     ExportedThroughHoles=$throughCount;ExportedBlindHoles=($holeCount-$throughCount)
-    ExportedBands=$edgeCount;ExportedVeneers=$veneerCount
+    ExportedBands=$edgeCount;ExportedVeneers=$veneerCount;PanelsWithMatchingFinishCounts=$matchedFinishCounts
+    PanelsWithUnresolvedMaterialId=$unresolvedMaterialCount;MaterialDatabaseBindingVerified=$false
     PanelsWithNativeUncoatedDimensions=$blankCount
     ManufacturingBlankSizesVerified=$false;EngineeringApproved=$false
     ModelSha256=$reopen.file.sha256;SpecificationSha256=$xmlHash;Issues=@($issues.ToArray())
 }
 $reportPath=Join-Path $dir ('native-specification-'+[guid]::NewGuid().ToString('N')+'.json')
-$report=[ordered]@{Summary=$summary;Panels=$rows.ToArray();UnmatchedModelPanelIds=@($pending | ForEach-Object {$_.id})}
-[IO.File]::WriteAllText($reportPath,($report | ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
+# Preserve native hierarchy; never sum parent purchased assemblies and
+# their constituent objects into a procurement total.
+function Read-NativeItems([System.Xml.XmlNode]$parent,[double]$multiplier,[int]$depth){
+    Require ($depth -le 32) 'Native item hierarchy too deep.'
+    foreach($item in $parent.SelectNodes('СписокЭлементов/*')){
+        $q=Number $item 'Количество'
+        Require ($null -ne $q -and $q -gt 0 -and $q*$multiplier -le 1000000) 'Invalid native item quantity.'
+        $name=Text $item 'Наименование';$code=Text $item 'Код';$type=Text $item 'ТипОбъекта'
+        $children=@(Read-NativeItems $item ($q*$multiplier) ($depth+1))
+        [pscustomobject]@{
+            Type=$type;Name=$name;Code=$code;Position=(Text $item 'Позиция');Designation=(Text $item 'Обозначение')
+            Quantity=$q;ExpandedQuantity=$q*$multiplier;MaterialId=(Number $item 'ОсновнойМатериал/ID')
+            HoleOnly=($type -ceq 'Фурнитура' -and $code -ceq '-Отв.')
+            Children=$children
+        }
+    }
+}
+$items=@(Read-NativeItems ($doc.DocumentElement.SelectSingleNode('Изделие')) 1 0)
+$report=[ordered]@{Summary=$summary;Panels=$rows.ToArray();NativeItems=$items;ProcurementApproved=$false;UnmatchedModelPanelIds=@($pending | ForEach-Object {$_.id})}
+[IO.File]::WriteAllText($reportPath,($report | ConvertTo-Json -Depth 90),[Text.UTF8Encoding]::new($false))
 [pscustomobject]($summary+@{ReportPath=$reportPath})

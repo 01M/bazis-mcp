@@ -302,3 +302,25 @@ export function equivalent(a,b){
   if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
   const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&equivalent(a[k],b[k]));
 }
+
+
+// Keep this independent of the geometry recipe so previously accepted
+// template plans remain valid without a migration or historical B3D import.
+export function compileProductionProfile(ref,recipe){
+  const i=indexReference(ref),keys=['IsAssemblyUnit','UseInDocs','UseInCutting','UseInCNC','UseInEstimate'];
+  const flags=r=>{
+    check(r&&keys.every(k=>typeof r.productionFlags?.[k]==='boolean'),'Missing reference production flags.');
+    return Object.fromEntries(keys.map(k=>[k,r.productionFlags[k]]));
+  };
+  const walls=recipe.walls,drawer=recipe.drawer.panels;
+  const owner=parts=>{
+    const owners=new Set(parts.map(p=>i.byId.get(p.id)?.parentUid));
+    check(owners.size===1,'Ambiguous reference assembly owner.');
+    const r=i.byId.get([...owners][0]);
+    check(r?.kind==='block','Expected reference assembly block.');
+    return flags(r);
+  };
+  return {groups:{carcass:owner(walls),drawer:owner(drawer)},
+    panels:Object.fromEntries([...walls,...drawer].map(p=>[p.id,flags(i.byId.get(p.id))])),
+    joinery:Object.fromEntries(recipe.joinery.map(p=>[p.id,flags(i.byId.get(p.id))]))};
+}

@@ -17,3 +17,8 @@ Once native specification evidence is accepted, prioritize usable construction f
 ## Actual XML evidence received
 
 Stage 12 actual native export is available and matched independently offline to the adapted historical module (13/13 panels and 174/174 local-coordinate bore entries, 40 bands, 16 veneers by count, native uncoated sizes for all panels). The reader is corrected for the native distinction between through and blind holes. Next implement native position arrangement using documented ObjectArranger, with geometry identity kept independent of mutable manufacturing designation; do not casually clear DRAFT tags used by current inspection. Use genuine assembly/procurement semantics and configured native output. No repeated export or worker acceptance until a new functional change requires it. Engineering and stock allowance approval remain false.
+
+
+## Stage 13 implementation checkpoint
+
+Native production position arrangement, stable identity properties and reference-derived production flags implemented, including drawing flags for the two reference assembly units. Real MCP acceptance must return `McpNumberedProductWorkerVerified` and `positionsVerified=true`, with full semantic save/reload preserved. XML evidence now retains material IDs and native hierarchy. Direct document export and material DB resolution remain pending; do not infer procurement or CNC readiness. The prior 825 mm XML export need not be repeated unless verifying the new numbered output.

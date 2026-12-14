@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const source=fs.readFileSync(new URL('../bridge/build-reference-movento.js',import.meta.url),'utf8');
+const sandbox={};
+vm.runInNewContext(source.slice(0,source.lastIndexOf('(() => {')),sandbox);
+test('internal identity survives changing production designation; invalid property rejected',()=>{
+  const o={Designation:'DRAFT.WALL.12'},m=new Map(),api={GetObjectUserProperties:()=>m};
+  assert.equal(sandbox.moventoIdentity(o,api,false),'DRAFT.WALL.12');
+  m.set('bazis-mcp.identity','DRAFT.WALL.12');o.Designation='P.001';
+  assert.equal(sandbox.moventoIdentity(o,api,true),'DRAFT.WALL.12');
+  assert.equal(sandbox.moventoIdentity(o,api,false),null);
+  m.set('bazis-mcp.identity','invalid');
+  assert.throws(()=>sandbox.moventoIdentity(o,api,true),/Invalid internal/);
+});
+test('native arranger loads installed settings, compares finish and drilling, rejects native errors',()=>{
+  const model={},parameters={options:{LoadFromSettings(){this.loaded=true;}}};
+  const arranger={parameters,errors:[],ArrangeObjects(){return true;}};
+  const api={NewArranger:()=>arranger,ArrangeMode:{allObjects:1,check:2},ArrangeAccuarcy:{thousandth:3}};
+  sandbox.nativeMoventoArrange(api,model,'allObjects');
+  assert.equal(parameters.list,model);assert.equal(parameters.arrangeMode,1);
+  assert.equal(parameters.options.loaded,true);assert.equal(parameters.options.comparePanelHoles,true);
+  assert.equal(parameters.options.compareUserProperties,false);
+  sandbox.nativeMoventoArrange(api,model,'check');assert.equal(parameters.arrangeMode,2);
+  arranger.errors=[{message:'conflict'}];
+  assert.throws(()=>sandbox.nativeMoventoArrange(api,model,'check'),/conflict/);
+});

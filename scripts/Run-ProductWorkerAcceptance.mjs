@@ -48,7 +48,7 @@ try{
       if(['verified','failed'].includes(job.state))break;
       await delay(500);
     }
-    check(job?.state==='verified'&&job.fixtureFree===true,'Clean product did not verify: '+jobId+' '+JSON.stringify(job));
+    check(job?.state==='verified'&&job.fixtureFree===true&&job.positionsVerified===true,'Clean product did not verify: '+jobId+' '+JSON.stringify(job));
     const same=await tool('bazis_submit_product',{jobId,widthMm});
     check(same.state==='verified'&&same.sha256===job.sha256,'Duplicate submission was not idempotent.');
     console.log(JSON.stringify(job));jobs.push(job);
@@ -56,5 +56,5 @@ try{
   const after=await tool('bazis_product_worker');
   check(after.state==='idle'&&after.remainingJobs===w.remainingJobs-2,'Worker did not remain ready.');
   check(new Set(jobs.map(j=>j.outputRelativePath)).size===2,'Outputs not distinct.');
-  console.log(JSON.stringify({status:'McpCleanProductWorkerVerified',verifiedJobs:jobs.length,fixtureFree:true,worker:after,engineeringApproved:false,manufacturingBlankSizesVerified:false}));
+  console.log(JSON.stringify({status:'McpNumberedProductWorkerVerified',verifiedJobs:jobs.length,fixtureFree:true,positionsVerified:true,worker:after,engineeringApproved:false,manufacturingBlankSizesVerified:false}));
 }finally{clearTimeout(watchdog);child.kill();await exited;}
