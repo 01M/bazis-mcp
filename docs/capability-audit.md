@@ -69,3 +69,7 @@ Fixture-free product generation is now observed through two separate native MCP 
 ## Stage 13 follow-up
 
 Native production numbering and check with a separate durable internal identity, reference-derived production flags and clean-template reuse are **observed** through two successful MCP product requests. CI #78 passed. Drawing flags are prepared and verified, but native drawing export and material DB binding remain distinct tasks. Expand the actual construction library now rather than repeating accepted primitives.
+
+## Stage 14 follow-up
+
+A second typed construction family is **observed** through real MCP. Native transfer of an intact nested assembly using Owner/ReTransform succeeded where whole-block cloning failed our semantic acceptance. Two separate width variants retained actual native hierarchy, embedded hardware and drilling, passed native numbering and verified save/reload; CI #81 passed. No separate Hettich/Blum installation or fresh catalog mount was required for this reference-derived route. This is not a general catalog or dimension capability. Next prioritize reusable clean numbered templates and additional dimension axes with hardware-specific anchoring, followed by configurable internal composition.
