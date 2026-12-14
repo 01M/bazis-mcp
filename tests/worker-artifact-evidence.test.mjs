@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
-import {verifyWorkerSession,verifyWorkerArtifact} from '../scripts/worker-artifact-evidence.mjs';
+import {verifyWorkerSession,verifyWorkerArtifact,describeWorkerFailure} from '../scripts/worker-artifact-evidence.mjs';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 function setup(){
  const lab=fs.mkdtempSync(path.join(tmpdir(),'bazis-artifact-')),worker={workerId:'movento-worker-'+'a'.repeat(32),family:'hinged',
@@ -83,5 +83,17 @@ test('operator artifact verification binds each repeated project section to its 
    assert.throws(()=>verifyWorkerArtifact(f.lab,worker,job,plan));
    reports();fs.writeFileSync(sourcePath,'tampered');
    assert.throws(()=>verifyWorkerArtifact(f.lab,worker,job,plan));
+ }finally{f.close();}
+});
+
+test('unattended failure diagnostics preserve the original job, stage and recovery without following foreign directories',()=>{
+ const f=setup();try{
+   f.write(path.join(f.rd,'one.failed.json'),{...f.job,state:'failed',diagnostic:'Native failure'});
+   f.write(path.join(f.dir,'hinged-failure.json'),{stage:'resize',message:'bad geometry',recovery:{status:'not-verified'},diagnostic:{field:'bounds'}});
+   let r=describeWorkerFailure(f.lab,f.wd);
+   assert.equal(r.jobs[0].jobId,'one');assert.equal(r.jobs[0].state,'failed');assert.equal(r.jobs[0].failure.stage,'resize');
+   assert.equal(r.jobs[0].failure.recovery,'not-verified');
+   f.write(path.join(f.rd,'one.location.json'),{directory:path.dirname(f.lab)});
+   r=describeWorkerFailure(f.lab,f.wd);assert.equal(r.jobs[0].failure,undefined);
  }finally{f.close();}
 });

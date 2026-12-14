@@ -33,8 +33,11 @@ if($Action -eq 'Host'){
     $out=node (Join-Path $PSScriptRoot 'Prepare-ResidentHost.mjs') @hostArgs
     if($LASTEXITCODE -ne 0){throw 'Resident host preparation failed.'}
     $session=$out | ConvertFrom-Json
-    if($Launch){Start-PrivateBazisHost $session $BazisExecutable}
-    Complete-Preparation $session
+    if($Launch){
+        Start-PrivateBazisHost $session $BazisExecutable
+        if($ReturnSession){return $session}
+        $session | Format-List | Out-Host
+    }else{Complete-Preparation $session}
     return
 }
 if($Action -eq 'Run'){

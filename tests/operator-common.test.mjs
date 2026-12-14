@@ -39,3 +39,41 @@ try{
  const r=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
  assert.ifError(r.error);assert.equal(r.status,0,r.stdout+'\n'+r.stderr);assert.match(r.stdout,/operator-helpers-ok/);
 });
+
+test('dedicated native launcher uses only the verified script argument and refuses existing processes or modified code',{skip:process.platform!=='win32'},()=>{
+ const quote=s=>"'"+s.replaceAll("'","''")+"'";
+ const ps=String.raw`
+$ErrorActionPreference='Stop'
+. `+quote(helper)+String.raw`
+$lab=Join-Path ([IO.Path]::GetTempPath()) ('bazis-launch-'+[guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory $lab)
+try{
+ $exe=Join-Path $lab 'SyntheticBazis.exe';$script=Join-Path $lab 'host.js'
+ 'not executable'|Set-Content -LiteralPath $exe
+ 'trusted host'|Set-Content -LiteralPath $script
+ $session=[pscustomobject]@{LaunchEmptyAuthorized=$true;ScriptPath=$script;ScriptSha256=(Get-FileHash $script).Hash;RunDirectory=$lab;Revision='a'}
+ $script:launches=0;$script:running=$true
+ function Get-Process {param($Name,$ErrorAction) if($script:running){[pscustomobject]@{Id=1}}}
+ function Start-Process {param($FilePath,$ArgumentList,$WorkingDirectory,[switch]$PassThru)
+   if($FilePath -ne $exe -or $ArgumentList -cne ('"'+$session.ScriptPath+'"') -or !$PassThru){throw 'unexpected launch arguments'}
+   $script:launches++
+   '{"revision":"a"}'|Set-Content (Join-Path $lab 'host-ready.json')
+   $obj=[pscustomobject]@{HasExited=$false}
+   $obj|Add-Member -MemberType ScriptMethod -Name Refresh -Value {}
+   return $obj
+ }
+ try{Start-PrivateBazisHost $session $exe;throw 'running accepted'}catch{if($_.Exception.Message -notmatch 'already running'){throw}}
+ if($script:launches){throw 'launched over existing process'}
+ $script:running=$false
+ Start-PrivateBazisHost $session $exe
+ if($script:launches -ne 1){throw 'not launched exactly once'}
+ Remove-Item (Join-Path $lab 'host-ready.json')
+ 'changed'|Set-Content -LiteralPath $session.ScriptPath
+ try{Start-PrivateBazisHost $session $exe;throw 'changed accepted'}catch{if($_.Exception.Message -notmatch 'evidence differs'){throw}}
+ if($script:launches -ne 1){throw 'changed code launched'}
+ 'native-launch-gate-ok'
+}finally{Remove-Item -LiteralPath $lab -Recurse -Force}
+`;
+ const r=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
+ assert.ifError(r.error);assert.equal(r.status,0,r.stdout+'\n'+r.stderr);assert.match(r.stdout,/native-launch-gate-ok/);
+});
