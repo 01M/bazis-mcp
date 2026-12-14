@@ -192,8 +192,8 @@
       roots.push(root.row.uid);subtree.forEach(e=>used.add(e.row.uid));
       const carriers=subtree.filter(e=>e.row.kind==='fastener');
       check(subtree.length===14&&carriers.length===5&&subtree.every(e=>e.row.kind!=='panel')&&
-        subtree.filter(e=>/\\b71B3550\\b/.test(e.row.name)).length===1&&
-        subtree.filter(e=>/\\b173L6100\\b/.test(e.row.name)).length===1&&
+        subtree.filter(e=>/\b71B3550\b/.test(e.row.name)).length===1&&
+        subtree.filter(e=>/\b173L6100\b/.test(e.row.name)).length===1&&
         carriers.every(e=>e.object.Holes.Count===1),'Wrong calibrated catalog identity or subtree.');
       const ids=new Set(carriers.map(e=>e.row.uid));
       const actual=holes.filter(h=>ids.has(h.fastenerUid));
