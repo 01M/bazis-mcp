@@ -109,3 +109,19 @@ test('extended cabinet result permits unbanded back and four edges per door',()=
  assert.equal(validResult('buildPreparedCabinet',{modelContext},b),true);
  assert.equal(validResult('buildPreparedCabinet',{modelContext},{...b,bandsApplied:13}),false);
 });
+
+test('depth worker contract checks fixed width, dimension bounds and matching job intent',()=>{
+  const worker={workerId:'movento-worker-'+'a'.repeat(32),family:'hinged',state:'idle',templateWidthMm:800,
+    minWidthMm:800,maxWidthMm:800,templateDepthMm:400,minDepthMm:340,maxDepthMm:360,remainingJobs:8};
+  assert.equal(validResult('productWorker',{},worker),true);
+  assert.equal(validResult('productWorker',{}, {...worker,maxWidthMm:799}),false);
+  assert.equal(validResult('productWorker',{}, {...worker,maxDepthMm:400}),false);
+  const p={widthMm:800,depthMm:360,family:'hinged'};
+  const plan={...p,templateWidthMm:800,templateDepthMm:400,openingWidthMm:768,panels:16,joinery:78,calculatedHoles:184,
+    doors:2,shelves:6,hinges:12,engineeringApproved:false,manufacturingBlankSizesVerified:false};
+  assert.equal(validResult('planProduct',p,plan),true);
+  assert.equal(validResult('planProduct',{...p,depthMm:340},plan),false);
+  const j={...p,jobId:'one',state:'queued',outputRelativePath:null,sha256:null,bytes:null,diagnostic:null};
+  assert.equal(validResult('submitProduct',{...p,jobId:'one'},j),true);
+  assert.equal(validResult('submitProduct',{...p,depthMm:340,jobId:'one'},j),false);
+});

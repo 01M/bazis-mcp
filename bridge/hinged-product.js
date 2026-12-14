@@ -153,6 +153,7 @@ function runHingedProduct(g,io){
       check(eq(inspect(g.baseline,true,true),g.seedInspection),'Seed position check changed semantics.');
       const product=tree(model).find(e=>e.parent===null).o;
       stage='depth-elastic';
+      historyOperations.RegisterObjectChanging(product,true);
       const size=v(elasticTransformation.GetObjectLocalSize(product));
       check(eq(size,g.baseline.carcassSizeMm),'Clean seed dimensions differ.');
       const e=elasticTransformation.LoadElasticParameters(product,false);

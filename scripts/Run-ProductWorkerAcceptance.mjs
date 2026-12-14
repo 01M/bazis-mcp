@@ -38,6 +38,7 @@ try{
     [{widthMm:w.templateWidthMm,depthMm:w.maxDepthMm},{widthMm:w.templateWidthMm,depthMm:w.minDepthMm}];
   for(const dimensions of cases){
     const plan=await tool('bazis_plan_product',{...dimensions,family});
+    check(plan.widthMm===dimensions.widthMm&&plan.depthMm===dimensions.depthMm,'Plan dimensions differ.');
     const jobId='accept-'+randomUUID().replaceAll('-','');
     console.log(JSON.stringify({jobId,...dimensions,plan}));
     try{await tool('bazis_submit_product',{jobId,...dimensions,family});}
@@ -51,6 +52,7 @@ try{
       await delay(500);
     }
     check(job?.state==='verified'&&job.fixtureFree===true&&job.positionsVerified===true,'Clean product did not verify: '+jobId+' '+JSON.stringify(job));
+    check(job.widthMm===dimensions.widthMm&&job.depthMm===dimensions.depthMm,'Job dimensions differ.');
     const same=await tool('bazis_submit_product',{jobId,...dimensions,family});
     check(same.state==='verified'&&same.sha256===job.sha256,'Duplicate submission was not idempotent.');
     console.log(JSON.stringify(job));jobs.push(job);
