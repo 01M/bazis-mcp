@@ -79,6 +79,10 @@ test('native script with synthetic BAZIS API', { timeout: 20000 }, async t => {
     assert.equal((await client('environment', {})).api, 9);
     const { modelContext } = await client('model', {});
     await assert.rejects(client('createPanelInBlock', { modelContext, blockName: 'Test', panelName: 'Panel', width: 320, height: 200 }), { code: 'WRITE_NOT_AUTHORIZED' });
+    await assert.rejects(client('buildPreparedCabinet',{modelContext}),{code:'WRITE_NOT_AUTHORIZED'});
+    await assert.rejects(client('savePreparedCabinet',{modelContext}),{code:'SAVE_NOT_AUTHORIZED'});
+    await assert.rejects(client('buildPreparedCabinet',{modelContext,spec:{}}),{code:'INVALID_REQUEST'});
+    assert.equal((await client('environment',{})).readOnly,true);
   });
 
   await t.test('authentication, version, shapes, invalid JSON and body limit', async () => {
@@ -337,4 +341,56 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
       await rmdir(home);
     }
   });
+});
+
+test('prepared cabinet bridge routing requires fresh context and separate one-shot save', {timeout:10000}, async t=>{
+  // Adapter contract test: the runtime stub intentionally does NOT emulate
+  // native panel, band, drilling or filesystem operations.
+  const source=await readFile(new URL('../bridge/bazis-bridge.js',import.meta.url),'utf8');
+  const slot='const cabinetRuntime = null; // BAZIS_PREPARED_CABINET';
+  assert.equal(source.split(slot).length,2);
+  let built=0,saved=0,preflights=0,listener;
+  const stub={
+    preflight(){preflights++},
+    canBuild(){return built===0},
+    canSave(){return built===1&&saved===0},
+    buildPrepared(){built++; return {blockUid:'108',objects:18,panelCount:7,bandsApplied:6,
+      totalBandLengthMm:4512,nativeCalculatedHoles:16}},
+    savePrepared(){saved++;return {relativePath:'export/result.b3d',bytes:40000,sha256:'c'.repeat(64)}}
+  };
+  runInNewContext(source.replace(slot,'const cabinetRuntime = stub;'),{
+    stub,Buffer,TextDecoder,process,setTimeout,clearTimeout,console:{log(){},error(){}},
+    require(name){
+      if(name==='fs')return {readFileSync:()=>secret};
+      if(name==='http')return {createServer(...args){
+        listener=createServer(...args);
+        const listen=listener.listen.bind(listener);
+        listener.listen=(options,...rest)=>listen({...options,port:0},...rest);
+        return listener;
+      }};
+      return require(name);
+    },
+    currentFileData:{model:syntheticModel(),filename:'C:\\scratch\\synthetic.b3d'},
+    objectTypeChecker:checker,apiVersion:{GetRealScriptApiVersion:()=>9},
+    execution:{ContinueExecution(){},CancelExecution(){}}
+  });
+  t.after(()=>{listener.closeAllConnections();if(listener.listening)return new Promise(resolve=>listener.close(resolve))});
+  await once(listener,'listening');
+  const client=createBridgeClient(async()=>secret,5000,listener.address().port);
+  assert.equal(preflights,1);
+  assert.equal((await client('environment',{})).readOnly,false);
+  const old=(await client('model',{})).modelContext;
+  await assert.rejects(client('savePreparedCabinet',{modelContext:old}),{code:'SAVE_NOT_AUTHORIZED'});
+  await assert.rejects(client('buildPreparedCabinet',{modelContext:'f'.repeat(64)}),{code:'MODEL_CONTEXT_CHANGED'});
+  assert.equal(built,0);
+  const build=await client('buildPreparedCabinet',{modelContext:old});
+  assert.equal(build.nativeCalculatedHoles,16);
+  assert.notEqual(build.modelContext,old);
+  await assert.rejects(client('buildPreparedCabinet',{modelContext:build.modelContext}),{code:'WRITE_NOT_AUTHORIZED'});
+  await assert.rejects(client('savePreparedCabinet',{modelContext:old}),{code:'MODEL_CONTEXT_CHANGED'});
+  assert.equal(saved,0);
+  assert.equal((await client('savePreparedCabinet',{modelContext:build.modelContext})).relativePath,'export/result.b3d');
+  assert.equal(built,1);assert.equal(saved,1);
+  await assert.rejects(client('savePreparedCabinet',{modelContext:build.modelContext}),{code:'SAVE_NOT_AUTHORIZED'});
+  assert.equal((await client('environment',{})).readOnly,true);
 });

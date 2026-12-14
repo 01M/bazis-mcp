@@ -1,6 +1,6 @@
 /* Operator-run synthetic geometry probe. Stop the bridge first.
  * Only run the generated private runtime copy on its fresh prepared model.
- * Laboratory native builder and acceptance verifier. No MCP writes.
+ * Shared native builder and acceptance verifier. Used only in locally prepared scripts.
  * B3D save is permitted ONLY with the separately prepared save scope.
  */
 function createCabinetRuntime(localGrant) {
@@ -695,9 +695,17 @@ function createCabinetRuntime(localGrant) {
   function savePrepared() {
     check(canSave(), 'Save not authorized.');
     saveAttempted = true;
-    return saveCabinet(committed, () => {
-      check(JSON.stringify(inspectCabinet()) === snapshot, 'Committed cabinet changed.');
-    });
+    try {
+      return saveCabinet(committed, () => {
+        check(JSON.stringify(inspectCabinet()) === snapshot, 'Committed cabinet changed.');
+      });
+    } catch (error) {
+      try {
+        publishReport('probe-failure.json',{stage:localGrant.layout.stage,status:'save-outcome-unknown',
+          message:String(error.message),saved:null,retryAllowed:false});
+      } catch { /* source guard or exclusive report may deny publication */ }
+      throw error;
+    }
   }
   function runStandalone() {
     if (localGrant?.mode === 'verify') return verifyReopened();
