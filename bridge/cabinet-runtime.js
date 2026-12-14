@@ -63,11 +63,12 @@ function createCabinetRuntime(localGrant) {
     return source;
   }
 
-  function projection() {
+  function projection(excludedRoots = new Set()) {
     const rows = [], seen = new Set();
     function walk(list, parentUid) {
       for (let i = 0; i < list.Count; i++) {
         const o = list.Objects[i], uid = String(o.UID);
+        if (excludedRoots.has(uid)) continue;
         check(rows.length < (fullDrilling ? 27 : 10) && !seen.has(uid), 'Unexpected tree.');
         seen.add(uid);
         const row = { uid, parentUid, name: o.Name, list: Boolean(o.List),
@@ -485,8 +486,12 @@ function createCabinetRuntime(localGrant) {
 
   // A fresh script on a manually reopened, hash-verified output. No history
   // mutations, no save, no dependency on UIDs remaining stable across reopen.
-  function inspectCabinet() {
-      const layout = localGrant.layout, model=currentFileData.model, rows=projection();
+  function inspectCabinet(approvedHardwareRoots = []) {
+      const layout = localGrant.layout, model=currentFileData.model;
+      const excluded = new Set(approvedHardwareRoots);
+      check(excluded.size===approvedHardwareRoots.length && excluded.size<=4 &&
+        (excluded.size===0 || localGrant.mode==='furniture-inspect'), 'Wrong hardware inspection scope.');
+      const rows=projection(excluded);
       const roots=Array.from({length:model.Count},(_,i)=>model.Objects[i]);
       const one = (objects,predicate,message) => {
         const matches=objects.filter(predicate); check(matches.length===1,message); return matches[0];
@@ -496,7 +501,7 @@ function createCabinetRuntime(localGrant) {
       const frame=one(roots,o=>objectTypeChecker.ObjectIsLimits(o)&&o.Name==='Габаритная рамка','Missing frame.');
       const original=one(roots,o=>objectTypeChecker.ObjectIsBlock(o)&&o.Name==='BAZIS Lab','Missing fixture block.');
       const block=one(roots,o=>objectTypeChecker.ObjectIsBlock(o)&&o.Name===blockName,'Missing cabinet block.');
-      check(!frame.List && original.Count===1 && block.Count===layout.placements.length+layout.joints.length,
+      check(!frame.List && original.Count===1 && block.Count===layout.placements.length+layout.joints.length+excluded.size,
         'Wrong reopened ownership.');
       const fixturePanel=original.Objects[0];
       check(objectTypeChecker.ObjectIsPanel(fixturePanel) && fixturePanel.Name==='Тестовая панель' &&
@@ -508,7 +513,10 @@ function createCabinetRuntime(localGrant) {
         fixturePanel.Cuts.Count===0 && fixturePanel.Plastics.Count===1 &&
         fixturePanel.Bent===false && fixturePanel.TextureOrientation===0,'Reopened fixture changed.');
       check(equalVec(v(block.ToGlobal(vec([0,0,0]))),layout.blockOriginMm),'Wrong block origin.');
-      const children=Array.from({length:block.Count},(_,i)=>block.Objects[i]);
+      const allChildren=Array.from({length:block.Count},(_,i)=>block.Objects[i]);
+      check([...excluded].every(id=>allChildren.some(o=>String(o.UID)===id && o.List &&
+        !objectTypeChecker.ObjectIsPanel(o) && !objectTypeChecker.ObjectIsFastener(o))), 'Wrong excluded fitting roots.');
+      const children=allChildren.filter(o=>!excluded.has(String(o.UID)));
       const created=layout.placements.map(placement=>({
         placement,panel:one(children,o=>objectTypeChecker.ObjectIsPanel(o) &&
           o.Name===placement.panelId && o.Designation==='LAB.CAB.'+placement.panelId,'Missing panel '+placement.panelId)
@@ -737,6 +745,12 @@ function createCabinetRuntime(localGrant) {
       throw error;
     }
   }
+  // Used only by the locally prepared integrated furniture script. No save.
+  function buildForFurniture() {
+    check(localGrant?.mode==='furniture-build' && localGrant.authorizeSave===false && fullDrilling &&
+      localGrant.layout.spec.doors==='overlay-double16', 'Wrong furniture build scope.');
+    return build(preflight(),false);
+  }
   function runStandalone() {
     if (localGrant?.mode === 'verify') return verifyReopened();
     const initial = preflight();
@@ -746,5 +760,5 @@ function createCabinetRuntime(localGrant) {
       finally { execution.CancelExecution(); }
     },50);
   }
-  return {preflight,canBuild,canSave,buildPrepared,savePrepared,runStandalone,inspectCabinet};
+  return {preflight,canBuild,canSave,buildPrepared,savePrepared,runStandalone,inspectCabinet,buildForFurniture};
 }
