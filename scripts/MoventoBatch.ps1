@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Prepare','Script','Summary','Test')][string]$Action='Prepare',
+    [ValidateSet('Prepare','Script','Summary','Test','Library')][string]$Action='Prepare',
     [switch]$Worker,
     [ValidateSet('movento','hinged','project')][string]$Family='movento',
     [string]$HingedDirectory,
@@ -17,6 +17,11 @@ param(
 $ErrorActionPreference='Stop'
 $lab=Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
 . (Join-Path $PSScriptRoot 'operator-common.ps1')
+if($Action -eq 'Library'){
+    node (Join-Path $PSScriptRoot 'Prepare-ProjectWorker.mjs') --list
+    if($LASTEXITCODE -ne 0){throw 'Project library inspection failed.'}
+    return
+}
 if ($Action -eq 'Prepare') {
     if($Family -eq 'project'){
         if(!$Worker){throw 'Project composition requires -Worker.'}

@@ -68,3 +68,5 @@ The earlier experimental profile-envelope exception at 701d9d8 is **superseded**
 `EngineeringApproved=false`, `ManufacturingBlankSizesVerified=false`. Material database binding, procurement, finish placement, motion/clearance/load, production documentation and factory sign-off are not complete. A verified B3D is a checked draft, not a machine-ready manufacturing release.
 
 See [testing](testing.md) for exact gates, [native acceptance](native-acceptance.md) for required fresh evidence, and [roadmap](native-first-roadmap.md) for all remaining scope.
+
+CI #108 passed (119/119 tests, 19/19 targeted mutations per runtime) for bounded version-2 row layouts. Read-only local library discovery uses the same eligibility checks as registration, reports nominal dimensions and distinguishes durable worker status from historical native reload evidence. No new native or production acceptance.

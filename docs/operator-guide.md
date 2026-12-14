@@ -73,6 +73,14 @@ Use `-RunDirectory '<exact prepared worker directory>'` for Script/Test/Summary 
 
 ### Custom local row layout (version 2; native acceptance pending)
 
+Discover available locally eligible assets first (read-only; no BAZIS launch, bridge token or worker preparation):
+
+```powershell
+.\scripts\MoventoBatch.ps1 -Action Library
+```
+
+This lists nominal X/Y/Z dimensions, counts, source digest, run directory and evidence type. It rejects missing or mismatched files and failed worker-linked runs. A historical native-reload entry is not a new verification or factory approval.
+
 Supply a private JSON file outside Git with two distinct layouts, each 2–4 ordered sections, gapMm 10–100, and 1–8 existing accepted asset directories. Every asset must be used. Sections may repeat a registered asset. Example (replace directories with actual accepted local run directories):
 
 ```json

@@ -46,3 +46,42 @@ test('operator evidence rejects false verified responses and tampered artifacts 
    fs.writeFileSync(f.script,'changed');assert.throws(()=>verifyWorkerSession(f.lab,f.worker,f.worker.workerId,f.worker.revision));
  }finally{f.close();}
 });
+
+test('operator artifact verification binds each repeated project section to its local registered source and exact gap',()=>{
+ const f=setup();try{
+   const sourceDir=path.join(f.lab,'hinged-'+'d'.repeat(32)),sourcePath=path.join(sourceDir,'export','result.b3d');
+   fs.mkdirSync(path.dirname(sourcePath),{recursive:true});const sourceData=Buffer.from('synthetic source');
+   fs.writeFileSync(sourcePath,sourceData);
+   const source={family:'hinged',path:sourcePath,file:{bytes:sourceData.length,sha256:sha(sourceData)},panels:1,calculatedHoles:1};
+   const projectId='layout-'+'e'.repeat(32),components=[1,2,3].map(i=>({id:'section-'+i,family:'hinged',componentId:source.file.sha256}));
+   const plan={schemaVersion:2,projectId,gapMm:25,components,panels:3,calculatedHoles:3,interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false};
+   const dir=path.join(f.lab,'project-'+'e'.repeat(32));fs.mkdirSync(path.join(dir,'export'),{recursive:true});
+   fs.copyFileSync(f.output,path.join(dir,'export','result.b3d'));
+   const worker={workerId:f.worker.workerId,mode:'project'},job={jobId:'project-one',projectId,state:'verified',
+     outputRelativePath:path.basename(dir)+'/export/result.b3d',...f.file,diagnostic:null,fixtureFree:true,positionsVerified:true};
+   f.write(path.join(f.wd,'projects.json'),[plan]);f.write(path.join(f.wd,'components.json'),{schemaVersion:1,components:[source]});
+   f.write(path.join(f.rd,job.jobId+'.location.json'),{directory:dir});
+   for(const state of ['queued','running','verified'])f.write(path.join(f.rd,job.jobId+'.'+state+'.json'),{...job,state});
+   f.write(path.join(dir,'plan.json'),plan);
+   const sections=components.map((c,i)=>({sectionId:c.id,componentId:c.componentId,panels:1,rows:[{kind:'panel'}],bores:[{}],
+     envelope:{min:[125*i,0,0],max:[125*i+100,200,300]}}));
+   const inspection={components:3,panels:3,calculatedHoles:3,sizeMm:[350,200,300],fixtureFree:true,positionsVerified:true};
+   function reports(ss=sections,ins=inspection){
+     f.write(path.join(dir,'build-result.json'),{status:'saved-draft',file:f.file,inspection:ss});
+     f.write(path.join(dir,'reopen-result.json'),{status:'reopened-draft',method:'native-reload',file:f.file,inspection:ins,components:ss});
+   }
+   reports();assert.deepEqual(verifyWorkerArtifact(f.lab,worker,job,plan),{file:f.file,panels:3,calculatedHoles:3});
+   for(const change of [
+     ss=>{ss[1].sectionId='section-1';},ss=>{ss[1].componentId='f'.repeat(64);},
+     ss=>{ss[1].envelope.min[0]++;},ss=>{ss[2].envelope.min[2]=1;},
+     ss=>{ss[0].bores=[];ss[1].bores.push({});}
+   ]){
+     const bad=structuredClone(sections);change(bad);reports(bad);
+     assert.throws(()=>verifyWorkerArtifact(f.lab,worker,job,plan));
+   }
+   reports(sections,{...inspection,sizeMm:[351,200,300]});
+   assert.throws(()=>verifyWorkerArtifact(f.lab,worker,job,plan));
+   reports();fs.writeFileSync(sourcePath,'tampered');
+   assert.throws(()=>verifyWorkerArtifact(f.lab,worker,job,plan));
+ }finally{f.close();}
+});

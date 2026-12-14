@@ -77,3 +77,5 @@ Provenance is from a trusted local operator, not remote authentication of the sc
 - Fresh native acceptance for hardened implementations, actual numbered XML export and manufacturing/engineering evidence. See [status](status.md) and [roadmap](native-first-roadmap.md).
 
 Do not treat passing tests, a matching SHA, count or screenshot as manufacturing approval. Engineering and blank sizes remain unapproved.
+
+CI #108 passed on both runtimes (119/119 tests, 19/19 targeted mutations). Version-2 row composition tests exercise 2–4 sections, repeated assets, both base-family choices and exact per-instance placement on the stateful double. Additional local registry and operator artifact regressions cover actual temporary source files, failure records, source digests, repeated section identity and per-section inventory/gap. Native validation remains pending.

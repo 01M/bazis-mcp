@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {compileLocalProjectDefinition} from '../scripts/local-project-definition.mjs';
+import fs from 'node:fs';
+import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
+import {compileLocalProjectDefinition,localProjectLibrary} from '../scripts/local-project-definition.mjs';
 import {resolveProjectPlan} from '../scripts/reference-plan.mjs';
 function fixture(){
  const def={schemaVersion:1,assets:[{id:'a',family:'hinged',runDirectory:path.resolve('synthetic-a')},
@@ -31,4 +34,41 @@ test('local definitions reject unknown, unused, duplicate or unbounded assets an
  ]){
    const {def,register,nextId}=fixture();change(def);assert.throws(()=>compileLocalProjectDefinition(def,register,nextId));
  }
+});
+
+test('local library lists only immutable eligible assets, rejects failed worker records and keeps legacy evidence distinct',()=>{
+ const lab=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'bazis-library-')));
+ const write=(f,v)=>fs.writeFileSync(f,JSON.stringify(v));
+ function asset(family,letter){
+   const dir=path.join(lab,family+'-'+letter.repeat(32));fs.mkdirSync(path.join(dir,'export'),{recursive:true});
+   const data=Buffer.from('synthetic '+family+' '+letter),file={bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')};
+   fs.writeFileSync(path.join(dir,'export','result.b3d'),data);
+   const nominal=[800,600,400],plan=family==='hinged'?{carcassSizeMm:nominal,summary:{panels:1,calculatedHoles:1},rows:[{kind:'panel'}],bores:[{}]}:
+     {carcassSizeMm:nominal,walls:[{}],drawer:{panels:[{}]},expectedJoineryHoles:[{}],expectedRunnerHoles:[{}]};
+   const inspection={fixtureFree:true,positionsVerified:true,...(family==='hinged'?{panels:1,calculatedHoles:1,carcassSizeMm:nominal}:
+     {panels:[{},{}],joineryHoles:[{}],runnerHoles:[{}]})};
+   write(path.join(dir,'plan.json'),plan);
+   write(path.join(dir,'build-result.json'),{status:'saved-draft',file,inspection,buildMethod:family==='hinged'?'native-elastic-hinged':'native-elastic-template'});
+   write(path.join(dir,'reopen-result.json'),{status:'reopened-draft',method:'native-reload',file,inspection});
+   return {dir,file};
+ }
+ try{
+   const a=asset('hinged','a'),b=asset('movento','b'),c=asset('hinged','c'),d=asset('movento','d');
+   fs.writeFileSync(path.join(c.dir,'export','result.b3d'),'tampered');
+   const records=path.join(lab,'movento-worker-'+'f'.repeat(32),'jobs');fs.mkdirSync(records,{recursive:true});
+   write(path.join(records,'one.location.json'),{directory:a.dir});
+   write(path.join(records,'one.verified.json'),{jobId:'one',state:'verified',...a.file,
+     fixtureFree:true,positionsVerified:true,diagnostic:null,outputRelativePath:path.basename(a.dir)+'/export/result.b3d'});
+   write(path.join(records,'two.location.json'),{directory:d.dir});
+   write(path.join(records,'two.failed.json'),{jobId:'two',state:'failed'});
+   const library=localProjectLibrary(lab),listed=library.list();
+   assert.deepEqual(listed.map(x=>[x.family,x.evidence]),[['hinged','worker-verified-record'],['movento','historical-native-reload']]);
+   assert.equal(library.select('hinged').path,path.join(a.dir,'export','result.b3d'));
+   assert.deepEqual(listed[0].nominalSizeMm,[800,600,400]);
+   assert.throws(()=>library.register('hinged',c.dir),/changed/);
+   assert.throws(()=>library.register('movento',d.dir),/failed/);
+   fs.unlinkSync(path.join(records,'one.verified.json'));
+   assert.throws(()=>localProjectLibrary(lab).register('hinged',a.dir));
+   assert.equal(localProjectLibrary(lab).register('movento',b.dir).evidence,'historical-native-reload');
+ }finally{fs.rmSync(lab,{recursive:true,force:true});}
 });
