@@ -190,3 +190,27 @@ test('property: serial queue preserves arbitrary valid request identity and fail
     assert.throws(()=>g.call('submitProduct',{jobId:jobId+'x',widthMm:other}),{code:'WORKER_NOT_IDLE'});
   });
 });
+
+test('property: arbitrary depth recipes are persisted exactly and incomplete native evidence never becomes verified',()=>{
+  property('depth-recipe-evidence',64,r=>{
+    const widthMm=r.int(760,780),depthMm=r.int(340,360),jobId='job-'+r.int(1,100000);
+    const recipe={plan:{summary:{}}},tasks=[],records=[],calls=[];
+    const wrong=r.int(0,5),good=result('hinged');
+    const failures=[{...good,sha256:'bad-'+r.int(1,10000)},{...good,bytes:-r.int(1,10000)},
+      {...good,fixtureFree:false},{...good,positionsVerified:false},{...good,depthMm:depthMm+1},{...good,diagnostic:'incomplete'}];
+    for(const evidence of [good,failures[wrong]]){
+      tasks.length=0;records.length=0;calls.length=0;
+      const q=sandbox.createProductQueue({workerId:'worker',family:'hinged',templateWidthMm:800,minWidthMm:760,maxWidthMm:780,
+        templateDepthMm:400,minDepthMm:340,maxDepthMm:360,maxJobs:2,expiresAt:100},{
+        now:()=>0,plan:(...a)=>{calls.push(a);return recipe;},record:j=>records.push({...j}),schedule:f=>tasks.push(f),log:()=>{},
+        build:(j,actual)=>{assert.equal(actual,recipe);assert.equal(j.widthMm,widthMm);assert.equal(j.depthMm,depthMm);return evidence;}
+      },E);
+      q.dispatch('submitProduct',{jobId,widthMm,depthMm});tasks.shift()();
+      assert.deepEqual(calls,[[widthMm,depthMm]]);
+      const expected=evidence===good?'verified':'failed';
+      assert.deepEqual(records.map(j=>j.state),['queued','running',expected]);
+      const j=q.dispatch('productJob',{jobId});assert.equal(j.state,expected);
+      if(expected==='failed')assert.equal(j.outputRelativePath,null);
+    }
+  });
+});

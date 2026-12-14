@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -116,4 +117,35 @@ test('a change to the editor file after source verification prevents native work
 });
 test('formatted source cannot auto-load an anchor before verification',()=>{
  assert.throws(()=>fixture('empty',s=>s.replace('=1',' = 1')),/empty unsaved/);
+});
+
+test('property: resident sessions restore the anchor exactly once or stop at the first uncertain receipt',()=>{
+  property('resident-sequence',48,r=>{
+    const f=fixture(),letters=r.shuffle('cdef0123456789'.split('')).slice(0,r.int(1,6)),
+      stop=r.int(0,letters.length);
+    let completed=0;
+    for(const [i,letter] of letters.entries()){
+      const request=f.request(letter);
+      f.links(2);
+      for(let j=0,n=r.int(1,4);j<n;j++){f.run();assert.equal(f.native.filename,f.anchor);}
+      f.links(1);f.run();assert.equal(f.native.filename,request.model);
+      assert.equal(f.bridges.length,i+1);
+      const accepted=i!==stop;
+      f.finish(request,accepted);
+      if(!accepted){
+        assert.equal(f.native.filename,request.model);
+        assert.equal(f.files.has(p.join(request.wd,'host-complete.json')),false);
+        assert.equal(f.files.has(p.join(f.dir,'request.json')),true);
+        assert.equal(f.facts().cancelled,1);
+        const loads=f.calls.length;f.run();assert.equal(f.calls.length,loads);
+        break;
+      }
+      completed++;
+      assert.equal(f.native.filename,f.anchor);
+      assert.equal(f.get(p.join(request.wd,'host-complete.json')).anchorRestored,true);
+      assert.equal(f.files.has(p.join(f.dir,'request.json')),false);
+    }
+    assert.equal(completed,stop);
+    assert.equal(f.calls.length,2*completed+(stop<letters.length?1:0));
+  });
 });

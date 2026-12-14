@@ -16,3 +16,15 @@ export function property(name,runs,check){
     try{check({int,pick,shuffle});}catch(error){throw new Error('Property '+name+' failed: BAZIS_PROPERTY_SEED='+raw+', case='+i,{cause:error});}
   }
 }
+
+
+// Preserve seed/case evidence across asynchronous integration checks, running
+// sequentially so fixture cleanup and output ordering stay deterministic.
+export async function propertyAsync(name,runs,check){
+  const cases=[],raw=process.env.BAZIS_PROPERTY_SEED??'12648430';
+  property(name,runs,r=>cases.push(r));
+  for(let i=0;i<cases.length;i++){
+    try{await check(cases[i]);}
+    catch(error){throw new Error('Property '+name+' failed: BAZIS_PROPERTY_SEED='+raw+', case='+i,{cause:error});}
+  }
+}

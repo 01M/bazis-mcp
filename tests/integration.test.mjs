@@ -1,3 +1,4 @@
+import {propertyAsync} from '../fixtures/property.mjs';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -267,8 +268,12 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
   const mock = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
-    const { method } = JSON.parse(Buffer.concat(chunks).toString());
+    const { method, params } = JSON.parse(Buffer.concat(chunks).toString());
     if (req.headers.authorization !== 'Bearer ' + secret) return send(res, '{}', 401);
+    if(method==='submitProduct'){
+      if(params.depthMm<340)return send(res,JSON.stringify({version:3,ok:false,error:{code:'INVALID_PRODUCT_DEPTH',message:'Outside local depth range.'}}),400);
+      return send(res,JSON.stringify({version:3,ok:false,error:{code:'INTERNAL_ERROR',message:'Outcome not established.'}}),500);
+    }
     if (method === 'hang') return;
     if (method === 'disconnect') return req.socket.destroy();
     if (method === 'invalid') return send(res, '{');
@@ -299,6 +304,13 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
     await assert.rejects(createBridgeClient(async () => 'wrong', 5000, testPort)('ping', {}), { code: 'UNAUTHORIZED' });
   });
 
+  await t.test('property: admission errors preserve the confirmed invalid depth distinction',async()=>{
+    await propertyAsync('bridge-admission-error',24,async r=>{
+      const jobId='job-'+r.int(1,100000),widthMm=r.int(760,780);
+      await assert.rejects(client('submitProduct',{jobId,widthMm,depthMm:r.int(1,339)}),{code:'INVALID_PRODUCT_DEPTH'});
+      await assert.rejects(client('submitProduct',{jobId,widthMm,depthMm:r.int(340,360)}),{code:'JOB_OUTCOME_UNKNOWN'});
+    });
+  });
   await t.test('MCP legacy initialize, discovery and tool calls over real stdio', async () => {
     const home = await mkdtemp(join(tmpdir(), 'bazis-mcp-test-'));
     await writeFile(join(home, '.bazis-mcp-token'), secret);

@@ -29,6 +29,12 @@ function furnitureAcceptanceContract(blindMode){
   }
   return {expectedBores,matchesBore,exactBores,comparable};
 }
+// Preserve the measured exact article identities. Keep the predicate pure so the
+// historical escaped-word-boundary regression is exercised independently.
+function calibratedHingeArticlesMatch(names){
+  return names.filter(name=>/\b71B3550\b/.test(name)).length===1&&
+    names.filter(name=>/\b173L6100\b/.test(name)).length===1;
+}
 // Shared catalog mounting laboratory and integrated furniture acceptance.
 (() => {
   'use strict';
@@ -212,8 +218,7 @@ function furnitureAcceptanceContract(blindMode){
       roots.push(root.row.uid);subtree.forEach(e=>used.add(e.row.uid));
       const carriers=subtree.filter(e=>e.row.kind==='fastener');
       check(subtree.length===14&&carriers.length===5&&subtree.every(e=>e.row.kind!=='panel')&&
-        subtree.filter(e=>/\b71B3550\b/.test(e.row.name)).length===1&&
-        subtree.filter(e=>/\b173L6100\b/.test(e.row.name)).length===1&&
+        calibratedHingeArticlesMatch(subtree.map(e=>e.row.name))&&
         carriers.every(e=>e.object.Holes.Count===1),'Wrong calibrated catalog identity or subtree.');
       const ids=new Set(carriers.map(e=>e.row.uid));
       const actual=holes.filter(h=>ids.has(h.fastenerUid));

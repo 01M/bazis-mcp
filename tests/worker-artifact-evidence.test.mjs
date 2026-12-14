@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -96,4 +97,25 @@ test('unattended failure diagnostics preserve the original job, stage and recove
    f.write(path.join(f.rd,'one.location.json'),{directory:path.dirname(f.lab)});
    r=describeWorkerFailure(f.lab,f.wd);assert.equal(r.jobs[0].failure,undefined);
  }finally{f.close();}
+});
+
+test('property: artifact acceptance binds generated output bytes and every durable receipt',()=>{
+  property('artifact-bytes',40,r=>{
+    const f=setup();try{
+      const data=Buffer.from(Array.from({length:r.int(8,256)},()=>r.int(0,255)));
+      fs.writeFileSync(f.output,data);
+      const file={bytes:data.length,sha256:sha(data)},job={...f.job,...file};
+      for(const state of ['queued','running','verified'])f.write(path.join(f.rd,'one.'+state+'.json'),{...job,state});
+      f.write(path.join(f.dir,'build-result.json'),{status:'saved-draft',file,inspection:f.inspection});
+      f.write(path.join(f.dir,'reopen-result.json'),{status:'reopened-draft',method:'native-reload',file,inspection:f.inspection});
+      assert.deepEqual(verifyWorkerArtifact(f.lab,f.worker,job,f.plan),{file,panels:1,calculatedHoles:1});
+      const fault=r.int(0,3);
+      if(fault===0){const corrupt=Buffer.from(data);corrupt[r.int(0,corrupt.length-1)]^=1;fs.writeFileSync(f.output,corrupt);}
+      if(fault===1)f.write(path.join(f.rd,'one.verified.json'),{...job,widthMm:job.widthMm+r.int(1,20)});
+      if(fault===2)f.write(path.join(f.dir,'plan.json'),{...f.localPlan,carcassSizeMm:[800,600,360-r.int(1,20)]});
+      if(fault===3)f.write(path.join(f.dir,'reopen-result.json'),{status:'reopened-draft',method:'native-reload',file,
+        inspection:{...f.inspection,calculatedHoles:1+r.int(1,20)}});
+      assert.throws(()=>verifyWorkerArtifact(f.lab,f.worker,job,f.plan));
+    }finally{f.close();}
+  });
 });

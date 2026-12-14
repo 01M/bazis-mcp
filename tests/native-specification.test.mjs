@@ -1,3 +1,4 @@
+import {propertyAsync} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, rm, readdir, readFile} from 'node:fs/promises';
@@ -8,7 +9,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const exec=promisify(execFile);
 test('native XML evidence compares finished dimensions, quantities and bores without approving blanks',
-  {skip:process.platform!=='win32',timeout:20000},async()=>{
+  {skip:process.platform!=='win32',timeout:60000},async()=>{
   const home=await mkdtemp(join(tmpdir(),'bazis-spec-'));
   try{
     const dir=join(home,'BazisMcpLab','movento-'+'a'.repeat(32)),out=join(dir,'export');
@@ -50,6 +51,36 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
       const bad=await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}});
       assert.match(bad.stdout,/NativeSpecificationNeedsReview/);
     }
+    await propertyAsync('native-xml-through-blind-hierarchy',4,async r=>{
+      const native=structuredClone(inspection),blind=native.joineryHoles[0],through=native.joineryHoles[1],code='A'+r.int(1,10000);
+      blind.localEntry=[r.int(5,45),r.int(5,90),0];blind.diameterMm=r.int(3,8);blind.depthMm=r.int(4,12);
+      through.localEntry=[r.int(55,95),r.int(110,190),17];through.diameterMm=r.int(3,8);
+      native.panels[0].material='MDF\r'+code;
+      for(const [name,status] of [['build-result.json','saved-draft'],['reopen-result.json','reopened-draft']])
+        await writeFile(join(dir,name),JSON.stringify({status,file,inspection:native}));
+      const hole=h=>'<Отверстие>'+['X','Y','Z'].map((a,i)=>'<Позиция'+a+'>'+h.localEntry[i]+'</Позиция'+a+'>').join('')+
+        ['X','Y','Z'].map((a,i)=>'<Направление'+a+'>'+h.localDirection[i]+'</Направление'+a+'>').join('')+
+        '<Диаметр>'+h.diameterMm+'</Диаметр><Тип>'+(h.drillMode===1?'Сквозное':'Глухое')+'</Тип>'+
+        (h.drillMode===1?'':'<Глубина>'+h.depthMm+'</Глубина>')+'</Отверстие>';
+      const parentQty=r.int(2,8),childQty=r.int(2,8),hierarchy='<Объект><ТипОбъекта>Сборка</ТипОбъекта><Наименование>Assembly</Наименование><Количество>'+parentQty+
+        '</Количество><СписокЭлементов><Объект><ТипОбъекта>Фурнитура</ТипОбъекта><Наименование>Carrier</Наименование><Код>-Отв.</Код><Количество>'+childQty+
+        '</Количество></Объект></СписокЭлементов></Объект>';
+      const generated=validXml.replace('<Код>A</Код>','<Код>'+code+'</Код>').replace(/<Отверстия>.*?<\/Отверстия>/,'<Отверстия>'+r.shuffle([blind,through]).map(hole).join('')+'</Отверстия>')
+        .replace('</СписокЭлементов></Изделие>',hierarchy+'</СписокЭлементов></Изделие>');
+      const previous=new Set(await readdir(dir));
+      await writeFile(xml,generated);
+      assert.match((await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}})).stdout,/NativeSpecificationCompared/);
+      const reportFile=(await readdir(dir)).find(n=>!previous.has(n)&&/^native-specification-.*\.json$/.test(n));
+      const generatedReport=JSON.parse(await readFile(join(dir,reportFile),'utf8'));
+      assert.equal(generatedReport.Summary.ExportedThroughHoles,1);assert.equal(generatedReport.Summary.ExportedBlindHoles,1);
+      assert.equal(generatedReport.Summary.LocalHoleGeometryVerified,true);
+      assert.equal(generatedReport.NativeItems[1].Children[0].ExpandedQuantity,parentQty*childQty);
+      assert.equal(generatedReport.NativeItems[1].Children[0].HoleOnly,true);assert.equal(generatedReport.ProcurementApproved,false);
+      const broken=generated.replace('<Глубина>'+blind.depthMm+'</Глубина>','<Глубина>'+(blind.depthMm+1)+'</Глубина>');
+      await writeFile(xml,broken);
+      assert.match((await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}})).stdout,/NativeSpecificationNeedsReview/);
+      assert.equal(createHash('sha256').update(await readFile(model)).digest('hex'),file.sha256);
+    });
     await writeFile(xml,'<!DOCTYPE x [<!ENTITY x SYSTEM "file:///etc/passwd">]><Проект>&x;</Проект>');
     await assert.rejects(exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}}));
   }finally{await rm(home,{recursive:true,force:true});}

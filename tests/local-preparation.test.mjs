@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -61,4 +62,19 @@ test('resident host and prepared data are revision-bound and include only truste
      assert.ok(script.includes(session.ImplementationSha256));
    }
  }finally{f.close();}
+});
+
+test('property: local evidence reads bind arbitrary bytes, limits and single-link input ownership',()=>{
+  property('local-bytes',32,r=>{
+    const f=temp();try{
+      const data=Buffer.from(Array.from({length:r.int(8,512)},()=>r.int(0,255))),filename=path.join(f.lab,'file.b3d');
+      fs.writeFileSync(filename,data,{flag:'wx'});
+      assert.deepEqual(read(filename,data.length,{singleLink:true}),data);
+      assert.deepEqual(fileEvidence(data),{bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')});
+      assert.throws(()=>read(filename,data.length-r.int(1,data.length-1)));
+      fs.linkSync(filename,path.join(f.lab,'copy.b3d'));
+      assert.throws(()=>read(filename,data.length,{singleLink:true}));
+      assert.deepEqual(fs.readFileSync(filename),data);
+    }finally{f.close();}
+  });
 });

@@ -249,3 +249,19 @@ test('property: batch dispatcher never loads or runs a later recipe after failur
     assert.ok(events.every(e=>e[1]<=stop));
   });
 });
+
+test('property: reference catalog resolves only the exact MOVENTO family and rejects ambiguous or external components',()=>{
+  property('reference-catalog',48,r=>{
+    const ref=reference(),expected=ref.catalogCandidates[0],leaf=expected.split('\\').at(-1);
+    for(let i=0,n=r.int(1,6);i<n;i++)ref.catalogCandidates.push(r.pick(['TANDEM','OTHER','MOVENTO2'])+'\\'+i+'\\'+leaf);
+    ref.catalogCandidates=r.shuffle(ref.catalogCandidates);
+    const p=compileMoventoUnit(ref);assert.equal(p.runner.relativeCatalogFile,expected);
+    assert.equal(p.expectedJoineryHoles.length,1);assert.equal(p.expectedRunnerHoles.length,1);
+    const ambiguous=structuredClone(ref);ambiguous.catalogCandidates.push('MOVENTO\\duplicate-'+r.int(1,10000)+'\\'+leaf);
+    assert.throws(()=>compileMoventoUnit(ambiguous),/ambiguous/);
+    const foreign=structuredClone(ref),external='external-'+r.int(1,10000);
+    foreign.rows.push({...foreign.rows.find(x=>x.kind==='fastener'),uid:external,parentUid:null});
+    foreign.calculatedDrilling[0].holes[0].fastenerUid=external;
+    assert.throws(()=>compileMoventoUnit(foreign),/crossing its boundaries/);
+  });
+});

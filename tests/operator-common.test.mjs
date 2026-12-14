@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -94,4 +95,19 @@ try {
 `;
  const r=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
  assert.ifError(r.error);assert.equal(r.status,0,r.stdout+'\n'+r.stderr);assert.match(r.stdout,/explicit-startup-gate-ok/);
+});
+
+test('property: generated dimension vectors serialize identically under operator locales',{skip:process.platform!=='win32'},()=>{
+ const cases=[];
+ property('operator-invariant-decimals',48,r=>{
+   const values=Array.from({length:r.int(1,6)},()=>r.int(1,30000)/10);
+   cases.push({values,expected:values.join(','),culture:r.pick(['ru-RU','en-US','de-DE','fr-FR'])});
+ });
+ const data=Buffer.from(JSON.stringify(cases),'utf8').toString('base64'),quote=s=>"'"+s.replaceAll("'","''")+"'";
+ const ps="$ErrorActionPreference='Stop'\n. "+quote(helper)+"\n"+
+   "$cases=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"+data+"'))|ConvertFrom-Json\n"+
+   "foreach($c in $cases){[System.Threading.Thread]::CurrentThread.CurrentCulture=[cultureinfo]$c.culture;if((ConvertTo-DimensionCsv $c.values) -cne $c.expected){throw 'Generated invariant decimal mismatch'}}\n"+
+   "'property-decimals-ok'";
+ const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
+ assert.ifError(result.error);assert.equal(result.status,0,result.stdout+'\n'+result.stderr);assert.match(result.stdout,/property-decimals-ok/);
 });

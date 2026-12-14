@@ -260,3 +260,19 @@ test('property: native row composition handles repeated families and fails close
     assert.throws(()=>bad.run());assert.equal(bad.files.has(bad.output),false);
   });
 });
+
+test('property: calibrated mixed layout preserves fine evidence regardless of section order and restores accuracy on failure',()=>{
+  const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
+  property('calibrated-lifecycle',24,r=>{
+    const families=r.shuffle(['hinged','movento']),index=families.indexOf('movento');
+    const f=nativeProjectFixture(runtime,'',families,true),result=f.run(),q=result.inspection.geometryQuality;
+    assert.equal(q.originalAccuracyRestored,true);assert.equal(q.originalAccuracyGeometryVerified,false);
+    assert.equal(f.native.model.DS.ModelAccuracy,q.originalAccuracy);
+    const report=f.reports.get('composition-quality.json'),fine=f.reports.get('reopen-result.json').components[index];
+    const coarse=report.originalAccuracyReadback[index];
+    assert.notEqual(fine.rows.find(x=>x.kind==='fastener').mesh.sha256,coarse.rows.find(x=>x.kind==='fastener').mesh.sha256);
+    assert.equal(report.originalAccuracyDifferences[1-index],null);
+    const bad=nativeProjectFixture(runtime,r.pick(['fine-mesh-corrupt','accuracy-write','accuracy-restore','candidate-load','published-load','report']),families,true);
+    assert.throws(()=>bad.run());assert.equal(bad.native.model.DS.ModelAccuracy,q.originalAccuracy);assert.equal(bad.files.has(bad.output),false);
+  });
+});
