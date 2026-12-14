@@ -122,10 +122,17 @@ test('width draft fails closed on unsupported dimensions and rigid geometry',()=
 
 
 test('batch plans are independent absolute oracles with equivalent incremental template transforms',()=>{
-  const base=widthRecipe(),seed=resizeMoventoWidth(base,900),before=JSON.stringify(seed);
+  const base=widthRecipe();
+  // Near a quarter-plane in the original, but safely outside it.
+  // Naively recomputing quartiles on the narrower template would cross it.
+  base.joinery[0].position[0]=1225;base.joinery[0].expectedBounds={min:[1223,0,0],max:[1227,1,1]};
+  base.expectedJoineryHoles[0].position[0]=1225;
+  const seed=resizeMoventoWidth(base,900),before=JSON.stringify(seed);
+  assert.throws(()=>resizeMoventoWidth(seed,850),/crosses/);
   const jobs=planTemplateBatch(base,seed,[850,800]);
   assert.deepEqual(jobs.map(j=>j.plan.carcassSizeMm[0]),[850,800]);
   assert.deepEqual(jobs.map(j=>j.transition.deltaMm),[-50,-100]);
+  assert.deepEqual(jobs[0].transition.planesWorldX,[1250,1650]);
   assert.deepEqual(jobs[1].plan,resizeMoventoWidth(base,800));
   assert.equal(JSON.stringify(seed),before);
   for(const widths of [[850],[850,850],[850,900],[850,799]])

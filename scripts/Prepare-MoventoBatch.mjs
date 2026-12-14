@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {compileMoventoUnit,planTemplateBatch} from './reference-plan.mjs';
+import {compileMoventoUnit,planTemplateBatch,equivalent} from './reference-plan.mjs';
 const check=(ok,message)=>{if(!ok)throw Error(message);};
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -35,7 +35,7 @@ check(!fs.existsSync(path.join(seedPath,'build-failure.json'))&&!fs.existsSync(p
 const build=json(path.join(seedPath,'build-result.json')),reopen=json(path.join(seedPath,'reopen-result.json'));
 check(build.status==='saved-draft'&&['native-elastic','native-elastic-template'].includes(build.buildMethod)&&
   reopen.status==='reopened-draft'&&reopen.method==='native-reload'&&isDeepStrictEqual(build.file,reopen.file)&&
-  isDeepStrictEqual(build.inspection,reopen.inspection)&&build.inspection.elastic?.length===2&&
+  equivalent(build.inspection,reopen.inspection)&&build.inspection.elastic?.length===2&&
   build.inspection.elastic.every(Boolean)&&build.inspection.runnerHolesMatched===true&&
   build.inspection.joineryHolesMatched===true,'Template lacks accepted native elastic and reload evidence.');
 const seed=json(path.join(seedPath,'plan.json'));

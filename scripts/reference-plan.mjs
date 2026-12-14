@@ -193,7 +193,7 @@ export function compileMoventoUnit(ref,index=0){
  * not a manufacturer limit. All fittings are rigid; only panels spanning
  * both elastic planes change size. Reference poses remain available for import.
  */
-export function resizeMoventoWidth(base,targetWidthMm){
+export function resizeMoventoWidth(base,targetWidthMm,planeOverride){
   const original=base.carcassSizeMm[0];
   check(Number.isFinite(targetWidthMm)&&near(targetWidthMm*10,Math.round(targetWidthMm*10)),
     'Width must be a finite number in 0.1 mm increments.');
@@ -204,7 +204,9 @@ export function resizeMoventoWidth(base,targetWidthMm){
   const left=Math.min(...base.walls.map(p=>p.expectedBounds.min[0]));
   const right=Math.max(...base.walls.map(p=>p.expectedBounds.max[0]));
   check(near(right-left,original),'Carcass width inconsistent with reference bounds.');
-  const delta=targetWidthMm-original,planes=[left+original/4,left+3*original/4];
+  const delta=targetWidthMm-original,planes=planeOverride??[left+original/4,left+3*original/4];
+  check(Array.isArray(planes)&&planes.length===2&&planes.every(Number.isFinite)&&
+    left<planes[0]&&planes[0]<planes[1]&&planes[1]<right,'Invalid elastic plane positions.');
   const move=(a,d)=>[a[0]+d,a[1],a[2]];
   const zone=x=>x<planes[0]?0:x>planes[1]?1:0.5;
   const rigid=(b,a)=>{
@@ -276,12 +278,6 @@ export function planTemplateBatch(base,seed,widths){
     new Set(widths).size===widths.length,'Batch requires 2–8 distinct widths.');
   const seedWidth=seed.carcassSizeMm[0];
   check(seed.widthAdaptation&&seedWidth<base.carcassSizeMm[0],'Expected a resized elastic template.');
-  function equivalent(a,b){
-    if(typeof a==='number'||typeof b==='number')return typeof a==='number'&&typeof b==='number'&&near(a,b);
-    if(a===b)return true;
-    if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
-    const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&equivalent(a[k],b[k]));
-  }
   check(equivalent(seed,resizeMoventoWidth(base,seedWidth)),'Template recipe differs from reference oracle.');
   const geometry=p=>({walls:p.walls,drawer:p.drawer,runner:p.runner,joinery:p.joinery,
     expectedJoineryHoles:p.expectedJoineryHoles,expectedRunnerHoles:p.expectedRunnerHoles,
@@ -289,8 +285,20 @@ export function planTemplateBatch(base,seed,widths){
   return widths.map(width=>{
     check(Number.isFinite(width)&&width<seedWidth,'Batch width must be smaller than the accepted template.');
     const plan=resizeMoventoWidth(base,width);
-    const incremental=resizeMoventoWidth(seed,width);
+    // Do not reclassify fittings using the narrower carcass quartiles.
+    // The left and right planes are carried with their rigid edge zones.
+    // The full independent absolute oracle still decides equivalence.
+    const originalPlanes=seed.widthAdaptation.planesWorldX;
+    const transitionPlanes=[originalPlanes[0],originalPlanes[1]+seed.widthAdaptation.deltaMm];
+    const incremental=resizeMoventoWidth(seed,width,transitionPlanes);
     check(equivalent(geometry(plan),geometry(incremental)),'Incremental template anchors differ from absolute oracle.');
     return {plan,transition:incremental.widthAdaptation};
   });
+}
+
+export function equivalent(a,b){
+  if(typeof a==='number'||typeof b==='number')return typeof a==='number'&&typeof b==='number'&&near(a,b);
+  if(a===b)return true;
+  if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+  const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&equivalent(a[k],b[k]));
 }
