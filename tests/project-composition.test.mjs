@@ -190,7 +190,14 @@ test('calibrated mixed composition verifies full fine snapshots and restores ori
     originalAccuracyRestored:true,originalAccuracyGeometryVerified:false});
   assert.equal(f.native.model.DS.ModelAccuracy,q.originalAccuracy);
   assert.deepEqual(f.reports.get('composition-quality.json').geometryQuality,q);
-  assert.ok(f.reports.get('composition-quality.json').originalAccuracyDifferences.some(d=>d?.field==='row.mesh.sha256'));
+  const quality=f.reports.get('composition-quality.json');
+  assert.equal(quality.originalAccuracyDifferences[0],null);
+  assert.equal(quality.originalAccuracyDifferences[1]?.field,'row.mesh.rawBounds.max.0');
+  const fineMesh=f.reports.get('reopen-result.json').components[1].rows.find(r=>r.kind==='fastener').mesh;
+  const coarseMesh=quality.originalAccuracyReadback[1].rows.find(r=>r.kind==='fastener').mesh;
+  assert.notEqual(fineMesh.sha256,coarseMesh.sha256);
+  assert.deepEqual(fineMesh.rawBounds.max,[2,2,0]);
+  assert.deepEqual(coarseMesh.rawBounds.max,[1,2,0]);
   assert.ok(f.events.indexOf('accuracy:'+q.verificationAccuracy)>f.events.findIndex(e=>e.startsWith('import:')));
   assert.ok(f.events.indexOf('accuracy:'+q.originalAccuracy)>f.events.indexOf('publish'));
   assert.equal(f.events.at(-1),'drill');
