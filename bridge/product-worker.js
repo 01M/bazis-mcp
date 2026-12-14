@@ -97,7 +97,8 @@ function createProductWorker(grant,ErrorType){
   check(process.platform==='win32'&&same(path.dirname(dir),lab)&&/^movento-worker-[a-f0-9]{32}$/i.test(path.basename(dir))&&
     grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+3600000&&
     Number.isInteger(grant.maxJobs)&&grant.maxJobs>=2&&grant.maxJobs<=8&&
-    (seedDepth?(grant.minWidthMm===grant.maxWidthMm&&grant.maxWidthMm===grant.seed.carcassSizeMm[0]&&
+    (seedDepth?(((grant.minWidthMm===grant.maxWidthMm&&grant.maxWidthMm===grant.seed.carcassSizeMm[0])||
+      (grant.minWidthMm<grant.maxWidthMm&&grant.maxWidthMm<grant.seed.carcassSizeMm[0]&&grant.base?.family==='hinged'))&&
       grant.minDepthMm<grant.maxDepthMm&&grant.maxDepthMm<grant.seed.carcassSizeMm[2]&&grant.component?.schemaVersion===1&&
       grant.component.family==='hinged'&&grant.component.file.sha256===grant.file.sha256):
       grant.minWidthMm<grant.maxWidthMm&&grant.maxWidthMm<grant.seed.carcassSizeMm[0])&&
@@ -114,7 +115,8 @@ function createProductWorker(grant,ErrorType){
     minWidthMm:grant.minWidthMm,maxWidthMm:grant.maxWidthMm,templateWidthMm:grant.seed.carcassSizeMm[0],...(hinged?{family:'hinged'}:{}),
     ...(seedDepth?{templateDepthMm:grant.seed.carcassSizeMm[2],minDepthMm:grant.minDepthMm,maxDepthMm:grant.maxDepthMm}:{})};
   function plan(width,depth){
-    if(seedDepth)return {plan:productPlanner.resizeHingedDepth(grant.seed,depth)};
+    if(seedDepth)return {plan:width===grant.seed.carcassSizeMm[0]?productPlanner.resizeHingedDepth(grant.seed,depth):
+      productPlanner.planHingedSeedDimensions(grant.base,grant.seed,width,depth)};
     if(hinged)return {plan:productPlanner.resizeHingedWidth(grant.base,width)};
     const other=width===grant.minWidthMm?grant.maxWidthMm:grant.minWidthMm;
     return productPlanner.planTemplateBatch(grant.base,grant.seed,[width,other])[0];

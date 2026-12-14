@@ -106,7 +106,8 @@ const schemas: Readonly<Record<string, z.ZodType>> = {
     minDepthMm:coordinate.positive().optional(),maxDepthMm:coordinate.positive().optional(),remainingJobs:count.max(8)})
     .refine(r=>r.templateDepthMm===undefined?
       r.minDepthMm===undefined&&r.maxDepthMm===undefined&&r.minWidthMm<r.maxWidthMm&&r.maxWidthMm<r.templateWidthMm:
-      r.family==='hinged'&&r.minWidthMm===r.maxWidthMm&&r.maxWidthMm===r.templateWidthMm&&
+      r.family==='hinged'&&((r.minWidthMm===r.maxWidthMm&&r.maxWidthMm===r.templateWidthMm)||
+      (r.minWidthMm<r.maxWidthMm&&r.maxWidthMm<r.templateWidthMm))&&
       r.minDepthMm!==undefined&&r.maxDepthMm!==undefined&&r.minDepthMm<r.maxDepthMm&&r.maxDepthMm<r.templateDepthMm),
   planProduct:z.strictObject({widthMm:coordinate.positive(),depthMm:coordinate.positive().optional(),templateDepthMm:coordinate.positive().optional(),family:productFamily,openingWidthMm:coordinate.positive(),templateWidthMm:coordinate.positive(),
     panels:count.positive(),joinery:count.positive(),calculatedHoles:count.positive(),doors:count.positive().optional(),shelves:count.positive().optional(),hinges:count.positive().optional(),

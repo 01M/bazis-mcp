@@ -35,7 +35,7 @@ try{
   check(w.state==='idle'&&w.remainingJobs>=2,'Worker is not ready for two jobs.');
   const jobs=[],family=w.family??'movento';
   const cases=w.templateDepthMm===undefined?[{widthMm:w.maxWidthMm},{widthMm:w.minWidthMm}]:
-    [{widthMm:w.templateWidthMm,depthMm:w.maxDepthMm},{widthMm:w.templateWidthMm,depthMm:w.minDepthMm}];
+    [{widthMm:w.maxWidthMm,depthMm:w.maxDepthMm},{widthMm:w.minWidthMm,depthMm:w.minDepthMm}];
   for(const dimensions of cases){
     const plan=await tool('bazis_plan_product',{...dimensions,family});
     check(plan.widthMm===dimensions.widthMm&&plan.depthMm===dimensions.depthMm,'Plan dimensions differ.');
@@ -60,5 +60,5 @@ try{
   const after=await tool('bazis_product_worker');
   check(after.state==='idle'&&after.remainingJobs===w.remainingJobs-2,'Worker did not remain ready.');
   check(new Set(jobs.map(j=>j.outputRelativePath)).size===2,'Outputs not distinct.');
-  console.log(JSON.stringify({status:w.templateDepthMm!==undefined?'McpHingedSeedDepthVerified':family==='hinged'?'McpHingedProductWorkerVerified':'McpNumberedProductWorkerVerified',family,verifiedJobs:jobs.length,fixtureFree:true,positionsVerified:true,worker:after,engineeringApproved:false,manufacturingBlankSizesVerified:false}));
+  console.log(JSON.stringify({status:w.templateDepthMm!==undefined?(w.minWidthMm===w.maxWidthMm?'McpHingedSeedDepthVerified':'McpHingedSeedWidthDepthVerified'):family==='hinged'?'McpHingedProductWorkerVerified':'McpNumberedProductWorkerVerified',family,verifiedJobs:jobs.length,fixtureFree:true,positionsVerified:true,worker:after,engineeringApproved:false,manufacturingBlankSizesVerified:false}));
 }finally{clearTimeout(watchdog);child.kill();await exited;}

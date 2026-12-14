@@ -2,7 +2,9 @@
 
 Owner approved the complete architecture on 2026-12-14. [Architecture](native-first-v2.md) is normative. Replace the old fixed 20-stage sequence with feature-sized increments A–E; production output and native capability investigation run alongside functional work. Do not start a framework-only rewrite or repeat Stage 1–14 primitives. No checkbox is complete without appropriate evidence. Preserve accepted Stage 14 baseline and regression cases.
 
-## A — Common foundation with a new native feature (next)
+## A — Common foundation with a new native feature (in progress)
+
+Accepted slice: b961648, CI #85, actual MCP two clean hinged seed depth jobs verified, complete native geometry/drilling/numbering/save/reload checks in the accepted runtime. Local seed manifest and optional depth request implemented. Combined X/Z change implemented next, native acceptance pending. Height is blocked for the reference's full-height correctors until a valid length-dependent fitting/boring solution is established. This does not close the overall A checklist.
 
 - [ ] Define a minimal versioned semantic project/component contract, explicit frames, dimension meanings and capability ranges. Keep width-only calls compatible.
 - [ ] Register a clean numbered hinged seed and a clean MOVENTO seed in a local versioned library, using existing private files, not duplicate exports. Check immutability, provenance, roles, dimensions, native elastic metadata, identity, machining and numbering. No historical full-order import on the new hinged seed route.

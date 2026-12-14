@@ -46,7 +46,11 @@ if ($Action -eq 'Prepare') {
             Push-Location (Split-Path $PSScriptRoot -Parent)
             try {npm run build;if($LASTEXITCODE -ne 0){throw 'MCP build failed.'}}finally{Pop-Location}
             $depthCsv=($DepthsMm | ForEach-Object {$_.ToString([Globalization.CultureInfo]::InvariantCulture)}) -join ','
-            $out=node (Join-Path $PSScriptRoot 'Prepare-HingedSeed.mjs') (Resolve-Path -LiteralPath $ReferencePath).Path $TemplateDirectory --authorize --authorize-save $depthCsv $UnitIndex
+            $prepArgs=@((Resolve-Path -LiteralPath $ReferencePath).Path,$TemplateDirectory,'--authorize','--authorize-save',$depthCsv,$UnitIndex)
+            if($PSBoundParameters.ContainsKey('WidthsMm')){
+                $prepArgs+=(($WidthsMm | ForEach-Object {$_.ToString([Globalization.CultureInfo]::InvariantCulture)}) -join ',')
+            }
+            $out=node (Join-Path $PSScriptRoot 'Prepare-HingedSeed.mjs') @prepArgs
             if($LASTEXITCODE -ne 0){throw 'Hinged seed preparation failed.'}
             $session=$out | ConvertFrom-Json
             $session | Format-List | Out-Host

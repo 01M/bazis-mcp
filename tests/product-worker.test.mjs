@@ -69,3 +69,17 @@ test('depth-scoped queue fixes seed width and distinguishes all dimension reques
   assert.throws(()=>q.dispatch('submitProduct',{...request,depthMm:340}),{code:'JOB_ID_CONFLICT'});
   scheduled.shift()();assert.equal(q.dispatch('submitProduct',request).state,'verified');
 });
+
+test('combined clean seed scope authorizes both dimensions and preserves exact job intent',()=>{
+  const q=sandbox.createProductQueue({workerId:'worker',family:'hinged',templateWidthMm:800,minWidthMm:760,maxWidthMm:780,
+    templateDepthMm:398.5,minDepthMm:340,maxDepthMm:360,maxJobs:2,expiresAt:100},{
+    now:()=>0,plan:(w,d)=>({plan:{openingWidthMm:w-33,summary:{panels:16,joinery:78,calculatedHoles:184,doors:2,shelves:6,hinges:12}}}),
+    schedule:()=>{},record:()=>{},log:()=>{},build:()=>{throw Error('not executed');}
+  },E);
+  const req={jobId:'combined',widthMm:780,depthMm:360,family:'hinged'};
+  assert.equal(q.dispatch('planProduct',req).openingWidthMm,747);
+  assert.throws(()=>q.dispatch('planProduct',{...req,widthMm:800}),{code:'INVALID_PRODUCT_WIDTH'});
+  assert.equal(q.dispatch('submitProduct',req).state,'queued');
+  assert.throws(()=>q.dispatch('submitProduct',{...req,widthMm:760}),{code:'JOB_ID_CONFLICT'});
+  assert.throws(()=>q.dispatch('submitProduct',{...req,depthMm:340}),{code:'JOB_ID_CONFLICT'});
+});

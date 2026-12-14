@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
-import {compileMoventoUnit,summarizeReference,resizeMoventoWidth,planTemplateBatch,compileProductionProfile,compileHingedUnit,resizeHingedWidth} from '../scripts/reference-plan.mjs';
+import {compileMoventoUnit,summarizeReference,resizeMoventoWidth,planTemplateBatch,compileProductionProfile,compileHingedUnit,resizeHingedWidth,planHingedSeedWidth} from '../scripts/reference-plan.mjs';
 
 function reference(){
   const rows=[],calculatedDrilling=[];
@@ -201,6 +201,15 @@ test('hinged width oracle moves rigid fittings, splits two doors and keeps drill
   assert.deepEqual(d.rows.find(r=>r.id==='9').pose[0],[740,0,0]);
   assert.deepEqual(d.bores[0].position,[20,50,5]);
   assert.equal(JSON.stringify(base),before);
+  const seed=resizeHingedWidth(base,900),seedBefore=JSON.stringify(seed);
+  const transitioned=planHingedSeedWidth(base,seed,800);
+  assert.deepEqual(transitioned.widthTransition,{fromWidthMm:900,deltaMm:-100,planes:[250,700]});
+  assert.deepEqual(transitioned.rows,d.rows);
+  assert.deepEqual(transitioned.bores,d.bores);
+  assert.equal(JSON.stringify(seed),seedBefore);
+  assert.deepEqual(planHingedSeedWidth(base,seed,900),seed);
+  assert.throws(()=>planHingedSeedWidth(base,seed,901),/exceeds/);
+  assert.throws(()=>planHingedSeedWidth(base,{...seed,bores:[]},800),/matched/);
   assert.throws(()=>resizeHingedWidth(base,799),/scope/);
   const bad=JSON.parse(before);bad.sourceRows.find(r=>r.uid==='7').bounds.max[0]=300;
   assert.throws(()=>resizeHingedWidth(bad,850),/Rigid hardware/);

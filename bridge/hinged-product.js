@@ -152,21 +152,27 @@ function runHingedProduct(g,io){
       nativeMoventoArrange(arrangePositions,model,'check');
       check(eq(inspect(g.baseline,true,true),g.seedInspection),'Seed position check changed semantics.');
       const product=tree(model).find(e=>e.parent===null).o;
-      stage='depth-elastic';
+      stage=g.plan.widthTransition?'width-depth-elastic':'depth-elastic';
       historyOperations.RegisterObjectChanging(product,true);
       const size=v(elasticTransformation.GetObjectLocalSize(product));
       check(eq(size,g.baseline.carcassSizeMm),'Clean seed dimensions differ.');
       const e=elasticTransformation.LoadElasticParameters(product,false);
       check(e&&e.planes.length===2&&e.planes.every(p=>p.axis===elasticTransformation.ElasticAxis.x),'Seed width planes missing.');
       const existing=e.planes.map(p=>({axis:p.axis,position:p.position,weight:p.weight}));
-      e.planes=[...existing,{axis:elasticTransformation.ElasticAxis.z,
+      const width=g.plan.widthTransition;
+      check(width?eq(width.fromWidthMm,size[0])&&eq(width.deltaMm,g.plan.carcassSizeMm[0]-size[0])&&width.planes.length===2:
+        eq(g.plan.carcassSizeMm[0],size[0]),'Invalid seed width transition.');
+      const widthPlanes=width?width.planes.map(x=>({axis:elasticTransformation.ElasticAxis.x,
+        position:product.ToObject(vec([x,0,0])).x,weight:1})):existing;
+      e.planes=[...widthPlanes,{axis:elasticTransformation.ElasticAxis.z,
         position:product.ToObject(vec([0,0,g.plan.depthAdaptation.planeMm])).z,weight:1}];
       e.sizeMin=vec(g.plan.carcassSizeMm);e.sizeMax=vec(size);e.sizeStep=vec([0,0,0]);
       elasticTransformation.SaveElasticParameters(product,e);
       elasticTransformation.ResizeObject(product,vec(g.plan.carcassSizeMm));
       const after=inspect(g.plan,true,false);
-      check(eq(after.elastic.planes.filter(p=>p.axis===elasticTransformation.ElasticAxis.x),existing),
-        'Depth resize changed existing width planes.');
+      const actualWidth=after.elastic.planes.filter(p=>p.axis===elasticTransformation.ElasticAxis.x);
+      check(width?actualWidth.length===2&&actualWidth.every(p=>eq(p.weight,1)):
+        eq(actualWidth,existing),'Unexpected width plane metadata after resize.');
     }else{
     stage='source-associate';
     const original=tree(model),p=g.plan.sourceRoot;
@@ -244,7 +250,7 @@ function runHingedProduct(g,io){
     const st=fs.statSync(pending),file={bytes:st.size,sha256:crypto.createHash('sha256').update(fs.readFileSync(pending)).digest('hex')};
     io.bytes(pending,file);verifyScope();check(eq(inspection,inspect(g.plan,true,true)),'Save changed hinged product.');
     fs.linkSync(pending,g.output);fs.unlinkSync(pending);io.bytes(g.output,file);
-    report('build-result.json',{status:'saved-draft',buildMethod:g.seedInspection?'native-elastic-hinged-seed-depth':'native-elastic-hinged',file,inspection});
+    report('build-result.json',{status:'saved-draft',buildMethod:g.seedInspection?(g.plan.widthTransition?'native-elastic-hinged-seed-width-depth':'native-elastic-hinged-seed-depth'):'native-elastic-hinged',file,inspection});
     stage='reload';
     check(modelIOOperations.LoadModelFromFile(g.output),'Hinged native reload failed.');
     verifyScope(g.output);model=currentFileData.model;io.bytes(g.output,file);

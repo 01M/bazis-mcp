@@ -465,3 +465,54 @@ export function resizeHingedDepth(seed,depthMm){
   return {...seed,carcassSizeMm:[seed.carcassSizeMm[0],seed.carcassSizeMm[1],depthMm],rows,bores,
     depthAdaptation:{axis:'z',planeMm:plane,originalDepthMm:original,deltaMm:delta}};
 }
+
+
+/** Absolute reference width oracle plus a checked incremental transition from a clean seed.
+ * The old quarter planes belong to the ORIGINAL reference, not the narrower seed.
+ * Verify every transformed native expectation against the absolute target before authorizing.
+ */
+export function planHingedSeedWidth(base,seed,widthMm){
+  const from=seed.carcassSizeMm[0],original=base.carcassSizeMm[0];
+  check(seed.family==='hinged'&&!seed.depthAdaptation&&!seed.widthTransition&&
+    equivalent(seed,resizeHingedWidth(base,from)),'Expected independently matched width-only seed.');
+  check(Number.isFinite(widthMm)&&widthMm<=from,'Target width exceeds clean seed.');
+  const target=resizeHingedWidth(base,widthMm);
+  if(widthMm===from)return target;
+  const delta=widthMm-from,previousDelta=from-original;
+  const planes=[seed.planes[0],seed.planes[1]+previousDelta/2];
+  check(planes[0]>0&&planes[1]>planes[0]&&planes[1]<from,'Invalid incremental width planes.');
+  const zone=x=>x<planes[0]?0:x>planes[1]?1:0.5;
+  const onPlane=x=>planes.some(p=>near(x,p));
+  const move=(p,a)=>[p[0]+delta*a,p[1],p[2]],transform=p=>move(p,zone(p[0]));
+  const anchors=new Map();
+  const expected=seed.rows.map(r=>{
+    const lo=r.bounds.min[0],hi=r.bounds.max[0];
+    check(!onPlane(lo)&&!onPlane(hi),'Seed object touches incremental width plane.');
+    const bounds={min:transform(r.bounds.min),max:transform(r.bounds.max)};
+    const row={...r,bounds};
+    if(r.kind==='fastener'){
+      check(zone(lo)===zone(hi),'Rigid fitting crosses incremental width plane.');
+      const a=zone(lo);anchors.set(r.id,a);row.pose=r.pose.map(p=>move(p,a));
+    }else if(r.kind==='panel'){
+      const crossings=planes.filter(p=>p>lo&&p<hi).length;
+      check(!crossings||near(r.axes[0][0],1),'Unsupported incremental panel deformation axis.');
+      row.size=r.size.slice();row.size[0]+=delta*crossings/2;
+      check(row.size.every(n=>n>0),'Collapsed incremental panel.');
+      check(r.edges.every(e=>e.every(p=>!onPlane(p[0]))),'Panel contour touches incremental width plane.');
+      row.edges=r.edges.map(e=>e.map(transform));
+      row.bands=r.bands.map(b=>({...b,edge:b.edge.map(transform)}));
+    }else check(r.kind==='block','Unexpected incremental width object.');
+    return row;
+  });
+  const bores=seed.bores.map(h=>{
+    check(anchors.has(h.fittingId),'Unknown incremental width fitting.');
+    return {...h,position:move(h.position,anchors.get(h.fittingId))};
+  });
+  check(equivalent(expected,target.rows)&&equivalent(bores,target.bores),
+    'Incremental width transformation differs from absolute reference oracle.');
+  return {...target,widthTransition:{fromWidthMm:from,deltaMm:delta,planes}};
+}
+
+export function planHingedSeedDimensions(base,seed,widthMm,depthMm){
+  return resizeHingedDepth(planHingedSeedWidth(base,seed,widthMm),depthMm);
+}

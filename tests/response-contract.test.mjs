@@ -115,6 +115,8 @@ test('depth worker contract checks fixed width, dimension bounds and matching jo
     minWidthMm:800,maxWidthMm:800,templateDepthMm:400,minDepthMm:340,maxDepthMm:360,remainingJobs:8};
   assert.equal(validResult('productWorker',{},worker),true);
   assert.equal(validResult('productWorker',{}, {...worker,maxWidthMm:799}),false);
+  assert.equal(validResult('productWorker',{}, {...worker,minWidthMm:760,maxWidthMm:780}),true);
+  assert.equal(validResult('productWorker',{}, {...worker,minWidthMm:760,maxWidthMm:800}),false);
   assert.equal(validResult('productWorker',{}, {...worker,maxDepthMm:400}),false);
   const p={widthMm:800,depthMm:360,family:'hinged'};
   const plan={...p,templateWidthMm:800,templateDepthMm:400,openingWidthMm:768,panels:16,joinery:78,calculatedHoles:184,
