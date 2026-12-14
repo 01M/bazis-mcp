@@ -4,7 +4,7 @@ Owner approved the complete architecture on 2026-12-14. [Architecture](native-fi
 
 ## Immediate cross-cutting gate — test and native evidence integrity
 
-- [x] Detect all original 19 targeted mutations in CI, enforce strict result and durable job evidence, provenance, independent bounded geometry and XML local drilling checks (introduced by CI #99; retained in CI #104).
+- [x] Detect all original 19 targeted mutations in CI, enforce strict result and durable job evidence, provenance, independent bounded geometry and XML local drilling checks (introduced by CI #99; retained in CI #109).
 - [x] Implement candidate reload/publication/recovery gates and conservative composition mesh fingerprints with synthetic coverage; **native validation pending**.
 - [x] Consolidate shared preparation, native scratch-job lifecycle and publication including completion reports; remove artificial second-width planning for a single MOVENTO job (CI #101–104). Existing commands and verification boundaries retained; native validation pending.
 - [ ] Complete positive hinged/MOVENTO runtime harnesses, independent source-oracle binding, elastic metadata and finish placement checks, new mutation/fault cases.
@@ -26,7 +26,7 @@ Accepted slice: b961648, CI #85, actual MCP two clean hinged seed depth jobs ver
 
 ## B — Native composition, not more product families
 
-First slice implemented: immutable local mixed component manifest, prepared typed layouts, shared worker, global numbering and joint drilling verification. Version 2 local definitions extend the hardcoded pair to 2–4 ordered independent non-contact modules per layout, up to 8 registered assets, repeated instances and chosen gap; v1 remains compatible. This is implemented, not yet native accepted. **Native blocked:** MOVENTO internal profile size/bounds change during import/owner transfer. Strict comparison rejects it. Candidate/recovery and raw mesh evidence implemented, not yet tested live. See [status](status.md). Not shared carcass or inter-section joining.
+First slice implemented: immutable local mixed component manifest, prepared typed layouts, shared worker, global numbering and joint drilling verification. Version 2 local definitions extend the hardcoded pair to 2–4 ordered independent non-contact modules per layout, up to 8 registered assets, repeated instances and chosen gap; v1 remains compatible. CI #108–109 passed; local discovery and independent artifact verification are implemented, not yet native accepted. **Native blocked:** MOVENTO internal profile size/bounds change during import/owner transfer. Strict comparison rejects it. Candidate/recovery and raw mesh evidence implemented, not yet tested live. See [status](status.md). Not shared carcass or inter-section joining.
 
 - [ ] Investigate native parametric sections (box datum and boxSize), nested elasticity and native joint schemes (joint datum, basePlane/basePoint, FindConnectedFasteners). Test actual count/spacing adaptation with new product functionality, not isolated repeated primitives; use actual locally available catalog/scheme assets.
 - [ ] Implement section/opening sizing, role-based interfaces, shared walls and partitions, shelf/rail/front/drawer modules, repeatable native assembly composition and explicit inter-component joints.

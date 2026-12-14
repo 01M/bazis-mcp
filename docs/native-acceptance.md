@@ -1,6 +1,6 @@
 # Native acceptance on BAZIS 2026.12.3
 
-**Current gate:** the latest implementation at 972531c passes automated CI #104 (114 tests and 19/19 targeted mutations on each runtime), but hardened worker behavior and mesh diagnostics require fresh native observation. Mixed project composition has not passed. Read [status](status.md) and [NEXT_SESSION](../NEXT_SESSION.md) before scheduling a run. Do not repeat previously accepted primitive checks as prerequisites.
+**Current gate:** the latest implementation at 3f41479 passes automated CI #109 (121 tests and 19/19 targeted mutations on each runtime), but hardened worker behavior and mesh diagnostics require fresh native observation. Mixed project composition has not passed. The next grouped row-layout acceptance should distinguish repeated hinged assets from a mixed layout using MOVENTO, without claiming native success from the synthetic tests. A failed job still consumes the session; do not retry. Read [status](status.md) and [NEXT_SESSION](../NEXT_SESSION.md) before scheduling a run. Do not repeat previously accepted primitive checks as prerequisites.
 
 ## Grouped product/project acceptance
 
