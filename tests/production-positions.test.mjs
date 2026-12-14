@@ -21,6 +21,10 @@ test('native arranger loads installed settings, compares finish and drilling, re
   sandbox.nativeMoventoArrange(api,model,'allObjects');
   assert.equal(parameters.list,model);assert.equal(parameters.arrangeMode,1);
   assert.equal(parameters.options.loaded,true);assert.equal(parameters.options.comparePanelHoles,true);
+  for(const key of ['arrangeAssemblies','arrangeFasteners','comparePanelButts','comparePanelButtOrder','comparePanelCuts',
+    'comparePanelFaceType','comparePanelHoles','comparePanelNames','comparePanelPlastics','comparePanelTexture',
+    'comparePanelThickness','compareThroughHolesDir','compareMaterialAttendance'])assert.equal(parameters.options[key],true,key);
+  assert.equal(parameters.options.comparisonAccuracyType,3);assert.equal(parameters.selectedOnly,false);
   assert.equal(parameters.options.compareUserProperties,false);
   sandbox.nativeMoventoArrange(api,model,'check');assert.equal(parameters.arrangeMode,2);
   arranger.errors=[{message:'conflict'}];

@@ -61,7 +61,7 @@ test('native composition retains MOVENTO as source document without changing pro
   assert.match(prep,/const sources=\[select\('hinged',hingedDir\),select\('movento',moventoDir\)\]/);
 });
 
-test('analytic profile comparison permits only evidenced derived cross-section envelope differences',()=>{
+test('analytic profile evidence is diagnostic only; all native envelope changes fail closed',()=>{
   const {original,actual}=snapshots();
   const profile={id:'0/2',parent:'0',kind:'other',name:'Profile',list:false,size:[7,7,500],
     bounds:{min:[0,-3.5,-3.5],max:[500,3.5,3.5]},
@@ -72,12 +72,12 @@ test('analytic profile comparison permits only evidenced derived cross-section e
   original.rows.splice(3,0,profile);actual.rows.push(moved);
   const notices=[];
   assert.ok(sandbox.compareCompositionComponent(original,actual,equivalent));
-  assert.equal(sandbox.compareCompositionComponent(original,actual,equivalent,x=>notices.push(x)),null);
-  assert.equal(notices.length,1);assert.equal(notices[0].analytic.longitudinalAxis,0);
+  assert.ok(sandbox.compareCompositionComponent(original,actual,equivalent,x=>notices.push(x)));
+  assert.equal(notices.length,1);assert.equal(notices[0].accepted,false);assert.equal(notices[0].analytic.longitudinalAxis,0);
   for(const mutate of [
     p=>p.extrusion.contour[0].radius=3.4,p=>p.extrusion.thickness=499,p=>p.extrusion.material='Other',
     p=>p.pose[0][0]=1,p=>p.bounds.max[0]=499,p=>p.bounds.max[2]=3.8,p=>p.size[2]=499,
-    p=>{delete p.extrusion;}
+    p=>{delete p.extrusion;},p=>{p.size=[0.001,0.001,500];p.bounds={min:[0,0,0],max:[500,0.001,0.001]};}
   ]){
     const bad=structuredClone(actual);mutate(bad.rows.find(r=>r.name==='Profile'));
     assert.ok(sandbox.compareCompositionComponent(original,bad,equivalent,()=>{}));
@@ -102,4 +102,12 @@ test('composition failure uses a new hash-verified native recovery document, not
   assert.match(runtime,/LoadModelFromFile\(f\)/);
   assert.match(runtime,/reopened-base-verified/);
   assert.match(runtime,/compareCompositionComponent\(originals\[baseIndex\],restored,eq\)/);
+});
+
+test('equal but empty, duplicate or invalid-identity snapshots are not accepted',()=>{
+  assert.ok(sandbox.compareCompositionComponent({rows:[],bores:[],panels:0},{rows:[],bores:[],panels:0},equivalent));
+  for(const change of [s=>s.rows.push({...s.rows[0]}),s=>s.panels=99,s=>s.bores[0].fitting='0']){
+    const {original}=snapshots();change(original);
+    assert.ok(sandbox.compareCompositionComponent(original,structuredClone(original),equivalent));
+  }
 });

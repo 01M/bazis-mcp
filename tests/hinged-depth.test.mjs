@@ -9,7 +9,7 @@ function seed(){
     bands:[{edge:[[16,580,400],[784,580,400]],attrs:{Thickness:1}}]};
   const f={id:'f',kind:'fastener',bounds:{min:[0,50,370],max:[16,60,390]},size:[16,10,20],
     pose:[[0,50,370],[1,50,370],[0,51,370],[0,50,371]],holeDefinitions:[]};
-  return {family:'hinged',carcassSizeMm:[800,600,400],rows:[side,top,f],
+  return {family:'hinged',openingWidthMm:768,carcassSizeMm:[800,600,400],rows:[side,top,f],summary:{panels:2,joinery:1,calculatedHoles:1},
     bores:[{panelId:'side',fittingId:'f',position:[0,55,380],direction:[1,0,0],diameterMm:3,depthMm:12,drillMode:2}]};
 }
 test('depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling',()=>{
@@ -18,7 +18,10 @@ test('depth oracle shrinks both local contour axes, preserves thickness, rigid f
   assert.deepEqual(d.rows[0].size,[360,600,16]);assert.deepEqual(d.rows[1].size,[768,360,16]);
   assert.deepEqual(d.rows[2].size,[16,10,20]);assert.deepEqual(d.rows[2].pose[0],[0,50,330]);
   assert.deepEqual(d.rows[1].bands[0].edge,[[16,580,360],[784,580,360]]);
-  assert.deepEqual(d.bores[0].position,[0,55,340]);
+  assert.deepEqual(d.bores,[{...base.bores[0],position:[0,55,340]}]);
+  assert.deepEqual(d.rows.map(r=>r.bounds),[{min:[0,0,0],max:[16,600,360]},{min:[16,580,0],max:[784,596,360]},{min:[0,50,330],max:[16,60,350]}]);
+  assert.deepEqual(d.rows[2].pose,[[0,50,330],[1,50,330],[0,51,330],[0,50,331]]);
+  assert.equal(d.openingWidthMm,768);assert.deepEqual(d.summary,base.summary);
   assert.equal(JSON.stringify(base),snapshot);
 });
 test('depth oracle rejects rigid plane intersections, unsupported scope and invalid bore anchors',()=>{
@@ -26,4 +29,15 @@ test('depth oracle rejects rigid plane intersections, unsupported scope and inva
   const a=seed();a.rows[2].bounds.min[2]=190;assert.throws(()=>resizeHingedDepth(a,360),/Rigid hardware/);
   const b=seed();b.bores[0].position[2]=180;assert.throws(()=>resizeHingedDepth(b,360),/Bore crosses/);
   assert.throws(()=>resizeHingedDepth(resizeHingedDepth(seed(),360),340),/width-only/);
+});
+
+test('depth oracle rejects invalid complete source geometry rather than only testing Z',()=>{
+  for(const change of [
+    s=>{s.bores[0].position[0]=1000;},s=>{s.bores[0].position[1]=1000;},
+    s=>{s.bores[0].diameterMm=-10;},s=>{s.bores[0].direction=[10,0,0];},
+    s=>{s.bores[0].depthMm=999;},s=>{s.bores[0].drillMode=99;},
+    s=>{s.summary.panels=900;},s=>{s.bores.push({...s.bores[0]});s.summary.calculatedHoles++;},
+    s=>{s.rows.push({...s.rows[0],id:'copy'});s.summary.panels++;},
+    s=>{s.rows[2].pose[1][0]+=10;}
+  ]){const s=seed();change(s);assert.throws(()=>resizeHingedDepth(s,360));}
 });

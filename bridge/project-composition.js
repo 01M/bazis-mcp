@@ -84,11 +84,11 @@ function compositionExtrusionBounds(row,eq){
   return {size:max.map((x,i)=>x-min[i]),bounds:{min:worldMin,max:worldMax},longitudinalAxis:indices[2]};
 }
 
-// A derived cross-section envelope may change when BAZIS regenerates a mesh.
-// Allow it only after proving the complete native section, extrusion depth,
+// Diagnostic only: a derived cross-section envelope may change when BAZIS regenerates a mesh.
+// Describe it only after comparing the complete native section, extrusion depth,
 // material, pose, flags and identity are unchanged. Require both reported
 // boxes to lie inside the independent analytic shape and exact axial extent.
-// Do not use a larger tolerance, omit a solid, or weaken any bore check.
+// This evidence NEVER authorizes a mismatch. Rendered solid equivalence is unproven.
 function compositionExtrusionEquivalence(a,b,eq){
   const {id:aid,parent:ap,size:as,bounds:ab,...ar}=a;
   const {id:bid,parent:bp,size:bs,bounds:bb,...br}=b;
@@ -111,6 +111,19 @@ function compositionExtrusionEquivalence(a,b,eq){
 }
 
 function compareCompositionComponent(expected,actual,eq,onDerived){
+  if(!expected||!actual||!Array.isArray(expected.rows)||!Array.isArray(actual.rows)||
+    !expected.rows.length||!actual.rows.length||!Array.isArray(expected.bores)||!Array.isArray(actual.bores)||
+    !Number.isInteger(expected.panels)||expected.panels<1||!Number.isInteger(actual.panels)||actual.panels<1)
+    return {field:'snapshot',reason:'Empty or incomplete component'};
+  for(const c of [expected,actual]){
+    const ids=new Map();
+    for(const r of c.rows){
+      if(typeof r.id!=='string'||ids.has(r.id)||(r.parent!==null&&!ids.has(r.parent)))return {field:'rowIdentity'};
+      ids.set(r.id,r.kind);
+    }
+    if(c.panels!==c.rows.filter(r=>r.kind==='panel').length||
+      c.bores.some(h=>ids.get(h.panel)!=='panel'||ids.get(h.fitting)!=='fastener'))return {field:'inventory'};
+  }
   if(eq(expected,actual))return null;
   for(const key of ['panels','envelope']){
     const d=compositionDifference(expected[key],actual[key],eq,key);if(d)return d;
@@ -126,14 +139,14 @@ function compareCompositionComponent(expected,actual,eq,onDerived){
     if(row.parent!==null&&!mapped.has(row.parent))return {field:'parent',row:row.id,reason:'Parent not mapped'};
     const parent=row.parent===null?null:mapped.get(row.parent);
     const candidates=(byParent.get(parent)??[]).filter(r=>!used.has(r.id));
-    const matches=candidates.map(r=>({r,exact:eq(payload(row),payload(r)),derived:onDerived?compositionExtrusionEquivalence(row,r,eq):null}))
-      .filter(x=>x.exact||x.derived);
+    const matches=candidates.map(r=>({r,exact:eq(payload(row),payload(r))})).filter(x=>x.exact);
     if(matches.length!==1){
       if(matches.length>1)return {field:'rowIdentity',row:row.id,reason:'Ambiguous identical sibling payloads',matches:matches.length};
       const named=candidates.filter(r=>r.kind===row.kind&&r.name===row.name);
       const ranked=named.map(r=>({r,score:Object.keys(payload(row)).filter(k=>eq(row[k],r[k])).length}))
         .sort((a,b)=>b.score-a.score);
       const best=ranked[0]?.r;
+      if(best&&onDerived){const d=compositionExtrusionEquivalence(row,best,eq);if(d)onDerived({...d,accepted:false});}
       const shapeDifference=best&&row.extrusion&&best.extrusion?
         compositionDifference(row.extrusion,best.extrusion,eq,'row.extrusion'):null;
       return {row:row.id,kind:row.kind,reason:'No matching native row',
@@ -141,7 +154,6 @@ function compareCompositionComponent(expected,actual,eq,onDerived){
           {field:'hierarchy',expectedKind:row.kind,matchingSiblings:named.length,availableSiblings:candidates.length})};
     }
     const match=matches[0];
-    if(!match.exact&&match.derived)onDerived(match.derived);
     mapped.set(row.id,match.r.id);used.add(match.r.id);
   }
   if(expected.bores.length!==actual.bores.length)

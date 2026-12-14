@@ -17,7 +17,7 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
     await writeFile(model,bytes);
     const file={bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
     const inspection={fixtureFree:true,joineryHolesMatched:true,runnerHolesMatched:true,
-      panels:[{id:'p',name:'Synthetic panel',material:'MDF\rA',thickness:16,size:[100,200,17]}],
+      panels:[{id:'p',name:'Synthetic panel',material:'MDF\rA',thickness:16,size:[100,200,17],bands:0,veneers:0}],
       joineryHoles:[{panelId:'p',diameterMm:5,depthMm:10,drillMode:2},{panelId:'p',diameterMm:8,depthMm:17,drillMode:1}],runnerHoles:[]};
     for(const [name,value] of Object.entries({'session.json':{OutputPath:model,CarcassWidthMm:200},
       'build-result.json':{status:'saved-draft',file,inspection},'reopen-result.json':{status:'reopened-draft',file,inspection}}))
@@ -42,6 +42,12 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
     assert.equal(report.Summary.ExportedThroughHoles,1);
     assert.equal(report.Summary.ExportedBlindHoles,1);
     assert.equal(report.Summary.PanelsWithMatchingHoleDiameterDepthInventory,1);
+    const validXml=await readFile(xml,'utf8');
+    for(const invalid of [validXml.replace('<Код>A</Код>','<Код>B</Код>'),validXml.replace('</Объект>','<СписокКромок1><Кромка/></СписокКромок1></Объект>')]){
+      await writeFile(xml,invalid);
+      const bad=await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}});
+      assert.match(bad.stdout,/NativeSpecificationNeedsReview/);
+    }
     await writeFile(xml,'<!DOCTYPE x [<!ENTITY x SYSTEM "file:///etc/passwd">]><Проект>&x;</Проект>');
     await assert.rejects(exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}}));
   }finally{await rm(home,{recursive:true,force:true});}

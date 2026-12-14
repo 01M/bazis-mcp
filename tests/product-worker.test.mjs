@@ -5,12 +5,13 @@ import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
 const sandbox={};vm.runInNewContext(source,sandbox);
 class E extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
+const result=(family='movento')=>({outputRelativePath:family+'-'+'a'.repeat(32)+'/export/result.b3d',sha256:'b'.repeat(64),bytes:10,diagnostic:null,fixtureFree:true,positionsVerified:true});
 function fixture(fail=false){
   let now=0,builds=0;const scheduled=[],records=[];
   const q=sandbox.createProductQueue({workerId:'worker',templateWidthMm:900,minWidthMm:800,maxWidthMm:850,maxJobs:2,expiresAt:100},{
     now:()=>now,plan:w=>({plan:{openingWidthMm:w-33,walls:[1],drawer:{panels:[1]},joinery:[1],expectedJoineryHoles:[1],expectedRunnerHoles:[1]}}),
     record:j=>records.push({...j}),schedule:f=>scheduled.push(f),log:()=>{},
-    build:j=>{builds++;if(fail)throw Error('native');return {outputRelativePath:'path',sha256:'sha',bytes:10,diagnostic:null};}
+    build:j=>{builds++;if(fail)throw Error('native');return result();}
   },E);
   return {call:(m,p={})=>q.dispatch(m,p),run:()=>scheduled.shift()(),records,builds:()=>builds,expire:()=>{now=101;}};
 }
@@ -57,7 +58,7 @@ test('depth-scoped queue fixes seed width and distinguishes all dimension reques
   const scheduled=[],q=sandbox.createProductQueue({workerId:'worker',family:'hinged',templateWidthMm:850,minWidthMm:850,maxWidthMm:850,
     templateDepthMm:400,minDepthMm:340,maxDepthMm:360,maxJobs:2,expiresAt:100},{
     now:()=>0,plan:(w,d)=>({plan:{openingWidthMm:w-33,summary:{panels:16,joinery:78,calculatedHoles:184,doors:2,shelves:6,hinges:12}}}),
-    schedule:f=>scheduled.push(f),record:()=>{},log:()=>{},build:()=>({outputRelativePath:'path',sha256:'sha',bytes:10,diagnostic:null})
+    schedule:f=>scheduled.push(f),record:()=>{},log:()=>{},build:()=>result('hinged')
   },E);
   assert.equal(q.dispatch('productWorker',{}).templateDepthMm,400);
   assert.throws(()=>q.dispatch('planProduct',{widthMm:850}),{code:'INVALID_PRODUCT_DEPTH'});
@@ -87,7 +88,7 @@ test('combined clean seed scope authorizes both dimensions and preserves exact j
 test('prepared project plans share existing serial job queue without accepting arbitrary dimensions',()=>{
   const ids=['layout-'+'a'.repeat(32),'layout-'+'b'.repeat(32)],scheduled=[];
   const q=sandbox.createProductQueue({workerId:'worker',projectPlans:ids.map((projectId,i)=>({projectId,gapMm:20+i*20})),maxJobs:2,expiresAt:100},{
-    now:()=>0,schedule:f=>scheduled.push(f),record:()=>{},log:()=>{},build:()=>({outputRelativePath:'path',sha256:'sha',bytes:10,diagnostic:null,fixtureFree:true,positionsVerified:true})
+    now:()=>0,schedule:f=>scheduled.push(f),record:()=>{},log:()=>{},build:()=>result('project')
   },E);
   assert.equal(q.dispatch('productWorker',{}).mode,'project');
   assert.equal(q.dispatch('planProject',{projectId:ids[1]}).gapMm,40);
@@ -97,4 +98,43 @@ test('prepared project plans share existing serial job queue without accepting a
   assert.equal(q.dispatch('submitProject',p).state,'queued');
   assert.throws(()=>q.dispatch('submitProject',{...p,projectId:ids[1]}),{code:'JOB_ID_CONFLICT'});
   scheduled.shift()();assert.equal(q.dispatch('submitProject',p).state,'verified');
+});
+
+test('queue rejects incomplete evidence, wrong family and identity mutation; no verified record',()=>{
+  for(const bad of [undefined,null,{}, {...result(),jobId:'other'}, {...result(),widthMm:999},
+    {...result(),fixtureFree:false},{...result(),positionsVerified:false},{...result(),sha256:'invalid'},
+    {...result(),bytes:0},{...result(),diagnostic:'error'},result('hinged')]){
+    const scheduled=[],records=[];
+    const q=sandbox.createProductQueue({workerId:'worker',templateWidthMm:900,minWidthMm:800,maxWidthMm:850,maxJobs:2,expiresAt:100},{
+      now:()=>0,plan:()=>({plan:{}}),record:j=>records.push({...j}),schedule:f=>scheduled.push(f),log:()=>{},build:()=>bad
+    },E);
+    q.dispatch('submitProduct',{jobId:'one',widthMm:850});scheduled.shift()();
+    const j=q.dispatch('productJob',{jobId:'one'});
+    assert.equal(j.state,'failed');assert.equal(j.jobId,'one');assert.equal(j.widthMm,850);assert.equal(j.outputRelativePath,null);
+    assert.deepEqual(records.map(x=>x.state),['queued','running','failed']);
+    assert.equal(q.dispatch('productWorker',{}).state,'faulted');
+  }
+});
+test('depth and exact recipe reach builder; all transitions persisted before verified status',()=>{
+  const scheduled=[],records=[],calls=[],recipe={plan:{summary:{}}};
+  const q=sandbox.createProductQueue({workerId:'worker',family:'hinged',templateWidthMm:800,minWidthMm:760,maxWidthMm:780,
+    templateDepthMm:400,minDepthMm:340,maxDepthMm:360,maxJobs:2,expiresAt:100},{
+    now:()=>0,plan:(...args)=>{calls.push(args);return recipe;},record:j=>records.push({...j}),schedule:f=>scheduled.push(f),log:()=>{},
+    build:(j,r)=>{assert.equal(r,recipe);assert.equal(j.depthMm,360);assert.equal(j.widthMm,780);assert.equal(Object.isFrozen(j),true);return result('hinged');}
+  },E);
+  q.dispatch('submitProduct',{jobId:'one',widthMm:780,depthMm:360});scheduled.shift()();
+  assert.deepEqual(calls,[[780,360]]);assert.deepEqual(records.map(x=>x.state),['queued','running','verified']);
+  assert.equal(q.dispatch('productJob',{jobId:'one'}).state,'verified');
+});
+test('expired queued job and failed durable completion never become verified',()=>{
+  for(const failRecord of [false,true]){
+    let now=0,builds=0;const scheduled=[],records=[];
+    const q=sandbox.createProductQueue({workerId:'worker',templateWidthMm:900,minWidthMm:800,maxWidthMm:850,maxJobs:2,expiresAt:100},{
+      now:()=>now,plan:()=>({plan:{}}),record:j=>{if(failRecord&&j.state==='verified')throw Error('disk');records.push({...j});},
+      schedule:f=>scheduled.push(f),log:()=>{},build:()=>{builds++;return result();}
+    },E);
+    q.dispatch('submitProduct',{jobId:'one',widthMm:850});if(!failRecord)now=101;scheduled.shift()();
+    assert.equal(builds,Number(failRecord));assert.equal(q.dispatch('productJob',{jobId:'one'}).state,'failed');
+    assert.equal(records.some(j=>j.state==='verified'),false);
+  }
 });

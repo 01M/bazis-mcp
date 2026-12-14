@@ -17,11 +17,26 @@ function createProductQueue(scope,ops,ErrorType){
       err(400,'INVALID_PRODUCT_DEPTH','Depth outside locally authorized scope.');
     try{return ops.plan(width,depth);}catch{err(422,'INVALID_PRODUCT_GEOMETRY','Dimensions do not satisfy the reference oracle.');}
   }
+  function verifiedOutput(result){
+    const prefix=scope.projectPlans?'project':family;
+    const keys=['outputRelativePath','sha256','bytes','diagnostic','fixtureFree','positionsVerified'];
+    if(!result||typeof result!=='object'||Array.isArray(result)||Object.keys(result).length!==keys.length||
+      !keys.every(k=>Object.hasOwn(result,k))||
+      typeof result.outputRelativePath!=='string'||!new RegExp('^'+prefix+'-[a-f0-9]{32}/export/result[.]b3d$').test(result.outputRelativePath)||
+      typeof result.sha256!=='string'||!/^[a-f0-9]{64}$/.test(result.sha256)||
+      !Number.isSafeInteger(result.bytes)||result.bytes<5||result.bytes>64*1024*1024||
+      result.diagnostic!==null||result.fixtureFree!==true||result.positionsVerified!==true)
+      throw Error('Incomplete or inconsistent native verification evidence.');
+    return Object.fromEntries(keys.map(k=>[k,result[k]]));
+  }
   function execute(j,recipe){
     try{
-      j.state='running';ops.record(j);
-      const result=ops.build(j,recipe);
-      Object.assign(j,result,{state:'verified'});ops.record(j);
+      if(active!==j||j.state!=='queued'||faulted||stopped||ops.now()>=scope.expiresAt)
+        throw Error('Queued job is no longer authorized.');
+      j.state='running';ops.record(view(j));
+      const result=verifiedOutput(ops.build(Object.freeze(view(j)),recipe));
+      const verified={...j,...result,state:'verified'};
+      ops.record(verified);Object.assign(j,verified);
     }catch(error){
       faulted=true;
       delete j.fixtureFree;delete j.positionsVerified;
@@ -70,7 +85,7 @@ function createProductQueue(scope,ops,ErrorType){
     const recipe=projectMode?scope.projectPlans.find(x=>x.projectId===p.projectId):plan(p.widthMm,p.depthMm);
     const j={jobId:p.jobId,...(projectMode?{projectId:p.projectId}:{widthMm:p.widthMm,...familyField,...(depthScope?{depthMm:p.depthMm}:{})}),state:'queued',outputRelativePath:null,sha256:null,bytes:null,diagnostic:null};
     jobs.set(j.jobId,j);active=j;
-    try{ops.record(j);ops.schedule(()=>execute(j,recipe));}
+    try{ops.record(view(j));ops.schedule(()=>execute(j,recipe));}
     catch(error){faulted=true;active=null;j.state='failed';j.diagnostic='Job admission failed; inspect local records; do not retry.';
       try{ops.record(j);}catch{}ops.log(error);err(500,'JOB_OUTCOME_UNKNOWN','Job admission uncertain; query its existing ID.');}
     return view(j);

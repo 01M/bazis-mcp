@@ -416,9 +416,42 @@ export function resizeHingedWidth(base,widthMm){
 }
 
 
+// Independently validate the bounded axis-aligned hinged draft before and after
+// deformation. This is not a load, tool-access or manufacturing approval.
+function validateHingedDraft(plan){
+  const vector=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+  const rows=new Map(),panels=[];
+  check(vector(plan.carcassSizeMm)&&plan.carcassSizeMm.every(x=>x>0)&&Array.isArray(plan.rows)&&Array.isArray(plan.bores),'Invalid hinged draft');
+  for(const r of plan.rows){
+    check(typeof r.id==='string'&&!rows.has(r.id)&&['panel','fastener','block'].includes(r.kind)&&
+      vector(r.bounds?.min)&&vector(r.bounds?.max)&&r.bounds.max.every((x,i)=>x>=r.bounds.min[i]),'Invalid hinged draft row');
+    rows.set(r.id,r);
+    if(r.kind==='panel'){
+      check(vector(r.size)&&r.size.every(x=>x>0),'Invalid hinged panel dimensions');
+      check(!panels.some(p=>equivalent(p.bounds,r.bounds)),'Duplicate overlapping hinged panels');
+      panels.push(r);
+    }
+    if(r.kind==='fastener')axes({worldPose:r.pose});
+  }
+  if(plan.summary)check(plan.summary.panels===panels.length&&plan.summary.calculatedHoles===plan.bores.length&&
+    plan.summary.joinery===[...rows.values()].filter(r=>r.kind==='fastener').length,'Hinged summary differs from inventory');
+  const seen=[];
+  for(const h of plan.bores){
+    const p=rows.get(h.panelId),f=rows.get(h.fittingId);
+    check(p?.kind==='panel'&&f?.kind==='fastener'&&vector(h.position)&&vector(h.direction)&&
+      near(Math.hypot(...h.direction),1)&&Number.isFinite(h.diameterMm)&&h.diameterMm>0&&
+      Number.isFinite(h.depthMm)&&h.depthMm>0&&[1,2].includes(h.drillMode),'Invalid hinged bore definition');
+    const tip=add(h.position,scale(h.direction,h.depthMm));
+    check(h.position.every((x,i)=>inside(x,p.bounds.min[i],p.bounds.max[i]))&&
+      (h.drillMode===1||tip.every((x,i)=>inside(x,p.bounds.min[i],p.bounds.max[i]))),'Hinged bore axis leaves panel in 3D');
+    check(!seen.some(b=>equivalent(b,h)),'Duplicate hinged bore');seen.push(h);
+  }
+}
+
 /** Fixed-width clean seed depth oracle; never stretch rigid fittings. */
 export function resizeHingedDepth(seed,depthMm){
   check(seed.family==='hinged'&&!seed.depthAdaptation,'Expected a width-only hinged seed.');
+  validateHingedDraft(seed);
   const original=seed.carcassSizeMm[2],delta=depthMm-original,plane=original/2;
   check(Number.isFinite(depthMm)&&near(depthMm*10,Math.round(depthMm*10))&&
     depthMm>=original*0.8-0.001&&depthMm<=original,'Hinged depth outside initial narrowing scope.');
@@ -462,8 +495,9 @@ export function resizeHingedDepth(seed,depthMm){
     check(b&&[position[2],tip[2]].every(z=>inside(z,b.min[2],b.max[2])),'Hinged bore axis leaves panel along depth.');
     return {...h,position};
   });
-  return {...seed,carcassSizeMm:[seed.carcassSizeMm[0],seed.carcassSizeMm[1],depthMm],rows,bores,
+  const draft={...seed,carcassSizeMm:[seed.carcassSizeMm[0],seed.carcassSizeMm[1],depthMm],rows,bores,
     depthAdaptation:{axis:'z',planeMm:plane,originalDepthMm:original,deltaMm:delta}};
+  validateHingedDraft(draft);return draft;
 }
 
 

@@ -97,7 +97,7 @@ const productJob=z.strictObject({jobId,widthMm:coordinate.positive(),depthMm:coo
   outputRelativePath:z.string().regex(/^(?:movento|hinged)-[a-f0-9]{32}\/export\/result\.b3d$/).nullable(),
   sha256:z.string().regex(/^[0-9a-f]{64}$/).nullable(),bytes:count.min(5).max(64*1024*1024).nullable(),
   diagnostic:z.string().max(256).nullable(),fixtureFree:z.literal(true).optional(),positionsVerified:z.literal(true).optional()}).refine(j=>j.state==='verified'?
-    j.outputRelativePath!==null&&j.sha256!==null&&j.bytes!==null&&j.diagnostic===null&&(!j.positionsVerified||j.fixtureFree===true):
+    j.outputRelativePath!==null&&j.outputRelativePath.startsWith((j.family??'movento')+'-')&&j.sha256!==null&&j.bytes!==null&&j.diagnostic===null&&j.positionsVerified===true&&j.fixtureFree===true:
     j.fixtureFree===undefined&&j.positionsVerified===undefined&&j.outputRelativePath===null&&j.sha256===null&&j.bytes===null&&(j.state==='failed')===(j.diagnostic!==null));
 const projectId=z.string().regex(/^layout-[a-f0-9]{32}$/);
 const projectJob=z.strictObject({jobId,projectId,state:z.enum(['queued','running','verified','failed']),
@@ -128,7 +128,7 @@ const schemas: Readonly<Record<string, z.ZodType>> = {
       r.minDepthMm!==undefined&&r.maxDepthMm!==undefined&&r.minDepthMm<r.maxDepthMm&&r.maxDepthMm<r.templateDepthMm)]),
   planProduct:z.strictObject({widthMm:coordinate.positive(),depthMm:coordinate.positive().optional(),templateDepthMm:coordinate.positive().optional(),family:productFamily,openingWidthMm:coordinate.positive(),templateWidthMm:coordinate.positive(),
     panels:count.positive(),joinery:count.positive(),calculatedHoles:count.positive(),doors:count.positive().optional(),shelves:count.positive().optional(),hinges:count.positive().optional(),
-    engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false)}).refine(r=>r.depthMm===undefined?r.templateDepthMm===undefined:r.family==='hinged'&&r.templateDepthMm!==undefined&&r.depthMm<r.templateDepthMm),
+    engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false)}).refine(r=>r.openingWidthMm<r.widthMm&&r.widthMm<=r.templateWidthMm&&(r.depthMm===undefined?r.templateDepthMm===undefined:r.family==='hinged'&&r.templateDepthMm!==undefined&&r.depthMm<r.templateDepthMm)),
   submitProduct:productJob,planProject:projectPlan,submitProject:projectJob,productJob:z.union([productJob,projectJob]),shutdownProductWorker:z.strictObject({stopping:z.literal(true)}),
   ping: z.strictObject({ ready: z.literal(true) }),
   environment: runtimeEnvironment,

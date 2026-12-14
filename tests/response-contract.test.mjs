@@ -145,3 +145,10 @@ test('project response contracts require authorized identity and a verified rela
   assert.equal(validResult('submitProject',{jobId:'one',projectId:other},j),false);
   assert.equal(validResult('productJob',{jobId:'one'},{...j,positionsVerified:undefined}),false);
 });
+
+test('verified product requires both evidence flags and matching family path',()=>{
+  const j={jobId:'one',widthMm:850,family:'hinged',state:'verified',outputRelativePath:'hinged-'+'a'.repeat(32)+'/export/result.b3d',sha256:'b'.repeat(64),bytes:1000,diagnostic:null,fixtureFree:true,positionsVerified:true};
+  assert.equal(validResult('productJob',{jobId:'one'},j),true);
+  for(const patch of [{fixtureFree:undefined},{positionsVerified:undefined},{outputRelativePath:j.outputRelativePath.replace('hinged','movento')}])
+    assert.equal(validResult('productJob',{jobId:'one'},{...j,...patch}),false);
+});

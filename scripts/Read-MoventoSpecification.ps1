@@ -113,7 +113,7 @@ foreach($node in $nodes){
     for($k=0;$k -lt $n;$k++){
         $candidates=@(for($i=0;$i -lt $pending.Count;$i++){
             $p=$pending[$i];$parts=$p.material -split "\r",2
-            if($name -cne $p.name -or $material -cne $parts[0] -or !(Near $core $p.thickness) -or
+            if($name -cne $p.name -or $material -cne $parts[0] -or ($parts.Count -gt 1 -and $materialCode -cne $parts[1]) -or !(Near $core $p.thickness) -or
                 !(Pair $finishL $finishW $p.size[0] $p.size[1]) -or !(Near $totalThickness $p.size[2])){continue}
             if($designation -match '^DRAFT\.WALL\.' -and $designation -cne ('DRAFT.WALL.'+$p.id)){continue}
             $pHoles=@($holes | Where-Object {$_.panelId -ceq $p.id})
@@ -123,7 +123,7 @@ foreach($node in $nodes){
         $selected=$candidates | Sort-Object bores -Descending | Select-Object -First 1
         $ids+=$selected.id;$matched++
         $matchedPanel=$pending[$selected.index]
-        if($null -ne $matchedPanel.bands -and $null -ne $matchedPanel.veneers -and $matchedPanel.bands -eq $edges.Count -and $matchedPanel.veneers -eq $veneers.Count){$matchedFinishCounts++}
+        if($null -ne $matchedPanel.bands -and $null -ne $matchedPanel.veneers -and $matchedPanel.bands -eq $edges.Count -and $matchedPanel.veneers -eq $veneers.Count){$matchedFinishCounts++}else{$issues.Add("Edge/veneer count differs or is unavailable for panel: $name")}
         if($selected.bores){$matchedBores++}else{$issues.Add("Hole diameter/depth inventory differs for panel: $name")}
         $pending.RemoveAt($selected.index)
     }
@@ -136,7 +136,7 @@ foreach($node in $nodes){
 }
 Require ((Get-FileHash -LiteralPath $xmlPath).Hash -ieq $xmlHash -and (Get-FileHash -LiteralPath $model).Hash -ieq $reopen.file.sha256) 'Input changed during inspection.'
 $summary=[ordered]@{
-    Status=if($matched -eq $expected.Count -and $quantity -eq $expected.Count -and $matchedBores -eq $expected.Count -and $blankCount -eq $expected.Count){'NativeSpecificationCompared'}else{'NativeSpecificationNeedsReview'}
+    Status=if($matched -eq $expected.Count -and $quantity -eq $expected.Count -and $matchedBores -eq $expected.Count -and $blankCount -eq $expected.Count -and $matchedFinishCounts -eq $expected.Count -and $issues.Count -eq 0){'NativeSpecificationCompared'}else{'NativeSpecificationNeedsReview'}
     FixtureFree=$true;CarcassWidthMm=$session.CarcassWidthMm
     ExpectedPanels=$expected.Count;ExportedPanelQuantity=$quantity;MatchedFinishedGeometryAndMaterial=$matched
     PanelsWithMatchingHoleDiameterDepthInventory=$matchedBores;ExpectedCalculatedHoles=$holes.Count;ExportedHoleCount=$holeCount
