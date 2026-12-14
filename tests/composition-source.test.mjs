@@ -12,8 +12,10 @@ const fitBounds={min:[10,10,0],max:[12,12,2]},fitPose=[[10,10,0],[11,10,0],[10,1
 const panel={id:'0/0',parent:'0',kind:'panel',name:'Panel',identity:[null,'p'],flags,additional:[],bounds,size:[100,100,16],pose,
  panel:{material:'MDF',thickness:16,face:0,texture:0,bent:false,cuts:[],contour:edges.map(([start,end])=>({type:'line',start,end})),bands:[{ElemIndex:0,...attrs}],plastics:[plastic]}};
 const fitting={id:'0/1',parent:'0',kind:'fastener',name:'Fitting',identity:[null,'f'],flags,additional:[],bounds:fitBounds,size:[2,2,2],pose:fitPose,holes:[hole],datumMode:0};
-// Clone the snapshot and oracle separately; mutations may never share references.
-const independent=({snapshot,source})=>({snapshot:structuredClone(snapshot),source:structuredClone(source)});
+// Match actual JSON evidence: no shared mutable references between records,
+// including between native fittings in the same snapshot. structuredClone
+// preserves aliases within its argument, which masks or spreads mutations.
+const independent=({snapshot,source})=>({snapshot:JSON.parse(JSON.stringify(snapshot)),source:JSON.parse(JSON.stringify(source))});
 function hinged(){
  const rows=[{id:'0',parent:null,kind:'block',name:'Cabinet',identity:[null,'r'],flags,additional:[],bounds,datumMode:0,elastic},
   panel,fitting,{id:'0/2',parent:'0',kind:'frame',name:'Hinged elastic frame'}];
@@ -68,6 +70,10 @@ test('source oracle rejects unchanged-count material, contour, band, identity, p
 test('source oracle rejects absent accepted evidence and changed runner geometry',()=>{
  const {snapshot,source}=movento();delete source.sourceEvidence;
  assert.throws(()=>verifyCompositionSource(snapshot,source),/missing accepted/);
- const m=movento();m.snapshot.rows.find(r=>r.id==='2/0').bounds.max[0]+=1;
+ const m=movento();assert.equal(verifyCompositionSource(m.snapshot,m.source),true);
+ const fitting=m.snapshot.rows.find(r=>r.id==='0/1'),before=structuredClone(fitting),oracle=structuredClone(m.source);
+ m.snapshot.rows.find(r=>r.id==='2/0').bounds.max[0]+=1;
+ assert.deepEqual(fitting,before,'runner mutation must not affect joinery');
+ assert.deepEqual(m.source,oracle,'runner mutation must not affect registered evidence');
  assert.throws(()=>verifyCompositionSource(m.snapshot,m.source),/runner geometry/);
 });
