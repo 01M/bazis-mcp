@@ -1,6 +1,23 @@
 /* Native hinged cabinet adapter. Source and output are private worker copies.
  * Shared queue/transport/position arranger; no arbitrary script or path input.
  */
+// Associate the existing source subtree before moving it. Reference UIDs
+// are recipe identities, not assumed to be the runtime's imported UIDs.
+function associateHingedSource(rows,recipe,sourceRootUid,sourceMin,eq){
+  const shift=p=>p.map((x,i)=>x+sourceMin[i]);
+  const assigned=new Map(),used=new Set();
+  for(const r of recipe.rows){
+    const parent=r.parentId===null?null:assigned.get(r.parentId);
+    if(r.parentId!==null&&parent===undefined)throw Error('Missing source parent: '+r.id);
+    const expected={min:shift(r.bounds.min),max:shift(r.bounds.max)};
+    const matches=rows.filter(e=>(r.parentId===null?e.uid===sourceRootUid:e.parent===parent)&&
+      e.kind===r.kind&&e.name===r.name&&eq(e.bounds,expected)&&!used.has(e.uid));
+    if(matches.length!==1)throw Error('Missing or ambiguous source object: '+r.id+' '+r.name+' ('+matches.length+' matches)');
+    assigned.set(r.id,matches[0].uid);used.add(matches[0].uid);
+  }
+  return assigned;
+}
+
 function runHingedProduct(g,io){
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   const check=(ok,msg)=>{if(!ok)throw Error(msg);};
@@ -42,6 +59,7 @@ function runHingedProduct(g,io){
     });
   }
   let model=currentFileData.model,stage='preflight',committed=false,committing=false;
+  const diagnostics={};
   const report=(name,data)=>io.write(path.join(dir,name),data);
   function verifyScope(expected=g.filename){
     check(process.platform==='win32'&&apiVersion.GetRealScriptApiVersion()===9&&
@@ -54,6 +72,8 @@ function runHingedProduct(g,io){
   }
   function verifyRow(e,r){
     const o=e.o;
+    diagnostics.row={id:r.id,name:r.name,expected:{kind:r.kind,bounds:r.bounds,size:r.size,flags:r.flags},
+      actual:{uid:e.uid,name:e.name,kind:e.kind,bounds:bounds(o),size:v(o.GSize),pose:pose(o),flags:props(o,flags)}};
     check(e.kind===r.kind&&e.name===r.name&&eq(bounds(o),r.bounds)&&eq(props(o,flags),r.flags)&&eq(additional(o),r.additionalMaterials),
       'Native object or metadata mismatch: '+r.id+' '+r.name);
     if(r.kind==='panel'){
@@ -122,27 +142,51 @@ function runHingedProduct(g,io){
   verifyScope();check(Date.now()<g.expiresAt&&!fs.existsSync(path.join(dir,'attempted'))&&!fs.existsSync(path.dirname(g.output)),'Hinged job consumed or expired.');
   fs.writeFileSync(path.join(dir,'attempted'),'1',{flag:'wx'});
   try{
-    stage='clone';
+    stage='source-associate';
     const original=tree(model),p=g.plan.sourceRoot;
     const matches=original.filter(e=>e.kind==='block'&&e.name===p.name&&eq(bounds(e.o),p.bounds)&&eq(pose(e.o),p.pose));
     check(matches.length===1,'Missing or ambiguous source hinged assembly.');
+    const source=matches[0],sourceMin=p.bounds.min;
+    const selected=new Set([source.uid]);
+    for(const e of original)if(selected.has(e.parent))selected.add(e.uid);
+    const sourceRows=original.filter(e=>selected.has(e.uid));
+    check(sourceRows.length===g.baseline.rows.length,'Unexpected source subtree inventory.');
+    const assigned=associateHingedSource(sourceRows.map(e=>({uid:e.uid,parent:e.parent,kind:e.kind,name:e.name,bounds:bounds(e.o)})),
+      g.baseline,source.uid,sourceMin,eq);
+    const before=sourceRows.map(e=>({uid:e.uid,pose:pose(e.o),bounds:bounds(e.o)}));
     const roots=original.filter(e=>e.parent===null);
-    const product=objects3d.CloneObject(matches[0].o,model);
-    check(product&&objectTypeChecker.ObjectIsBlock(product),'Native hinged block clone failed.');
-    product.Orient(vec([0,0,1]),vec([0,1,0]));product.Position=vec(g.plan.normalizedRootPose[0]);
-    const cloneUid=uid(product);
-    check(!original.some(e=>e.uid===cloneUid),'Clone reused source identity.');
-    for(const e of roots)objects3d.DeleteObject(e.o);
+    const product=source.o,oldOwner=product.Owner;
+    check(oldOwner&&source.parent!==null,'Expected nested source block.');
+    // Work on the already hash-verified disposable document. Move, rather
+    // than clone, the actual assembly to retain native block semantics.
+    stage='transfer';
+    historyOperations.RegisterObjectChanging(product,true);
+    product.Owner=model;
+    product.ReTransform(oldOwner,model);
+    let entries=tree(model);
+    check(entries.some(e=>e.uid===source.uid&&e.parent===null),'Source block not transferred to root.');
+    for(const prior of before){
+      const e=entries.find(x=>x.uid===prior.uid);
+      diagnostics.transfer={uid:prior.uid,expected:prior,actual:e?{pose:pose(e.o),bounds:bounds(e.o)}:null};
+      check(e&&eq(pose(e.o),prior.pose)&&eq(bounds(e.o),prior.bounds),'Owner transfer changed source geometry: '+prior.uid);
+    }
+    stage='isolate';
+    for(const e of roots)if(e.uid!==source.uid)objects3d.DeleteObject(e.o);
+    entries=tree(model);
+    check(entries.length===sourceRows.length&&entries.every(e=>selected.has(e.uid))&&
+      entries.filter(e=>e.parent===null).length===1,'Isolation changed selected subtree.');
+    stage='normalize';
+    product.Position=vec(g.plan.normalizedRootPose[0]);
+    diagnostics.normalization={expected:g.plan.normalizedRootPose,actual:pose(product),bounds:bounds(product)};
+    check(eq(pose(product),g.plan.normalizedRootPose),'Normalized root pose differs.');
     stage='associate';
-    const entries=tree(model),assigned=new Map(),used=new Set();
+    entries=tree(model);
     for(const r of g.baseline.rows){
-      const parent=r.parentId===null?null:assigned.get(r.parentId);
-      const candidates=entries.filter(e=>e.parent===parent&&e.kind===r.kind&&e.name===r.name&&eq(bounds(e.o),r.bounds)&&!used.has(e.uid));
-      check(candidates.length===1,'Missing or ambiguous cloned object: '+r.id+' '+r.name);
-      const e=candidates[0];verifyRow(e,r);
+      const e=entries.find(e=>e.uid===assigned.get(r.id));
+      check(e&&(r.parentId===null?e.parent===null:e.parent===assigned.get(r.parentId)),'Source hierarchy changed: '+r.id);
+      verifyRow(e,r);
       const old=id(e.o);check(old===undefined||old===r.id,'Conflicting hinged identity.');
       objectData.AddObjectUserProperties(e.o,new Map([[key,r.id]]));check(id(e.o)===r.id,'Failed to persist hinged identity.');
-      assigned.set(r.id,e.uid);used.add(e.uid);
     }
     inspect(g.baseline,false,false);
     stage='elastic';
@@ -185,7 +229,7 @@ function runHingedProduct(g,io){
   }catch(error){
     let rollback=null;
     if(!committing){try{historyOperations.RevertCurrentChanges();rollback='requested-not-independently-verified';}catch{rollback='failed';}}
-    report('hinged-failure.json',{stage,message:String(error.message),committed,rollback,retryAllowed:false});
+    report('hinged-failure.json',{stage,message:String(error.message),committed,rollback,retryAllowed:false,diagnostics});
     throw error;
   }
 }
