@@ -6,7 +6,7 @@ The existing command entrypoints share local selection and initialization helper
 
 ## 1. Prepare the checkout
 
-PowerShell 7, Windows, external Node >=22.14.0, BAZIS-Mebelshchik 2026.12.3 / Script API 9 (observed). Work in a clean checkout of the exact approved revision of `feat/offline-cabinet-plan`. Fetch and use the explicit commit supplied by the developer, preserving the intentional detached worktree. Do not discard unrelated edits. Run `npm ci` when dependencies need installation. Preparation builds the server; verify exact CI before starting native acceptance. Current provenance requires a clean tracked checkout.
+PowerShell 7, Windows, external Node >=22.14.0, BAZIS-Mebelshchik 2026.12.3 / Script API 9 (observed). Development now takes place on `main`. For native acceptance, use a clean checkout of the exact approved revision, including a detached checkout when supplied by the developer. Do not equate the latest main with a native-accepted or production-approved release. Do not discard unrelated edits. Run `npm ci` when dependencies need installation. Preparation builds the server; verify exact CI before starting native acceptance. Current provenance requires a clean tracked checkout.
 
 Keep the same Windows profile for the bridge and MCP process. All prepared private artifacts live under `$env:LOCALAPPDATA\BazisMcpLab`. Customer originals must remain unchanged and closed for mutation runs. Never open a tracked JS in the native editor; it may rewrite formatting/BOM.
 

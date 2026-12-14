@@ -6,7 +6,7 @@
 2. [Status and evidence](docs/status.md): authoritative acceptance matrix and blockers.
 3. [Native First V2](docs/native-first-v2.md) and [required roadmap A–E](docs/native-first-roadmap.md): owner-approved architecture and full delivery scope.
 
-Historical observations and old laboratory commands are evidence, not instructions to repeat every stage. Work on `feat/offline-cabinet-plan`; do not change main without explicit owner instruction. Preserve accepted native behavior during incremental migration. The goal is an AI furniture engineer that creates and checks native products, not a second CAD engine or another family-specific framework.
+Historical observations and old laboratory commands are evidence, not instructions to repeat every stage. The owner has approved `main` as the active development branch. Work there by default, using short-lived branches only when parallel or risky changes benefit from isolation. Preserve history with normal fast-forward updates or reviewed merges; never force-push. Main is development, not a production release. The former feature branch and archived original main are historical recovery points, not parallel development targets. Preserve accepted native behavior during incremental migration. The goal is an AI furniture engineer that creates and checks native products, not a second CAD engine or another family-specific framework.
 
 ## Engineering principles
 

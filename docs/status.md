@@ -2,6 +2,8 @@
 
 Updated 2026-12-14. Code baseline: [972531c](https://github.com/01M/bazis-mcp/commit/972531c43edea0aa7b40afacdd5876284fc55010), [CI #104](https://github.com/01M/bazis-mcp/actions/runs/49242700046): **114/114 tests and 19/19 targeted mutations detected on each of Windows Node 22.14.0 and 26**. CI does not contain BAZIS. Subsequent documentation-only revisions do not establish new native behavior. Check the exact code revision before preparing a worker.
 
+**Branch policy:** the owner approved moving development to `main` by fast-forward, preserving all 89 former feature-branch commits. The former `main` (`28b1e92`) is retained as `archive/main-before-native-first-v2`; `feat/offline-cabinet-plan` is a historical reference, not a second development line. CI #105 passed on the pre-migration feature tip (`75e8f1b`). Branch consolidation does not change any native or production acceptance status.
+
 This file is the canonical status table; [NEXT_SESSION](../NEXT_SESSION.md) is the action-oriented handoff. [Roadmap](native-first-roadmap.md) is the required future scope. Historical evidence is not invalidated by new implementation, but it does not certify new code.
 
 ## Evidence vocabulary

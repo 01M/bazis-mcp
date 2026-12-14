@@ -2,7 +2,7 @@
 
 Local MCP integration for **BAZIS-Mebelshchik**. The goal is to automate custom furniture engineering from measurements, sketches and requirements into editable native B3D models and verified production documentation, with final approval by the furniture engineer.
 
-**Development branch:** `feat/offline-cabinet-plan` · **Architecture:** [Native First V2](docs/native-first-v2.md) · **Current status:** [implementation and evidence](docs/status.md) · **Next task:** [NEXT_SESSION.md](NEXT_SESSION.md).
+**Development branch:** `main` · **Architecture:** [Native First V2](docs/native-first-v2.md) · **Current status:** [implementation and evidence](docs/status.md) · **Next task:** [NEXT_SESSION.md](NEXT_SESSION.md).
 
 > Development software, not a production release. The native reference-derived MOVENTO and hinged variants have historical acceptance; the latest hardened implementation requires fresh native acceptance. Mixed-project composition is blocked by a native geometry discrepancy. No engineering or manufacturing approval is implied.
 

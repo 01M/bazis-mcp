@@ -4,7 +4,7 @@ Updated 2026-12-14. **Start here, then read [status](docs/status.md), [AGENTS](A
 
 ## Baseline and constraints
 
-- Work on `feat/offline-cabinet-plan`, not main. Latest verified implementation: `972531c43edea0aa7b40afacdd5876284fc55010`, [CI #104](https://github.com/01M/bazis-mcp/actions/runs/49242700046), 114/114 tests and 19/19 targeted mutations on each Windows Node version. Documentation-only commits can follow it; check exact revision CI for new code.
+- Work on `main` by default (owner-approved migration from `feat/offline-cabinet-plan`). Latest verified implementation: `972531c43edea0aa7b40afacdd5876284fc55010`, [CI #104](https://github.com/01M/bazis-mcp/actions/runs/49242700046), 114/114 tests and 19/19 targeted mutations on each Windows Node version. Documentation-only commits can follow it; CI #105 passed on the final former feature-branch revision. Check exact revision CI for new code. The pre-migration main is preserved at `archive/main-before-native-first-v2`; the former feature branch is retained for history only.
 - Historical native acceptance: MOVENTO clean numbered width variants at b7855a3; hinged width at bb78da6; clean hinged seed Z at b961648; combined X/Z at 790840a. Do not rerun these merely to re-establish old primitives. Exact counts and scope: [status](docs/status.md).
 - Current hardening is CI-verified, **not natively reaccepted**. Composition is still blocked. Private inputs, reference JSON, native XML, original B3D and clean seeds already exist; do not ask for duplicate exports. Detached worktree is intentional. Protect originals, no automatic retry after uncertain results. Approval flags stay false.
 
