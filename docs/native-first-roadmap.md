@@ -62,3 +62,5 @@ First slice implemented: immutable local mixed component manifest, prepared type
 ## Cross-cutting completion rules
 
 Every increment adds working furniture capability, uses existing worker, makes feature-sized atomic commits and updates handoff. Use offline and CI for broad regressions, grouped native acceptance for new behavior, no repeated exports/screenshots without need. Preserve exact accepted revision, local private inputs, native evidence, fail-closed authorization and independent checks. Distinguish documented, observed, implemented-not-accepted, approved and unknown. No production-ready claim from a successful save, a visual screenshot, a hole count or synthetic CI. Update this checklist with evidence links as work is actually accepted; not merely when code is written.
+
+Resident host acceptance (2026-12-15): native hinged reuse demonstrated at 018d714 (two independent sessions, four verified cabinets, both anchor restorations); direct application startup remains blocked. Candidate/reload checks are natively reaccepted for this hinged scope only. MOVENTO and composition gates remain open.
