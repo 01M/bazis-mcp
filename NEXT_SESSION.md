@@ -8,6 +8,10 @@ Updated 2026-12-14. **Start here, then read [status](docs/status.md), [AGENTS](A
 - Historical native acceptance: MOVENTO clean numbered width variants at b7855a3; hinged width at bb78da6; clean hinged seed Z at b961648; combined X/Z at 790840a. Do not rerun these merely to re-establish old primitives. Exact counts and scope: [status](docs/status.md).
 - Current hardening is CI-verified, **not natively reaccepted**. Composition is still blocked. Private inputs, reference JSON, native XML, original B3D and clean seeds already exist; do not ask for duplicate exports. Detached worktree is intentional. Protect originals, no automatic retry after uncertain results. Approval flags stay false.
 
+## Current maintenance
+
+Shared local preparation and native worker file-integrity helpers are consolidated without removing existing commands or changing accepted feature scope. This is a code reduction increment, not a new native acceptance. Verify exact revision CI and preserve the existing integrity/native blockers.
+
 ## Immediate implementation queue
 
 1. Close the remaining test integrity gaps in [testing](docs/testing.md): exercise positive hinged and MOVENTO native-runtime control flow with stateful doubles (not just adapter stubs); bind composition source snapshots to independently registered plan/accepted evidence rather than solely fresh self-comparison; validate full elastic plane positions, weights and ranges against expectations; compare finish placement/identity and strengthen fault/mutation cases. Retain the 19-mutation gate and add targeted tests for new defect classes.

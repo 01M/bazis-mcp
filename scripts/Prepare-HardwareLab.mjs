@@ -1,26 +1,10 @@
 // Local operator only: derive an isolated copy from a verified synthetic cabinet.
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import {cabinetAcceptanceLayout} from './cabinet-probe-layout.mjs';
 
-const check=(ok,message)=>{if(!ok)throw new Error(message);};
-const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
-function canonical(p) {
-  check(path.isAbsolute(p)&&same(path.resolve(p),p),'Expected canonical absolute path.');
-  for(let q=p;;q=path.dirname(q)){
-    check(!fs.lstatSync(q).isSymbolicLink(),'Link in laboratory path.');
-    if(path.dirname(q)===q)break;
-  }
-  check(same(fs.realpathSync(p),p),'Noncanonical path.');
-}
-function read(p,limit=4*1024*1024){
-  canonical(p);
-  const st=fs.statSync(p);
-  check(st.isFile()&&st.nlink===1&&st.size>0&&st.size<=limit,'Unexpected laboratory file.');
-  return fs.readFileSync(p);
-}
-const digest=b=>crypto.createHash('sha256').update(b).digest('hex');
+import {check,same,canonical,newRun,read as readLocal,hash} from './local-preparation.mjs';
+const digest=hash,read=(f,limit=4*1024*1024)=>readLocal(f,limit,{singleLink:true});
 const [arg,authorize,...extra]=process.argv.slice(2);
 check(process.platform==='win32'&&arg&&authorize==='--authorize'&&extra.length===0,
  'Usage: node scripts/Prepare-HardwareLab.mjs <verified cabinet run directory> --authorize');
@@ -46,8 +30,7 @@ check(saved.status==='saved-reopen-required'&&saved.saved===true&&saved.relative
 const source=path.join(run,'export','result.b3d'),bytes=read(source,64*1024*1024),sha256=digest(bytes);
 check(bytes.subarray(0,4).toString('ascii')==='BZ85'&&saved.bytes===bytes.length&&
  reopened.bytes===bytes.length&&saved.sha256===sha256&&reopened.sha256===sha256,'Saved hash mismatch.');
-const dir=path.join(lab,'hardware-'+crypto.randomUUID().replaceAll('-',''));
-fs.mkdirSync(dir);canonical(dir);
+const dir=newRun(lab,'hardware-');
 const filename=path.join(dir,'model.b3d');
 fs.writeFileSync(filename,bytes,{flag:'wx'});
 check(digest(read(filename,64*1024*1024))===sha256,'Copy mismatch.');

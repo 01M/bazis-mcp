@@ -5,16 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {cabinetAcceptanceLayout} from './cabinet-probe-layout.mjs';
 
-const check=(ok,message)=>{if(!ok)throw new Error(message);};
-const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
-function canonical(p){
-  check(path.isAbsolute(p)&&same(path.resolve(p),p),'Expected canonical absolute path.');
-  for(let q=p;;q=path.dirname(q)){
-    check(!fs.lstatSync(q).isSymbolicLink(),'Link in laboratory path.');
-    if(path.dirname(q)===q)break;
-  }
-  check(same(fs.realpathSync(p),p),'Noncanonical path.');
-}
+import {check,canonical,newRun} from './local-preparation.mjs';
 const [source,authorize,save,...extra]=process.argv.slice(2);
 check(process.platform==='win32'&&source&&authorize==='--authorize'&&save==='--authorize-save'&&
   (extra.length===0||(extra.length===2&&extra[0]==='--spec'&&extra[1])),
@@ -65,8 +56,7 @@ for(const reportPath of successful){
   break;
 }
 check(catalog&&catalog.datumMode===2,'No available successfully calibrated Blum fragment.');
-const dir=path.join(lab,'cabinet-'+crypto.randomUUID().replaceAll('-',''));
-fs.mkdirSync(dir);canonical(dir);
+const dir=newRun(lab,'cabinet-');
 const filename=path.join(dir,'model.b3d');
 fs.writeFileSync(filename,bytes,{flag:'wx'});
 const runtime=fs.readFileSync(new URL('../bridge/cabinet-runtime.js',import.meta.url),'utf8');

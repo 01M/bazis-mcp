@@ -93,12 +93,8 @@ function createProductQueue(scope,ops,ErrorType){
   }};
 }
 
-function createProductWorker(grant,ErrorType){
-  'use strict';
-  const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
-  const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),dir=grant.directory;
-  if(grant.mode==='project')return createNativeProjectWorker(grant,ErrorType);
-  const hinged=grant.family==='hinged',seedDepth=hinged&&grant.seedInspection!==undefined;
+// Same integrity gate for product and project paths.
+function nativeWorkerIO(fs,path,crypto){
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
   function canonical(f){
@@ -117,6 +113,23 @@ function createProductWorker(grant,ErrorType){
     return data;
   }
   function write(f,o){fs.writeFileSync(f,JSON.stringify(o,null,2),{flag:'wx'});}
+  return {check,same,canonical,bytes,write};
+}
+
+function claimWorkerRecords(dir,fs,path,canonical,check){
+  const records=path.join(dir,'jobs');canonical(records);
+  check(fs.readdirSync(records).length===0,'Worker job directory already used.');
+  fs.writeFileSync(path.join(dir,'worker-attempted'),'1',{flag:'wx'});
+  return records;
+}
+
+function createProductWorker(grant,ErrorType){
+  'use strict';
+  const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
+  const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),dir=grant.directory;
+  if(grant.mode==='project')return createNativeProjectWorker(grant,ErrorType);
+  const hinged=grant.family==='hinged',seedDepth=hinged&&grant.seedInspection!==undefined;
+  const {check,same,canonical,bytes,write}=nativeWorkerIO(fs,path,crypto);
   check(process.platform==='win32'&&same(path.dirname(dir),lab)&&/^movento-worker-[a-f0-9]{32}$/i.test(path.basename(dir))&&
     grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+3600000&&
     Number.isInteger(grant.maxJobs)&&grant.maxJobs>=2&&grant.maxJobs<=8&&
@@ -130,9 +143,7 @@ function createProductWorker(grant,ErrorType){
   canonical(dir);
   const templatePath=grant.templatePath;
   bytes(templatePath,grant.file);bytes(grant.initialModel,grant.file);
-  const records=path.join(dir,'jobs');canonical(records);
-  check(fs.readdirSync(records).length===0,'Worker job directory already used.');
-  fs.writeFileSync(path.join(dir,'worker-attempted'),'1',{flag:'wx'});
+  const records=claimWorkerRecords(dir,fs,path,canonical,check);
   let current={filename:grant.initialModel,file:grant.file};
   const scope={workerId:path.basename(dir),provenance:grant.provenance,expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,
     minWidthMm:grant.minWidthMm,maxWidthMm:grant.maxWidthMm,templateWidthMm:grant.seed.carcassSizeMm[0],...(hinged?{family:'hinged'}:{}),
@@ -205,22 +216,7 @@ function createProductWorker(grant,ErrorType){
 function createNativeProjectWorker(grant,ErrorType){
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),dir=grant.directory;
-  const check=(ok,message)=>{if(!ok)throw Error(message);};
-  const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
-  function canonical(f){
-    check(path.isAbsolute(f)&&same(path.resolve(f),f),'Noncanonical project path.');
-    for(let p=f;;p=path.dirname(p)){
-      check(!fs.lstatSync(p).isSymbolicLink(),'Link in project path.');if(path.dirname(p)===p)break;
-    }
-    check(same(fs.realpathSync(f),f),'Noncanonical project path.');
-  }
-  function bytes(f,e){
-    canonical(f);const st=fs.statSync(f);
-    check(st.isFile()&&st.nlink===1&&st.size===e.bytes&&st.size>4&&st.size<=64*1024*1024,'Project file size mismatch.');
-    const data=fs.readFileSync(f);check(data.length===st.size&&crypto.createHash('sha256').update(data).digest('hex')===e.sha256,'Project file hash mismatch.');
-    return data;
-  }
-  const write=(f,o)=>fs.writeFileSync(f,JSON.stringify(o,null,2),{flag:'wx'});
+  const {check,same,canonical,bytes,write}=nativeWorkerIO(fs,path,crypto);
   check(process.platform==='win32'&&same(path.dirname(dir),lab)&&/^movento-worker-[a-f0-9]{32}$/i.test(path.basename(dir))&&
     grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+3600000&&grant.maxJobs===2&&
     Array.isArray(grant.sources)&&grant.sources.length===2&&grant.sources[0].family==='hinged'&&grant.sources[1].family==='movento'&&
@@ -238,8 +234,7 @@ function createNativeProjectWorker(grant,ErrorType){
     same(grant.initialModel,path.join(dir,'model.b3d'))&&same(currentFileData.filename,grant.initialModel),'Wrong project grant.');
   canonical(dir);const verifySources=()=>grant.sources.forEach(s=>bytes(s.path,s.file));
   verifySources();bytes(grant.initialModel,grant.sources[1].file);
-  const records=path.join(dir,'jobs');canonical(records);check(fs.readdirSync(records).length===0,'Project worker already used.');
-  fs.writeFileSync(path.join(dir,'worker-attempted'),'1',{flag:'wx'});
+  const records=claimWorkerRecords(dir,fs,path,canonical,check);
   let current={filename:grant.initialModel,file:grant.sources[1].file};
   return createProductQueue({workerId:path.basename(dir),provenance:grant.provenance,expiresAt:grant.expiresAt,maxJobs:grant.maxJobs,projectPlans:grant.projectPlans},{
     now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:j=>write(path.join(records,j.jobId+'.'+j.state+'.json'),j),

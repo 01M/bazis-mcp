@@ -11,6 +11,10 @@ The first command compiles strict TypeScript and runs Node test suites; the seco
 
 Code baseline [e2d085c](https://github.com/01M/bazis-mcp/commit/e2d085c8e73c54a19df85def3807dbf35d85f2a2), [CI #99](https://github.com/01M/bazis-mcp/actions/runs/49238971511): 110/110 tests on each runtime, 19/19 targeted mutations killed. Both jobs succeeded. A later documentation revision does not constitute a native retest.
 
+## Preparation regression
+
+The shared local preparation helper is exercised against real temporary files for canonical paths, bounded reads, link rejection where required, exclusive model/script publication, correct adapter bundle selection and session evidence. All historical preparer entrypoints remain. No actual BAZIS model is used by these tests.
+
 ## What the suites establish
 
 | Area | Test coverage and limit |

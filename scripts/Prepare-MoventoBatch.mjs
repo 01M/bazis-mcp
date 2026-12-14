@@ -2,26 +2,9 @@
 // No historical B3D import during native jobs; the source report remains local.
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {compileMoventoUnit,planTemplateBatch,equivalent,compileProductionProfile} from './reference-plan.mjs';
-import {prepareWorkerBundle} from './product-worker-bundle.mjs';
-const check=(ok,message)=>{if(!ok)throw Error(message);};
-const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
-const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
-function canonical(f){
-  check(path.isAbsolute(f)&&same(path.resolve(f),f),'Noncanonical path.');
-  for(let p=f;;p=path.dirname(p)){
-    check(!fs.lstatSync(p).isSymbolicLink(),'Link in path.');
-    if(path.dirname(p)===p)break;
-  }
-  check(same(fs.realpathSync(f),f),'Noncanonical path.');
-}
-function read(f,limit){
-  canonical(f);const st=fs.statSync(f);
-  check(st.isFile()&&st.size>0&&st.size<=limit,'Unexpected file.');
-  const bytes=fs.readFileSync(f);check(bytes.length===st.size,'File changed.');return bytes;
-}
+import {check,same,canonical,read,hash,newRun,write,prepareSession} from './local-preparation.mjs';
 const json=(f,limit=32*1024*1024)=>JSON.parse(read(f,limit).toString('utf8'));
 const [reference,seedDir,catalogRoot,a,s,widthArg,indexArg='0']=process.argv.slice(2);
 check(process.platform==='win32'&&reference&&seedDir&&catalogRoot&&a==='--authorize'&&s==='--authorize-save'&&
@@ -60,32 +43,20 @@ const catalog=[{filename:catalogFile,bytes:data.length,sha256:hash(data)}];
 const runtime=fs.readFileSync(new URL('../bridge/build-reference-movento.js',import.meta.url),'utf8');
 const slot='const grant=null; // BAZIS_MOVENTO_GRANT';
 check(runtime.split(slot).length===2,'Invalid runtime template.');
-const dir=path.join(lab,(workerMode?'movento-worker-':'movento-batch-')+crypto.randomUUID().replaceAll('-',''));
-fs.mkdirSync(dir);canonical(dir);
+const dir=newRun(lab,workerMode?'movento-worker-':'movento-batch-');
 if(workerMode){
   check(widths.length===2,'Worker requires exactly two authorized range endpoints.');
-  const initialModel=path.join(dir,'model.b3d'),script=path.join(dir,'worker.js');
-  fs.writeFileSync(initialModel,source,{flag:'wx'});fs.mkdirSync(path.join(dir,'jobs'));
   const production=compileProductionProfile(ref,base);
-  const grant={directory:dir,initialModel,templatePath,file:build.file,seed,base,inspection:reopen.inspection,catalog,production,
+  const grant={templatePath,file:build.file,seed,base,inspection:reopen.inspection,catalog,production,
     minWidthMm:Math.min(...widths),maxWidthMm:Math.max(...widths),maxJobs:8,expiresAt:Date.now()+3600000};
-  const planner=fs.readFileSync(new URL('./reference-plan.mjs',import.meta.url),'utf8');
-  const worker=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
-  const bridge=fs.readFileSync(new URL('../bridge/bazis-bridge.js',import.meta.url),'utf8');
-  const bundled=prepareWorkerBundle({runtime,planner,worker,bridge,grant});
-  fs.writeFileSync(script,bundled.script,{flag:'wx'});
-  const session={...bundled.session,RunDirectory:dir,ModelPath:initialModel,ScriptPath:script,TemplateWidthMm:seed.carcassSizeMm[0],
-    WidthsMm:widths,ExpiresInMinutes:60,MaxJobs:8};
-  fs.writeFileSync(path.join(dir,'session.json'),JSON.stringify(session,null,2),{flag:'wx'});
+  const session=prepareSession(dir,source,grant,{TemplateWidthMm:seed.carcassSizeMm[0],WidthsMm:widths,ExpiresInMinutes:60,MaxJobs:8});
   console.log(JSON.stringify(session));process.exit(0);
 }
 const script=path.join(dir,'build-batch.js'),expiresAt=Date.now()+900000;
 function bundle(g){return runtime.replace(slot,()=> 'const grant='+JSON.stringify(g)+'; // BAZIS_MOVENTO_GRANT');}
-function write(f,o){fs.writeFileSync(f,JSON.stringify(o,null,2),{flag:'wx'});}
 const jobs=[],sessions=[];
 for(const {plan,transition} of plans){
-  const d=path.join(lab,'movento-'+crypto.randomUUID().replaceAll('-',''));
-  fs.mkdirSync(d);canonical(d);
+  const d=newRun(lab,'movento-');
   const filename=path.join(d,'model.b3d'),verifier=path.join(d,'verify-movento.js');
   fs.writeFileSync(filename,source,{flag:'wx'});
   const template={originalPath:templatePath,file:build.file,plan:seed,inspection:reopen.inspection,transition};

@@ -65,3 +65,5 @@ The earlier experimental profile-envelope exception at 701d9d8 is **superseded**
 `EngineeringApproved=false`, `ManufacturingBlankSizesVerified=false`. Material database binding, procurement, finish placement, motion/clearance/load, production documentation and factory sign-off are not complete. A verified B3D is a checked draft, not a machine-ready manufacturing release.
 
 See [testing](testing.md) for exact gates, [native acceptance](native-acceptance.md) for required fresh evidence, and [roadmap](native-first-roadmap.md) for all remaining scope.
+
+Maintenance after CI #99: consolidated duplicate local preparer helpers, worker session assembly and native worker file checks. Existing command entrypoints, worker scopes and native acceptance statuses are preserved. See [testing](testing.md); no new native run.

@@ -7,16 +7,7 @@ import { cabinetProbeLayout, edgeCalibrationLayout, bandedCabinetLayout, drillin
 import { parseCabinetProbeOptions } from './cabinet-acceptance-options.mjs';
 
 const fixture = 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
-function check(ok, message) { if (!ok) throw new Error(message); }
-function same(a, b) { return a.toLowerCase() === b.toLowerCase(); }
-function canonical(filename) {
-  check(path.isAbsolute(filename) && same(path.resolve(filename), filename), 'Expected an absolute normalized path.');
-  for (let cursor = filename; ; cursor = path.dirname(cursor)) {
-    check(!fs.lstatSync(cursor).isSymbolicLink(), 'Links are not allowed.');
-    if (path.dirname(cursor) === cursor) break;
-  }
-  check(same(fs.realpathSync(filename), filename), 'Unexpected canonical path.');
-}
+import {check,canonical,newRun} from './local-preparation.mjs';
 function checkFixture(filename) {
   canonical(filename);
   const stat = fs.statSync(filename);
@@ -47,9 +38,7 @@ canonical(local);
 const lab = path.join(local, 'BazisMcpLab');
 if (!fs.existsSync(lab)) fs.mkdirSync(lab);
 canonical(lab);
-const run = path.join(lab, 'cabinet-' + crypto.randomUUID().replaceAll('-', ''));
-fs.mkdirSync(run);
-canonical(run);
+const run = newRun(lab,'cabinet-');
 const filename = path.join(run, 'model.b3d');
 fs.copyFileSync(path.resolve(source), filename, fs.constants.COPYFILE_EXCL);
 checkFixture(filename);

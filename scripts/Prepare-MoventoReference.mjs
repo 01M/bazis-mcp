@@ -1,26 +1,9 @@
 // Prepare the native module draft from a locally captured real order.
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import {compileMoventoUnit,summarizeReference,resizeMoventoWidth} from './reference-plan.mjs';
-const check=(ok,message)=>{if(!ok)throw Error(message);};
-const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
-const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
+import {check,same,canonical,read,hash,newRun,write} from './local-preparation.mjs';
 const fixtureHash='fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
-function canonical(f){
-  check(path.isAbsolute(f)&&same(path.resolve(f),f),'Noncanonical path.');
-  for(let p=f;;p=path.dirname(p)){
-    check(!fs.lstatSync(p).isSymbolicLink(),'Link in path.');
-    if(path.dirname(p)===p)break;
-  }
-  check(same(fs.realpathSync(f),f),'Noncanonical path.');
-}
-function read(f,limit){
-  canonical(f);
-  const st=fs.statSync(f);check(st.isFile()&&st.size>0&&st.size<=limit,'Unexpected file.');
-  const bytes=fs.readFileSync(f);check(bytes.length===st.size,'File changed.');
-  return bytes;
-}
 const [reference,referenceModel,fixture,catalogRoot,a,s,indexArg='0',widthArg='reference',elasticArg='native-first',reopenArg='manual']=process.argv.slice(2);
 check(process.platform==='win32'&&reference&&referenceModel&&fixture&&catalogRoot&&a==='--authorize'&&s==='--authorize-save'&&
   /^\d+$/.test(indexArg)&&['native-first','explicit'].includes(elasticArg)&&['manual','auto'].includes(reopenArg),
@@ -43,8 +26,7 @@ const catalog=[plan.runner].map(p=>{
   return {filename,bytes:data.length,sha256:hash(data)};
 });
 const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');canonical(lab);
-const dir=path.join(lab,'movento-'+crypto.randomUUID().replaceAll('-',''));
-fs.mkdirSync(dir);canonical(dir);
+const dir=newRun(lab,'movento-');
 const filename=path.join(dir,'model.b3d');
 fs.writeFileSync(filename,original,{flag:'wx'});
 fs.writeFileSync(path.join(dir,'reference-source.b3d'),source,{flag:'wx'});
@@ -66,7 +48,7 @@ const session={RunDirectory:dir,ModelPath:filename,ScriptPath:script('build-move
   ExpectedJoinery:plan.joinery.length,ExpectedJoineryHoles:plan.expectedJoineryHoles.length,
   ExpectedRunnerHoles:plan.expectedRunnerHoles.length,
   EngineeringApproved:false,ExpiresInMinutes:15};
-fs.writeFileSync(path.join(dir,'analysis.json'),JSON.stringify(analysis,null,2),{flag:'wx'});
-fs.writeFileSync(path.join(dir,'plan.json'),JSON.stringify(plan,null,2),{flag:'wx'});
-fs.writeFileSync(path.join(dir,'session.json'),JSON.stringify(session,null,2),{flag:'wx'});
+write(path.join(dir,'analysis.json'),analysis);
+write(path.join(dir,'plan.json'),plan);
+write(path.join(dir,'session.json'),session);
 console.log(JSON.stringify(session));

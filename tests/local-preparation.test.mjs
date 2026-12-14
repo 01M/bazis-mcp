@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
+import {canonical,read,newRun,prepareSession,fileEvidence} from '../scripts/local-preparation.mjs';
+function temp(){
+  const lab=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'bazis-prep-')));
+  return {lab,close:()=>fs.rmSync(lab,{recursive:true,force:true})};
+}
+test('local preparation rejects invalid paths, wrong sizes and linked fixture when required',()=>{
+  const f=temp();try{
+    const p=path.join(f.lab,'file.b3d'),data=Buffer.from('test fixture');fs.writeFileSync(p,data);
+    assert.deepEqual(read(p,data.length),data);
+    assert.throws(()=>read(p,data.length-1));assert.throws(()=>canonical('relative'));
+    const link=path.join(f.lab,'copy.b3d');fs.linkSync(p,link);
+    assert.throws(()=>read(p,100,{singleLink:true}));
+    const target=path.join(f.lab,'target');fs.mkdirSync(target);
+    const junction=path.join(f.lab,'junction');fs.symlinkSync(target,junction,process.platform==='win32'?'junction':'dir');
+    assert.throws(()=>canonical(junction));
+  }finally{f.close();}
+});
+test('all prepared worker modes preserve immutable model, grant and adapter selection',()=>{
+  const f=temp();try{
+    const data=Buffer.from('synthetic fixture'),revision='a'.repeat(40);
+    for(const [grant,adapter] of [[{},null],[{family:'hinged'},'function runHingedProduct'],[{mode:'project'},'function runNativeComposition']]){
+      const dir=newRun(f.lab,'movento-worker-'),session=prepareSession(dir,data,grant,{ExpiresInMinutes:60,MaxJobs:2},{'extra.json':{ok:true}},revision);
+      assert.equal(session.Revision,revision);assert.equal(session.RunDirectory,dir);assert.equal(session.MaxJobs,2);
+      assert.deepEqual(fileEvidence(fs.readFileSync(session.ModelPath)),fileEvidence(data));
+      const script=fs.readFileSync(session.ScriptPath,'utf8');
+      assert.equal(createHash('sha256').update(script).digest('hex'),session.ScriptSha256);
+      assert.equal(script.includes('function runHingedProduct'),adapter==='function runHingedProduct');
+      assert.equal(script.includes('function runNativeComposition'),adapter==='function runNativeComposition');
+      assert.ok(script.includes(JSON.stringify(session.ModelPath)));
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'session.json'),'utf8')),session);
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'extra.json'),'utf8')),{ok:true});
+      assert.deepEqual(fs.readdirSync(path.join(dir,'jobs')),[]);
+      assert.throws(()=>prepareSession(dir,data,grant,{}, {},revision));
+    }
+  }finally{f.close();}
+});
