@@ -12,3 +12,16 @@ Operator-supplied PowerShell transcript; private B3D files were not uploaded or 
 | same | 800 | `accept-b9c5d24aab834275b8214705516f9c46` | `27282fc86cffb96c3b3dac0c535e512525297125cca0803f2d5a605be34b5cf3` | 1568701 |
 
 Implementation fingerprint (both workers): `7ceef504974059efffb038d43471800c78368a39040a79c4360c257544a8ffe7`. File hashes differ between independently generated jobs of the same dimensions; no byte determinism claim. All four passed the existing job geometry/position and artifact gates. Next: MOVENTO on the same host, then composition.
+
+## Subsequent sessions on the same host
+
+Continuation on the same 018d714 resident host: MOVENTO widths 850/800 both verified (13 panels, 76 joinery and 174 calculated holes each); then two hinged-only version-2 row layouts [850,800] at gap 20 mm and [800,850] at gap 40 mm both verified (32 panels and 368 calculated holes each). Both workers returned idle, both sessions reported ResidentSessionVerified and anchorRestored true. Total: four sessions, eight successful jobs, all on the same native host. Mixed hinged+MOVENTO, repeated assets, 3–4 sections, shared carcasses and engineering/manufacturing approval remain unverified.
+
+| Worker | Input | Job | Output SHA-256 | Bytes |
+|---|---|---|---|---:|
+| `movento-worker-d49d00ddd6a245aebcecb7647ffbca90` | MOVENTO 850 | `accept-d3b75e7124fc47fe8eed87489d86fa84` | `5d50d106853a6e84ee25afdf6fa9b53db8826880251ba11c68b5bcd730daa519` | 1753834 |
+| same | MOVENTO 800 | `accept-6c1d9a6837ff46c8be9c27d8ca570cdf` | `1a2462ce89a837b8117259b46039df29d8daae51e18975c20aaeda904e41c40c` | 1755321 |
+| `movento-worker-7f594359b64c45a7af9372b7b12e5f52` | hinged row 850,800 gap 20 | `accept-f88ca95e986b42c2957499bc78770892` | `765205231bc9cdb484c6852f002093c9d394037874e9eb375435ba4ba83e61d6` | 1617050 |
+| same | hinged row 800,850 gap 40 | `accept-8d1d78a85e894d3abd6524ad95a50fdd` | `dcef169107bdea11ccd6455424b231cc27d6ce9242333be2b8dbd30720e3148f` | 1617284 |
+
+MOVENTO implementation: `1b773647441b543c2227ac0e196f8e19e0bdc1ea64353b38fa39365173839841`; project implementation: `4a03d418b13315ed3b3b351a99f0fc45a0cfeb6f5fd11c8008597fabef170170`. Both sessions reported fixtureFree and positionsVerified true. The generic status McpMixedProjectVerified does not imply mixed-family acceptance; these layouts used hinged assets only. Operator transcript evidence, not independent remote inspection of private B3D files.
