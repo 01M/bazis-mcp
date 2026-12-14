@@ -33,3 +33,7 @@ Use the accepted elastic and reload mechanisms to move from one generated script
 ## Completion standard
 
 A new feature-sized implementation with automated regression tests and one grouped native acceptance, not another confirmation of Stage 8. Commit source/tests/docs together, check exact revision CI, report limitations. Keep original files unchanged, authorized private outputs, no overwrite, no uncertain retry. Do not claim production readiness, full headless operation or universal rollback. Update this checkpoint after acceptance.
+
+## Batch implementation checkpoint
+
+The batch preparer and dispatcher are implemented. Use `MoventoBatch.ps1 -WidthsMm 850,800` from the exact tested revision; open the prepared model and run the one batch script, then `-Action Summary`. Expected: two `native-elastic-template` jobs, both native-reloaded, 13 panels / 40 bands / 16 veneers / 76 fittings / 174 holes per product. No full historical B3D import in the worker. Native batch and saved-template reuse remain pending until operator acceptance. If a batch stops, inspect compact job diagnostics; do not retry consumed sessions.

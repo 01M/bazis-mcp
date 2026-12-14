@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
-import {compileMoventoUnit,summarizeReference,resizeMoventoWidth} from '../scripts/reference-plan.mjs';
+import {compileMoventoUnit,summarizeReference,resizeMoventoWidth,planTemplateBatch} from '../scripts/reference-plan.mjs';
 
 function reference(){
   const rows=[],calculatedDrilling=[];
@@ -118,4 +118,34 @@ test('width draft fails closed on unsupported dimensions and rigid geometry',()=
   assert.throws(()=>resizeMoventoWidth(p,900),/crosses an elastic plane/);
   const q=widthRecipe();q.expectedJoineryHoles[0].position[0]=1000;
   assert.throws(()=>resizeMoventoWidth(q,900),/leaves panel/);
+});
+
+
+test('batch plans are independent absolute oracles with equivalent incremental template transforms',()=>{
+  const base=widthRecipe(),seed=resizeMoventoWidth(base,900),before=JSON.stringify(seed);
+  const jobs=planTemplateBatch(base,seed,[850,800]);
+  assert.deepEqual(jobs.map(j=>j.plan.carcassSizeMm[0]),[850,800]);
+  assert.deepEqual(jobs.map(j=>j.transition.deltaMm),[-50,-100]);
+  assert.deepEqual(jobs[1].plan,resizeMoventoWidth(base,800));
+  assert.equal(JSON.stringify(seed),before);
+  for(const widths of [[850],[850,850],[850,900],[850,799]])
+    assert.throws(()=>planTemplateBatch(base,seed,widths));
+  const corrupted=JSON.parse(before);corrupted.walls[0].position[0]+=1;
+  assert.throws(()=>planTemplateBatch(base,corrupted,[850,800]),/differs from reference/);
+});
+test('batch dispatcher loads next document only after verified preceding job, stops without retry',()=>{
+  const source=fs.readFileSync(new URL('../bridge/build-reference-movento.js',import.meta.url),'utf8');
+  const sandbox={require:createRequire(import.meta.url),process};
+  assert.throws(()=>vm.runInNewContext(source,sandbox),/Prepare module first/);
+  const events=[];
+  const jobs=[{id:1},{id:2},{id:3}];
+  const ops={load:(j,p)=>events.push('load:'+j.id+':'+p.id),
+    run:j=>{events.push('run:'+j.id);return j.id!==2;},result:j=>{events.push('result:'+j.id);return {id:j.id};}};
+  const r=sandbox.dispatchMoventoBatch(jobs,ops);
+  assert.equal(r.status,'stopped');assert.equal(r.failedIndex,1);assert.equal(r.completed.length,1);
+  assert.deepEqual(events,['run:1','result:1','load:2:1','run:2']);
+  events.length=0;ops.run=j=>{events.push('run:'+j.id);return true;};
+  const ok=sandbox.dispatchMoventoBatch(jobs,ops);
+  assert.equal(ok.status,'reopened-batch');assert.equal(ok.completed.length,3);
+  assert.deepEqual(events,['run:1','result:1','load:2:1','run:2','result:2','load:3:2','run:3','result:3']);
 });

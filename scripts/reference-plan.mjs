@@ -268,3 +268,29 @@ export function resizeMoventoWidth(base,targetWidthMm){
   draft.exclusions.push('height/depth adaptation','new hardware counts and load/clearance approval');
   return draft;
 }
+
+
+// Compare incremental template adaptation with the absolute reference oracle.
+export function planTemplateBatch(base,seed,widths){
+  check(Array.isArray(widths)&&widths.length>=2&&widths.length<=8&&
+    new Set(widths).size===widths.length,'Batch requires 2–8 distinct widths.');
+  const seedWidth=seed.carcassSizeMm[0];
+  check(seed.widthAdaptation&&seedWidth<base.carcassSizeMm[0],'Expected a resized elastic template.');
+  function equivalent(a,b){
+    if(typeof a==='number'||typeof b==='number')return typeof a==='number'&&typeof b==='number'&&near(a,b);
+    if(a===b)return true;
+    if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+    const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&equivalent(a[k],b[k]));
+  }
+  check(equivalent(seed,resizeMoventoWidth(base,seedWidth)),'Template recipe differs from reference oracle.');
+  const geometry=p=>({walls:p.walls,drawer:p.drawer,runner:p.runner,joinery:p.joinery,
+    expectedJoineryHoles:p.expectedJoineryHoles,expectedRunnerHoles:p.expectedRunnerHoles,
+    carcassSizeMm:p.carcassSizeMm,openingWidthMm:p.openingWidthMm,source:p.source});
+  return widths.map(width=>{
+    check(Number.isFinite(width)&&width<seedWidth,'Batch width must be smaller than the accepted template.');
+    const plan=resizeMoventoWidth(base,width);
+    const incremental=resizeMoventoWidth(seed,width);
+    check(equivalent(geometry(plan),geometry(incremental)),'Incremental template anchors differ from absolute oracle.');
+    return {plan,transition:incremental.widthAdaptation};
+  });
+}

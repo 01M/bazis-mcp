@@ -97,7 +97,9 @@ foreach ($name in @('build-failure.json','reopen-failure.json')) {
 }
 $build = Report $dir 'build-result.json'
 if (!$build -or $build.status -ne 'saved-draft') { throw 'No completed module build. Check native log; do not rerun uncertain writes.' }
-if ((Get-FileHash -LiteralPath $session.ModelPath).Hash -ine $fixtureHash -or
+$inputHash = if ($session.TemplateSha256) { $session.TemplateSha256 } else { $fixtureHash }
+if ($session.TemplateSha256 -and (Get-FileHash -LiteralPath $session.TemplatePath).Hash -ine $inputHash) { throw 'Original template changed.' }
+if ((Get-FileHash -LiteralPath $session.ModelPath).Hash -ine $inputHash -or
     (Get-FileHash -LiteralPath $session.OutputPath).Hash -ine $build.file.sha256 -or
     (Get-Item -LiteralPath $session.OutputPath).Length -ne $build.file.bytes) { throw 'File verification failed.' }
 if ($Action -eq 'Reopen') { Copy-Path $session.OutputPath; return }
@@ -115,6 +117,7 @@ if (!$b.runnerHolesMatched -or !$b.joineryHolesMatched -or
     SourceUnchanged = $true
     CarcassWidthMm = $session.CarcassWidthMm
     BuildMethod = $build.buildMethod
+    TemplateWidthMm = $session.TemplateWidthMm
     ElasticDiagnostic = $build.elasticDiagnostic
     ReopenMethod = $reopen.method
     Panels = $b.panels.Count

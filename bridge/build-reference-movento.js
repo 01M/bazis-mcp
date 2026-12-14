@@ -1,9 +1,8 @@
 /* Build a real reference-derived drawer module in an authorized private fixture.
  * Rebuilds panels, mounts vendor MOVENTO, clones genuine reference fittings.
  */
-(() => {
+function runMovento(grant,inline){
   'use strict';
-  const grant=null; // BAZIS_MOVENTO_GRANT
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
@@ -30,15 +29,21 @@
   const dir=path.dirname(grant.filename),lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');
   const verifying=grant.mode==='verify';
   const resultPath=path.join(dir,'export','result.b3d'),sourcePath=path.join(dir,'reference-source.b3d');
-  const plan=grant.plan;
+  let plan=grant.plan;
+  const template=grant.template??null;
   function verifyDisk(expectedFilename=verifying?resultPath:grant.filename){
     check(!globalThis[Symbol.for('bazis-mcp.bridge')]&&
       same(path.dirname(dir),lab)&&/^movento-[a-f0-9]{32}$/i.test(path.basename(dir))&&
       path.basename(grant.filename)==='model.b3d'&&
       same(currentFileData.filename,expectedFilename),'Wrong laboratory document.');
-    check(digest(grant.filename).sha256===fixtureHash,'Original fixture changed.');
-    const source=digest(sourcePath);
-    check(source.bytes===plan.source.bytes&&source.sha256===plan.source.sha256,'Reference source changed.');
+    if(template){
+      check(comparable(digest(grant.filename),template.file)&&
+        comparable(digest(template.originalPath),template.file),'Template bytes changed.');
+    }else{
+      check(digest(grant.filename).sha256===fixtureHash,'Original fixture changed.');
+      const source=digest(sourcePath);
+      check(source.bytes===plan.source.bytes&&source.sha256===plan.source.sha256,'Reference source changed.');
+    }
   }
   verifyDisk();
   check(plan?.purpose==='reference-derived-movento-module-draft'&&plan.walls.length===7&&
@@ -300,15 +305,19 @@
       ...(e.kind==='panel'?{material:e.object.MaterialName,thickness:e.object.Thickness,
         contour:rect(e.object),bands:e.object.Butts.Count,cuts:e.object.Cuts.Count,veneers:e.object.Plastics.Count}:{})}));
   }
-  function resizeGroups(groups){
-    const a=plan.widthAdaptation;
+  function resizeGroups(groups,a=plan.widthAdaptation,reuse=false){
     for(const group of groups){
       const size=v(elasticTransformation.GetObjectLocalSize(group));
       const min=v(elasticTransformation.GetObjectMinLocalPoint(group));
       check(size[0]>-a.deltaMm&&size.every(n=>n>0),'Invalid elastic baseline size.');
-      const frame=objects3d.NewLimits('DRAFT elastic frame',vec(size),group);
-      frame.Position=vec(min);frame.Build();
-      const p=elasticTransformation.LoadElasticParameters(group,true);
+      if(reuse){
+        check(elasticTransformation.ObjectIsElasticBlock(group),'Saved group is not elastic.');
+        historyOperations.RegisterObjectChanging(group,true);
+      }else{
+        const frame=objects3d.NewLimits('DRAFT elastic frame',vec(size),group);
+        frame.Position=vec(min);frame.Build();
+      }
+      const p=elasticTransformation.LoadElasticParameters(group,!reuse);
       check(p,'Cannot initialize elastic parameters.');
       p.planes=a.planesWorldX.map(x=>({axis:elasticTransformation.ElasticAxis.x,
         position:group.ToObject(vec([x,0,0])).x,weight:1}));
@@ -321,6 +330,32 @@
     }
     check(inspectGroups().elastic.every(Boolean),'Native elastic metadata missing.');
   }
+  function inspectTemplate(){
+    const target=plan;
+    try{
+      plan=template.plan;
+      const actual=inspect();
+      check(comparable(actual,template.inspection),'Saved template semantic mismatch.');
+      check(actual.elastic.every(Boolean),'Template lacks elastic metadata.');
+      return actual;
+    }finally{plan=target;}
+  }
+  function reuseTemplate(stage){
+    const roots=tree(model).filter(e=>e.parent===null);
+    const groups=['MOVENTO reference carcass',plan.drawer.name].map(name=>{
+      const matches=roots.filter(e=>e.name===name);
+      check(matches.length===1,'Missing template group.');
+      return matches[0].object;
+    });
+    const runner=roots.filter(e=>e.object.Designation==='DRAFT.MOVENTO.RUNNER');
+    check(runner.length===1,'Missing template runner.');
+    objects3d.DeleteObject(runner[0].object);
+    check(!tree(model).some(e=>e.object.Designation==='DRAFT.MOVENTO.RUNNER'),'Old runner not removed.');
+    check(near(template.transition.deltaMm,plan.carcassSizeMm[0]-template.plan.carcassSizeMm[0]),
+      'Invalid template transition.');
+    resizeGroups(groups,template.transition,true);
+    stage.push({templateReused:true,fromWidthMm:template.plan.carcassSizeMm[0]});
+  }
   check(grant.mode==='build'&&grant.authorizeSave===true&&grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+900000,
     'Wrong or expired authorization.');
   function run(){
@@ -330,13 +365,18 @@
       verifyDisk();
       check(!fs.existsSync(path.join(dir,'attempted'))&&!fs.existsSync(path.join(dir,'export')),'Already attempted.');
       check(Date.now()<grant.expiresAt,'Authorization expired.');
-      const before=tree(model);
-      check(before.length===3&&before.some(e=>e.uid==='107'&&e.kind==='panel')&&
-        before.some(e=>e.uid==='106'&&e.name==='BAZIS Lab')&&before.some(e=>e.uid==='105'&&e.kind==='frame'),
-        'Wrong original fixture tree.');
+      if(template)inspectTemplate();
+      else{
+        const before=tree(model);
+        check(before.length===3&&before.some(e=>e.uid==='107'&&e.kind==='panel')&&
+          before.some(e=>e.uid==='106'&&e.name==='BAZIS Lab')&&before.some(e=>e.uid==='105'&&e.kind==='frame'),
+          'Wrong original fixture tree.');
+      }
       catalogInfo(0);
       fs.writeFileSync(path.join(dir,'attempted'),'1',{flag:'wx'});started=true;
-      if(plan.widthAdaptation&&grant.nativeElastic){
+      if(template){
+        reuseTemplate(stage);buildMethod='native-elastic-template';
+      }else if(plan.widthAdaptation&&grant.nativeElastic){
         const baseline=fixtureProjection();
         check(grant.basePlan&&grant.basePlan.carcassSizeMm[0]===plan.widthAdaptation.originalWidthMm,'Missing elastic baseline.');
         try{
@@ -374,15 +414,107 @@
       console.log('[MOVENTO DRAFT SAVED]',resultPath);
     }catch(error){
       let rollback=null;
-      if(started&&!committing){try{historyOperations.RevertCurrentChanges();rollback=tree(model).length===3;}catch{rollback=false;}}
+      if(started&&!committing){try{
+        historyOperations.RevertCurrentChanges();
+        if(template){inspectTemplate();rollback=true;}else rollback=tree(model).length===3;
+      }catch{rollback=false;}}
       report('build-failure.json',{status:saving?'save-outcome-unknown':committing?'commit-outcome-unknown':'failed',
         message:String(error.message),stage,diagnostics,rollbackTree:rollback,retryAllowed:false});
       console.error('[MOVENTO ERROR]',error.message);
+      return false;
     }
     if(grant.autoReopen&&fs.existsSync(path.join(dir,'build-result.json'))){
       try{autoReopen();}catch(error){console.error('[AUTO REOPEN]',String(error.message));}
     }
+    return fs.existsSync(path.join(dir,'reopen-result.json'))&&
+      !fs.existsSync(path.join(dir,'reopen-failure.json'));
   }
+  if(inline)return run();
   execution.ContinueExecution();
   setTimeout(()=>{try{run();}finally{execution.CancelExecution();}},50);
+}
+
+// The dispatcher holds only plain data, never native wrappers.
+function dispatchMoventoBatch(jobs,ops){
+  const done=[];
+  for(let i=0;i<jobs.length;i++){
+    const job=jobs[i];
+    try{
+      if(i>0)ops.load(job,done[i-1]);
+      if(!ops.run(job))throw Error('Job did not reach verified reload.');
+      done.push(ops.result(job));
+    }catch(error){return {status:'stopped',completed:done,failedIndex:i,message:String(error.message)};}
+  }
+  return {status:'reopened-batch',completed:done};
+}
+function runMoventoBatch(grant){
+  const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
+  const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),dir=grant.directory;
+  function canonical(f){
+    check(path.isAbsolute(f)&&same(path.resolve(f),f),'Noncanonical batch path.');
+    for(let p=f;;p=path.dirname(p)){
+      check(!fs.lstatSync(p).isSymbolicLink(),'Link in batch path.');
+      if(path.dirname(p)===p)break;
+    }
+    check(same(fs.realpathSync(f),f),'Noncanonical batch path.');
+  }
+  function verifyFile(f,e){
+    canonical(f);const st=fs.statSync(f);
+    check(st.isFile()&&st.nlink===1&&st.size===e.bytes&&st.size<=64*1024*1024,'Batch file size mismatch.');
+    check(crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex')===e.sha256,'Batch file hash mismatch.');
+  }
+  check(process.platform==='win32'&&apiVersion.GetRealScriptApiVersion()===9&&
+    !globalThis[Symbol.for('bazis-mcp.bridge')]&&same(path.dirname(dir),lab)&&
+    /^movento-batch-[a-f0-9]{32}$/i.test(path.basename(dir))&&
+    grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+900000&&
+    Array.isArray(grant.jobs)&&grant.jobs.length>=2&&grant.jobs.length<=8,'Invalid batch scope.');
+  canonical(dir);
+  const seen=new Set();
+  for(const j of grant.jobs){
+    const d=path.dirname(j.filename);
+    check(j.mode==='build'&&j.authorizeSave===true&&j.autoReopen===true&&j.expiresAt===grant.expiresAt&&
+      same(path.dirname(d),lab)&&/^movento-[a-f0-9]{32}$/i.test(path.basename(d))&&
+      path.basename(j.filename)==='model.b3d'&&!seen.has(d.toLowerCase())&&
+      j.template&&same(j.template.originalPath,grant.templatePath),'Invalid batch job scope.');
+    seen.add(d.toLowerCase());verifyFile(j.filename,j.template.file);
+    check(!fs.existsSync(path.join(d,'attempted'))&&!fs.existsSync(path.join(d,'export')),'Batch job already attempted.');
+  }
+  check(same(currentFileData.filename,grant.jobs[0].filename),'Open the first prepared batch model.');
+  verifyFile(grant.templatePath,grant.jobs[0].template.file);
+  fs.writeFileSync(path.join(dir,'batch-attempted'),'1',{flag:'wx'});
+  execution.ContinueExecution();
+  setTimeout(()=>{
+    try{
+      const result=dispatchMoventoBatch(grant.jobs,{
+        load(job,prior){
+          check(Date.now()<grant.expiresAt,'Batch authorization expired.');
+          check(same(currentFileData.filename,prior.output),'Previous job document changed.');
+          verifyFile(prior.output,prior.file);verifyFile(job.filename,job.template.file);
+          check(modelIOOperations.LoadModelFromFile(job.filename)&&same(currentFileData.filename,job.filename),
+            'Native load did not bind the next batch document.');
+        },
+        run:job=>runMovento(job,true),
+        result(job){
+          const d=path.dirname(job.filename),output=path.join(d,'export','result.b3d');
+          const build=JSON.parse(fs.readFileSync(path.join(d,'build-result.json'),'utf8'));
+          const reopened=JSON.parse(fs.readFileSync(path.join(d,'reopen-result.json'),'utf8'));
+          check(build.status==='saved-draft'&&build.buildMethod==='native-elastic-template'&&
+            reopened.status==='reopened-draft'&&reopened.method==='native-reload'&&
+            build.file.sha256===reopened.file.sha256&&build.file.bytes===reopened.file.bytes&&
+            same(currentFileData.filename,output),'Batch job did not verify.');
+          verifyFile(output,build.file);
+          return {widthMm:job.plan.carcassSizeMm[0],directory:d,output,file:build.file};
+        }
+      });
+      fs.writeFileSync(path.join(dir,'batch-result.json'),JSON.stringify(result,null,2),{flag:'wx'});
+      console.log('[MOVENTO BATCH]',result.status,result.completed.length+'/'+grant.jobs.length);
+    }finally{execution.CancelExecution();}
+  },50);
+}
+(() => {
+  const grant=null; // BAZIS_MOVENTO_GRANT
+  if(grant?.mode==='batch')runMoventoBatch(grant);
+  else runMovento(grant,false);
 })();
