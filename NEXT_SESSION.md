@@ -47,3 +47,12 @@ Complete a functional increment with tests, exact revision CI and minimal operat
 ### Native composition follow-up
 
 At 48e6fd6 the operator reported a second fail-closed attempt: hinged owner transfer succeeded; MOVENTO root import changed an internal `other` child (`2/1/1`) GSize.x from 6.898296360991196 to 6.65339103765848 mm. The exact geometric or cache-level cause is not established. Do not waive this comparison or identify the mismatch as a mere visual artifact. Reverse the physical construction order: MOVENTO is now the source document, hinged is imported. Keep logical layout order, source hashes and all comparison invariants. This revision requires fresh native acceptance; no retry of the faulted session.
+
+
+### Native profile evidence and recovery
+
+At ac2afda the reversed composition failed after hinged owner transfer on the same MOVENTO profile. Native source and transferred runner block and TIP-ON nested block dimensions, world poses, elasticity and flags match. The child named Профиль1 retains 500 mm longitudinal extent and pose, but its derived cross-section size/bounds differ; source B3D SHA-256 matches accepted hash. The GUI screenshot showed an empty scratch document after failure; the history rollback was not verified. Do not treat this as successful composition or proof of unchanged rendered geometry.
+
+Use documented API 9 ObjectIsExtrusionBody, TCustomExtrusionBody.Contour/Thickness, TTriMesh.MaterialName and TSolidBody.MaterialWidth. Capture exact line/arc/circle section and extrusion depth. Compare native shape/material/pose and independent analytic bounds; permit only internal axis-aligned extrusion cross-section derived-envelope differences where both reported boxes remain within the analytic envelope and exact longitudinal extent is preserved, all other semantic fields match, and all other objects/drilling/assembly envelopes still pass. Record each difference and explicitly leave rendered mesh equivalence unverified. If contour changes, unsupported shape or bounds exceed analytic geometry, fail closed. No general tolerance increase. Existing source comparisons and native acceptance remain required.
+
+Replace unverified history rollback across document loads with a new hash-verified recovery copy of the base, native open and strict semantic/numbering comparison with source snapshot; if recovery cannot be confirmed, say so. Worker remains faulted, no retry or overwrites. Exact CI then fresh native session needed.

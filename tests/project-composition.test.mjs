@@ -60,3 +60,46 @@ test('native composition retains MOVENTO as source document without changing pro
   assert.match(prep,/const first=read\(sources\[1\]\.path/);
   assert.match(prep,/const sources=\[select\('hinged',hingedDir\),select\('movento',moventoDir\)\]/);
 });
+
+test('analytic profile comparison permits only evidenced derived cross-section envelope differences',()=>{
+  const {original,actual}=snapshots();
+  const profile={id:'0/2',parent:'0',kind:'other',name:'Profile',list:false,size:[7,7,500],
+    bounds:{min:[0,-3.5,-3.5],max:[500,3.5,3.5]},
+    pose:[[0,0,0],[0,0,1],[0,1,0],[1,0,0]],
+    extrusion:{material:'Metal',materialWidth:0,thickness:500,contour:[{type:'circle',center:[0,0],radius:3.5}]}};
+  const moved={...structuredClone(profile),id:'1/2',parent:'1',size:[6.65,6.82,500],
+    bounds:{min:[0,-3.41,-3.325],max:[500,3.41,3.325]}};
+  original.rows.splice(3,0,profile);actual.rows.push(moved);
+  const notices=[];
+  assert.ok(sandbox.compareCompositionComponent(original,actual,equivalent));
+  assert.equal(sandbox.compareCompositionComponent(original,actual,equivalent,x=>notices.push(x)),null);
+  assert.equal(notices.length,1);assert.equal(notices[0].analytic.longitudinalAxis,0);
+  for(const mutate of [
+    p=>p.extrusion.contour[0].radius=3.4,p=>p.extrusion.thickness=499,p=>p.extrusion.material='Other',
+    p=>p.pose[0][0]=1,p=>p.bounds.max[0]=499,p=>p.bounds.max[2]=3.8,p=>p.size[2]=499,
+    p=>{delete p.extrusion;}
+  ]){
+    const bad=structuredClone(actual);mutate(bad.rows.find(r=>r.name==='Profile'));
+    assert.ok(sandbox.compareCompositionComponent(original,bad,equivalent,()=>{}));
+  }
+});
+test('analytic profile arc bounds account for direction and axis permutation',()=>{
+  const r={kind:'other',parent:'0',list:false,pose:[[10,20,30],[10,20,31],[10,21,30],[9,20,30]],
+    extrusion:{material:'Metal',materialWidth:0,thickness:5,contour:[
+      {type:'arc',start:[1,0],end:[-1,0],center:[0,0],ccw:true},
+      {type:'line',start:[-1,0],end:[1,0]}
+    ]}};
+  const b=sandbox.compositionExtrusionBounds(r,equivalent);
+  assert.deepEqual(JSON.parse(JSON.stringify(b)),{size:[2,1,5],bounds:{min:[5,20,29],max:[10,21,31]},longitudinalAxis:0});
+  r.extrusion.contour[0].ccw=false;
+  const c=sandbox.compositionExtrusionBounds(r,equivalent);
+  assert.ok(Math.abs(c.bounds.min[1]-19)<1e-9);
+});
+test('composition failure uses a new hash-verified native recovery document, not history rollback',()=>{
+  const runtime=fs.readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
+  assert.doesNotMatch(runtime,/historyOperations\.RevertCurrentChanges\(/);
+  assert.match(runtime,/path\.join\(dir,'recovery\.b3d'\)/);
+  assert.match(runtime,/LoadModelFromFile\(f\)/);
+  assert.match(runtime,/reopened-base-verified/);
+  assert.match(runtime,/compareCompositionComponent\(originals\[baseIndex\],restored,eq\)/);
+});

@@ -35,7 +35,82 @@ function compositionDifference(expected,actual,eq,field='snapshot'){
   return {field,expected:compact(expected),actual:compact(actual)};
 }
 
-function compareCompositionComponent(expected,actual,eq){
+// Analytic local/world envelopes from native extrusion section, not tessellation.
+// Limited to complete, finite line/arc/circle contours and orthonormal,
+// axis-aligned poses. Refuse to infer geometry for any unknown solid.
+function compositionExtrusionBounds(row,eq){
+  const e=row.extrusion;
+  if(row.kind!=='other'||row.list!==false||row.parent===null||!e||
+    typeof e.material!=='string'||!Number.isFinite(e.materialWidth)||
+    !Number.isFinite(e.thickness)||Math.abs(e.thickness)<=0.001||
+    !Array.isArray(e.contour)||!e.contour.length||
+    !Array.isArray(row.pose)||row.pose.length!==4)return null;
+  const finitePoint=(p,n)=>Array.isArray(p)&&p.length===n&&p.every(Number.isFinite);
+  if(!row.pose.every(p=>finitePoint(p,3)))return null;
+  const origin=row.pose[0],axes=row.pose.slice(1).map(p=>p.map((x,i)=>x-origin[i]));
+  const indices=axes.map(a=>a.findIndex(x=>eq(Math.abs(x),1)));
+  if(indices.some((k,i)=>k<0||axes[i].some((x,j)=>j!==k&&!eq(x,0)))||new Set(indices).size!==3)return null;
+  const points=[],tau=2*Math.PI,mod=x=>(x%tau+tau)%tau;
+  for(const c of e.contour){
+    if(c.type==='line'){
+      if(!finitePoint(c.start,2)||!finitePoint(c.end,2))return null;
+      points.push(c.start,c.end);
+    }else if(c.type==='circle'){
+      if(!finitePoint(c.center,2)||!Number.isFinite(c.radius)||c.radius<=0)return null;
+      for(const a of [0,Math.PI/2,Math.PI,3*Math.PI/2])points.push([c.center[0]+c.radius*Math.cos(a),c.center[1]+c.radius*Math.sin(a)]);
+    }else if(c.type==='arc'){
+      if(!finitePoint(c.start,2)||!finitePoint(c.end,2)||!finitePoint(c.center,2)||typeof c.ccw!=='boolean')return null;
+      const x=c.start[0]-c.center[0],y=c.start[1]-c.center[1],u=c.end[0]-c.center[0],v=c.end[1]-c.center[1];
+      const r=Math.hypot(x,y),a=Math.atan2(y,x),b=Math.atan2(v,u);
+      if(r<=0||!eq(r,Math.hypot(u,v)))return null;
+      const sweep=mod(c.ccw?b-a:a-b);
+      // A coincident-end arc is ambiguous; use a circle representation instead.
+      if(sweep<1e-10)return null;
+      points.push(c.start,c.end);
+      for(const t of [0,Math.PI/2,Math.PI,3*Math.PI/2]){
+        if(mod(c.ccw?t-a:a-t)<=sweep+1e-10)points.push([c.center[0]+r*Math.cos(t),c.center[1]+r*Math.sin(t)]);
+      }
+    }else return null;
+  }
+  if(!points.length||!points.every(p=>finitePoint(p,2)))return null;
+  const min=[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.min(0,e.thickness)];
+  const max=[Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1])),Math.max(0,e.thickness)];
+  if(!max.every((x,i)=>x-min[i]>0.001))return null;
+  const worldMin=origin.slice(),worldMax=origin.slice();
+  for(let i=0;i<3;i++){
+    const j=indices[i],a=axes[i][j]*min[i],b=axes[i][j]*max[i];
+    worldMin[j]+=Math.min(a,b);worldMax[j]+=Math.max(a,b);
+  }
+  return {size:max.map((x,i)=>x-min[i]),bounds:{min:worldMin,max:worldMax},longitudinalAxis:indices[2]};
+}
+
+// A derived cross-section envelope may change when BAZIS regenerates a mesh.
+// Allow it only after proving the complete native section, extrusion depth,
+// material, pose, flags and identity are unchanged. Require both reported
+// boxes to lie inside the independent analytic shape and exact axial extent.
+// Do not use a larger tolerance, omit a solid, or weaken any bore check.
+function compositionExtrusionEquivalence(a,b,eq){
+  const {id:aid,parent:ap,size:as,bounds:ab,...ar}=a;
+  const {id:bid,parent:bp,size:bs,bounds:bb,...br}=b;
+  if(!eq(ar,br))return null;
+  const analytic=compositionExtrusionBounds(a,eq),other=compositionExtrusionBounds(b,eq);
+  if(!analytic||!other||!eq(analytic,other))return null;
+  const k=analytic.longitudinalAxis,within=(x,lo,hi)=>Number.isFinite(x)&&(x>=lo||eq(x,lo))&&(x<=hi||eq(x,hi));
+  function valid(r){
+    const {size,bounds}=r;
+    if(!Array.isArray(size)||size.length!==3||!bounds||!Array.isArray(bounds.min)||!Array.isArray(bounds.max)||
+      bounds.min.length!==3||bounds.max.length!==3)return false;
+    return size.every((n,i)=>n>0&&within(n,0,analytic.size[i]))&&eq(size[2],analytic.size[2])&&
+      bounds.min.every((x,i)=>within(x,analytic.bounds.min[i],analytic.bounds.max[i])&&
+        within(bounds.max[i],analytic.bounds.min[i],analytic.bounds.max[i])&&bounds.max[i]>x)&&
+      eq(bounds.min[k],analytic.bounds.min[k])&&eq(bounds.max[k],analytic.bounds.max[k]);
+  }
+  if(!valid(a)||!valid(b))return null;
+  return {row:a.id,actualRow:b.id,kind:'analytic-extrusion-vs-native-envelope',analytic,
+    expectedNative:{size:as,bounds:ab},actualNative:{size:bs,bounds:bb}};
+}
+
+function compareCompositionComponent(expected,actual,eq,onDerived){
   if(eq(expected,actual))return null;
   for(const key of ['panels','envelope']){
     const d=compositionDifference(expected[key],actual[key],eq,key);if(d)return d;
@@ -51,18 +126,23 @@ function compareCompositionComponent(expected,actual,eq){
     if(row.parent!==null&&!mapped.has(row.parent))return {field:'parent',row:row.id,reason:'Parent not mapped'};
     const parent=row.parent===null?null:mapped.get(row.parent);
     const candidates=(byParent.get(parent)??[]).filter(r=>!used.has(r.id));
-    const matches=candidates.filter(r=>eq(payload(row),payload(r)));
+    const matches=candidates.map(r=>({r,exact:eq(payload(row),payload(r)),derived:onDerived?compositionExtrusionEquivalence(row,r,eq):null}))
+      .filter(x=>x.exact||x.derived);
     if(matches.length!==1){
       if(matches.length>1)return {field:'rowIdentity',row:row.id,reason:'Ambiguous identical sibling payloads',matches:matches.length};
       const named=candidates.filter(r=>r.kind===row.kind&&r.name===row.name);
       const ranked=named.map(r=>({r,score:Object.keys(payload(row)).filter(k=>eq(row[k],r[k])).length}))
         .sort((a,b)=>b.score-a.score);
       const best=ranked[0]?.r;
+      const shapeDifference=best&&row.extrusion&&best.extrusion?
+        compositionDifference(row.extrusion,best.extrusion,eq,'row.extrusion'):null;
       return {row:row.id,kind:row.kind,reason:'No matching native row',
-        ...(best?{actualRow:best.id,...compositionDifference(payload(row),payload(best),eq,'row')}:
+        ...(best?{actualRow:best.id,...(shapeDifference??compositionDifference(payload(row),payload(best),eq,'row'))}:
           {field:'hierarchy',expectedKind:row.kind,matchingSiblings:named.length,availableSiblings:candidates.length})};
     }
-    mapped.set(row.id,matches[0].id);used.add(matches[0].id);
+    const match=matches[0];
+    if(!match.exact&&match.derived)onDerived(match.derived);
+    mapped.set(row.id,match.r.id);used.add(match.r.id);
   }
   if(expected.bores.length!==actual.bores.length)
     return {field:'bores.length',expected:expected.bores.length,actual:actual.bores.length};
@@ -86,7 +166,7 @@ function runNativeComposition(g,io){
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const eq=productPlanner.equivalent,same=(a,b)=>a.toLowerCase()===b.toLowerCase();
   const v=p=>[p.x,p.y,p.z].map(x=>{check(Number.isFinite(x),'Invalid native vector.');return x;});
-  const p2=p=>[p.x,p.y],vec=p=>geometry3d.VectorMake(...p),add=(a,b)=>a.map((x,i)=>x+b[i]);
+  const p2=p=>[p.x,p.y].map(x=>{check(Number.isFinite(x),'Invalid native contour point.');return x;}),vec=p=>geometry3d.VectorMake(...p),add=(a,b)=>a.map((x,i)=>x+b[i]);
   const list=(n,f)=>{check(Number.isInteger(n)&&n>=0&&n<=50000,'Invalid native list.');return Array.from({length:n},(_,i)=>f(i));};
   const props=(o,keys)=>Object.fromEntries(keys.map(k=>{const x=o[k];check(x!==undefined&&(x===null||['number','string','boolean'].includes(typeof x)),'Unavailable native property: '+k);return [k,x];}));
   const flags=['IsAssemblyUnit','UseInDocs','UseInCutting','UseInCNC','UseInEstimate'];
@@ -123,6 +203,12 @@ function runNativeComposition(g,io){
                 attributes:props(c,['Name','Sign','CutType','FrontSide','Thickness']),contour:contour(c.Contour),trajectory:contour(c.Trajectory),
                 params:c.Params?props(c.Params,['Name','Sign','CutType','Depth','Width','Offset','Offset2','Angle','Radius']):null};})};
             check(r.panel.bent===false,'Bent panel composition not supported by this snapshot.');
+          }
+          if(kind==='other'&&objectTypeChecker.ObjectIsExtrusionBody(o)){
+            r.extrusion={material:o.MaterialName,materialWidth:o.MaterialWidth,thickness:o.Thickness,contour:contour(o.Contour)};
+            check(typeof r.extrusion.material==='string'&&Number.isFinite(r.extrusion.materialWidth)&&
+              Number.isFinite(r.extrusion.thickness)&&Math.abs(r.extrusion.thickness)>0&&r.extrusion.contour.length>0,
+              'Incomplete native extrusion geometry.');
           }
           if(kind==='fastener'){r.datumMode=o.DatumMode;r.holes=list(o.Holes.Count,k=>hole(o.Holes.Items[k]));}
           if(kind==='block'||kind==='purchasedAssembly'){
@@ -174,10 +260,11 @@ function runNativeComposition(g,io){
   }
   const dir=path.dirname(g.filename),report=(name,data)=>io.write(path.join(dir,name),data);
   let stage='preflight',committing=false,diagnostic=null;
+  const originals=[],derivedEnvelopeDifferences=[];
   function compare(actual,expected,components=g.sources){
     check(actual.length===expected.length,'Component count differs.');
     for(let i=0;i<expected.length;i++){
-      const difference=compareCompositionComponent(expected[i],actual[i],eq);
+      const difference=compareCompositionComponent(expected[i],actual[i],eq,d=>derivedEnvelopeDifferences.push({stage,component:components[i].family,...d}));
       if(difference){
         diagnostic={component:components[i].family,...difference};
         report('composition-mismatch.json',{stage,diagnostic,expected:expected[i],actual:actual[i]});
@@ -201,7 +288,6 @@ function runNativeComposition(g,io){
   fs.writeFileSync(path.join(dir,'attempted'),'1',{flag:'wx'});
   try{
     stage='source-snapshots';
-    const originals=[];
     for(const s of g.sources){
       check(modelIOOperations.LoadModelFromFile(s.copy)&&same(currentFileData.filename,s.copy),'Cannot load verified component copy.');
       verify(s.copy,s.file);
@@ -280,12 +366,34 @@ function runNativeComposition(g,io){
     const inspection={components:2,panels:numbered.reduce((n,c)=>n+c.panels,0),
       calculatedHoles:numbered.reduce((n,c)=>n+c.bores.length,0),sizeMm:layout.size,
       fixtureFree:true,positionsVerified:true,interSectionJoinery:false,engineeringApproved:false,manufacturingBlankSizesVerified:false};
+    report('composition-envelope-evidence.json',{schemaVersion:1,method:'native-extrusion-contour-depth-pose-and-analytic-bounds',differences:derivedEnvelopeDifferences,
+      renderedMeshEquivalenceVerified:false});
     report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection,components:numbered});
     return {file,inspection};
   }catch(error){
-    let rollback=null;
-    if(!committing){try{historyOperations.RevertCurrentChanges();rollback='requested-not-independently-verified';}catch{rollback='failed';}}
-    report('composition-failure.json',{stage,message:String(error.message),diagnostic,rollback,retryAllowed:false});
+    // Do not call history rollback across document loads/imports. The failed
+    // worker remains faulted. Reopen a new immutable base copy, never retry.
+    let recovery={status:'not-attempted'};
+    try{
+      const current=currentFileData.filename;
+      check(typeof current==='string'&&[...g.sources.map(s=>s.copy),g.output].some(p=>same(p,current)),
+        'Document outside failed job scope; do not replace it.');
+      check(originals[baseIndex],'Base snapshot unavailable for independent recovery.');
+      io.verifyInput();
+      const f=path.join(dir,'recovery.b3d'),data=io.bytes(g.filename,g.sources[baseIndex].file);
+      fs.writeFileSync(f,data,{flag:'wx'});io.bytes(f,g.sources[baseIndex].file);
+      check(modelIOOperations.LoadModelFromFile(f)&&same(currentFileData.filename,f),'Native recovery load failed.');
+      const model=currentFileData.model;
+      const restored=capture([model],[zero],false)[0];
+      check(!compareCompositionComponent(originals[baseIndex],restored,eq),'Recovered base semantics differ.');
+      nativeMoventoArrange(arrangePositions,model,'check');
+      check(!compareCompositionComponent(originals[baseIndex],capture([model],[zero],false)[0],eq),'Recovered base numbering check changed semantics.');
+      io.bytes(f,g.sources[baseIndex].file);io.verifyInput();
+      recovery={status:'reopened-base-verified',file:'recovery.b3d',rootObjects:model.Count,panels:restored.panels,calculatedHoles:restored.bores.length};
+    }catch(recoveryError){recovery={status:'not-verified',message:String(recoveryError.message).slice(0,256)};}
+    report('composition-envelope-evidence.json',{schemaVersion:1,method:'native-extrusion-contour-depth-pose-and-analytic-bounds',differences:derivedEnvelopeDifferences,
+      renderedMeshEquivalenceVerified:false});
+    report('composition-failure.json',{stage,message:String(error.message),diagnostic,committing,recovery,retryAllowed:false});
     throw error;
   }
 }
