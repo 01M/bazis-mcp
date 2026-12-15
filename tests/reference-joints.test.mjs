@@ -13,9 +13,11 @@ function source(z=40,t=16){
   holeDefinitions:[{position:[0,0,0],direction:[-1,0,0],diameterMm:8,depthMm:10,drillMode:2},
     {position:[0,0,0],direction:[1,0,0],diameterMm:8,depthMm:20,drillMode:2}]};
  const walls=[a,b].map(p=>({id:p.id,name:p.id,expectedBounds:p.bounds,localZ:p.normal,thickness:p.thickness,plastics:[],material:'Synthetic'}));
- return {family:'movento',file:{sha256:'a'.repeat(64)},sourceEvidence:{plan:{walls,drawer:{panels:[]},joinery:[f],expectedJoineryHoles:bores},
+ // The real plan and inspection are separate serialized JSON files. Do not
+ // let a synthetic shared coordinate array mutate both records implicitly.
+ return JSON.parse(JSON.stringify({family:'movento',file:{sha256:'a'.repeat(64)},sourceEvidence:{plan:{walls,drawer:{panels:[]},joinery:[f],expectedJoineryHoles:bores},
   inspection:{fixtureFree:true,positionsVerified:true,joineryHoles:bores.map(x=>({...x,localEntry:[0,0,0]})),
-    joinery:[{id:f.id,name:f.name,size:f.size,bounds:f.expectedBounds,pose,holes:f.holeDefinitions}]}}};
+    joinery:[{id:f.id,name:f.name,size:f.size,bounds:f.expectedBounds,pose,holes:f.holeDefinitions}]}}}));
 }
 test('real-reference joint evidence binds source bodies and transforms to opposite sides and partition ends without reflection',()=>{
  const asset=source(),r=collectReferenceJoints(asset);assert.equal(r.examined,1);assert.equal(r.candidates.length,1);

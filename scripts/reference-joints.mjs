@@ -168,8 +168,8 @@ export function transferReferenceJoint(candidate,a,b,fittingId,others=[]){
     if(p.id===to.receiver.id||p.id===to.edge.id)continue;
     check(volume(p.bounds)&&!overlaps(boreBox(h),p.bounds),'Unexpected neighbouring panel intersects bore.');
   }
-  const b=candidate.fitting.bounds,points=[b.min[0],b.max[0]].flatMap(x=>
-    [b.min[1],b.max[1]].flatMap(y=>[b.min[2],b.max[2]].map(z=>map([x,y,z]))));
+  const fittingBounds=candidate.fitting.bounds,points=[fittingBounds.min[0],fittingBounds.max[0]].flatMap(x=>
+    [fittingBounds.min[1],fittingBounds.max[1]].flatMap(y=>[fittingBounds.min[2],fittingBounds.max[2]].map(z=>map([x,y,z]))));
   const bounds={min:[0,1,2].map(i=>Math.min(...points.map(p=>p[i]))),max:[0,1,2].map(i=>Math.max(...points.map(p=>p[i])))};
   return {schemaVersion:1,source:candidate.source,fittingId,receiverPanelId:to.receiver.id,edgePanelId:to.edge.id,
     fitting:{...candidate.fitting,pose,bounds},bores,nativeMountVerified:false,engineeringApproved:false};
