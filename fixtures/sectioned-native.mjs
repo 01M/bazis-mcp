@@ -196,6 +196,7 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
    Object.defineProperties(o,{GabMin:{get:()=>bounds(false)},GabMax:{get:()=>bounds(true)},
     GSize:{get:()=>vec(...arr(o.GabMax).map((n,i)=>n-arr(o.GabMin)[i]))}});
   }
+  if(o.kind!=='model'&&!o.GSize)Object.defineProperty(o,'GSize',{get:()=>vec(...arr(o.GabMax).map((n,i)=>n-arr(o.GabMin)[i]))});
   if(!o.List){
    if(!o.ToObject)o.ToObject=q=>{
     const origin=arr(o.ToGlobal(vec(0,0,0))),d=arr(q).map((n,i)=>n-origin[i]);
@@ -302,7 +303,7 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
    readFileSync(new URL('../bridge/section-extension.js',import.meta.url),'utf8'),ctx);
   ctx.runNativeSectionExtension({directory:extensionDir,base:{path:extensionBase,file:hash(extensionBase)},
    dowel:{path:extensionDowel,file:hash(extensionDowel)},expiresAt:Date.now()+60000,
-   recipe:{plan:recipe.plan,layout:recipe.layout,inspection,frontRecipe:null,baseBores:recipe.jointRecipe.bores,rear,transfer:null,asset:null}});
+   recipe:{plan:recipe.plan,layout:recipe.layout,inspection,frontRecipe:recipe.frontRecipe??null,baseBores:recipe.jointRecipe.bores,rear,transfer:null,asset:null}});
   const report=JSON.parse(files.get(p.join(extensionDir,'report.json')).toString());
   return {report,base:extensionBase,candidate:extensionCandidate};
  }

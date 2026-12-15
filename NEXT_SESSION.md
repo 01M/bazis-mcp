@@ -10,6 +10,8 @@ Fourth candidate: independent private section extension evidence and exact trust
 
 Fifth candidate: resident host executes explicit private extension grants and waits for independent receipt before reuse; existing mixed batch supports private extension IDs. No native run yet. See [integrated package](docs/integrated-development-package.md).
 
+Sixth candidate: private extension production inspection and independent full hinge subtree / panel-frame binding; no manufacturing or native export approval. See [integrated package](docs/integrated-development-package.md).
+
 ## Latest accepted evidence
 
 - **1f49c68 / [CI #165](https://github.com/01M/bazis-mcp/actions/runs/49444762544): 227/227 tests, 33/33 mutations on both Windows runtimes, zero skipped.** Integrated schemaVersion 4 shared-carcass native acceptance on exact revision: 1040×850×420 (8 panels/12 contacts/24 dowels/48 bores) and 1400×900×450 (12/20/40/80). Both verified, fixtureFree/positionsVerified/attachmentVerified=true, physicalMeshVerified=false, distinct B3D outputs, remainingJobs=0, anchorRestored=true. Explicit prepared section route and numbering boundary accepted. See [native record](docs/resident-acceptance-2026-12-15.md). No repeat of these cases or private calibration.

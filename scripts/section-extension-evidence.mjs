@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {equivalent,verifyCompositionSource} from './reference-plan.mjs';
+import {compilePrivateExtensionProductionPacket} from './section-extension-production.mjs';
 const check=(v,m)=>{if(!v)throw Error(m);};
 const src=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
 const sandbox={};
@@ -14,6 +15,13 @@ const fields=h=>({position:h.position,direction:h.direction,diameterMm:h.diamete
 const select=(rows,p,message)=>{const found=rows.filter(p);check(found.length===1,message);return found[0];};
 const add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);
 const vector=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+function basis(row){
+ check(Array.isArray(row.pose)&&row.pose.length===4&&row.pose.every(vector),'Missing native panel basis.');
+ const a=row.pose.slice(1).map(p=>sub(p,row.pose[0]));
+ check(a.every(v=>equivalent(dot(v,v),1))&&equivalent(dot(a[0],a[1]),0)&&equivalent(dot(a[0],a[2]),0)&&equivalent(dot(a[1],a[2]),0)&&equivalent(cross(a[0],a[1]),a[2]),'Invalid native panel basis.');
+ return a;
+}
 function sameSet(a,b){
  check(Array.isArray(a)&&Array.isArray(b)&&a.length===b.length,'Extension semantic inventory differs.');
  const left=b.slice();
@@ -21,22 +29,47 @@ function sameSet(a,b){
 }
 function checkBase(base,recipe){
  const {plan,inspection}=recipe,rows=base.rows;
- check(base.panels===plan.panels&&rows.filter(r=>r.parent===null).length===1&&base.bores.length===plan.calculatedHoles,'Wrong accepted base inventory.');
+ const root=select(rows,r=>r.parent===null,'Wrong accepted base root inventory.');
+ check(root.kind==='block'&&root.sectionId==='carcass'&&root.name==='Shared carcass draft'&&
+  base.panels===plan.panels&&rows.length===1+plan.panels+plan.fittings+14*(plan.hinges??0)&&base.bores.length===plan.calculatedHoles,'Wrong accepted base inventory.');
  for(const p of inspection.panelEvidence){
   const r=select(rows,r=>r.kind==='panel'&&r.sectionId===p.panelId,'Missing accepted base panel.');
-  check(equivalent(r.bounds,{min:p.boundsMin,max:p.boundsMax})&&equivalent(r.size,p.size)&&equivalent(r.pose[0],p.position)&&
+  check(r.parent===root.id&&equivalent(r.bounds,{min:p.boundsMin,max:p.boundsMax})&&equivalent(r.size,p.size)&&equivalent(r.pose[0],p.position)&&
    r.panel.material===p.material&&r.panel.thickness===p.thickness&&r.panel.texture===p.textureOrientation&&r.panel.face===p.frontFace&&
    r.panel.bent===false&&r.panel.plastics.length===0&&r.panel.cuts.length===0&&
    r.numbering?.ArtPos===p.articlePosition&&r.numbering?.Designation===p.designation,'Accepted base panel differs.');
-  sameSet(r.panel.contour,p.segments.map(s=>({type:'line',start:s.a,end:s.b})));
+  check(equivalent(r.panel.contour,p.segments.map(s=>({type:'line',start:s.a,end:s.b}))),'Accepted base contour indexing differs.');
+  const axes=basis(r);
+  for(const s of p.segments)for(const [local,world] of [[s.a,s.globalA],[s.b,s.globalB]]){
+   const mapped=r.pose[0].map((n,i)=>n+local[0]*axes[0][i]+local[1]*axes[1][i]);
+   check(equivalent(mapped,world),'Accepted base contour frame differs.');
+  }
   sameSet(r.panel.bands,(p.edges??[p.edge]).map(e=>({Material:e.material,Thickness:e.thickness,Width:e.width,ElemIndex:e.elemIndex,
    CutIndex:e.cutIndex,ClipPanel:e.clipPanel,Allowance:e.allowance,Overhung:e.overhung,Sign:e.sign})));
  }
  for(const f of inspection.fittingEvidence){
   const r=select(rows,r=>r.kind==='fastener'&&r.sectionId===f.id,'Missing accepted base dowel.');
-  check(r.name===f.name&&equivalent(r.bounds,f.bounds)&&equivalent(r.pose,f.pose)&&equivalent(r.size,f.size)&&
+  check(r.parent===root.id&&r.name===f.name&&equivalent(r.bounds,f.bounds)&&equivalent(r.pose,f.pose)&&equivalent(r.size,f.size)&&
    equivalent(r.holes,f.holeDefinitions)&&r.datumMode===f.datumMode&&equivalent(r.mesh,f.representation.mesh)&&
    r.numbering?.ArtPos===f.articlePosition,'Accepted base fitting differs.');
+ }
+ // Compare the actual native hinge subtree to the historical accepted
+ // hierarchy, not just its aggregate hinge ID or drilling count.
+ const hinges=inspection.hingeEvidence??[];
+ check(hinges.length===(plan.hinges??0),'Missing accepted hinge evidence.');
+ for(const h of hinges){
+  const node=select(rows,r=>r.parent===root.id&&r.sectionId===h.id,'Missing accepted hinge root.');
+  const ids=new Set([node.id]),subtree=[];
+  for(const r of rows)if(ids.has(r.id)||ids.has(r.parent)){ids.add(r.id);subtree.push(r);}
+  check(subtree.length===h.rows.length&&subtree.length===14,'Accepted hinge inventory differs.');
+  for(const [i,a] of h.rows.entries()){
+   const r=subtree[i],parentIndex=r===node?null:subtree.findIndex(p=>p.id===r.parent);
+   const kind=r.kind==='fastener'?'fastener':r.list?'assembly':'other';
+   check(parentIndex===a.parentIndex&&r.name===a.name&&kind===a.kind&&equivalent(r.pose,a.pose)&&
+    equivalent(r.bounds,{min:a.boundsMin,max:a.boundsMax})&&equivalent(r.mesh,a.mesh)&&equivalent(r.holes,a.holes)&&
+    (!r.numbering||(r.numbering.ArtPos===a.articlePosition&&r.numbering.Designation===a.designation)),
+    'Accepted base hinge hierarchy/mesh differs.');
+  }
  }
  sameSet(tools.groupedSectionBores(base),inspection.bores);
 }
@@ -65,7 +98,7 @@ function semanticFinal(s,recipe){
   const r=select(rows,r=>r.kind==='panel'&&(p.sourceId?r.identity?.[0]==='DRAFT.WALL.'+p.sourceId:r.sectionId===p.id),'Missing or ambiguous final body.');
   check(!panelIds.has(r.id)&&equivalent(r.bounds,p.bounds)&&r.panel.material===p.material&&equivalent(r.panel.thickness,p.thickness),'Final body geometry/material differs.');
   check(typeof r.numbering?.ArtPos==='string'&&r.numbering.ArtPos.trim(),'Unnumbered final body.');
-  panelIds.set(r.id,p.id);
+  basis(r);panelIds.set(r.id,p.id);
  }
  check(panelIds.size===s.panels&&s.panels===rows.filter(r=>r.kind==='panel').length&&
   rows.filter(r=>r.parent===null).length===1+(rear?1:0)+(transfer?2:0),'Unexpected final body or root inventory.');
@@ -79,18 +112,21 @@ function semanticFinal(s,recipe){
    if(joint)return joint.id;
   }
  }
+ const drilling=[];
  const bores=s.bores.map(h=>{
   const p=by.get(h.panel),f=by.get(h.fitting),panelId=panelIds.get(h.panel),id=fittingId(f);
   check(panelId&&id&&f?.kind==='fastener'&&vector(h.position)&&vector(h.direction)&&p.pose.length===4&&p.pose.every(vector),'Missing actual final carrier or body.');
-  const axes=p.pose.slice(1).map(a=>sub(a,p.pose[0]));
+  const axes=basis(p);
   check(equivalent(h.localEntry,axes.map(a=>dot(sub(h.position,p.pose[0]),a)))&&
    equivalent(h.localDirection,axes.map(a=>dot(h.direction,a))),'Final local bore projection differs.');
+  drilling.push({panelId,fittingId:id,carrierRowId:f.id,localEntry:h.localEntry,localDirection:h.localDirection,...fields(h)});
   return {panelId,fittingId:id,...fields(h)};
  });
  sameSet(bores,[...inspection.bores,...(rear?.bores??[]),...(transfer?.bores??[])]);
  check(s.panels===plan.panels+(rear?1:0)+(transfer?.drawerPanels.length??0),'Wrong extension panel total.');
+ return {parts:[...panelIds].map(([rowId,id])=>({id,row:by.get(rowId)})),drilling};
 }
-export function verifySectionExtensionReport(recipe,report){
+export function verifySectionExtensionReport(recipe,report,{packetSource=null}={}){
  check(report?.status==='SectionExtensionCompleted'&&report.restored===true&&report.nativeMountVerified===true&&
   report.drawerNativeMountVerified===Boolean(recipe.transfer)&&report.rearNativeMountVerified===Boolean(recipe.rear)&&
   ['published','physicalMeshVerified','hardwareCollisionVerified','motionClearanceVerified','engineeringApproved','manufacturingBlankSizesVerified','productionDocumentsVerified'].every(k=>report[k]===false),
@@ -106,8 +142,9 @@ export function verifySectionExtensionReport(recipe,report){
  compare(expected,tools.withoutNumbering(after));
  compare(tools.numberingGeometry(before),tools.numberingGeometry(after));
  compare(after,report.inspection);compare(base,report.restoredInspection);
- semanticFinal(report.inspection,recipe);
+ const projection=semanticFinal(report.inspection,recipe);
  check(report.panels===report.inspection.panels&&report.calculatedHoles===report.inspection.bores.length,'Reported extension totals differ.');
  return {panels:report.panels,calculatedHoles:report.calculatedHoles,privateEvidenceVerified:true,published:false,engineeringApproved:false,
-  manufacturingBlankSizesVerified:false,productionDocumentsVerified:false};
+  manufacturingBlankSizesVerified:false,productionDocumentsVerified:false,
+  ...(packetSource?{packet:compilePrivateExtensionProductionPacket(packetSource,projection,recipe,report)}:{})};
 }
