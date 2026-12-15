@@ -1,4 +1,6 @@
 // Shared deterministic mutation-runner checks. No top-level effects.
+// Mutations intentionally execute in a source-only sandbox: no dist or node_modules.
+export const mutationSandboxDirectories=Object.freeze(['bridge','scripts','tests','fixtures']);
 export function mutationTestEnvironment(env){
   const child={...env,NO_COLOR:'1'};delete child.NODE_TEST_CONTEXT;return child;
 }

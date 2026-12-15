@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
-import {applyMutationEdits,mutationTestEnvironment,assertMutationKilled} from '../scripts/mutation-evidence.mjs';
+import {applyMutationEdits,mutationTestEnvironment,assertMutationKilled,mutationSandboxDirectories} from '../scripts/mutation-evidence.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 test('property: mutation edits require one exact target, preserve unrelated source and do not silently survive',()=>{
  property('mutation-target',96,r=>{
    const target='unique-'+r.int(1,100000),replacement='changed-'+r.int(1,100000),nl=r.pick(['\n','\r\n']);
@@ -41,4 +42,22 @@ test('native acceptance and mutation executables remain outside default Node tes
    for(const name of ['MutationIntegrity.mjs','Run-ProductWorkerAcceptance.mjs','Run-ResidentSession.mjs'])
      assert.ok(fs.existsSync(new URL('../scripts/'+name,import.meta.url)));
  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('dowel mutation target executes in the actual source-only sandbox without dist or node_modules',()=>{
+ const source=fileURLToPath(new URL('../',import.meta.url)),sandbox=fs.mkdtempSync(path.join(tmpdir(),'bazis-mutation-regression-'));
+ try{
+   for(const d of mutationSandboxDirectories)fs.cpSync(path.join(source,d),path.join(sandbox,d),{recursive:true});
+   assert.equal(fs.existsSync(path.join(sandbox,'dist')),false);
+   assert.equal(fs.existsSync(path.join(sandbox,'node_modules')),false);
+   const target='tests/dowel-calibration-transfer.test.mjs';
+   const runner=fs.readFileSync(path.join(sandbox,'scripts','MutationIntegrity.mjs'),'utf8');
+   assert.ok(runner.includes("'"+target+"','observed dowel calibration keeps strict transfer intact and permits only measured unveneered 16 mm hypothesis'"));
+   const result=spawnSync(process.execPath,['--test','--test-reporter=tap',target],{
+     cwd:sandbox,env:mutationTestEnvironment(process.env),encoding:'utf8',timeout:30000});
+   assert.ifError(result.error);
+   assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
+   assert.match(result.stdout,/# pass 2\b/);
+   assert.match(result.stdout,/ok \d+ - observed dowel calibration keeps strict transfer intact and permits only measured unveneered 16 mm hypothesis/);
+ }finally{fs.rmSync(sandbox,{recursive:true,force:true});}
 });
