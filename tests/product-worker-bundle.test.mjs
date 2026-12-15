@@ -54,10 +54,10 @@ test('prepared worker binds normalized implementation, revision and complete gen
 
 test('resident bundle embeds fixed adapters without automatically starting ordinary bridge',async()=>{
  const {bundleResidentHost}=await import('../scripts/product-worker-bundle.mjs');
- const script=bundleResidentHost(sources,read('../bridge/resident-host.js'),{test:true});
+ const script=bundleResidentHost({...sources,extensionRuntime:read('../bridge/section-extension.js')},read('../bridge/resident-host.js'),{test:true});
  assert.doesNotThrow(()=>new vm.Script(script));assert.ok(!script.includes('\nstartBazisBridge();'));
  assert.ok(script.includes('startResidentHost({"test":true});'));
- assert.ok(script.includes('function runHingedProduct')&&script.includes('function runNativeComposition')&&script.includes('function runCleanSectionedCabinet')&&script.includes('function createNativeDowelMount')&&script.includes('function createNativeSectionHinges'));
+ assert.ok(script.includes('function runHingedProduct')&&script.includes('function runNativeComposition')&&script.includes('function runCleanSectionedCabinet')&&script.includes('function createNativeDowelMount')&&script.includes('function createNativeSectionHinges')&&script.includes('function runNativeSectionExtension'));
 });
 
 test('property: independent LF/CRLF source variants produce identical trusted implementation',()=>{

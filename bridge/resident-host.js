@@ -36,7 +36,7 @@ function startResidentHost(config){
     check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot open the private host anchor.');
     bytes(config.anchor,config.file);
   }
-  let active=false,stopped=false,timer;
+  let active=false,stopped=false,timer,pendingExtension=null;
   function stop(){
     stopped=true;clearInterval(timer);delete globalThis[symbol];execution.CancelExecution();
   }
@@ -47,10 +47,63 @@ function startResidentHost(config){
     try{write(path.join(dir,'host-stopped.json'),failure);}catch{}
     console.error('[RESIDENT HOST]',failure.message);stop();
   }
+  // This route runs only compiled-in private extension code. The exact
+  // data grant is reconstructed independently by the local controller.
+  function startExtension(r,wd){
+    const manifest=json(path.join(wd,'probe.json')),grantData=read(path.join(wd,'extension-grant.json'),128*1024*1024);
+    const g=JSON.parse(grantData.toString('utf8')),reportPath=path.join(wd,'report.json'),candidate=path.join(wd,'candidate.b3d');
+    check(manifest.Mode==='private-shared-carcass-extension'&&manifest.Revision===config.revision&&
+      manifest.GrantSha256===r.grantSha256&&digest(grantData)===r.grantSha256&&
+      same(manifest.RunDirectory,wd)&&same(g.directory,wd)&&same(manifest.ModelPath,path.join(wd,'base.b3d'))&&
+      same(g.base?.path,manifest.ModelPath)&&same(manifest.ReportPath,reportPath)&&
+      Number.isSafeInteger(g.expiresAt)&&manifest.ExpiresAt===g.expiresAt&&g.expiresAt>Date.now()&&g.expiresAt<=Date.now()+3600000&&
+      Boolean(g.dowel)===manifest.Rear&&Boolean(g.movento)===manifest.Drawer&&(manifest.Rear||manifest.Drawer)&&
+      !['attempted','save-attempted','host-claimed','host-native-complete.json','host-extension-acceptance.json','host-complete.json','host-extension-rejected.json','report.json','candidate.b3d'].some(n=>fs.existsSync(path.join(wd,n))),
+      'Invalid or consumed private extension grant.');
+    if(g.dowel)check(same(g.dowel.path,path.join(wd,'dowel.b3d')),'Wrong private dowel path.');
+    if(g.movento)check(same(g.movento.path,path.join(wd,'movento.b3d')),'Wrong private MOVENTO path.');
+    const verifyInputs=()=>{for(const x of [g.base,g.dowel,g.movento].filter(Boolean))check(bytes(x.path,x.file).subarray(0,4).toString('ascii')==='BZ85','Wrong private extension input format.');};
+    verifyInputs();
+    fs.writeFileSync(path.join(wd,'host-claimed'),'1',{flag:'wx'});
+    active=true;
+    check(modelIOOperations.LoadModelFromFile(g.base.path)&&same(currentFileData.filename,g.base.path),'Cannot open private extension base.');
+    runNativeSectionExtension(g,true);
+    const reportData=read(reportPath,128*1024*1024),report=JSON.parse(reportData.toString('utf8'));
+    check(report.status==='SectionExtensionCompleted'&&report.restored===true&&report.nativeMountVerified===true&&report.published===false&&
+      same(currentFileData.filename,g.base.path),'Private extension failed or uncertain.');
+    verifyInputs();bytes(candidate,report.candidateFile);
+    bytes(config.anchor,config.file);
+    check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot restore anchor after extension.');
+    bytes(config.anchor,config.file);
+    const receipt={extensionId:r.extensionId,revision:config.revision,grantSha256:r.grantSha256,
+      reportSha256:digest(reportData),candidateFile:report.candidateFile,anchorRestored:true};
+    pendingExtension={directory:wd,request:r,receipt,deadline:Date.now()+180000,verifyInputs};
+    write(path.join(wd,'host-native-complete.json'),receipt);
+  }
+  function completeExtension(){
+    const p=pendingExtension,wd=p.directory,a=path.join(wd,'host-extension-acceptance.json');
+    check(same(currentFileData.filename,config.anchor)&&Date.now()<p.deadline&&
+      !fs.existsSync(path.join(wd,'host-extension-rejected.json'))&&!fs.existsSync(path.join(dir,'batch-stopped.json')),
+      'Private extension acceptance unavailable; host reuse forbidden.');
+    if(!fs.existsSync(a))return;
+    if(fs.statSync(a).nlink===2)return;
+    const receipt=json(a),r=json(request),expected=p.receipt;
+    check(Object.keys(receipt).length===7&&receipt.extensionId===expected.extensionId&&receipt.revision===expected.revision&&
+      receipt.grantSha256===expected.grantSha256&&receipt.reportSha256===expected.reportSha256&&
+      receipt.candidateSha256===expected.candidateFile.sha256&&receipt.privateEvidenceVerified===true&&receipt.published===false&&
+      Object.keys(r).length===3&&r.extensionId===p.request.extensionId&&r.hostScriptSha256===scriptHash&&r.grantSha256===p.request.grantSha256&&
+      digest(read(path.join(wd,'report.json'),128*1024*1024))===expected.reportSha256&&
+      digest(read(path.join(wd,'extension-grant.json'),128*1024*1024))===expected.grantSha256,
+      'Independent extension receipt differs; host reuse forbidden.');
+    p.verifyInputs();bytes(path.join(wd,'candidate.b3d'),expected.candidateFile);bytes(config.anchor,config.file);
+    write(path.join(wd,'host-complete.json'),expected);
+    fs.unlinkSync(request);pendingExtension=null;active=false;
+  }
   function tick(){
-    if(active||stopped)return;
+    if(stopped||active&&!pendingExtension)return;
     let workerDir;
     try{
+      if(pendingExtension){workerDir=pendingExtension.directory;completeExtension();return;}
       check(same(currentFileData.filename,config.anchor),'Host anchor changed.');
       if(fs.existsSync(path.join(dir,'stop.json'))){
         check(!fs.existsSync(request),'Cannot stop with a pending request.');
@@ -62,6 +115,12 @@ function startResidentHost(config){
       canonical(request);if(fs.statSync(request).nlink===2)return;
       bytes(config.anchor,config.file);
       const r=json(request);
+      if(Object.hasOwn(r,'extensionId')){
+        check(Object.keys(r).length===3&&typeof r.extensionId==='string'&&/^extension-probe-[a-f0-9]{32}$/.test(r.extensionId)&&
+          /^[a-f0-9]{64}$/.test(r.grantSha256??'')&&r.hostScriptSha256===scriptHash&&digest(read(manifest.ScriptPath,16*1024*1024))===scriptHash,
+          'Host extension request identity differs.');
+        workerDir=path.join(lab,r.extensionId);canonical(workerDir);startExtension(r,workerDir);return;
+      }
       check(Object.keys(r).length===2&&typeof r.workerId==='string'&&/^movento-worker-[a-f0-9]{32}$/.test(r.workerId)&&
         r.hostScriptSha256===scriptHash&&digest(read(manifest.ScriptPath,16*1024*1024))===scriptHash,
         'Host source verification or request identity differs.');

@@ -60,7 +60,7 @@ export function residentHostSource(dir,file,revision,allowEmptyStartup=false){
   const fingerprints=Object.fromEntries([['movento',{}],['hinged',{family:'hinged'}],['project',{mode:'project'}]]
     .map(([family,grant])=>[family,prepareWorkerBundle({...workerSources(grant),grant:{}},revision).session.ImplementationSha256]));
   const config={directory:dir,anchor:model,file,revision,fingerprints,allowEmptyStartup:allowEmptyStartup===true};
-  return bundleResidentHost(workerSources({all:true}),source('../bridge/resident-host.js'),config);
+  return bundleResidentHost({...workerSources({all:true}),extensionRuntime:source('../bridge/section-extension.js')},source('../bridge/resident-host.js'),config);
 }
 export function prepareResidentHost(dir,data,revision=currentCleanRevision(),allowEmptyStartup=false){
   const model=path.join(dir,'anchor.b3d'),scriptPath=path.join(dir,'host.js'),file=fileEvidence(data);

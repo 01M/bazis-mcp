@@ -31,6 +31,9 @@ function fixture(start='anchor',editor=x=>x){
    setInterval(f){tick=f;return 1;},clearInterval(){tick=null;},
    productPlanner:{projectBaseIndex:()=>0},
    modelIOOperations:{LoadModelFromFile(f){calls.push(f);native.filename=f;return files.has(f);}},
+   runNativeSectionExtension(g,authorized){assert.equal(authorized,true);assert.equal(native.filename,g.base.path);
+    put(p.join(g.directory,'candidate.b3d'),'BZ85 private extension');const b=files.get(p.join(g.directory,'candidate.b3d'));
+    json(p.join(g.directory,'report.json'),{status:'SectionExtensionCompleted',restored:true,nativeMountVerified:true,published:false,candidateFile:{bytes:b.length,sha256:sha(b)}});},
    startBazisBridge(options){bridges.push(options);options.onReady();}};
  vm.runInNewContext(workerCode+'\n'+hostCode,ctx);ctx.startResidentHost(config);
  function request(letter,patch={}){
@@ -50,7 +53,22 @@ function fixture(start='anchor',editor=x=>x){
    bridges.at(-1).onClosed({reuseDocument(){assert.equal(native.filename,r.model);},
      dispatch(m,a){return m==='productWorker'?{remainingJobs:0}:{...jobs.find(j=>j.jobId===a.jobId),state:'verified',fixtureFree:true,positionsVerified:true};}});
  }
- return {dir,anchor,native,calls,bridges,files,get,put,json,request,finish,run:()=>tick?.(),links:n=>{links=n;},
+ function extension(letter){
+   const id='extension-probe-'+letter.repeat(32),wd=p.join(lab,id),base=p.join(wd,'base.b3d'),dowel=p.join(wd,'dowel.b3d');
+   folders.add(wd);put(base,'BZ85 private base');put(dowel,'BZ85 dowel');
+   const pin=f=>({path:f,file:{bytes:files.get(f).length,sha256:sha(files.get(f))}}),expiresAt=Date.now()+60000;
+   json(p.join(wd,'extension-grant.json'),{directory:wd,base:pin(base),dowel:pin(dowel),expiresAt});
+   const grantSha256=sha(files.get(p.join(wd,'extension-grant.json')));
+   json(p.join(wd,'probe.json'),{Mode:'private-shared-carcass-extension',Revision:revision,GrantSha256:grantSha256,RunDirectory:wd,ModelPath:base,ReportPath:p.join(wd,'report.json'),ExpiresAt:expiresAt,Rear:true,Drawer:false});
+   json(p.join(dir,'request.json'),{extensionId:id,hostScriptSha256:sha(files.get(script)),grantSha256});
+   return {id,wd,base};
+ }
+ function acceptExtension(r,patch={}){
+   const n=get(p.join(r.wd,'host-native-complete.json'));
+   json(p.join(r.wd,'host-extension-acceptance.json'),{extensionId:r.id,revision,grantSha256:n.grantSha256,reportSha256:n.reportSha256,
+    candidateSha256:n.candidateFile.sha256,privateEvidenceVerified:true,published:false,...patch});
+ }
+ return {dir,anchor,native,calls,bridges,files,get,put,json,request,finish,extension,acceptExtension,run:()=>tick?.(),links:n=>{links=n;},
    facts:()=>({continued,cancelled})};
 }
 test('resident host consumes two distinct local sessions, automatically restores the anchor and never executes worker files',()=>{
@@ -148,4 +166,30 @@ test('property: resident sessions restore the anchor exactly once or stop at the
     assert.equal(completed,stop);
     assert.equal(f.calls.length,2*completed+(stop<letters.length?1:0));
   });
+});
+
+test('resident extension requires independent receipt before reusing restored anchor and never starts a second bridge',()=>{
+ const f=fixture(),e=f.extension('c');f.run();
+ assert.deepEqual(f.calls,[e.base,f.anchor]);assert.equal(f.bridges.length,0);
+ assert.equal(f.native.filename,f.anchor);assert.ok(f.files.has(p.join(f.dir,'request.json')));
+ f.run();assert.equal(f.files.has(p.join(e.wd,'host-complete.json')),false);
+ f.acceptExtension(e);f.run();assert.equal(f.files.has(p.join(f.dir,'request.json')),false);
+ assert.equal(f.get(p.join(e.wd,'host-complete.json')).anchorRestored,true);
+ const next=f.request('d');f.run();f.finish(next);assert.equal(f.native.filename,f.anchor);
+});
+test('resident extension fails closed on changed grant, candidate, report or independent approval',()=>{
+ for(const fault of ['grant','candidate','report','receipt','rejected']){
+  const f=fixture(),e=f.extension('c');
+  if(fault==='grant')f.put(p.join(e.wd,'extension-grant.json'),'{}');
+  f.run();
+  if(fault!=='grant'){
+   f.acceptExtension(e,fault==='receipt'?{privateEvidenceVerified:false}:{});
+   if(fault==='candidate')f.put(p.join(e.wd,'candidate.b3d'),'changed');
+   if(fault==='report')f.put(p.join(e.wd,'report.json'),'changed');
+   if(fault==='rejected')f.json(p.join(e.wd,'host-extension-rejected.json'),{retryAllowed:false});
+   f.run();
+  }else assert.equal(f.calls.length,0);
+  assert.equal(f.facts().cancelled,1,fault);assert.equal(f.files.has(p.join(e.wd,'host-complete.json')),false,fault);
+  assert.ok(f.files.has(p.join(f.dir,'request.json')),fault);
+ }
 });

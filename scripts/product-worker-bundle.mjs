@@ -45,5 +45,5 @@ export function bundleResidentHost(input,hostSource,config){
   const script=bundleProductWorker({...input,grant:null});
   const marker='\nstartBazisBridge();';
   if(script.split(marker).length!==2)throw Error('Missing or ambiguous bridge startup.');
-  return script.replace(marker,'\n')+'\n'+hostSource.replace(/\r\n?/g,'\n')+'\nstartResidentHost('+JSON.stringify(config)+');\n';
+  return script.replace(marker,'\n')+'\n'+(input.extensionRuntime??'').replace(/\r\n?/g,'\n')+'\n'+hostSource.replace(/\r\n?/g,'\n')+'\nstartResidentHost('+JSON.stringify(config)+');\n';
 }

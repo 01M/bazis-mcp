@@ -36,3 +36,13 @@ test('property: batch stops on the first invalid receipt and never resubmits a w
   assert.deepEqual(called,ids.slice(0,at+1));assert.equal(new Set(called).size,called.length);
  });
 });
+
+test('mixed resident batch counts private extensions separately and rejects claimed publication',async()=>{
+ const extension='extension-probe-'+'a'.repeat(32),ids=[id(1),extension,id(2)],calls=[];
+ const good={status:'ResidentPrivateExtensionVerified',extensionId:extension,anchorRestored:true,privateEvidenceVerified:true,published:false};
+ const result=await executeResidentBatch(ids,{preflight:()=>{},run:i=>i===extension?good:receipt(i)});
+ assert.equal(result.verifiedWorkers,2);assert.equal(result.verifiedJobs,4);assert.equal(result.verifiedPrivateExtensions,1);
+ assert.deepEqual(result.extensions,[extension]);
+ await assert.rejects(executeResidentBatch(ids,{preflight:()=>{},run:i=>{calls.push(i);return i===extension?{...good,published:true}:receipt(i);}}));
+ assert.deepEqual(calls,ids.slice(0,2));
+});

@@ -109,7 +109,7 @@ function mountNativeMoventoSubtrees(model,source,asset,transfer,filename,tools,c
   check(model.Count===3&&expected.size===3&&list(model.Count,i=>model.Objects[i]).every(o=>expected.has(String(o.UID))),'MOVENTO clone retained unwanted carcass or changed root inventory.');
  }
 
-function runNativeSectionExtension(g){
+function runNativeSectionExtension(g,residentAuthorized=false){
  const fs=require('fs'),path=require('path').win32,crypto=require('crypto'),eq=productPlanner.equivalent;
  const check=(v,m)=>{if(!v)throw Error(m);},same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
  const hash=b=>crypto.createHash('sha256').update(b).digest('hex'),zero=[0,0,0],dir=g.directory,recipe=g.recipe;
@@ -130,7 +130,7 @@ function runNativeSectionExtension(g){
  const inputs=[g.base,...(g.movento?[g.movento]:[]),...(g.dowel?[g.dowel]:[])];
  const copies=()=>{for(const x of inputs)check(eq(digest(x.path),x.file),'Pinned extension input changed.');};
  function scope(filename=g.base.path,recovery=false){
-  check(same(currentFileData.filename,filename)&&!globalThis[Symbol.for('bazis-mcp.resident-host')]&&!globalThis[Symbol.for('bazis-mcp.bridge')]&&
+  check(same(currentFileData.filename,filename)&&Boolean(globalThis[Symbol.for('bazis-mcp.resident-host')])===residentAuthorized&&!globalThis[Symbol.for('bazis-mcp.bridge')]&&
    (recovery||Date.now()<g.expiresAt),'Wrong private extension document or expired scope.');
   copies();
  }

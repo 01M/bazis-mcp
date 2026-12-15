@@ -9,7 +9,7 @@ import {verifyResidentSource} from './resident-source-evidence.mjs';
 import {equivalent,projectBaseIndex} from './reference-plan.mjs';
 import {executeResidentBatch,validateBatchIds} from './resident-batch.mjs';
 const [hostArg,...ids]=process.argv.slice(2);
-check(process.platform==='win32'&&typeof hostArg==='string'&&path.isAbsolute(hostArg),'Usage: Run-ResidentBatch.mjs <host directory> <workerId> <workerId> [...]');
+check(process.platform==='win32'&&typeof hostArg==='string'&&path.isAbsolute(hostArg),'Usage: Run-ResidentBatch.mjs <host directory> <prepared worker or extension ID> <ID> [...]');
 validateBatchIds(ids);
 const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),host=path.resolve(hostArg),revision=currentCleanRevision();
 canonical(lab);canonical(host);
@@ -18,7 +18,7 @@ const json=f=>JSON.parse(read(f,128*1024*1024,{singleLink:true}).toString('utf8'
 const hm=json(path.join(host,'host.json'));
 const completed=[];let active=null,phase='preflight';
 const controller=fileURLToPath(new URL('./Run-ResidentSession.mjs',import.meta.url));
-function preflight(id){
+async function preflight(id){
  const dir=path.join(lab,id);canonical(dir);
  const ready=json(path.join(host,'host-ready.json'));
  check(ready.revision===revision&&ready.sourceVerificationRequired===true&&
@@ -27,6 +27,9 @@ function preflight(id){
   'Host not eligible for next request.');
  check(!['worker-attempted','host-claimed','host-request.json','host-started.json','host-complete.json','resident-result.json','host-failure.json']
    .some(n=>fs.existsSync(path.join(dir,n))), 'Prepared worker consumed or uncertain.');
+ if(id.startsWith('extension-probe-')){
+  const {verifyPreparedExtension}=await import('./section-extension-artifact.mjs');verifyPreparedExtension(lab,dir,revision,{unconsumed:true});return;
+ }
  const s=json(path.join(dir,'session.json')),grantBytes=read(path.join(dir,'grant.json'),128*1024*1024,{singleLink:true}),
   grant=JSON.parse(grantBytes.toString('utf8'));
  check(s.Revision===revision&&grant.provenance?.revision===revision&&s.ImplementationSha256===grant.provenance.implementationSha256&&
@@ -73,8 +76,10 @@ async function run(id){
  });
  check(result.code===0&&!result.signal,'Resident session failed or uncertain; stop batch.');
  const receipt=json(path.join(dir,'resident-result.json')),native=json(path.join(dir,'host-complete.json'));
- check(receipt.status==='ResidentSessionVerified'&&receipt.workerId===id&&receipt.anchorRestored===true&&
-  native.workerId===id&&native.revision===revision&&native.anchorRestored===true&&
+ const extension=id.startsWith('extension-probe-');
+ check((extension?receipt.status==='ResidentPrivateExtensionVerified'&&receipt.extensionId===id&&receipt.privateEvidenceVerified===true&&receipt.published===false:
+  receipt.status==='ResidentSessionVerified'&&receipt.workerId===id)&&receipt.anchorRestored===true&&
+  (extension?native.extensionId:native.workerId)===id&&native.revision===revision&&native.anchorRestored===true&&
   !fs.existsSync(path.join(host,'request.json')),'Incomplete native anchor restoration.');
  completed.push(id);active=null;phase='preflight';
  return receipt;
