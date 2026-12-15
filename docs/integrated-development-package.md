@@ -14,3 +14,7 @@ Actual native shared-carcass front mounting (reuse the already accepted calibrat
 ## Acceptance and operator burden
 
 Do not start a manual run for this code package alone. Require exact dual Windows CI including mutation integrity, preserve main until then. Continue integrating native adapters before a consolidated acceptance of genuinely new cases. One host launch for the grouped supported cases, one consolidated result, stop on the first failure. Never repeat the accepted dowel calibration, joined carcasses or old hinge calibration just to establish the same baseline. No performance gain has been measured yet.
+
+## Validation regression
+
+CI #170 (8966f2e) failed TypeScript compilation on both Windows runtimes before tests or mutations. The conditional `planCabinet` return shape needs an actual `sectionLayout` property guard before the combined planner reads it. Corrected with explicit union narrowing, no assertion or weakened compiler options. Generated legacy-carcass regression checks the typed rejection. Full exact-candidate CI still required before integration.

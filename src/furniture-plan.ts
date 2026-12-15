@@ -45,9 +45,11 @@ export function planFurnitureIntent(input:unknown){
   const s=furnitureIntentSchema.parse(input);
   let carcass:ReturnType<typeof planCabinet>;
   try{carcass=planCabinet(s.cabinet);}catch(e){if(e instanceof CabinetGeometryError)throw new FurnitureIntentError(e.message);throw e;}
-  const layout=carcass.sectionLayout;
-  if(!layout||!s.cabinet.sections||s.cabinet.carcassJoinery!==undefined)
+  // planCabinet returns a legacy or a sectioned shape. Narrow the actual
+  // result before reading the section-only fields; never assert the type.
+  if(!('sectionLayout' in carcass)||!carcass.sectionLayout||!s.cabinet.sections||s.cabinet.carcassJoinery!==undefined)
     throw new FurnitureIntentError('Use explicit shared-carcass sections without synthetic joinery.');
+  const layout=carcass.sectionLayout;
   const {widthMm:W,heightMm:H,depthMm:D,panelThicknessMm:t}=s.cabinet;
   const bySection=new Map(layout.sections.map(section=>[section.id,section]));
   const openingIndex=new Map(layout.sections.flatMap(section=>section.openings.map(o=>[o.id,{section,o}] as const)));

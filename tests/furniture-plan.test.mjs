@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
-import {planFurnitureIntent} from '../dist/furniture-plan.js';
+import {planFurnitureIntent,FurnitureIntentError} from '../dist/furniture-plan.js';
 const drawer={runner:'blum-tandem-560h',nominalLengthMm:350,sideThicknessMm:16,frontBackThicknessMm:16,
  boxHeightMm:100,bottomThicknessMm:6,bottomRecessMm:13,grooveDepthMm:5,grooveClearanceMm:0.2,boxBottomYmm:10,boxFrontZmm:0};
 const intent=(left=400,right=552,height=800,depth=450,inset=20)=>({
@@ -60,5 +60,16 @@ test('property: component coordinate frames, support IDs and bore envelopes stay
    assert.ok(part.originMm[axis]+part.sizeMm[axis]<=opening.originMm[axis]+opening.clearSizeMm[axis]);
   }
   assert.equal(p.nativeBuildReady,false);
+ });
+});
+
+test('property: valid legacy carcasses are rejected by the section-only furniture compiler with a typed error',()=>{
+ property('furniture-reject-legacy-carcass',48,r=>{
+  const s=intent(r.int(240,650),r.int(240,650),r.int(750,1400),r.int(390,650),0);
+  delete s.cabinet.sections;
+  s.cabinet.shelfCount=r.int(0,8);
+  s.fronts=[];s.drawers=[];
+  assert.throws(()=>planFurnitureIntent(s),{name:'Error',message:'Use explicit shared-carcass sections without synthetic joinery.'});
+  assert.throws(()=>planFurnitureIntent(s),FurnitureIntentError);
  });
 });
