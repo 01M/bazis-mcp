@@ -30,3 +30,5 @@ Read [AGENTS.md](AGENTS.md), [status](docs/status.md), [Native First V2](docs/na
 | Tests | `tests/`, `test/`, `fixtures/native-project.mjs`, `fixtures/property.mjs`, `scripts/MutationIntegrity.mjs` |
 
 Keep minimized and generated regressions, strict mutation checks, local scope and private evidence. Finish each increment with an atomic commit, exact CI, compact native evidence if needed and updated handoff.
+
+CI #138 on 087a448 failed TypeScript compilation before tests (unchecked indexed shelf identities). Candidate correction checks the support IDs and extends generated boundary tests. Do not start new executable work on a red baseline: verify the exact validation-branch candidate's full CI before main integration. Native accepted checkpoint 74d2b60 remains unchanged.

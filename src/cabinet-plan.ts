@@ -171,14 +171,19 @@ export function planCabinet(input: unknown) {
         // Common supporting depth is the intersection of floor and ceiling
         // faces. It is not a hardware clearance or rated usable volume.
         const z=(j===0&&j===s.shelfCount)?0:setback;
+        const lowerPanelId=j===0?'bottom':shelfPanelIds[j-1];
+        const upperPanelId=j===s.shelfCount?'top':shelfPanelIds[j];
+        // noUncheckedIndexedAccess is intentional: never silently emit a
+        // missing support identity, even if the gap allocator changes later.
+        if(lowerPanelId===undefined||upperPanelId===undefined)
+          throw new CabinetGeometryError('Missing support panel in section '+s.id);
         openings.push({id:s.id+'-opening-'+(j+1),
-          lowerPanelId:j===0?'bottom':shelfPanelIds[j-1],
-          upperPanelId:j===s.shelfCount?'top':shelfPanelIds[j],
+          lowerPanelId,upperPanelId,
           minMm:{x,y,z},maxMm:{x:x+s.openingWidthMm,y:y+gap,z:depthMm},
           clearSizeMm:{x:s.openingWidthMm,y:gap,z:depthMm-z}});
         y+=gap;
         if(j<s.shelfCount){
-          const id=shelfPanelIds[j],right=x+s.openingWidthMm;
+          const id=upperPanelId,right=x+s.openingWidthMm;
           panels.push(panel(id,'shelf',x,y,setback,s.openingWidthMm,t,depthMm-setback));
           contact(id,leftPanelId,'x',x,{x,y,z:setback},{x,y:y+t,z:depthMm});
           contact(id,rightPanelId,'x',right,{x:right,y,z:setback},{x:right,y:y+t,z:depthMm});

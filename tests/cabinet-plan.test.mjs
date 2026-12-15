@@ -302,7 +302,14 @@ test('property: section openings partition exact carcass space and every unresol
       assert.equal(s.openings.length,request.shelfCount+1);
       assert.equal(s.openings.reduce((a,o)=>a+o.clearSizeMm.y,0)+(request.shelfCount+2)*t,H);
       let y=t;
-      for(const o of s.openings){
+      assert.deepEqual(s.shelfPanelIds,Array.from({length:request.shelfCount},(_,j)=>'section-'+s.id+'-shelf-'+(j+1)));
+      for(const [j,o] of s.openings.entries()){
+        assert.equal(o.lowerPanelId,j===0?'bottom':s.shelfPanelIds[j-1]);
+        assert.equal(o.upperPanelId,j===request.shelfCount?'top':s.shelfPanelIds[j]);
+        const floor=p.panels.find(p=>p.id===o.lowerPanelId),ceiling=p.panels.find(p=>p.id===o.upperPanelId);
+        assert.ok(floor&&ceiling);
+        assert.equal(floor.originMm.y+floor.sizeMm.y,o.minMm.y);
+        assert.equal(ceiling.originMm.y,o.maxMm.y);
         assert.equal(o.minMm.x,x);assert.equal(o.minMm.y,y);assert.equal(o.maxMm.x,x+request.openingWidthMm);
         assert.equal(o.clearSizeMm.z,D-(request.shelfCount?request.shelfFrontInsetMm:0));
         assert.deepEqual(o.clearSizeMm,Object.fromEntries(axes.map(a=>[a,o.maxMm[a]-o.minMm[a]])));

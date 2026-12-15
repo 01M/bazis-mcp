@@ -51,3 +51,5 @@ Audit boundary: main at 81b6a7f, first-parent-visible GitHub commit listing, 126
 - This inventory maps identified repair families, not every undocumented bug or every possible input. The original audit inspected history titles/current tests and selected diffs; unclassified historical changes may remain. Do not report 100% bug coverage.
 
 Seed replay: `BAZIS_PROPERTY_SEED=12648430` (PowerShell: `$env:BAZIS_PROPERTY_SEED='12648430'`); run `npm test`. Each named property uses independent deterministic cases; failing case index and seed are reported. No automatic shrinking. Keep the minimized fixed regressions and mutation gate. New offline defect fixes must include a generated invariant; native-only defects must retain a precise native reproducer and explicit evidence boundary.
+
+- 087a448 / CI #138: indexed shelf IDs could be undefined under strict TypeScript compilation. Explicit checked support identities; `shared-carcass` property now checks every generated lower/upper panel ID and matching physical Y faces, including zero-shelf sections. Keep noUncheckedIndexedAccess enabled. Candidate CI pending.
