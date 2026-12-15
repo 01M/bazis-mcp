@@ -73,3 +73,12 @@ test('property: valid legacy carcasses are rejected by the section-only furnitur
   assert.throws(()=>planFurnitureIntent(s),FurnitureIntentError);
  });
 });
+
+test('explicit calibrated rear overlay plans 16 mm geometry without claiming attachment or production approval',()=>{
+ const s=intent();s.back='calibrated-rear-overlay16-v1';
+ const p=planFurnitureIntent(s);
+ assert.equal(p.back.panel.id,'rear-overlay16');assert.equal(p.back.panel.sizeMm.z,16);assert.equal(p.finishedEnvelopeMm.max.z,466);
+ assert.equal(p.back.attachmentVerified,false);assert.equal(p.back.engineeringApproved,false);assert.equal(p.nativeBuildAuthorized,false);
+ s.cabinet.panelThicknessMm=18;s.cabinet.widthMm+=6;s.fronts=[];s.drawers=[];
+ assert.throws(()=>planFurnitureIntent(s));
+});

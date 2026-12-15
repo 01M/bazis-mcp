@@ -13,7 +13,7 @@ const drawerIntent=z.union([
 ]);
 export const furnitureIntentSchema=z.strictObject({
   cabinet:cabinetSpecSchema,fronts:z.array(frontSchema).max(2),drawers:z.array(drawerIntent).max(8),
-  back:z.enum(['open','overlay6'])
+  back:z.enum(['open','overlay6','calibrated-rear-overlay16-v1'])
 });
 export class FurnitureIntentError extends Error {}
 type Vec={x:number;y:number;z:number};
@@ -106,7 +106,10 @@ export function planFurnitureIntent(input:unknown){
     return {family:d.family,mountInterface,geometry:{...geometry,panels:geometry.panels.map(translate),grooves:geometry.grooves.map(translate),
       coordinates:'cabinet'},sourceBindingVerified:false,attachmentVerified:false,motionClearanceVerified:false};
   });
-  const back=s.back==='overlay6'?{panel:box('back',0,0,D,W,H,6),attachmentVerified:false,
+  const rear16=s.back==='calibrated-rear-overlay16-v1';
+  if(rear16)check(t===16&&s.cabinet.frontEdgeBandThicknessMm===1,'Calibrated rear overlay requires MDF16/1 mm candidate stock.');
+  const back=s.back!=='open'?{panel:box(rear16?'rear-overlay16':'back',0,0,D,W,H,rear16?16:6),attachmentVerified:false,
+    ...(rear16?{policy:'calibrated-rear-overlay16-v1',engineeringApproved:false}:{}),
     contactPanelIds:carcass.panels.filter(p=>p.originMm.z+p.sizeMm.z===D).map(p=>p.id)}:null;
   if(back)panels.push(back.panel);
   // All closed-state nominal exterior parts must remain distinct. This is
@@ -115,7 +118,7 @@ export function planFurnitureIntent(input:unknown){
     check(!axes.every(a=>Math.min(p.originMm[a]+p.sizeMm[a],q.originMm[a]+q.sizeMm[a])-Math.max(p.originMm[a],q.originMm[a])>0),
       'Nominal cabinet panels overlap: '+p.id+' / '+q.id);
   return {schemaVersion:1,purpose:'furniture-component-intent',units:'mm',carcass,fronts,drawers,back,
-    finishedEnvelopeMm:{min:v(0,0,fronts.length?-18:0),max:v(W,H,D+(back?6:0))},
+    finishedEnvelopeMm:{min:v(0,0,fronts.length?-18:0),max:v(W,H,D+(back?.panel.sizeMm.z??0))},
     nativeBuildReady:false,nativeBuildAuthorized:false,engineeringApproved:false,manufacturingBlankSizesVerified:false,
     joineryConflictVerified:false,productionDocumentsVerified:false,
     pending:['native component/source binding','complete combined native bore conflict check','hardware and moving clearances',

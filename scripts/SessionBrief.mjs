@@ -29,7 +29,7 @@ export function summarizeProbeReport(report){
    })};
 }
 export function localSessionBrief(lab){
- if(!fs.existsSync(lab))return {labPresent:false,hosts:[],workers:[],probes:[]};
+ if(!fs.existsSync(lab))return {labPresent:false,hosts:[],workers:[],probes:[],extensions:[]};
  canonical(lab);
  const dirs=fs.readdirSync(lab,{withFileTypes:true}).filter(e=>e.isDirectory()&&!e.isSymbolicLink());
  function recent(pattern,manifest,limit,describe){
@@ -51,6 +51,14 @@ export function localSessionBrief(lab){
        anchorRestored:bool(terminal?.anchorRestored),attempted:has(d,'worker-attempted'),claimed:has(d,'host-claimed'),
        evidence:describeWorkerFailure(lab,d)};
    }),
+   extensions:recent(/^extension-probe-[a-f0-9]{32}$/,'probe.json',5,(d,m)=>{
+     const native=get(d,'report.json'),terminal=get(d,'resident-result.json'),complete=get(d,'host-complete.json');
+     return {revision:text(m.Revision),rear:bool(m.Rear),drawer:bool(m.Drawer),plannedPanels:num(m.PlannedPanels),plannedHoles:num(m.PlannedHoles),
+       attempted:has(d,'attempted'),claimed:has(d,'host-claimed'),candidatePresent:has(d,'candidate.b3d'),nativeStatus:text(native?.status),
+       stage:text(native?.stage??terminal?.stage),message:text(native?.message??terminal?.message),restored:bool(native?.restored),
+       panels:num(native?.panels),calculatedHoles:num(native?.calculatedHoles),receiptStatus:text(terminal?.status),anchorRestored:bool(complete?.anchorRestored),
+       rejected:has(d,'host-extension-rejected.json'),liveness:'unknown',published:false};
+   }),
    probes:recent(/^mesh-probe-[a-f0-9]{32}$/,'probe.json',3,(d,m)=>{
      const report=get(d,'report.json');
      return {revision:text(m.Revision),mode:text(m.Mode),attempted:has(d,'attempted'),reportPresent:!!report,report:summarizeProbeReport(report)};
@@ -60,7 +68,7 @@ if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.m
  if(process.argv.length!==2)throw Error('Usage: node scripts/SessionBrief.mjs');
  const root=fileURLToPath(new URL('../',import.meta.url)),git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
  const revision=git('rev-parse','HEAD'),trackedDirty=!!git('status','--porcelain','--untracked-files=no');
- let local={labPresent:false,hosts:[],workers:[],probes:[]};
+ let local={labPresent:false,hosts:[],workers:[],probes:[],extensions:[]};
  if(process.env.LOCALAPPDATA)local=localSessionBrief(path.join(process.env.LOCALAPPDATA,'BazisMcpLab'));
  console.log(JSON.stringify({status:'ReadOnlySessionBrief',revision,trackedDirty,node:process.version,...local},null,2));
 }

@@ -31,13 +31,16 @@ for(const x of [g.base,g.dowel,g.movento].filter(Boolean))check(equivalent(fileE
   'Private extension expired or consumed.');
  return {m,g};
 }
-export function verifyExtensionArtifact(lab,dir,revision){
+export function verifyExtensionArtifact(lab,dir,revision,{packet=false}={}){
  const {m,g}=verifyPreparedExtension(lab,dir,revision);
 for(const marker of ['attempted','save-attempted'])check(read(path.join(dir,marker),16,{singleLink:true}).toString()==='1','Missing exclusive extension marker.');
 const reportBytes=read(m.ReportPath,128*1024*1024,{singleLink:true}),report=JSON.parse(reportBytes.toString('utf8'));
 const file=read(path.join(dir,'candidate.b3d'),64*1024*1024,{singleLink:true});
 check(file.subarray(0,4).toString('ascii')==='BZ85'&&equivalent(fileEvidence(file),report.candidateFile),'Private candidate bytes differ.');
-const result=verifySectionExtensionReport(g.recipe,report);
+const packetSource=packet?{revision,planVersion:g.recipe.plan.schemaVersion,baseModelSha256:g.base.file.sha256,
+ candidateModelSha256:hash(file),readbackSha256:hash(reportBytes),grantSha256:m.GrantSha256,
+ moventoComponentId:g.recipe.transfer?.sourceComponentId??null,rearCalibrationId:g.recipe.rear?.calibrationId??null}:null;
+const result=verifySectionExtensionReport(g.recipe,report,{packetSource});
 check(result.panels===m.PlannedPanels&&result.calculatedHoles===m.PlannedHoles&&
  read(m.ReportPath,128*1024*1024,{singleLink:true}).equals(reportBytes)&&
  read(path.join(dir,'candidate.b3d'),64*1024*1024,{singleLink:true}).equals(file),'Extension evidence changed during verification.');

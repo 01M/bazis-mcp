@@ -19,11 +19,15 @@ test('resume report distinguishes pending, completed and failed evidence without
    const worker=make('movento-worker-','d','session.json',{Revision:'abc'});
    fs.mkdirSync(path.join(worker,'jobs'));
    fs.writeFileSync(path.join(worker,'resident-result.json'),'{"status":"ResidentSessionFailedOrUncertain","stage":"acceptance"}');
+   const extension=make('extension-probe-','e','probe.json',{Revision:'abc',Rear:true,Drawer:false,PlannedPanels:9,PlannedHoles:80});
+   fs.writeFileSync(path.join(extension,'attempted'),'1');fs.writeFileSync(path.join(extension,'report.json'),JSON.stringify({status:'SectionExtensionCompleted',restored:true,panels:9,calculatedHoles:80}));
    const snapshot=()=>fs.readdirSync(lab,{recursive:true}).sort();
    const before=snapshot(),r=localSessionBrief(lab);
    assert.deepEqual(snapshot(),before);
    assert.equal(r.hosts[0].liveness,'unknown');assert.equal(r.hosts[0].stoppedMarker,true);
    assert.equal(r.workers[0].status,'ResidentSessionFailedOrUncertain');
+   assert.equal(r.extensions[0].nativeStatus,'SectionExtensionCompleted');assert.equal(r.extensions[0].receiptStatus,null);
+   assert.equal(r.extensions[0].published,false);assert.equal(r.extensions[0].liveness,'unknown');assert.equal(r.extensions[0].calculatedHoles,80);
    assert.equal(r.probes.find(p=>p.id===path.basename(pending)).reportPresent,false);
    const p=r.probes.find(p=>p.id===path.basename(completed));
    assert.equal(p.revision,null);assert.equal(p.report.restored,true);assert.equal(p.report.results[0].placed[1].actual,24);

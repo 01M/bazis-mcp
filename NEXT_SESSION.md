@@ -1,5 +1,7 @@
 # Development handoff — 2026-12-15
 
+**SWARM integration checkpoint:** `6ada135` / CI #181: 270/270 tests and 45/45 mutations on both Windows runtimes, integrated. `97e75d1` / CI #179: 267/267 and 43/43, integrated. CI #183 rejected the production-inspection candidate because the extended synthetic decorator evaluated an existing lazy `GSize` accessor before imported children were decorated. The combined replacement uses property existence instead of invoking the accessor; it retains all validation gates and includes bulk donor admission, explicit rear16 intent, and read-only resume diagnostics. Require exact dual-runtime CI before integration. No fresh native acceptance or manufacturing approval; next operator handoff should group rear/front extension acceptance and inspect exact MOVENTO donor compatibility before any native mount.
+
 Read [AGENTS.md](AGENTS.md), [status](docs/status.md), [Native First V2](docs/native-first-v2.md) and [roadmap A–E](docs/native-first-roadmap.md). Main is active; operator cabinet worktree is intentionally detached. Fetch and check out an exact CI-green revision; never switch main there, overwrite operator changes or force-push.
 
 ## Active integrated package
@@ -9,6 +11,10 @@ See [integrated package](docs/integrated-development-package.md), third package.
 Fourth candidate: independent private section extension evidence and exact trusted preparation reconstruction. See [integrated package](docs/integrated-development-package.md). CI #177 on 97d56c0: 265/265 tests, 42/42 mutations on both Windows runtimes, integrated before this candidate. No new native evidence. Continue resident integration only after independent evidence candidate CI.
 
 Fifth candidate: resident host executes explicit private extension grants and waits for independent receipt before reuse; existing mixed batch supports private extension IDs. No native run yet. See [integrated package](docs/integrated-development-package.md).
+
+Sixth candidate: private extension production inspection and independent full hinge subtree / panel-frame binding; no manufacturing or native export approval. See [integrated package](docs/integrated-development-package.md).
+
+Seventh candidate: unified historical section evidence, explicit rear16 intent, bulk donor/opening admission and compact extension resume evidence. No native run. See [integrated package](docs/integrated-development-package.md).
 
 ## Latest accepted evidence
 

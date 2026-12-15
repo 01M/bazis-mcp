@@ -16,6 +16,8 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ['screen-waive-transfer-admission','scripts/section-transfer-screen.mjs','tests/movento-opening-transfer.test.mjs','MOVENTO screening reports every eligible pair without selecting or authorizing a donor',[["compileMoventoOpeningTransfer(intent.drawers[0],a,target)","({drawerPanels:[],bores:[],translationMm:[0,0,0]})"]]],
+ ['extension-waive-accepted-hinge-mesh','scripts/section-extension-evidence.mjs','tests/section-extension-native.test.mjs','private extension preserves an accepted hinged common carcass and rejects consistent hinge mesh corruption',[["&&equivalent(r.mesh,a.mesh)",""]]],
  ['resident-extension-waive-independent-receipt','bridge/resident-host.js','tests/resident-host.test.mjs','resident extension fails closed on changed grant, candidate, report or independent approval',[["receipt.privateEvidenceVerified===true&&",""]]],
  ['batch-waive-private-publication','scripts/resident-batch.mjs','tests/resident-batch.test.mjs','mixed resident batch counts private extensions separately and rejects claimed publication',[["&&receipt.published===false",""]]],
  ['extension-evidence-waive-production-status','scripts/section-extension-evidence.mjs','tests/section-extension-native.test.mjs','private extension evidence refuses a consistent unapproved manufacturing status',[["'manufacturingBlankSizesVerified','productionDocumentsVerified'","'manufacturingBlankSizesVerified'"]]],
