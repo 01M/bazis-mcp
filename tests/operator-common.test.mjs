@@ -28,6 +28,7 @@ try{
   (Get-Item $a).LastWriteTime=[datetime]::Now.AddMinutes(-1)
   if((Get-LatestReference $lab).FullName -ne $b){throw 'latest reference'}
   if((Get-LatestReference $lab 'a').FullName -ne $a){throw 'hash selection'}
+  if(@(Get-LatestReference $lab 'missing-hash').Count -ne 0){throw 'missing hash must return no reference'}
   '{}'|Set-Content (Join-Path $lab 'movento-worker-a/session.json')
   if((Get-LatestRun $lab 'movento-worker-') -ne (Join-Path $lab 'movento-worker-a')){throw 'manifest selection'}
   if($null -ne (Read-Report $lab 'missing.json')){throw 'missing report'}
@@ -147,19 +148,32 @@ try{
      if($row.stopped){'{}'|Set-Content -LiteralPath (Join-Path $hostDir 'host-stopped.json')}
      (Get-Item -LiteralPath $hostDir).CreationTimeUtc=$stamp
    }
-   $actual=Get-LatestReference $root
-   $hashed=Get-LatestReference $root 'b'
-   $hostPath=Get-ReadyResidentHost $root 'r1'
-   $expected=if($c.latest){Join-Path (Join-Path $root ('reference-'+$c.latest)) 'reference.json'}
-   $expectedHash=if($c.hashed){Join-Path (Join-Path $root ('reference-'+$c.hashed)) 'reference.json'}
-   $expectedHost=if($c.host){Join-Path $root ('host-'+$c.host)}
-   if([string]$actual.FullName -ne [string]$expected -or [string]$hashed.FullName -ne [string]$expectedHash -or [string]$hostPath -ne [string]$expectedHost){throw "Selection property failed at case $($i-1)"}
+   # Compare result cardinality before accessing any FileInfo properties.
+   # Empty pipeline results must not be coerced into a path string.
+   $actual=@(Get-LatestReference $root)
+   $hashed=@(Get-LatestReference $root 'b')
+   $hostPath=@(Get-ReadyResidentHost $root 'r1')
+   $expected=@(if($c.latest){Join-Path (Join-Path $root ('reference-'+$c.latest)) 'reference.json'})
+   $expectedHash=@(if($c.hashed){Join-Path (Join-Path $root ('reference-'+$c.hashed)) 'reference.json'})
+   $expectedHost=@(if($c.host){Join-Path $root ('host-'+$c.host)})
+   $observed=@(
+     @{name='latest-reference';actual=@($actual | ForEach-Object {$_.FullName});expected=$expected},
+     @{name='hash-reference';actual=@($hashed | ForEach-Object {$_.FullName});expected=$expectedHash},
+     @{name='ready-host';actual=$hostPath;expected=$expectedHost}
+   )
+   foreach($selection in $observed){
+     if($selection.actual.Count -ne $selection.expected.Count -or
+       ($selection.expected.Count -eq 1 -and $selection.actual[0] -cne $selection.expected[0])){
+       $detail=@{case=($i-1);selection=$selection.name;actual=$selection.actual;expected=$selection.expected;fixture=$c}|ConvertTo-Json -Depth 8 -Compress
+       throw "Selection property failed: $detail"
+     }
+   }
  }
  'property-selection-ok'
 }finally{Remove-Item -LiteralPath $lab -Recurse -Force}
 `;
  const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
- assert.ifError(result.error);assert.equal(result.status,0,result.stdout+'\n'+result.stderr);assert.match(result.stdout,/property-selection-ok/);
+ assert.ifError(result.error);assert.equal(result.status,0,'BAZIS_PROPERTY_SEED='+(process.env.BAZIS_PROPERTY_SEED??'12648430')+'\n'+result.stdout+'\n'+result.stderr);assert.match(result.stdout,/property-selection-ok/);
 });
 
 test('property: dedicated launcher requires all local startup preconditions before its single simulated launch',{skip:process.platform!=='win32'},()=>{
