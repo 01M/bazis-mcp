@@ -1,3 +1,21 @@
+// Native dowels may be drilling-only objects. Observe their representation,
+// rather than demand a new solid that was never present in the pinned donor.
+// The caller independently verifies the exact native local hole definitions,
+// pose, size, bounds, datum and calculated bore/body associations.
+function dowelNativeRepresentation(o,hash){
+ const check=(v,m)=>{if(!v)throw Error(m);};
+ check(o&&objectTypeChecker.ObjectIsFastener(o)&&!o.List&&o.Name==='Шкант 8х30'&&
+  Number.isSafeInteger(o.Holes?.Count)&&o.Holes.Count>0&&o.Holes.Count<=64,
+  'Expected native dowel with nonempty drilling definitions.');
+ const mesh=compositionMeshEvidence(o,hash);
+ return {kind:mesh.triangles===0?'native-drilling-only':'native-solid-mesh',
+  holeDefinitionCount:o.Holes.Count,mesh};
+}
+function verifyDowelRepresentation(actual,expected){
+ if(!productPlanner.equivalent(actual,expected))throw Error('Native dowel representation differs from pinned donor.');
+ return actual;
+}
+
 // Private diagnostic: clone actual native dowels onto the accepted open
 // carcass, calculate every bore, then restore the immutable base. Never
 // publishes a verified job or saves a model unless exact readback passed.
@@ -54,8 +72,11 @@ function runDowelCalibrationProbe(g){
   }
   walk(owner,0);check(found.length===1,'Missing or ambiguous native donor: '+id);return found[0];
  }
- function mesh(o){
-  const m=compositionMeshEvidence(o,hash);check(m.triangles>0,'Actual dowel has no physical mesh.');return m;
+ const representation=o=>dowelNativeRepresentation(o,hash);
+ function compareRepresentation(o,expected){
+  const actual=representation(o);
+  report.lastRepresentation={expected,actual};
+  return verifyDowelRepresentation(actual,expected);
  }
  const runtime=()=>createCabinetRuntime({mode:'joint-calibration',layout:recipe.layout});
  const withoutPosition=a=>a.map(({articlePosition,...r})=>r);
@@ -92,7 +113,7 @@ function runDowelCalibrationProbe(g){
  }
  const report={status:'ProbeFailed',policy:'bare-mdf16-dowel8x30-v1',restored:false,
   contacts:recipe.contacts.length,plannedFittings:recipe.recipes.length,plannedHoles:recipe.bores.length,
-  nativeMountVerified:false,engineeringApproved:false,manufacturingBlankSizesVerified:false,published:false};
+  nativeMountVerified:false,physicalMeshVerified:false,donorRepresentations:[],engineeringApproved:false,manufacturingBlankSizesVerified:false,published:false};
  let stage='preflight';
  check(process.platform==='win32'&&apiVersion.GetRealScriptApiVersion()===9&&
   same(path.dirname(dir),path.join(process.env.LOCALAPPDATA,'BazisMcpLab'))&&/^joint-probe-[a-f0-9]{32}$/.test(path.basename(dir))&&
@@ -108,13 +129,13 @@ function runDowelCalibrationProbe(g){
   'Wrong joint calibration scope.');
  scope();check(!fs.existsSync(candidate),'Private candidate already exists.');
  fs.writeFileSync(marker,'1',{flag:'wx'});
- const meshes=new Map();
+ const representations=new Map();
  function inspect(numbered){
   const r=readPanels(24,numbered);
   const fittingEvidence=recipe.recipes.map(p=>{
    const o=r.byId.get(p.fittingId),f=fitting(o,p.fitting);
-   check(eq(mesh(o),meshes.get(p.source.fittingId)),'Cloned dowel mesh differs from native donor.');
-   return {id:p.fittingId,...f,mesh:mesh(o),articlePosition:o.ArtPos};
+   const observed=compareRepresentation(o,representations.get(p.source.fittingId));
+   return {id:p.fittingId,...f,representation:observed,articlePosition:o.ArtPos};
   });
   const bores=calculate(r);verifyBores(bores,recipe.bores);
   return {panelEvidence:r.panelEvidence,fittingEvidence,bores:recipe.bores.map(h=>bores.find(a=>eq(a,h)))};
@@ -124,18 +145,22 @@ function runDowelCalibrationProbe(g){
   check(eq(base.panelEvidence,recipe.baseline),'Accepted baseline numbering differs.');
   verifyBores(calculate(base),[]);
   stage='donor';load(g.donor.path);
-  for(const d of recipe.donors){const o=findDonor(currentFileData.model,d.id);fitting(o,d.fitting);meshes.set(d.id,mesh(o));}
+  for(const d of recipe.donors){
+   const o=findDonor(currentFileData.model,d.id);fitting(o,d.fitting);
+   const observed=representation(o);representations.set(d.id,observed);
+   report.donorRepresentations.push({id:d.id,...observed});
+  }
   stage='import';load(g.base.path);const model=currentFileData.model,r=readPanels(0,true);
   const staging=objects3d.NewBlock('Private dowel donor staging',model);staging.Position=vec([0,0,0]);
   check(modelIOOperations.LoadFileIntoCurrentModel(g.donor.path,staging),'Native donor import failed.');
-  for(const d of recipe.donors){const o=findDonor(staging,d.id);fitting(o,d.fitting);check(eq(mesh(o),meshes.get(d.id)),'Imported donor mesh differs.');}
+  for(const d of recipe.donors){const o=findDonor(staging,d.id);fitting(o,d.fitting);compareRepresentation(o,representations.get(d.id));}
   stage='mount';
   for(const p of recipe.recipes){
    const source=findDonor(staging,p.source.fittingId),o=objects3d.CloneObject(source,r.block);
    check(o&&objectTypeChecker.ObjectIsFastener(o),'Native dowel clone failed.');
    objectData.AddObjectUserProperties(o,new Map([[key,p.fittingId]]));
    const a=p.fitting.pose;o.Orient(vec(sub(a[3],a[0])),vec(sub(a[2],a[0])));o.Position=vec(a[0]);
-   fitting(o,p.fitting);check(eq(mesh(o),meshes.get(p.source.fittingId)),'Native clone mesh differs.');
+   fitting(o,p.fitting);compareRepresentation(o,representations.get(p.source.fittingId));
   }
   objects3d.DeleteObject(staging);scope();
   stage='drilling';inspect(false);
@@ -151,13 +176,15 @@ function runDowelCalibrationProbe(g){
   stage='reopen';load(candidate);nativeMoventoArrange(arrangePositions,currentFileData.model,'check');
   check(eq(inspect(true),numbered)&&eq(digest(candidate),file),'Private candidate native reload differs.');
   report.status='DowelCalibrationCompleted';report.nativeMountVerified=true;report.candidateFile=file;
+  report.physicalMeshVerified=report.donorRepresentations.length===recipe.donors.length&&
+   report.donorRepresentations.every(r=>r.kind==='native-solid-mesh');
   report.inspection=numbered;
  }catch(error){report.stage=stage;report.message=String(error.message).slice(0,400);}
  finally{
   try{load(g.base.path);const base=readPanels(0,true);
    check(eq(base.panelEvidence,recipe.baseline),'Recovered base differs.');
    const recoveryDrilling=difference(calculate(base),[]);check(!recoveryDrilling.actual,'Recovered base has drilling.');verifyCopies();report.restored=true;
-  }catch(error){report.status='ProbeFailed';report.nativeMountVerified=false;report.recoveryError=String(error.message).slice(0,400);}
+  }catch(error){report.status='ProbeFailed';report.nativeMountVerified=false;report.physicalMeshVerified=false;report.recoveryError=String(error.message).slice(0,400);}
   // Full evidence stays private. Keep failure drilling before recovery
   // (restore verification has its own separate zero-bore calculation).
   fs.writeFileSync(path.join(dir,'report.json'),JSON.stringify(report,null,2),{flag:'wx'});
@@ -165,6 +192,8 @@ function runDowelCalibrationProbe(g){
    restored:report.restored,contacts:report.contacts,plannedFittings:report.plannedFittings,plannedHoles:report.plannedHoles,
    lastDrilling:report.lastDrilling?{expected:report.lastDrilling.expected,actual:report.lastDrilling.actual,
    missing:report.lastDrilling.missing.length,extra:report.lastDrilling.extra.length}:null,
-   nativeMountVerified:report.nativeMountVerified,engineeringApproved:false,published:false}));
+   nativeMountVerified:report.nativeMountVerified,physicalMeshVerified:report.physicalMeshVerified,
+   donorRepresentations:report.donorRepresentations.map(r=>({kind:r.kind,triangles:r.mesh.triangles,holeDefinitionCount:r.holeDefinitionCount})),
+   engineeringApproved:false,published:false}));
  }
 }
