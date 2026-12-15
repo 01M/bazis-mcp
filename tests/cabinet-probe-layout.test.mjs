@@ -159,3 +159,22 @@ test('property: native section admission independently binds each panel box, bas
     assert.equal(ctx.validateSectionedCabinetPlacements(bad),false);
   });
 });
+
+test('property: clean section draft uses no synthetic joinery and exact native admission',async()=>{
+  const {compileSectionDraft}=await import('../scripts/sectioned-worker-plan.mjs');
+  const ctx={productPlanner:{equivalent:(a,b)=>JSON.stringify(a)===JSON.stringify(b)}};
+  runInNewContext(readFileSync(new URL('../bridge/cabinet-runtime.js',import.meta.url),'utf8'),ctx);
+  property('clean-section-plan',64,r=>{
+    const sections=[{id:'left',openingWidthMm:r.int(200,500),shelfCount:r.int(0,3)},
+      {id:'right',openingWidthMm:r.int(200,500),shelfCount:r.int(0,3)}];
+    const spec={widthMm:sections.reduce((n,s)=>n+s.openingWidthMm,48),heightMm:r.int(600,1500),
+      depthMm:r.int(300,600),panelThicknessMm:16,frontEdgeBandThicknessMm:1,sections};
+    const {plan,layout}=compileSectionDraft(spec,'layout-'+'a'.repeat(32));
+    assert.equal(ctx.validateSectionedDraftPlan(plan,layout),true);
+    assert.equal(plan.calculatedHoles,0);assert.equal(plan.attachmentVerified,false);
+    assert.equal(layout.plan.fabricationDraft.dowelJoints.length,0);
+    for(const bad of [{...plan,attachmentVerified:true},{...plan,panels:plan.panels+1},{...plan,calculatedHoles:1},
+      {...plan,spec:{...spec,carcassJoinery:'dowel8x30'}}])assert.equal(ctx.validateSectionedDraftPlan(bad,layout),false);
+    assert.throws(()=>compileSectionDraft({...spec,carcassJoinery:'dowel8x30'},plan.projectId));
+  });
+});

@@ -207,3 +207,18 @@ test('property: verified job response cannot change generated intent, family, or
       assert.equal(validResult('submitProduct',args,bad),false);
   });
 });
+
+test('section draft contract cannot claim joinery, nonzero bores or wrong panel inventory',()=>{
+  const projectId='layout-'+'a'.repeat(32),spec={widthMm:800,heightMm:720,depthMm:400,panelThicknessMm:16,frontEdgeBandThicknessMm:1,
+    sections:[{id:'a',openingWidthMm:320,shelfCount:1},{id:'b',openingWidthMm:432,shelfCount:2}]};
+  const p={schemaVersion:3,projectId,construction:'shared-carcass-open-sections',spec,panels:8,calculatedHoles:0,
+    attachmentVerified:false,engineeringApproved:false,manufacturingBlankSizesVerified:false};
+  assert.equal(validResult('planProject',{projectId},p),true);
+  for(const bad of [{...p,panels:9},{...p,attachmentVerified:true},{...p,calculatedHoles:16},
+    {...p,spec:{...spec,carcassJoinery:'dowel8x30'}},{...p,spec:{...spec,widthMm:801}}])
+    assert.equal(validResult('planProject',{projectId},bad),false);
+  const j={jobId:'one',projectId,state:'verified',outputRelativePath:'project-'+'c'.repeat(32)+'/export/result.b3d',
+    sha256:'b'.repeat(64),bytes:10,diagnostic:null,fixtureFree:true,positionsVerified:true,attachmentVerified:false};
+  assert.equal(validResult('submitProject',{jobId:'one',projectId},j),true);
+  assert.equal(validResult('submitProject',{jobId:'one',projectId},{...j,attachmentVerified:true}),false);
+});

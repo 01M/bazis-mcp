@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 // Assemble only trusted, repository-local source; tolerate Git's Windows EOL conversion.
-export function bundleProductWorker({runtime,planner,worker,bridge,grant,hingedRuntime='',compositionRuntime=''}){
+export function bundleProductWorker({runtime,planner,worker,bridge,grant,hingedRuntime='',compositionRuntime='',cabinetRuntime=''}){
   const lf=s=>s.replace(/\r\n?/g,'\n');
   runtime=lf(runtime);
   const start='(() => {\n  const grant=null; // BAZIS_MOVENTO_GRANT';
@@ -13,7 +13,7 @@ export function bundleProductWorker({runtime,planner,worker,bridge,grant,hingedR
   bridge=lf(bridge);
   if(bridge.split(marker).length!==2)throw Error('Missing or ambiguous worker grant marker.');
   return 'const productPlanner=(()=>{\n'+lf(planner).replace(/^export /gm,'')+
-    '\nreturn {planTemplateWidth,equivalent,resizeHingedWidth,resizeHingedDepth,planHingedSeedDimensions,resolveProjectPlan,projectBaseIndex,verifyCompositionSource};})();\n'+core+'\n'+lf(hingedRuntime)+'\n'+lf(compositionRuntime)+'\n'+lf(worker)+'\n'+
+    '\nreturn {planTemplateWidth,equivalent,resizeHingedWidth,resizeHingedDepth,planHingedSeedDimensions,resolveProjectPlan,projectBaseIndex,verifyCompositionSource};})();\n'+core+'\n'+lf(hingedRuntime)+'\n' +lf(compositionRuntime)+'\n'+lf(cabinetRuntime)+'\n'+lf(worker)+'\n'+
     bridge.replace(marker,()=> 'const productGrant = '+JSON.stringify(grant)+'; // BAZIS_PRODUCT_WORKER');
 }
 
@@ -31,7 +31,7 @@ export function currentCleanRevision(){
 // This is provenance for a trusted local operator, not remote attestation.
 export function prepareWorkerBundle(input,revision=currentCleanRevision()){
   if(!/^[a-f0-9]{40}$/.test(revision))throw Error('Invalid worker revision.');
-  const sources=['runtime','planner','worker','bridge','hingedRuntime','compositionRuntime']
+  const sources=['runtime','planner','worker','bridge','hingedRuntime','compositionRuntime','cabinetRuntime']
     .map(k=>[k,(input[k]??'').replace(/\r\n?/g,'\n')]);
   const implementationSha256=sha(JSON.stringify(sources));
   const provenance={revision,implementationSha256};

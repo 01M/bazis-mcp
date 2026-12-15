@@ -72,3 +72,6 @@ Full mixed diagnostic at 20b4cca completed (three exact whole-model save/reopens
 Current next increment: implement semantic component roles, explicit dimension/frame and opening contracts using existing verified sources and worker; pair it with a genuinely new native component operation and independent oracle. Do not rerun accepted calibrated layouts or claim shared-wall/joint capability. See [native acceptance](resident-acceptance-2026-12-15.md).
 
 First semantic section slice implemented (pending CI/native): [shared-carcass components](shared-carcass-components.md), explicit named openings, shared partitions and independently sized shelves within existing cabinet planner and bounded native draft adapter. Actual internal native joints, fixture-free worker integration, new native acceptance and production approval remain open; do not mark broad A/B checkboxes complete.
+
+
+CI #140 on e2d2b91 passed 193 tests and 24 mutations on both runtimes. Clean shared-carcass draft worker candidate extends existing project queue/publication, not another family builder. New native joints and actual acceptance remain open.

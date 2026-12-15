@@ -89,3 +89,15 @@ export function cabinetAcceptanceLayout(spec = defaultSpec) {
     throw new Error('Acceptance supports at most 8 partitions and shelves combined.');
   return result;
 }
+
+
+// Only the new clean worker uses this no-joinery geometry draft. Never pass
+// it into the legacy synthetic drilling lab or claim that contacts are joined.
+export function sectionedDraftLayout(spec){
+  if(!spec||!Array.isArray(spec.sections)||spec.panelThicknessMm!==16||
+    spec.frontEdgeBandThicknessMm!==1||spec.carcassJoinery!==undefined)
+    throw Error('Clean section draft requires explicit sections, MDF16, 1 mm front band and no joinery.');
+  const result=bandedCabinetLayout(spec);
+  if(result.placements.length>12)throw Error('At most eight internal panels in clean section draft.');
+  return {...result,stage:'sectioned-draft'};
+}

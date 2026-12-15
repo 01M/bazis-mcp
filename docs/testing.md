@@ -103,3 +103,8 @@ CI #136 on 74d2b60: 190/190 tests and 24/24 targeted mutations on both Windows r
 Shared-carcass section increment adds fixed exact 1000 mm example, generated non-overlap/contact/section geometry properties, real MCP stdio planning and independent native placement admission property. Native cabinet path not freshly accepted; verify exact CI before local handoff.
 
 CI #138 (087a448) failed at the TypeScript build on both runtimes: five indexed shelf ID reads were possibly undefined under noUncheckedIndexedAccess. The correction validates both support identities explicitly and extends the generated section property to bind every opening to existing floor/ceiling panel identities and exact Y faces. Strict compiler settings remain unchanged. Candidate must pass full Windows matrix (including mutation integrity) on a validation branch before main integration. From this increment, all executable changes use this pre-integration gate rather than discovering failures on main.
+
+
+CI #140 on e2d2b91 passed 193/193 and 24/24. Clean draft worker changes add explicit no-attachment plan/response, generated admission and detailed artifact checks. Full candidate validation branch CI required before main; no native evidence yet.
+
+Stateful clean-section runtime double creates real adapter objects and bands, removes pinned fixture projection, runs numbering, native calculation, commit, save, candidate and published reload with distinct mock wrappers; fault matrix checks fail-closed recovery. Two new targeted mutations disable numbering and unexpected-drilling checks. Independent artifact property uses real compiled plan and actual adapter readback from the double. These are not real BAZIS runs.

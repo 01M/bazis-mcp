@@ -16,6 +16,8 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ['section-skip-numbering','bridge/cabinet-runtime.js','tests/clean-section-runtime.test.mjs','native section draft executes clean construction and independent candidate and published reloads',[["      nativeMoventoArrange(arrangePositions,model,'allObjects');","      /* disabled native numbering */"]]],
+ ['section-waive-drilling','bridge/cabinet-runtime.js','tests/clean-section-runtime.test.mjs','native section draft faults recover original fixture and never publish an unverified output',[["check(!info||info.Holes.Count===0,'Unexpected native draft drilling.');","/* disabled native drilling evidence */"]]],
  ['catalog-word-boundary','bridge/probes/10-catalog-hinges.js','tests/hardware-lab.test.mjs','property: calibrated hinge articles must occur exactly once at word boundaries',[["/\\b71B3550\\b/.test(name)","/71B3550/.test(name)"]]],
  ['catalog-skip-final-pin','bridge/probes/10-catalog-hinges.js','tests/hardware-lab.test.mjs','property: catalog fallback accepts only the pinned fragment and rechecks it before construction',[["if(!same(info.FileName,catalog.filename)||info.FindDatumMode()!==catalog.datumMode)","if(false)"]]],
   ['skip-calibrated-detail',comp,project,'calibrated mixed composition verifies full fine snapshots and restores original accuracy before completion',[["setAccuracy(verificationAccuracy);","/* disabled calibrated detail */"]]],

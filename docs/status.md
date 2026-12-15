@@ -122,3 +122,6 @@ The prior mixed import blocker is resolved for this explicit two-section calibra
 ### First shared-carcass component increment (native acceptance pending)
 
 Existing offline cabinet planner and bounded synthetic native cabinet path now support 2–4 named open sections, exact clear widths, single shared partitions and per-section shelf counts/insets, with explicit opening bounds and unresolved internal contact faces. Independent native admission validates section geometry, basis and band length. The legacy fixture and outer synthetic drilling carriers remain in this bounded path; no actual new shelf/partition fitting, internal bores, fixture-free output or manufacturing approval. See [component increment](shared-carcass-components.md). Exact CI and native acceptance pending.
+
+
+Clean section draft worker candidate: version-three project IDs, explicit geometry-only/no attachments/no drilling policy, synthetic fixture isolation, native numbering and shared publication; independent artifact verifies detailed panel/contour/finish evidence. Native acceptance pending. See [component increment](shared-carcass-components.md).

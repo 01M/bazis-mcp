@@ -183,6 +183,24 @@ function createCabinetRuntime(localGrant) {
     return true;
   }
 
+  function verifyFixtureProjection(){
+    const rows = projection(), p = rows.find(row => row.uid === '107');
+    check(currentFileData.model.Count === 2 && rows.length === 3 &&
+      rows.some(r => r.uid === '105' && r.kind === 'frame' && r.parentUid === null && !r.list &&
+        r.name === 'Габаритная рамка') &&
+      rows.some(r => r.uid === '106' && r.kind === 'block' && r.parentUid === null && r.list &&
+        r.name === 'BAZIS Lab') &&
+      p && p.kind === 'panel' && !p.list && p.parentUid === '106' && p.name === 'Тестовая панель',
+      'Wrong baseline tree.');
+    const a = p.panel;
+    check(a.designation === 'LAB.01.001' && a.material === material && a.thickness === 16 &&
+      equalVec(a.size, [600, 400, 16.5]) && equalVec(a.position, [0, 0, 0]) &&
+      equalVec(a.min, [0, 0, 0]) && equalVec(a.max, [600, 400, 16.5]) &&
+      a.contour === 4 && a.cuts === 0 && a.edges === 0 && a.plastics === 1 &&
+      a.bent === false && a.texture === 0 && a.assembly === false, 'Wrong baseline panel.');
+    return rows;
+  }
+
   function preflight() {
     const filename = verifyDisk();
     const now = Date.now();
@@ -211,20 +229,7 @@ function createCabinetRuntime(localGrant) {
     check(!fs.existsSync(marker), 'Probe already consumed.');
     for (const name of ['probe-result.json', 'probe-failure.json'])
       check(!fs.existsSync(path.join(path.dirname(filename), name)), 'Report already exists.');
-    const rows = projection(), p = rows.find(row => row.uid === '107');
-    check(currentFileData.model.Count === 2 && rows.length === 3 &&
-      rows.some(r => r.uid === '105' && r.kind === 'frame' && r.parentUid === null && !r.list &&
-        r.name === 'Габаритная рамка') &&
-      rows.some(r => r.uid === '106' && r.kind === 'block' && r.parentUid === null && r.list &&
-        r.name === 'BAZIS Lab') &&
-      p && p.kind === 'panel' && !p.list && p.parentUid === '106' && p.name === 'Тестовая панель',
-      'Wrong baseline tree.');
-    const a = p.panel;
-    check(a.designation === 'LAB.01.001' && a.material === material && a.thickness === 16 &&
-      equalVec(a.size, [600, 400, 16.5]) && equalVec(a.position, [0, 0, 0]) &&
-      equalVec(a.min, [0, 0, 0]) && equalVec(a.max, [600, 400, 16.5]) &&
-      a.contour === 4 && a.cuts === 0 && a.edges === 0 && a.plastics === 1 &&
-      a.bent === false && a.texture === 0 && a.assembly === false, 'Wrong baseline panel.');
+    const rows=verifyFixtureProjection();
     return { marker, rows };
   }
 
@@ -630,6 +635,36 @@ function createCabinetRuntime(localGrant) {
     }
   }
 
+  function createPanels(block,layout){
+      let activeMaterial = null;
+      return layout.placements.map(p => {
+        const name = panelMaterial(p);
+        if (activeMaterial!==name) {
+          materialData.SetupActiveMaterial(name,p.faceSizeMm[2],0);
+          activeMaterial=name;
+        }
+        const panel = objects3d.NewPanel(p.faceSizeMm[0], p.faceSizeMm[1],
+          objects3d.PanelOrientation.front, block);
+        panel.Name = p.panelId;
+        panel.Designation = 'LAB.CAB.' + p.panelId;
+        panel.Orient(vec(p.localZ), vec(p.localY));
+        panel.Position = vec(p.ownerOriginMm);
+        panel.Build();
+        return { panel, placement: p };
+      });
+  }
+  function applyPanelBands(created){
+        for (const {panel, placement} of created) {
+          for (const band of bandsFor(placement)) {
+            const current=inspectContour(panel,placement);
+            const data = materialData.CreateButtMaterialData('LAB PVC 1',band.thicknessMm,
+              band.widthMm,true,'E1',0,band.clipPanel,0);
+            panelOperations.AddButt(panel,bandIndex(current,placement,band),data);
+            panel.Build();
+          }
+        }
+  }
+
   function build(initial, autoSave) {
     const before = JSON.stringify(initial.rows);
     let started = false, committing = false, saveStarted = false, drillingEvidence = null;
@@ -645,22 +680,7 @@ function createCabinetRuntime(localGrant) {
       const block = objects3d.NewBlock(blockName, model);
       block.Position = vec(layout.blockOriginMm);
       check(equalVec(v(block.ToGlobal(vec([0,0,0]))), layout.blockOriginMm), 'Wrong block origin.');
-      let activeMaterial = null;
-      const created = layout.placements.map(p => {
-        const name = panelMaterial(p);
-        if (activeMaterial!==name) {
-          materialData.SetupActiveMaterial(name,p.faceSizeMm[2],0);
-          activeMaterial=name;
-        }
-        const panel = objects3d.NewPanel(p.faceSizeMm[0], p.faceSizeMm[1],
-          objects3d.PanelOrientation.front, block);
-        panel.Name = p.panelId;
-        panel.Designation = 'LAB.CAB.' + p.panelId;
-        panel.Orient(vec(p.localZ), vec(p.localY));
-        panel.Position = vec(p.ownerOriginMm);
-        panel.Build();
-        return { panel, placement: p };
-      });
+      const created = createPanels(block,layout);
       const report = () => created.map(({ panel, placement }) => {
         check(panel.Name === placement.panelId && panel.Designation === 'LAB.CAB.' + placement.panelId,
           'Wrong panel identity.');
@@ -668,15 +688,7 @@ function createCabinetRuntime(localGrant) {
       });
       const nominal = report();
       if (applyBands) {
-        for (const [i, {panel, placement}] of created.entries()) {
-          for (const band of bandsFor(placement)) {
-            const current=inspectContour(panel,placement);
-            const data = materialData.CreateButtMaterialData('LAB PVC 1',band.thicknessMm,
-              band.widthMm,true,'E1',0,band.clipPanel,0);
-            panelOperations.AddButt(panel,bandIndex(current,placement,band),data);
-            panel.Build();
-          }
-        }
+        applyPanelBands(created);
       }
       const resultReport = () => applyBands
         ? created.map(({panel, placement}, i) => edgeReport(panel, placement, nominal[i]))
@@ -821,5 +833,150 @@ function createCabinetRuntime(localGrant) {
       finally { execution.CancelExecution(); }
     },50);
   }
-  return {preflight,canBuild,canSave,buildPrepared,savePrepared,runStandalone,inspectCabinet,buildForFurniture};
+  // Geometry-only project adapter: the same trusted panel/finish primitives,
+  // but no legacy laboratory drilling carriers and no fixture in the result.
+  function buildCleanSectioned(g,io){
+    const original=g.layout,plan=g.plan,dir=path.dirname(g.filename),candidate=path.join(dir,'candidate.b3d');
+    const key='bazis-mcp.section.identity',name='Shared carcass draft';
+    const eq=productPlanner.equivalent,report=(n,o)=>io.write(path.join(dir,n),o);
+    let stage='preflight',committing=false,committed=false,started=false;
+    const checkScope=(expected=g.filename)=>{
+      check(process.platform==='win32'&&apiVersion.GetRealScriptApiVersion()===9&&
+        globalThis[Symbol.for('bazis-mcp.bridge')]===Symbol.for('bazis-mcp.product-worker')&&
+        same(path.dirname(dir),path.join(process.env.LOCALAPPDATA,'BazisMcpLab'))&&
+        /^project-[a-f0-9]{32}$/.test(path.basename(dir))&&path.basename(g.filename)==='model.b3d'&&
+        same(g.output,path.join(dir,'export','result.b3d'))&&same(currentFileData.filename,expected),
+        'Wrong shared carcass worker document.');
+      io.canonical(dir);io.verifyInput();
+    };
+    checkScope();
+    check(localGrant.mode==='worker-section-draft'&&validateSectionedDraftPlan(plan,original)&&Date.now()<g.expiresAt,
+      'Wrong shared carcass draft plan or authorization.');
+    verifyFixtureProjection();
+    // Translate the already independently checked laboratory placement to the
+    // real product origin, without changing its local axes or face dimensions.
+    const normalized={...original,blockOriginMm:[0,0,0],placements:original.placements.map(p=>({...p,
+      worldMinMm:[p.worldMinMm[0]-1000,...p.worldMinMm.slice(1)],
+      worldMaxMm:[p.worldMaxMm[0]-1000,...p.worldMaxMm.slice(1)]}))};
+    const identity=o=>objectData.GetObjectUserProperties(o).get(key);
+    function inspect(numbered){
+      const model=currentFileData.model;
+      check(model.Count===1,'Draft contains unexpected root or laboratory fixture.');
+      const block=model.Objects[0];
+      check(objectTypeChecker.ObjectIsBlock(block)&&block.Name===name&&identity(block)==='carcass'&&block.List&&
+        block.Count===normalized.placements.length&&equalVec(v(block.ToGlobal(vec([0,0,0]))),[0,0,0]),
+        'Draft carcass hierarchy differs.');
+      const objects=Array.from({length:block.Count},(_,i)=>block.Objects[i]);
+      const byId=new Map(objects.map(o=>[identity(o),o]));
+      check(byId.size===objects.length&&new Set([String(block.UID),...objects.map(o=>String(o.UID))]).size===objects.length+1,
+        'Duplicate draft identities.');
+      const calc=fastenerOperations.NewHoleDrilling();
+      const panelEvidence=normalized.placements.map(p=>{
+        const o=byId.get(p.panelId);
+        check(o&&objectTypeChecker.ObjectIsPanel(o)&&!o.List&&o.Name===p.panelId,'Draft panel missing: '+p.panelId);
+        const base=readback(o,p,normalized.blockOriginMm,1),edge=edgeReport(o,p,base);
+        const {uid:_uid,...geometry}=base;
+        check(Number.isInteger(o.TextureOrientation)&&Number.isInteger(o.FrontFace),'Missing draft face/texture metadata.');
+        const pos=o.ArtPos;
+        if(numbered)check(typeof pos==='string'&&pos.trim().length>0,'Missing native draft position.');
+        calc.AddBody(o);
+        return {...geometry,edge:edge.edge,material:o.MaterialName,thickness:o.Thickness,
+          textureOrientation:o.TextureOrientation,frontFace:o.FrontFace,
+          designation:o.Designation,articlePosition:pos};
+      });
+      // No internal attachment is claimed. Verify absence of unexpected
+      // native calculated drilling rather than emitting the expected zero.
+      calc.DrillHoles();
+      for(const o of objects){
+        const info=calc.Bodies.FindBodyInfo(o);
+        check(!info||info.Holes.Count===0,'Unexpected native draft drilling.');
+      }
+      return {fixtureFree:true,positionsVerified:numbered,panels:panelEvidence.length,calculatedHoles:0,
+        attachmentVerified:false,construction:'shared-carcass-open-sections',
+        sizeMm:[plan.spec.widthMm,plan.spec.heightMm,plan.spec.depthMm],panelEvidence};
+    }
+    function recover(){
+      try{
+        io.verifyInput();
+        check(modelIOOperations.LoadModelFromFile(g.filename),'Draft base reload failed.');
+        checkScope();verifyFixtureProjection();
+        return {status:'reopened-base-verified'};
+      }catch(error){return {status:'not-verified',message:String(error.message).slice(0,256)};}
+    }
+    try{
+      fs.writeFileSync(path.join(dir,'build-attempted'),'1',{flag:'wx'});started=true;
+      stage='isolate-fixture';
+      const model=currentFileData.model;
+      // Exact pinned fixture and full baseline check above; only its two roots
+      // are present. Delete by verified UID, not arbitrary name or selection.
+      for(const id of ['106','105']){
+        const matches=Array.from({length:model.Count},(_,i)=>model.Objects[i]).filter(o=>String(o.UID)===id);
+        check(matches.length===1,'Fixture root changed before removal.');objects3d.DeleteObject(matches[0]);
+      }
+      check(model.Count===0,'Fixture removal left unexpected objects.');
+      stage='construct';
+      const block=objects3d.NewBlock(name,model);block.Position=vec([0,0,0]);
+      objectData.AddObjectUserProperties(block,new Map([[key,'carcass']]));
+      const created=createPanels(block,normalized);
+      for(const {panel,placement} of created)
+        objectData.AddObjectUserProperties(panel,new Map([[key,placement.panelId]]));
+      applyPanelBands(created);
+      inspect(false);
+      stage='numbering';
+      nativeMoventoArrange(arrangePositions,model,'allObjects');
+      nativeMoventoArrange(arrangePositions,model,'check');
+      const inspection=inspect(true);
+      checkScope();check(Date.now()<g.expiresAt,'Draft authorization expired.');
+      stage='commit';committing=true;historyOperations.CommitCurrentChanges('Shared carcass geometry draft');committed=true;
+      check(eq(inspect(true),inspection),'Draft commit changed geometry or metadata.');
+      stage='save';checkScope();check(Date.now()<g.expiresAt,'Draft save authorization expired.');
+      fs.writeFileSync(path.join(dir,'save-attempted'),'1',{flag:'wx'});
+      check(!fs.existsSync(candidate),'Draft candidate already exists.');
+      modelIOOperations.SaveModelToFile(candidate);
+      const file=outputDigest(candidate);io.bytes(candidate,file);checkScope();
+      check(eq(inspect(true),inspection),'Draft save changed geometry or metadata.');
+      stage='candidate-publication';
+      return nativeCandidatePublication(candidate,g.output,file,{
+        canonical:io.canonical,bytes:io.bytes,recover,
+        reopen(filename){
+          check(Date.now()<g.expiresAt&&modelIOOperations.LoadModelFromFile(filename),'Draft native reload failed.');
+          checkScope(filename);io.bytes(filename,file);
+          const actual=inspect(true);check(eq(actual,inspection),'Draft reopened semantics differ.');
+          nativeMoventoArrange(arrangePositions,currentFileData.model,'check');
+          check(eq(inspect(true),actual),'Draft reopened numbering changed.');
+          return actual;
+        },
+        complete(reopened){
+          io.verifyInput();
+          report('build-result.json',{status:'saved-draft',buildMethod:'native-shared-carcass-draft',file,inspection});
+          report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection:reopened});
+          return {file,inspection:reopened};
+        }
+      });
+    }catch(error){
+      if(started){
+        const recovery=error.recovery??recover();
+        report('build-failure.json',{stage,message:String(error.message),committing,committed,recovery,
+          publication:error.publication??null,retryAllowed:false});
+      }
+      throw error;
+    }
+  }
+  return {preflight,canBuild,canSave,buildPrepared,savePrepared,runStandalone,inspectCabinet,buildForFurniture,buildCleanSectioned};
+}
+
+
+// Locally prepared version-three project drafts use no catalog or arbitrary
+// remote geometry. This validation is independent of the offline compiler.
+function validateSectionedDraftPlan(plan,layout){
+  if(!plan||Object.keys(plan).sort().join(',')!=='attachmentVerified,calculatedHoles,construction,engineeringApproved,manufacturingBlankSizesVerified,panels,projectId,schemaVersion,spec'||
+    plan.schemaVersion!==3||plan.construction!=='shared-carcass-open-sections'||!/^(layout-)[a-f0-9]{32}$/.test(plan.projectId)||
+    plan.attachmentVerified!==false||plan.engineeringApproved!==false||plan.manufacturingBlankSizesVerified!==false||
+    plan.calculatedHoles!==0||layout?.stage!=='sectioned-draft'||JSON.stringify(plan.spec)!==JSON.stringify(layout.spec)||
+    layout.spec.carcassJoinery!==undefined||layout.spec.frontEdgeBandThicknessMm!==1||
+    !validateSectionedCabinetPlacements(layout)||plan.panels!==layout.placements.length)return false;
+  return true;
+}
+function runCleanSectionedCabinet(g,io){
+  return createCabinetRuntime({mode:'worker-section-draft',layout:g.layout}).buildCleanSectioned(g,io);
 }

@@ -6,6 +6,7 @@ param(
     [string]$HingedDirectory,
     [string]$MoventoDirectory,
     [string]$ProjectDefinition,
+    [string]$SectionDraftDefinition,
     [switch]$CalibratedFine,
     [string]$ReferenceModel,
     [double[]]$WidthsMm=@(850,800),
@@ -22,6 +23,8 @@ param(
 $ErrorActionPreference='Stop'
 $lab=Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
 if($CalibratedFine -and ($Family -ne 'project' -or $Action -notin @('Prepare','Run'))){throw 'CalibratedFine requires explicit project Prepare or Run.'}
+if($SectionDraftDefinition -and (!$Worker -or $Family -ne 'project' -or $Action -notin @('Prepare','Run') -or
+    $CalibratedFine -or $ProjectDefinition -or $HingedDirectory -or $MoventoDirectory)){throw 'SectionDraftDefinition requires a separate project geometry draft scope.'}
 . (Join-Path $PSScriptRoot 'operator-common.ps1')
 function Complete-Preparation($session) {
     if($ReturnSession){return $session}
@@ -77,6 +80,12 @@ if ($Action -eq 'Prepare') {
     if($Family -eq 'project'){
         if(!$Worker){throw 'Project composition requires -Worker.'}
         Initialize-ProductWorker $PSScriptRoot | Out-Host
+        if($SectionDraftDefinition){
+            $out=node (Join-Path $PSScriptRoot 'Prepare-SectionDraftWorker.mjs') --authorize --authorize-save (Resolve-Path -LiteralPath $SectionDraftDefinition).Path
+            if($LASTEXITCODE -ne 0){throw 'Section draft preparation failed.'}
+            Complete-Preparation ($out | ConvertFrom-Json)
+            return
+        }
         $prepArgs=@('--authorize','--authorize-save')
         if($CalibratedFine){$prepArgs+='--calibrated-fine'}
         if($ProjectDefinition){

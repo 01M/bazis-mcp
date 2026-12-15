@@ -23,6 +23,8 @@ function createProductQueue(scope,ops,ErrorType){
     const keys=['outputRelativePath','sha256','bytes','diagnostic','fixtureFree','positionsVerified'];
     const fine=Boolean(scope.projectPlans)&&recipe.qualityPolicy==='calibrated-fine-v1';
     if(fine)keys.push('geometryQuality');
+    const draft=Boolean(scope.projectPlans)&&recipe.schemaVersion===3;
+    if(draft)keys.push('attachmentVerified');
     if(!result||typeof result!=='object'||Array.isArray(result)||Object.keys(result).length!==keys.length||
       !keys.every(k=>Object.hasOwn(result,k))||
       typeof result.outputRelativePath!=='string'||!new RegExp('^'+prefix+'-[a-f0-9]{32}/export/result[.]b3d$').test(result.outputRelativePath)||
@@ -30,6 +32,7 @@ function createProductQueue(scope,ops,ErrorType){
       !Number.isSafeInteger(result.bytes)||result.bytes<5||result.bytes>64*1024*1024||
       result.diagnostic!==null||result.fixtureFree!==true||result.positionsVerified!==true)
       throw Error('Incomplete or inconsistent native verification evidence.');
+    if(draft&&result.attachmentVerified!==false)throw Error('Missing explicit unresolved attachment evidence.');
     if(fine){
       const q=result.geometryQuality;
       if(!q||Object.keys(q).length!==5||q.policy!=='calibrated-fine-v1'||
@@ -49,7 +52,7 @@ function createProductQueue(scope,ops,ErrorType){
       ops.record(verified);Object.assign(j,verified);
     }catch(error){
       faulted=true;
-      delete j.fixtureFree;delete j.positionsVerified;
+      delete j.fixtureFree;delete j.positionsVerified;delete j.attachmentVerified;
       Object.assign(j,{state:'failed',outputRelativePath:null,sha256:null,bytes:null,
         diagnostic:'Native job failed or outcome uncertain. Inspect private worker/job reports; do not retry.'});
       try{ops.record(j);}catch{}
@@ -169,7 +172,7 @@ function createProductWorker(grant,ErrorType){
   'use strict';
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),dir=grant.directory;
-  if(grant.mode==='project')return createNativeProjectWorker(grant,ErrorType);
+  if(grant.mode==='project')return grant.construction==='shared-carcass-open-sections'?createSectionDraftWorker(grant,ErrorType):createNativeProjectWorker(grant,ErrorType);
   const hinged=grant.family==='hinged',seedDepth=hinged&&grant.seedInspection!==undefined;
   const {check,same,canonical,bytes,write}=nativeWorkerIO(fs,path,crypto);
   check(process.platform==='win32'&&same(path.dirname(dir),lab)&&/^movento-worker-[a-f0-9]{32}$/i.test(path.basename(dir))&&
@@ -279,6 +282,44 @@ function createNativeProjectWorker(grant,ErrorType){
         evidence.inspection.calculatedHoles===plan.calculatedHoles,'Project runtime evidence differs from plan.');
       const result=session.finish(job,evidence.file,verifyInput);
       return {...result,...(evidence.inspection.geometryQuality?{geometryQuality:evidence.inspection.geometryQuality}:{})};
+    }
+  },ErrorType);
+}
+
+
+// Same queue, project-ID protocol and scratch lifecycle, with an explicit
+// geometry-only plan kind. No remote spec, paths, or native API input.
+function createSectionDraftWorker(grant,ErrorType){
+  const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
+  const io=nativeWorkerIO(fs,path,crypto),{check,same,canonical,bytes,write}=io,dir=grant.directory;
+  const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');
+  check(process.platform==='win32'&&same(path.dirname(dir),lab)&&/^movento-worker-[a-f0-9]{32}$/.test(path.basename(dir))&&
+    grant.mode==='project'&&grant.construction==='shared-carcass-open-sections'&&grant.maxJobs===2&&
+    grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+3600000&&
+    same(grant.initialModel,path.join(dir,'model.b3d'))&&same(currentFileData.filename,grant.initialModel)&&
+    grant.file?.sha256==='fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b'&&grant.file.bytes===31158&&
+    Array.isArray(grant.projectPlans)&&grant.projectPlans.length===2&&Array.isArray(grant.layouts)&&grant.layouts.length===2&&
+    new Set(grant.projectPlans.map(p=>p.projectId)).size===2&&
+    grant.projectPlans.every((p,i)=>validateSectionedDraftPlan(p,grant.layouts[i]))&&
+    !productPlanner.equivalent(grant.projectPlans[0].spec,grant.projectPlans[1].spec),'Wrong shared carcass local grant.');
+  canonical(dir);bytes(grant.initialModel,grant.file);
+  const session=nativeWorkerSession(grant,grant.file,fs,path,crypto,io);
+  return createProductQueue({...session.scope,projectPlans:grant.projectPlans},{
+    now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:session.record,reuseDocument:session.reuseDocument,
+    log:error=>console.error('[SHARED CARCASS WORKER]',String(error.message)),
+    build(j,plan){
+      const layout=grant.layouts[grant.projectPlans.findIndex(p=>p.projectId===j.projectId)];
+      check(validateSectionedDraftPlan(plan,layout),'Invalid authorized draft layout.');
+      const job=session.begin('project',()=>bytes(grant.initialModel,grant.file)),{d,filename,output,data}=job;
+      fs.writeFileSync(filename,data,{flag:'wx'});write(path.join(d,'plan.json'),plan);
+      const verifyInput=()=>{bytes(grant.initialModel,grant.file);bytes(filename,grant.file);};
+      session.open(j,job);
+      const evidence=runCleanSectionedCabinet({filename,output,plan,layout,expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
+        {verifyInput,canonical,bytes,write});
+      const ins=evidence.inspection;
+      check(ins?.fixtureFree===true&&ins.positionsVerified===true&&ins.attachmentVerified===false&&
+        ins.construction===plan.construction&&ins.panels===plan.panels&&ins.calculatedHoles===0,'Draft runtime evidence differs.');
+      return {...session.finish(job,evidence.file,verifyInput),attachmentVerified:false};
     }
   },ErrorType);
 }

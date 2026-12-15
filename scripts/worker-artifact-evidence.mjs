@@ -5,6 +5,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual as exact} from 'node:util';
 import {equivalent,resolveProjectPlan} from './reference-plan.mjs';
+import {verifySectionDraftEvidence} from './sectioned-worker-plan.mjs';
 const check=(ok,message)=>{if(!ok)throw Error(message);};
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();
 const read=f=>{
@@ -58,7 +59,17 @@ export function verifyWorkerArtifact(lab,worker,job,plan){
   check(!['composition-failure.json','hinged-failure.json','build-failure.json','reopen-failure.json'].some(n=>fs.existsSync(path.join(dir,n))),'Failure evidence exists.');
   const ins=reopened.inspection,counts=inventory(ins);
   check(counts.panels===plan.panels&&counts.calculatedHoles===plan.calculatedHoles,'Artifact inventory differs from MCP plan.');
-  if(family==='project'){
+  if(family==='project'&&plan.schemaVersion===3){
+    const wd=path.join(lab,worker.workerId),plans=json(path.join(wd,'projects.json'));
+    check(exact(plans.find(p=>p.projectId===plan.projectId),plan)&&job.attachmentVerified===false&&job.geometryQuality===undefined&&
+      saved.buildMethod==='native-shared-carcass-draft'&&equivalent(saved.inspection,reopened.inspection)&&
+      !fs.existsSync(path.join(dir,'composition-quality.json')),'Draft authorization or readback differs.');
+    const initial=hash(path.join(wd,'model.b3d')),copy=hash(path.join(dir,'model.b3d'));
+    check(initial.bytes===31158&&initial.sha256==='fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b'&&exact(initial,copy),
+      'Draft fixture copy changed.');
+    verifySectionDraftEvidence(plan,ins);
+  }else if(family==='project'){
+    check(job.attachmentVerified===undefined,'Unexpected draft evidence on composed project.');
     const wd=path.join(lab,worker.workerId);
     const plans=json(path.join(wd,'projects.json')),catalog=json(path.join(wd,'components.json'));
     check(catalog.schemaVersion===1&&exact(plans.find(p=>p.projectId===plan.projectId),plan),'Project was not locally registered.');
@@ -92,6 +103,7 @@ export function verifyWorkerArtifact(lab,worker,job,plan){
     check(equivalent(ins.sizeMm,[sections[n-1].envelope.max[0],Math.max(...sections.map(a=>a.envelope.max[1])),Math.max(...sections.map(a=>a.envelope.max[2]))]),
       'Project overall envelope differs.');
   }else{
+    check(job.attachmentVerified===undefined,'Unexpected draft evidence on product.');
     check(equivalent(saved.inspection,reopened.inspection),'Saved and reopened product evidence differs.');
     if(family==='hinged')check(equivalent(ins.carcassSizeMm,localPlan.carcassSizeMm),'Reopened hinged dimensions differ.');
   }

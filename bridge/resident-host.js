@@ -78,7 +78,7 @@ function startResidentHost(config){
         same(session.ScriptPath,path.join(workerDir,'worker.js'))&&digest(read(session.ScriptPath,16*1024*1024))===session.ScriptSha256&&
         Number.isFinite(grant.expiresAt)&&grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+3600000&&
         !fs.existsSync(path.join(workerDir,'worker-attempted')),'Prepared grant identity, revision or expiry differs.');
-      const initial=grant.mode==='project'?grant.sources[productPlanner.projectBaseIndex(grant.sources)].file:grant.file;
+      const initial=grant.mode==='project'&&grant.construction===undefined?grant.sources[productPlanner.projectBaseIndex(grant.sources)].file:grant.file;
       bytes(grant.initialModel,initial);
       fs.writeFileSync(path.join(workerDir,'host-claimed'),'1',{flag:'wx'});
       active=true;

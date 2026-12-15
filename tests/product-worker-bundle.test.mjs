@@ -12,6 +12,7 @@ const sources={
   worker:read('../bridge/product-worker.js'),
   hingedRuntime:read('../bridge/hinged-product.js'),
   compositionRuntime:read('../bridge/project-composition.js'),
+  cabinetRuntime:read('../bridge/cabinet-runtime.js'),
   bridge:read('../bridge/bazis-bridge.js')
 };
 test('worker bundler accepts real LF and Windows CRLF files, removes standalone invocation',()=>{
@@ -54,7 +55,7 @@ test('resident bundle embeds fixed adapters without automatically starting ordin
  const script=bundleResidentHost(sources,read('../bridge/resident-host.js'),{test:true});
  assert.doesNotThrow(()=>new vm.Script(script));assert.ok(!script.includes('\nstartBazisBridge();'));
  assert.ok(script.includes('startResidentHost({"test":true});'));
- assert.ok(script.includes('function runHingedProduct')&&script.includes('function runNativeComposition'));
+ assert.ok(script.includes('function runHingedProduct')&&script.includes('function runNativeComposition')&&script.includes('function runCleanSectionedCabinet'));
 });
 
 test('property: independent LF/CRLF source variants produce identical trusted implementation',()=>{

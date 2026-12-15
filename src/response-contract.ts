@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { cabinetSpecSchema, planCabinet } from './cabinet-plan.js';
 
 const modelContext = z.string().regex(/^[0-9a-f]{64}$/);
 const uid = z.string().regex(/^-?\d{1,20}$/);
@@ -106,9 +107,9 @@ const calibratedGeometryQuality=z.strictObject({policy:z.literal('calibrated-fin
 const projectJob=z.strictObject({jobId,projectId,state:z.enum(['queued','running','verified','failed']),
   outputRelativePath:z.string().regex(/^project-[a-f0-9]{32}\/export\/result\.b3d$/).nullable(),
   sha256:z.string().regex(/^[0-9a-f]{64}$/).nullable(),bytes:count.min(5).max(64*1024*1024).nullable(),
-  diagnostic:z.string().max(256).nullable(),fixtureFree:z.literal(true).optional(),positionsVerified:z.literal(true).optional(),geometryQuality:calibratedGeometryQuality.optional()})
+  diagnostic:z.string().max(256).nullable(),fixtureFree:z.literal(true).optional(),positionsVerified:z.literal(true).optional(),geometryQuality:calibratedGeometryQuality.optional(),attachmentVerified:z.literal(false).optional()})
   .refine(j=>j.state==='verified'?j.outputRelativePath!==null&&j.sha256!==null&&j.bytes!==null&&j.diagnostic===null&&
-    j.fixtureFree===true&&j.positionsVerified===true:j.fixtureFree===undefined&&j.positionsVerified===undefined&&j.geometryQuality===undefined&&
+    j.fixtureFree===true&&j.positionsVerified===true&&!(j.geometryQuality&&j.attachmentVerified!==undefined):j.fixtureFree===undefined&&j.positionsVerified===undefined&&j.geometryQuality===undefined&&j.attachmentVerified===undefined&&
     j.outputRelativePath===null&&j.sha256===null&&j.bytes===null&&(j.state==='failed')===(j.diagnostic!==null));
 const provenance={revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),implementationSha256:z.string().regex(/^[a-f0-9]{64}$/).optional()};
 const projectWorker=z.strictObject({...provenance,workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
@@ -122,6 +123,12 @@ const projectPlan=z.strictObject({schemaVersion:z.union([z.literal(1),z.literal(
   .refine(p=>p.qualityPolicy===undefined||(p.components.length===2&&new Set(p.components.map(c=>c.family)).size===2))
   .refine(p=>p.schemaVersion===1?p.components.length===2&&p.components.every((c,i)=>c.id===['hinged','movento'][i]&&c.family===c.id):
     p.components.every((c,i)=>c.id==='section-'+(i+1)));
+const sectionDraftPlan=z.strictObject({schemaVersion:z.literal(3),projectId,construction:z.literal('shared-carcass-open-sections'),
+  spec:cabinetSpecSchema,panels:count.min(5).max(12),calculatedHoles:z.literal(0),attachmentVerified:z.literal(false),
+  engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false)}).refine(p=>{
+    if(!p.spec.sections||p.spec.panelThicknessMm!==16||p.spec.frontEdgeBandThicknessMm!==1||p.spec.carcassJoinery!==undefined)return false;
+    try{return planCabinet(p.spec).panels.length===p.panels;}catch{return false;}
+  });
 const schemas: Readonly<Record<string, z.ZodType>> = {
   productWorker:z.union([projectWorker,z.strictObject({...provenance,workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
     state:z.enum(['idle','busy','faulted','expired','stopping']),family:productFamily,templateWidthMm:coordinate.positive(),
@@ -135,7 +142,7 @@ const schemas: Readonly<Record<string, z.ZodType>> = {
   planProduct:z.strictObject({widthMm:coordinate.positive(),depthMm:coordinate.positive().optional(),templateDepthMm:coordinate.positive().optional(),family:productFamily,openingWidthMm:coordinate.positive(),templateWidthMm:coordinate.positive(),
     panels:count.positive(),joinery:count.positive(),calculatedHoles:count.positive(),doors:count.positive().optional(),shelves:count.positive().optional(),hinges:count.positive().optional(),
     engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false)}).refine(r=>r.openingWidthMm<r.widthMm&&r.widthMm<=r.templateWidthMm&&(r.depthMm===undefined?r.templateDepthMm===undefined:r.family==='hinged'&&r.templateDepthMm!==undefined&&r.depthMm<r.templateDepthMm)),
-  submitProduct:productJob,planProject:projectPlan,submitProject:projectJob,productJob:z.union([productJob,projectJob]),shutdownProductWorker:z.strictObject({stopping:z.literal(true)}),
+  submitProduct:productJob,planProject:z.union([projectPlan,sectionDraftPlan]),submitProject:projectJob,productJob:z.union([productJob,projectJob]),shutdownProductWorker:z.strictObject({stopping:z.literal(true)}),
   ping: z.strictObject({ ready: z.literal(true) }),
   environment: runtimeEnvironment,
   model: z.strictObject({ filename: z.string().max(256), rootObjects: count, modelContext }),
