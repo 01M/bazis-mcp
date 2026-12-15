@@ -340,7 +340,7 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
       const list = (await call('tools/list')).result.tools;
       assert.deepEqual(list.map(tool => tool.name).sort(), [
         'bazis_build_prepared_cabinet', 'bazis_build_project', 'bazis_create_panel_in_block', 'bazis_get_environment', 'bazis_get_job', 'bazis_get_model_info', 'bazis_get_model_tree',
-        'bazis_get_object', 'bazis_list_panels', 'bazis_ping', 'bazis_plan_cabinet', 'bazis_plan_drawer', 'bazis_plan_product', 'bazis_plan_project', 'bazis_product_job', 'bazis_product_worker', 'bazis_save_lab_model', 'bazis_save_prepared_cabinet', 'bazis_shutdown_product_worker', 'bazis_submit_product'
+        'bazis_get_object', 'bazis_list_panels', 'bazis_ping', 'bazis_plan_cabinet', 'bazis_plan_drawer', 'bazis_plan_furniture', 'bazis_plan_product', 'bazis_plan_project', 'bazis_product_job', 'bazis_product_worker', 'bazis_save_lab_model', 'bazis_save_prepared_cabinet', 'bazis_shutdown_product_worker', 'bazis_submit_product'
       ]);
       const ping = await call('tools/call', { name: 'bazis_ping', arguments: {} });
       assert.deepEqual(JSON.parse(ping.result.content[0].text), { ready: true });
@@ -353,6 +353,18 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
       assert.equal(draft.boxWidthMm,558);
       assert.equal(draft.boxDepthMm,440);
       assert.equal(draft.panels.length,5);
+      const furniture = await call('tools/call', {name:'bazis_plan_furniture',arguments:{
+        cabinet:{widthMm:1000,heightMm:800,depthMm:450,panelThicknessMm:16,frontEdgeBandThicknessMm:1,
+          sections:[{id:'left',openingWidthMm:400,shelfCount:2,shelfFrontInsetMm:20},{id:'right',openingWidthMm:552,shelfCount:1}]},
+        fronts:[{sectionId:'left',hingeSide:'left',policy:'outer-overlay-71B3550-candidate'}],
+        drawers:[{family:'movento',openingId:'right-opening-1',componentId:'a'.repeat(64)}],back:'overlay6'
+      }});
+      assert.equal(furniture.result.isError??false,false);
+      const intent=JSON.parse(furniture.result.content[0].text);
+      assert.equal(intent.carcass.panels.length,8);
+      assert.equal(intent.fronts[0].hinges.length,2);
+      assert.equal(intent.drawers[0].sourceBindingVerified,false);
+      assert.equal(intent.nativeBuildReady,false);
       const invalidResult = await call('tools/call', { name: 'bazis_get_model_info', arguments: {} });
       assert.equal(invalidResult.result.isError, true);
       assert.equal(JSON.parse(invalidResult.result.content[0].text).code, 'INVALID_RESPONSE');
