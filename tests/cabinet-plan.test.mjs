@@ -99,6 +99,10 @@ test('real MCP stdio builds an offline draft with no bridge token or files', asy
     assert.equal(listed.annotations.readOnlyHint, true);
     const result = await call('tools/call', { name: listed.name, arguments: spec });
     assert.deepEqual(JSON.parse(result.result.content[0].text), planCabinet(spec));
+    const sectioned={widthMm:800,heightMm:720,depthMm:560,panelThicknessMm:16,
+      sections:[{id:'a',openingWidthMm:320,shelfCount:1},{id:'b',openingWidthMm:432,shelfCount:2}]};
+    const sectionReply=await call('tools/call',{name:listed.name,arguments:sectioned});
+    assert.deepEqual(JSON.parse(sectionReply.result.content[0].text),planCabinet(sectioned));
     const draftSpec = { ...spec, frontEdgeBandThicknessMm: 1, carcassJoinery: 'dowel8x30' };
     const toolDraft = await call('tools/call', { name: listed.name, arguments: draftSpec });
     const draft = JSON.parse(toolDraft.result.content[0].text).fabricationDraft;
@@ -253,5 +257,75 @@ test('property: banded carcasses keep finished geometry and paired blind bore in
         for(const axis of ['y','z'])assert.ok(h.entryMm[axis]-h.diameterMm/2>=core.originMm[axis]&&h.entryMm[axis]+h.diameterMm/2<=core.originMm[axis]+core.sizeMm[axis]);
       }
     }
+  });
+});
+
+test('sectioned carcass shares one partition and reports explicit contact and opening identities',()=>{
+  const input={widthMm:1000,heightMm:800,depthMm:400,panelThicknessMm:16,frontEdgeBandThicknessMm:1,
+    carcassJoinery:'dowel8x30',sections:[{id:'left',openingWidthMm:400,shelfCount:2,shelfFrontInsetMm:20},
+      {id:'right',openingWidthMm:552,shelfCount:1}]};
+  const p=planCabinet(input),{sectionLayout:l}=p;
+  assert.equal(p.panels.length,8);assert.equal(p.openingHeightsMm,undefined);
+  assert.deepEqual(p.panels.find(x=>x.id==='partition-1'),{id:'partition-1',role:'partition',
+    originMm:{x:416,y:16,z:0},sizeMm:{x:16,y:768,z:400}});
+  assert.equal(l.sections[0].rightPanelId,l.sections[1].leftPanelId);
+  assert.deepEqual(l.sections.map(s=>s.openings.map(o=>o.clearSizeMm)),[
+    [{x:400,y:246,z:380},{x:400,y:245,z:380},{x:400,y:245,z:380}],
+    [{x:552,y:376,z:400},{x:552,y:376,z:400}]]);
+  assert.equal(l.unresolvedContacts.length,8);assert.equal(l.attachmentVerified,false);
+  assert.equal(p.fabricationDraft.dowelJoints.length,8);
+  assert.ok(p.fabricationDraft.dowelJoints.every(j=>j.holes.every(h=>!h.panelId.startsWith('section-')&&!h.panelId.startsWith('partition-'))));
+  assert.equal(p.fabricationDraft.frontBands.find(b=>b.panelId==='partition-1').lengthMm,768);
+  assert.equal(p.cutList.reduce((n,r)=>n+r.quantity,0),p.panels.length);
+  for(const bad of [{...input,shelfCount:0},{...input,shelfFrontInsetMm:2},{...input,doors:'overlay-double16'},
+    {...input,sections:[input.sections[0],{...input.sections[1],id:'left'}]},
+    {...input,widthMm:1001},{...input,heightMm:45},
+    {...input,sections:[{...input.sections[0],shelfFrontInsetMm:399},input.sections[1]]}])
+    assert.throws(()=>planCabinet(bad),CabinetGeometryError);
+});
+test('property: section openings partition exact carcass space and every unresolved contact matches a real shared face',()=>{
+  property('shared-carcass',128,r=>{
+    const n=r.int(2,4),t=r.int(16,30),D=r.int(250,700),H=r.int(500,1800);
+    const sections=Array.from({length:n},(_,i)=>({id:'s'+i,openingWidthMm:r.int(160,450),shelfCount:r.int(0,5)}))
+      .map(s=>({...s,shelfFrontInsetMm:s.shelfCount?r.int(0,40):0}));
+    const W=sections.reduce((a,b)=>a+b.openingWidthMm,0)+(n+1)*t;
+    const input={widthMm:W,heightMm:H,depthMm:D,panelThicknessMm:t,sections,frontEdgeBandThicknessMm:1};
+    const p=planCabinet(input),l=p.sectionLayout,axes=['x','y','z'];
+    assert.equal(p.panels.length,4+n-1+sections.reduce((a,s)=>a+s.shelfCount,0));
+    assert.equal(p.panels.filter(a=>a.role==='partition').length,n-1);
+    assert.equal(new Set(p.panels.map(a=>a.id)).size,p.panels.length);
+    assert.equal(p.cutList.reduce((a,b)=>a+b.quantity,0),p.panels.length);
+    let x=t;
+    for(const [i,s] of l.sections.entries()){
+      const request=sections[i];assert.equal(s.id,request.id);
+      if(i>0)assert.equal(l.sections[i-1].rightPanelId,s.leftPanelId);
+      assert.equal(s.openings.length,request.shelfCount+1);
+      assert.equal(s.openings.reduce((a,o)=>a+o.clearSizeMm.y,0)+(request.shelfCount+2)*t,H);
+      let y=t;
+      for(const o of s.openings){
+        assert.equal(o.minMm.x,x);assert.equal(o.minMm.y,y);assert.equal(o.maxMm.x,x+request.openingWidthMm);
+        assert.equal(o.clearSizeMm.z,D-(request.shelfCount?request.shelfFrontInsetMm:0));
+        assert.deepEqual(o.clearSizeMm,Object.fromEntries(axes.map(a=>[a,o.maxMm[a]-o.minMm[a]])));
+        y=o.maxMm.y+t;
+      }
+      x+=request.openingWidthMm+t;
+    }
+    assert.equal(x,W);
+    for(const [i,a] of p.panels.entries())for(const b of p.panels.slice(i+1))
+      assert.ok(axes.some(k=>a.originMm[k]+a.sizeMm[k]<=b.originMm[k]||b.originMm[k]+b.sizeMm[k]<=a.originMm[k]),a.id+' overlaps '+b.id);
+    for(const c of l.unresolvedContacts){
+      const a=p.panels.find(p=>p.id===c.a),b=p.panels.find(p=>p.id===c.b);
+      assert.equal(c.attachment,'unresolved');assert.equal(c.minMm[c.axis],c.maxMm[c.axis]);assert.equal(c.planeMm,c.minMm[c.axis]);
+      assert.ok([a.originMm[c.axis],a.originMm[c.axis]+a.sizeMm[c.axis]].includes(c.planeMm));
+      assert.ok([b.originMm[c.axis],b.originMm[c.axis]+b.sizeMm[c.axis]].includes(c.planeMm));
+      for(const k of axes.filter(k=>k!==c.axis)){
+        assert.equal(c.minMm[k],Math.max(a.originMm[k],b.originMm[k]));
+        assert.equal(c.maxMm[k],Math.min(a.originMm[k]+a.sizeMm[k],b.originMm[k]+b.sizeMm[k]));
+        assert.ok(c.maxMm[k]>c.minMm[k]);
+      }
+    }
+    assert.equal(l.unresolvedContacts.length,2*(p.panels.length-4));
+    assert.equal(l.attachmentVerified,false);assert.equal(p.fabricationDraft.dowelJoints.length,0);
+    assert.throws(()=>planCabinet({...input,widthMm:W+1}),CabinetGeometryError);
   });
 });

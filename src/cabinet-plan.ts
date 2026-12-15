@@ -6,7 +6,14 @@ export const cabinetSpecSchema = z.strictObject({
   heightMm: exteriorDimension,
   depthMm: exteriorDimension,
   panelThicknessMm: z.number().int().min(1).max(100),
-  shelfCount: z.number().int().min(0).max(32),
+  // Legacy single opening or explicit shared-carcass sections, never both.
+  shelfCount: z.number().int().min(0).max(32).optional(),
+  sections: z.array(z.strictObject({
+    id: z.string().regex(/^[a-z][a-z0-9-]{0,15}$/),
+    openingWidthMm: exteriorDimension,
+    shelfCount: z.number().int().min(0).max(32),
+    shelfFrontInsetMm: z.number().int().min(0).max(2999).optional()
+  })).min(2).max(4).optional(),
   shelfFrontInsetMm: z.number().int().min(0).max(2999).optional(),
   frontEdgeBandThicknessMm: z.literal([0.5, 1, 2]).optional(),
   carcassJoinery: z.literal('dowel8x30').optional(),
@@ -15,7 +22,7 @@ export const cabinetSpecSchema = z.strictObject({
 });
 
 type Millimetres = { x: number; y: number; z: number };
-type Role = 'side' | 'top' | 'bottom' | 'shelf' | 'back' | 'door';
+type Role = 'side' | 'top' | 'bottom' | 'partition' | 'shelf' | 'back' | 'door';
 type Panel = {
   id: string;
   role: Role;
@@ -78,9 +85,17 @@ function carcassDowelJoints(width: number, height: number, depth: number, t: num
 /** Nominal rectangular parts only; never accesses or mutates a BAZIS model. */
 export function planCabinet(input: unknown) {
   const {
-    widthMm, heightMm, depthMm, panelThicknessMm: t, shelfCount,
+    widthMm, heightMm, depthMm, panelThicknessMm: t, shelfCount: legacyShelfCount, sections,
     shelfFrontInsetMm: inset = 0, frontEdgeBandThicknessMm: band = 0, carcassJoinery, back, doors
   } = cabinetSpecSchema.parse(input);
+  const invalid = (message: string): never => { throw new CabinetGeometryError(message); };
+  if ((sections === undefined) === (legacyShelfCount === undefined))
+    invalid('Specify either legacy shelfCount or explicit sections, not both.');
+  if (sections && (inset !== 0 || back || doors))
+    invalid('Sectioned carcass uses per-section shelf insets and currently supports open fronts/back only.');
+  if (sections && new Set(sections.map(s=>s.id)).size !== sections.length)
+    invalid('Section identities must be unique.');
+  const shelfCount = legacyShelfCount ?? 0;
   const innerWidth = widthMm - 2 * t;
   const innerHeight = heightMm - 2 * t;
   const shelfDepth = depthMm - inset;
@@ -95,6 +110,15 @@ export function planCabinet(input: unknown) {
   if (band >= depthMm || (shelfCount > 0 && band >= shelfDepth)) {
     throw new CabinetGeometryError('Front band must leave positive core depth on every panel.');
   }
+  if (sections && sections.reduce((sum,s)=>sum+s.openingWidthMm,0) + (sections.length-1)*t !== innerWidth)
+    invalid('Section opening widths plus shared partitions must exactly equal the inner carcass width.');
+  if (sections) for(const s of sections){
+    const setback=s.shelfFrontInsetMm??0;
+    if(innerHeight-s.shelfCount*t<s.shelfCount+1)
+      invalid('Section '+s.id+' has insufficient clear height for its shelves.');
+    if(setback>=depthMm || (!s.shelfCount&&setback!==0) || (s.shelfCount>0&&band>=depthMm-setback))
+      invalid('Section '+s.id+' has an invalid shelf inset or remaining core depth.');
+  }
   const dowelJoints = carcassJoinery ? carcassDowelJoints(widthMm, heightMm, depthMm, t) : [];
 
   function panel(id: string, role: Role, x: number, y: number, z: number,
@@ -107,16 +131,71 @@ export function planCabinet(input: unknown) {
     panel('bottom', 'bottom', t, 0, 0, innerWidth, t, depthMm),
     panel('top', 'top', t, heightMm - t, 0, innerWidth, t, depthMm)
   ];
-  const baseGap = Math.floor(totalClearHeight / openingCount);
-  const remainder = totalClearHeight % openingCount;
-  const openingHeightsMm = Array.from({ length: openingCount }, (_, i) =>
-    baseGap + Number(i < remainder));
-  let y = t;
-  for (const [i, gap] of openingHeightsMm.entries()) {
-    y += gap;
-    if (i < shelfCount) {
-      panels.push(panel('shelf-' + (i + 1), 'shelf', t, y, inset, innerWidth, t, shelfDepth));
-      y += t;
+  // Both legacy and new sections use the same integer gap allocation.
+  const allocate = (count:number) => {
+    const clear=innerHeight-count*t, n=count+1, base=Math.floor(clear/n);
+    return Array.from({length:n},(_,i)=>base+Number(i<clear%n));
+  };
+  const openingHeightsMm = allocate(shelfCount);
+  const resolvedSections: {id:string;openingWidthMm:number;leftPanelId:string;rightPanelId:string;
+    shelfPanelIds:string[];openings:{id:string;lowerPanelId:string;upperPanelId:string;
+      minMm:Millimetres;maxMm:Millimetres;clearSizeMm:Millimetres}[]}[] = [];
+  const unresolvedContacts: {a:string;b:string;axis:'x'|'y';planeMm:number;
+    minMm:Millimetres;maxMm:Millimetres;attachment:'unresolved'}[] = [];
+  const contact=(a:string,b:string,axis:'x'|'y',planeMm:number,minMm:Millimetres,maxMm:Millimetres)=>{
+    unresolvedContacts.push({a,b,axis,planeMm,minMm,maxMm,attachment:'unresolved'});
+  };
+  if(sections){
+    // One top, one bottom, two outer sides and one physical partition at each
+    // internal boundary. The partition is shared, never two abutting walls.
+    let x=t;
+    for(const [i,s] of sections.entries()){
+      x+=s.openingWidthMm;
+      if(i<sections.length-1){
+        const id='partition-'+(i+1);
+        panels.push(panel(id,'partition',x,t,0,t,innerHeight,depthMm));
+        contact(id,'bottom','y',t,{x,y:t,z:0},{x:x+t,y:t,z:depthMm});
+        contact(id,'top','y',heightMm-t,{x,y:heightMm-t,z:0},{x:x+t,y:heightMm-t,z:depthMm});
+        x+=t;
+      }
+    }
+    x=t;
+    for(const [i,s] of sections.entries()){
+      const leftPanelId=i===0?'side-left':'partition-'+i;
+      const rightPanelId=i===sections.length-1?'side-right':'partition-'+(i+1);
+      const setback=s.shelfFrontInsetMm??0;
+      const shelfPanelIds=Array.from({length:s.shelfCount},(_,j)=>'section-'+s.id+'-shelf-'+(j+1));
+      const openings:typeof resolvedSections[number]['openings']=[];
+      let y=t;
+      for(const [j,gap] of allocate(s.shelfCount).entries()){
+        // Common supporting depth is the intersection of floor and ceiling
+        // faces. It is not a hardware clearance or rated usable volume.
+        const z=(j===0&&j===s.shelfCount)?0:setback;
+        openings.push({id:s.id+'-opening-'+(j+1),
+          lowerPanelId:j===0?'bottom':shelfPanelIds[j-1],
+          upperPanelId:j===s.shelfCount?'top':shelfPanelIds[j],
+          minMm:{x,y,z},maxMm:{x:x+s.openingWidthMm,y:y+gap,z:depthMm},
+          clearSizeMm:{x:s.openingWidthMm,y:gap,z:depthMm-z}});
+        y+=gap;
+        if(j<s.shelfCount){
+          const id=shelfPanelIds[j],right=x+s.openingWidthMm;
+          panels.push(panel(id,'shelf',x,y,setback,s.openingWidthMm,t,depthMm-setback));
+          contact(id,leftPanelId,'x',x,{x,y,z:setback},{x,y:y+t,z:depthMm});
+          contact(id,rightPanelId,'x',right,{x:right,y,z:setback},{x:right,y:y+t,z:depthMm});
+          y+=t;
+        }
+      }
+      resolvedSections.push({id:s.id,openingWidthMm:s.openingWidthMm,leftPanelId,rightPanelId,shelfPanelIds,openings});
+      x+=s.openingWidthMm+t;
+    }
+  }else{
+    let y=t;
+    for(const [i,gap] of openingHeightsMm.entries()){
+      y+=gap;
+      if(i<shelfCount){
+        panels.push(panel('shelf-'+(i+1),'shelf',t,y,inset,innerWidth,t,shelfDepth));
+        y+=t;
+      }
     }
   }
 
@@ -140,7 +219,11 @@ export function planCabinet(input: unknown) {
   const cutList = [
     { part: 'side', quantity: 2, faceLengthMm: heightMm, faceDepthMm: depthMm, thicknessMm: t },
     { part: 'top-bottom', quantity: 2, faceLengthMm: innerWidth, faceDepthMm: depthMm, thicknessMm: t },
-    ...(shelfCount === 0 ? [] : [
+    ...(sections ? [
+      {part:'partition',quantity:sections.length-1,faceLengthMm:innerHeight,faceDepthMm:depthMm,thicknessMm:t},
+      ...sections.filter(s=>s.shelfCount>0).map(s=>({part:'section-'+s.id+'-shelf',quantity:s.shelfCount,
+        faceLengthMm:s.openingWidthMm,faceDepthMm:depthMm-(s.shelfFrontInsetMm??0),thicknessMm:t}))
+    ] : shelfCount === 0 ? [] : [
       { part: 'shelf', quantity: shelfCount, faceLengthMm: innerWidth, faceDepthMm: shelfDepth, thicknessMm: t }
     ]),
     ...(back ? [{part:'back',quantity:1,faceLengthMm:heightMm,faceDepthMm:widthMm,thicknessMm:backThickness}] : []),
@@ -169,7 +252,9 @@ export function planCabinet(input: unknown) {
         max:{x:widthMm,y:heightMm,z:depthMm+(back?backThickness:0)}},
       overlayDraft:{back:back??null,doors:doors??null,doorGapMm:doors?doorGap:null,
         doorStandOffMm:doors?doorGap:null,mounted:false}} : {}),
-    openingHeightsMm,
+    ...(sections ? {sectionLayout:{schemaVersion:1,kind:'shared-carcass-open-sections',
+      units:'mm',sections:resolvedSections,unresolvedContacts,
+      attachmentVerified:false,engineeringApproved:false,manufacturingBlankSizesVerified:false}} : {openingHeightsMm}),
     panels,
     cutList,
     ...(band || carcassJoinery ? { fabricationDraft: {
@@ -188,7 +273,7 @@ export function planCabinet(input: unknown) {
       ...(doors ? {doorBands} : {}),
       frontBands: band === 0 ? [] : carcassPanels.map(p => ({
         panelId: p.id, edge: 'front' as const, thicknessMm: band,
-        lengthMm: p.role === 'side' ? p.sizeMm.y : p.sizeMm.x, widthMm: t
+        lengthMm: p.role === 'side' || p.role==='partition' ? p.sizeMm.y : p.sizeMm.x, widthMm: t
       })),
       dowelJoints
     } } : {}),
@@ -198,6 +283,7 @@ export function planCabinet(input: unknown) {
       ...(back ? ['back mounting and fasteners','back grooves'] : []),
       ...(doors ? ['hinge selection and drilling','door mounting','door swing and hardware clearance'] : []),
       ...(band ? ['non-front edge banding', 'machining allowances'] : []),
-      ...(carcassJoinery ? ['shelf drilling', 'strength and fitting approval'] : [])]
+      ...(carcassJoinery ? ['shelf drilling', 'strength and fitting approval'] : []),
+      ...(sections ? ['partition and shelf attachment schemes','section hardware clearances','internal joint drilling','engineering approval'] : [])]
   };
 }

@@ -99,3 +99,5 @@ CI #134 on 4e37053 passed 177 tests (Node 22.14 log), both Windows runtimes and 
 The generated startup and prepared cabinet route tests exercise the real local gates with simulated processes/fixtures only. They do not establish native direct startup compatibility.
 
 CI #136 on 74d2b60: 190/190 tests and 24/24 targeted mutations on both Windows runtimes, no skipped tests. The operator selection property now compares cardinality before content and reports the failing fixture/seed. Actual native calibrated mixed acceptance on the same revision passed two layouts; see [native record](resident-acceptance-2026-12-15.md). This is separate evidence, not CI execution of BAZIS.
+
+Shared-carcass section increment adds fixed exact 1000 mm example, generated non-overlap/contact/section geometry properties, real MCP stdio planning and independent native placement admission property. Native cabinet path not freshly accepted; verify exact CI before local handoff.

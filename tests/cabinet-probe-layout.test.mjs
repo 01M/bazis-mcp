@@ -1,3 +1,4 @@
+import {property} from '../fixtures/property.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -125,4 +126,36 @@ test('native extended layout supports vertical back and all four door edges',()=
     assert.equal(p.worldMaxMm[2],-2);
   }
   assert.equal(l.placements.reduce((n,p)=>n+(p.bands?.length??Number(Boolean(p.band))),0),14);
+});
+
+test('property: native section admission independently binds each panel box, basis, band and section identity',()=>{
+  const ctx={};runInNewContext(readFileSync(new URL('../bridge/cabinet-runtime.js',import.meta.url),'utf8'),ctx);
+  property('section-native-placements',96,r=>{
+    const n=r.int(2,4),heightMm=r.int(600,1800),depthMm=r.int(300,600);
+    let budget=8-(n-1);
+    const sections=Array.from({length:n},(_,i)=>{
+      const shelfCount=r.int(0,Math.min(3,budget));budget-=shelfCount;
+      return {id:'s'+i,openingWidthMm:r.int(200,500),shelfCount,shelfFrontInsetMm:shelfCount?r.int(0,40):0};
+    });
+    const spec={widthMm:sections.reduce((n,s)=>n+s.openingWidthMm,0)+(n+1)*16,heightMm,depthMm,
+      panelThicknessMm:16,frontEdgeBandThicknessMm:1,carcassJoinery:'dowel8x30',sections};
+    const l=cabinetAcceptanceLayout(spec);
+    assert.equal(ctx.validateSectionedCabinetPlacements(l),true);
+    assert.equal(l.joints.length,8);
+    for(const part of l.plan.panels){
+      const p=l.placements.find(p=>p.panelId===part.id),size=part.sizeMm;
+      assert.deepEqual(p.worldMinMm,[1000+part.originMm.x,part.originMm.y,part.originMm.z]);
+      assert.deepEqual(p.worldMaxMm,[1000+part.originMm.x+size.x,part.originMm.y+size.y,part.originMm.z+size.z]);
+      assert.equal(p.faceSizeMm[2],16);
+      if(part.role==='partition'){assert.deepEqual(p.localZ,[-1,0,0]);assert.equal(p.band.lengthMm,heightMm-32);}
+      assert.equal(ctx.validateSectionedCabinetPlacements({...l,placements:l.placements.filter(x=>x!==p)}),false);
+    }
+    for(const change of [p=>{p.ownerOriginMm[0]+=1;},p=>{p.localZ=p.localZ.map(x=>-x);},
+      p=>{p.worldMaxMm[2]+=1;},p=>{p.band.lengthMm+=1;},p=>{p.panelId='unknown';}]){
+      const bad=structuredClone(l);change(bad.placements[r.int(0,bad.placements.length-1)]);
+      assert.equal(ctx.validateSectionedCabinetPlacements(bad),false);
+    }
+    const bad=structuredClone(l);bad.spec.sections[0].openingWidthMm+=1;
+    assert.equal(ctx.validateSectionedCabinetPlacements(bad),false);
+  });
 });

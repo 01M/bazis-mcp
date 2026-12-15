@@ -30,7 +30,7 @@ if(extra.length){
   spec=JSON.parse(fs.readFileSync(f,'utf8').replace(/^\uFEFF/,''));
 }
 const layout=cabinetAcceptanceLayout(spec);
-check(layout.spec.doors==='overlay-double16'&&layout.spec.heightMm>=400&&
+check(layout.spec.sections===undefined&&layout.spec.doors==='overlay-double16'&&layout.spec.heightMm>=400&&
   layout.spec.widthMm>=160&&layout.spec.depthMm>=100,'Unsupported hinge calibration layout.');
 // Reuse the already approved local fragment from the successful calibration.
 const successful=fs.readdirSync(lab,{withFileTypes:true}).filter(e=>e.isDirectory()&&/^hardware-[a-f0-9]{32}$/i.test(e.name))

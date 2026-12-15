@@ -10,7 +10,7 @@ export function cabinetProbeLayout(spec = defaultSpec) {
   const placements = plan.panels.map(part => {
     const { x, y, z } = part.originMm;
     const { x: dx, y: dy, z: dz } = part.sizeMm;
-    const side = part.role === 'side';
+    const side = part.role === 'side' || part.role === 'partition';
     const vertical = part.role === 'door' || part.role === 'back';
     return {
       panelId: part.id,
@@ -77,9 +77,15 @@ export function drilledCabinetLayout(spec) {
 /** Bounded, synthetic native builder v0.1. Never authorizes a live write. */
 export function cabinetAcceptanceLayout(spec = defaultSpec) {
   if (!spec || spec.panelThicknessMm !== 16 || spec.frontEdgeBandThicknessMm !== 1 ||
-      spec.carcassJoinery !== 'dowel8x30' || !Number.isInteger(spec.shelfCount) ||
-      spec.shelfCount < 0 || spec.shelfCount > 8) {
-    throw new Error('Acceptance supports MDF16, front band 1 mm, dowel8x30 and 0–8 shelves only.');
+      spec.carcassJoinery !== 'dowel8x30') {
+    throw new Error('Acceptance supports MDF16, front band 1 mm and dowel8x30 only.');
   }
-  return drilledCabinetLayout(spec);
+  // Existing native lab contract permits at most 8 additional internal panels.
+  // Partition plus shelf count is bounded; old overlay routes remain unchanged.
+  if(spec.sections===undefined && (!Number.isInteger(spec.shelfCount)||spec.shelfCount<0||spec.shelfCount>8))
+    throw new Error('Acceptance supports 0–8 shelves only.');
+  const result=drilledCabinetLayout(spec);
+  if(spec.sections!==undefined && result.placements.length>12)
+    throw new Error('Acceptance supports at most 8 partitions and shelves combined.');
+  return result;
 }

@@ -1,3 +1,59 @@
+// Independent native admission oracle for explicit open sections. Validate
+// the prepared panel boxes and local axes from the supplied spec, not from
+// plan.panels (which could alias a wrong placement). Readback later checks each
+// native panel against these independently constrained placements.
+function validateSectionedCabinetPlacements(layout){
+  const s=layout?.spec,sections=s?.sections,t=s?.panelThicknessMm;
+  if(!Array.isArray(sections)||sections.length<2||sections.length>4||
+    s.shelfCount!==undefined||(s.shelfFrontInsetMm??0)!==0||s.back!==undefined||s.doors!==undefined||
+    t!==16||!Array.isArray(layout.placements))return false;
+  const ids=new Set(),boxes=new Map(),W=s.widthMm,H=s.heightMm,D=s.depthMm;
+  if(![W,H,D].every(n=>Number.isInteger(n)&&n>0&&n<=3000)||W<=2*t||H<=2*t)return false;
+  const put=(id,min,max,standing)=>boxes.set(id,{min,max,standing});
+  put('side-left',[0,0,0],[t,H,D],true);put('side-right',[W-t,0,0],[W,H,D],true);
+  put('bottom',[t,0,0],[W-t,t,D],false);put('top',[t,H-t,0],[W-t,H,D],false);
+  let x=t,extra=sections.length-1;
+  for(let i=0;i<sections.length;i++){
+    const a=sections[i];
+    if(!a||typeof a.id!=='string'||!/^[a-z][a-z0-9-]{0,15}$/.test(a.id)||ids.has(a.id)||
+      !Number.isInteger(a.openingWidthMm)||a.openingWidthMm<1||!Number.isInteger(a.shelfCount)||a.shelfCount<0||
+      a.shelfCount>8)return false;
+    ids.add(a.id);extra+=a.shelfCount;
+    const inset=a.shelfFrontInsetMm??0,n=a.shelfCount+1,clear=H-2*t-a.shelfCount*t;
+    if(extra>8||!Number.isInteger(inset)||inset<0||inset>=D||
+      (!a.shelfCount&&inset!==0)||(a.shelfCount>0&&D-inset<=1)||clear<n)return false;
+    const right=x+a.openingWidthMm;
+    for(let j=1;j<=a.shelfCount;j++){
+      // Cumulative clear gaps: first remainder gaps are one mm taller.
+      const y=t+j*Math.floor(clear/n)+Math.min(j,clear%n)+(j-1)*t;
+      put('section-'+a.id+'-shelf-'+j,[x,y,inset],[right,y+t,D],false);
+    }
+    x=right;
+    if(i<sections.length-1){
+      put('partition-'+(i+1),[x,t,0],[x+t,H-t,D],true);x+=t;
+    }
+  }
+  if(x!==W-t||boxes.size!==layout.placements.length||boxes.size>12)return false;
+  const eq=(a,b)=>Array.isArray(a)&&a.length===b.length&&a.every((v,i)=>v===b[i]);
+  if(!eq(layout.blockOriginMm,[1000,0,0]))return false;
+  const seen=new Set();
+  for(const p of layout.placements){
+    const b=boxes.get(p?.panelId);
+    if(!b||seen.has(p.panelId)||p.vertical!==undefined||p.bands!==undefined)return false;
+    seen.add(p.panelId);
+    const [x,y,z]=b.min,[X,Y,Z]=b.max,dx=X-x,dy=Y-y,dz=Z-z;
+    if(!eq(p.worldMinMm,[1000+x,y,z])||!eq(p.worldMaxMm,[1000+X,Y,Z])||
+      !eq(p.faceSizeMm,b.standing?[dz,dy,dx]:[dx,dz,dy])||
+      !eq(p.ownerOriginMm,b.standing?[X,y,z]:[x,y,Z])||
+      !eq(p.localX,b.standing?[0,0,1]:[1,0,0])||
+      !eq(p.localY,b.standing?[0,1,0]:[0,0,-1])||
+      !eq(p.localZ,b.standing?[-1,0,0]:[0,1,0])||
+      p.frontPlaneZ!==z||!p.band||p.band.lengthMm!==(b.standing?dy:dx)||
+      p.band.thicknessMm!==1||p.band.widthMm!==16||p.band.clipPanel!==true)return false;
+  }
+  return true;
+}
+
 /* Operator-run synthetic geometry probe. Stop the bridge first.
  * Only run the generated private runtime copy on its fresh prepared model.
  * Shared native builder and acceptance verifier. Used only in locally prepared scripts.
@@ -95,13 +151,18 @@ function createCabinetRuntime(localGrant) {
   function validFullLayout(layout) {
     const s = layout.spec;
     if (!s || s.panelThicknessMm !== 16 || s.frontEdgeBandThicknessMm !== 1 ||
-        s.carcassJoinery !== 'dowel8x30' || !Number.isInteger(s.shelfCount) ||
-        s.shelfCount < 0 || s.shelfCount > 8 ||
+        s.carcassJoinery !== 'dowel8x30' ||
+        (s.sections===undefined&&(!Number.isInteger(s.shelfCount)||s.shelfCount<0||s.shelfCount>8)) ||
         ![s.widthMm,s.heightMm,s.depthMm].every(n=>Number.isInteger(n) && n>0 && n<=3000) ||
         !Array.isArray(layout.placements) || !Array.isArray(layout.joints) ||
-        layout.placements.length !== 4 + s.shelfCount + Number(s.back==='overlay6') + 2*Number(s.doors==='overlay-double16') ||
+        (s.sections===undefined&&layout.placements.length !== 4 + s.shelfCount + Number(s.back==='overlay6') + 2*Number(s.doors==='overlay-double16')) ||
         layout.joints.length !== 8 || new Set(layout.joints.map(j=>j.id)).size !== 8 ||
         !equalVec(layout.blockOriginMm,[1000,0,0])) return false;
+    if(s.sections!==undefined){
+      if(!validateSectionedCabinetPlacements(layout))return false;
+      for(const joint of layout.joints)validateJoint(joint);
+      return true;
+    }
     const ids = ['side-left','side-right','bottom','top',
       ...Array.from({length:s.shelfCount},(_,i)=>'shelf-'+(i+1)),
       ...(s.back==='overlay6'?['back']:[]), ...(s.doors==='overlay-double16'?['door-left','door-right']:[])];
