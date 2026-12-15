@@ -29,7 +29,9 @@ test('property: calibrated compiler independently matches native admission and v
   assert.equal(verifyJoinedSectionEvidence(actual.plan,ins,source),true);
   for(const change of [
    x=>{x.attachmentVerified=false;},x=>{x.physicalMeshVerified=true;},x=>{x.bores[0].position[0]+=1;},
-   x=>{x.fittingEvidence[3].holeDefinitions[0].depthMm+=1;},x=>{x.fittingEvidence[3].articlePosition='';}
+   x=>{x.fittingEvidence[3].holeDefinitions[0].depthMm+=1;},x=>{x.fittingEvidence[3].articlePosition='';},
+   x=>{delete x.numberingTransition;},x=>{x.numberingTransition.before[0].textureOrientation+=1;},
+   x=>{x.numberingTransition.after[0].designation='changed';}
   ]){
    const bad=structuredClone(ins);change(bad);assert.throws(()=>verifyJoinedSectionEvidence(actual.plan,bad,source));
   }

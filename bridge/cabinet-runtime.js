@@ -895,12 +895,41 @@ function createCabinetRuntime(localGrant) {
     const jointReport={donorRepresentations:[]};
     const mount=joined?createNativeDowelMount({...jointRecipe,panelCount:plan.panels},
       b=>crypto.createHash('sha256').update(b).digest('hex'),'bazis-mcp.section.identity',jointReport):null;
-    let originalPanels;
+    let originalPanels,numberingTransition,diagnostic=null;
     const unnumbered=a=>a.map(({articlePosition,...r})=>r);
-    function inspect(numbered){
+    const numberingFields=a=>a.map(({articlePosition,designation,...r})=>r);
+    function firstDifference(expected,actual,field){
+      if(eq(expected,actual))return null;
+      if(expected&&actual&&typeof expected==='object'&&typeof actual==='object'&&Array.isArray(expected)===Array.isArray(actual)){
+        for(const k of new Set([...Object.keys(expected),...Object.keys(actual)])){
+          const d=firstDifference(expected[k],actual[k],field+'.'+k);if(d)return d;
+        }
+      }
+      return {field,expected:expected??null,actual:actual??null};
+    }
+    function comparePanels(expected,actual,allowNumbering=false){
+      const project=allowNumbering?numberingFields:unnumbered;
+      const a=project(expected),b=project(actual);
+      if(!eq(a,b)){
+        const d=firstDifference(a,b,'panelEvidence');
+        const index=Number(d?.field.split('.')[1]);
+        diagnostic={...d,component:expected[index]?.panelId??null,phase:stage};
+        throw Error('Mounted panel geometry or finish differs: '+diagnostic.field);
+      }
+    }
+    function compareInspection(expected,actual,message){
+      if(!eq(expected,actual)){
+        const d=firstDifference(expected,actual,'inspection');
+        const parts=d?.field.split('.')??[];
+        diagnostic={...d,component:parts[1]==='panelEvidence'?expected.panelEvidence[Number(parts[2])]?.panelId??null:null,phase:stage};
+        throw Error(message+': '+diagnostic.field);
+      }
+    }
+    function inspect(numbered,allowNumbering=false){
       if(joined){
         const r=inspectSectionPanels(original,numbered,plan.fittings),evidence=mount.inspect(r,numbered);
-        check(eq(unnumbered(r.panelEvidence),originalPanels),'Mounted panel geometry or finish differs.');
+        comparePanels(originalPanels,r.panelEvidence,allowNumbering);
+        check(r.panelEvidence.every(p=>typeof p.designation==='string'),'Invalid native panel designation.');
         return {...evidence,fixtureFree:true,positionsVerified:numbered,panels:r.panelEvidence.length,calculatedHoles:evidence.bores.length,
           attachmentVerified:true,nativeMountVerified:true,physicalMeshVerified:false,jointPolicy:plan.jointPolicy,calibrationId:plan.calibrationId,
           contacts:plan.contacts,fittings:evidence.fittingEvidence.length,construction:plan.construction,
@@ -955,49 +984,62 @@ function createCabinetRuntime(localGrant) {
       applyPanelBands(created);
       if(joined){
         const r=inspectSectionPanels(original,false);
-        originalPanels=unnumbered(r.panelEvidence);
+        originalPanels=r.panelEvidence;
         mount.verifyBores(mount.calculate(r),[]);
         stage='dowel-import';checkScope();check(Date.now()<g.expiresAt,'Dowel mount authorization expired.');
         mount.mount(model,r.block,g.calibration.path,()=>{stage='dowel-mount';});checkScope();
         stage='dowel-drilling';
       }
-      inspect(false);
+      const beforeNumbering=inspect(false);
       stage='numbering';
       nativeMoventoArrange(arrangePositions,model,'allObjects');
-      nativeMoventoArrange(arrangePositions,model,'check');
+      // BAZIS's installed numbering settings may assign or clear Designation
+      // along with ArtPos. Only that explicit operation owns these fields.
+      // All shape, orientation, finish and drilling checks still run here.
+      if(joined){
+        const afterNumbering=inspect(true,true);
+        const snapshot=rows=>rows.map(p=>({...p,articlePosition:p.articlePosition??null}));
+        numberingTransition={schemaVersion:1,before:snapshot(beforeNumbering.panelEvidence),after:snapshot(afterNumbering.panelEvidence)};
+        originalPanels=afterNumbering.panelEvidence;
+        stage='numbering-check';
+        nativeMoventoArrange(arrangePositions,model,'check');
+        compareInspection(afterNumbering,inspect(true),'Native numbering check changed joined evidence');
+      }else nativeMoventoArrange(arrangePositions,model,'check');
       const inspection=inspect(true);
       checkScope();check(Date.now()<g.expiresAt,'Draft authorization expired.');
       stage='commit';committing=true;historyOperations.CommitCurrentChanges(joined?'Calibrated shared carcass joints':'Shared carcass geometry draft');committed=true;
-      check(eq(inspect(true),inspection),'Draft commit changed geometry or metadata.');
+      compareInspection(inspection,inspect(true),'Draft commit changed geometry or metadata');
       stage='save';checkScope();check(Date.now()<g.expiresAt,'Draft save authorization expired.');
       fs.writeFileSync(path.join(dir,'save-attempted'),'1',{flag:'wx'});
       check(!fs.existsSync(candidate),'Draft candidate already exists.');
       modelIOOperations.SaveModelToFile(candidate);
       const file=outputDigest(candidate);io.bytes(candidate,file);checkScope();
-      check(eq(inspect(true),inspection),'Draft save changed geometry or metadata.');
+      compareInspection(inspection,inspect(true),'Draft save changed geometry or metadata');
       stage='candidate-publication';
       return nativeCandidatePublication(candidate,g.output,file,{
         canonical:io.canonical,bytes:io.bytes,recover,
         reopen(filename){
           check(Date.now()<g.expiresAt&&modelIOOperations.LoadModelFromFile(filename),'Draft native reload failed.');
           checkScope(filename);io.bytes(filename,file);
-          const actual=inspect(true);check(eq(actual,inspection),'Draft reopened semantics differ.');
+          const actual=inspect(true);compareInspection(inspection,actual,'Draft reopened semantics differ');
           nativeMoventoArrange(arrangePositions,currentFileData.model,'check');
-          check(eq(inspect(true),actual),'Draft reopened numbering changed.');
+          compareInspection(actual,inspect(true),'Draft reopened numbering changed');
           return actual;
         },
         complete(reopened){
           io.verifyInput();
-          report('build-result.json',{status:'saved-draft',buildMethod:joined?'native-shared-carcass-dowels':'native-shared-carcass-draft',file,inspection});
-          report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection:reopened});
-          return {file,inspection:reopened};
+          const savedInspection=joined?{...inspection,numberingTransition}:inspection;
+          const reopenedInspection=joined?{...reopened,numberingTransition}:reopened;
+          report('build-result.json',{status:'saved-draft',buildMethod:joined?'native-shared-carcass-dowels':'native-shared-carcass-draft',file,inspection:savedInspection});
+          report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection:reopenedInspection});
+          return {file,inspection:reopenedInspection};
         }
       });
     }catch(error){
       if(started){
         const recovery=error.recovery??recover();
         report('build-failure.json',{stage,message:String(error.message),committing,committed,recovery,
-          publication:error.publication??null,...(joined?{lastDrilling:jointReport.lastDrilling??null,lastRepresentation:jointReport.lastRepresentation??null}:{}),retryAllowed:false});
+          publication:error.publication??null,diagnostic,...(joined?{lastDrilling:jointReport.lastDrilling??null,lastRepresentation:jointReport.lastRepresentation??null,numberingTransition:numberingTransition??null}:{}),retryAllowed:false});
       }
       throw error;
     }

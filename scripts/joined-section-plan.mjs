@@ -95,6 +95,18 @@ export function verifyJoinedSectionEvidence(plan,inspection,source){
   equivalent(inspection.sizeMm,[plan.spec.widthMm,plan.spec.heightMm,plan.spec.depthMm]),'Joined section evidence differs.');
  const {plan:base}=compileSectionDraft(plan.spec,plan.projectId);
  verifySectionDraftEvidence(base,geometry(base,inspection.panelEvidence));
+ const transition=inspection.numberingTransition;
+ check(transition?.schemaVersion===1&&Object.keys(transition).sort().join(',')==='after,before,schemaVersion'&&
+  Array.isArray(transition.before)&&transition.before.length===plan.panels&&
+  equivalent(transition.after,inspection.panelEvidence),'Missing or changed native numbering transition.');
+ for(let i=0;i<plan.panels;i++){
+  const before=transition.before[i],after=transition.after[i];
+  const {articlePosition:oldPos,designation:oldDesignation,...oldGeometry}=before;
+  const {articlePosition:newPos,designation:newDesignation,...newGeometry}=after;
+  check((oldPos===null||typeof oldPos==='string')&&typeof oldDesignation==='string'&&
+    typeof newPos==='string'&&newPos.trim().length>0&&typeof newDesignation==='string'&&
+    equivalent(oldGeometry,newGeometry),'Native numbering changed panel geometry or finish.');
+ }
  verifyFittings(inspection.fittingEvidence,compiled.recipe.recipes);verifyJointBores(inspection.bores,compiled.recipe.bores);
  return true;
 }

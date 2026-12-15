@@ -135,7 +135,17 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
     events.push(parameters.arrangeMode===1?'number':'check');
     if(parameters.arrangeMode===1){
      if(fault==='numbering')return false;
-     native.model.Objects[0].Objects.forEach((o,i)=>{o.ArtPos=String(i+1);});
+     native.model.Objects[0].Objects.forEach((o,i)=>{
+      o.ArtPos=String(i+1);
+      if(joined&&o.kind==='panel'){
+       if(fault==='numbering-clears-designation')o.Designation='';
+       if(fault==='numbering-assigns-designation')o.Designation='N.'+String(i+1);
+       if(fault==='numbering-changes-texture')o.TextureOrientation=1;
+       if(fault==='numbering-changes-face')o.FrontFace=1;
+      }
+     });
+    }else if(joined&&fault==='check-changes-designation'){
+     native.model.Objects[0].Objects[0].Designation='UNEXPECTED';
     }
     return true;
   }};
@@ -149,7 +159,7 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
    DeleteObject(o){events.push('delete:'+o.UID);o.Owner.Objects.splice(o.Owner.Objects.indexOf(o),1);},
    NewBlock:(n,parent)=>attach(parent,list('block',n,nextUid++,parent)),
    NewPanel(w,h,_orientation,parent){events.push('panel');return makePanel(w,h,active.t,parent);},
-   CloneObject(o,parent){events.push('clone');const copy=makeDowel(dowelSnapshot(o),parent);if(fault==='clone-hole')copy.Holes.Items[0].Depth+=1;return copy;}},
+   CloneObject(o,parent){events.push('clone');const copy=makeDowel(dowelSnapshot(o),parent);if(fault==='clone-hole')copy.Holes.Items[0].Depth+=1;if(fault==='mount-changes-designation')parent.Objects[0].Designation='UNEXPECTED';return copy;}},
   materialData:{SetupActiveMaterial(name,t){active={name,t};},
    CreateButtMaterialData(Material,Thickness,Width,_a,Sign,Overhung,ClipPanel,Allowance){return {Material,Thickness,Width,Sign,Overhung,ClipPanel,Allowance};}},
   panelOperations:{AddButt(o,ElemIndex,b){o.Butts.Butts.push({...b,ElemIndex,CutIndex:-1});}},
@@ -184,6 +194,7 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
     native.filename=f;native.model=f===filename?fixture():f===donorPath?donor(list('model','model',0,null)):reopen(JSON.parse(files.get(f).toString().slice(4)));
     if(fault==='donor-geometry'&&f===donorPath)native.model.Objects[0].Objects[0].Position.x+=1;
     if(fault==='published-corrupt'&&f===output)native.model.Objects[0].Objects[0].Position.x+=1;
+    if(joined&&fault==='reopen-changes-designation'&&f===output)native.model.Objects[0].Objects[0].Designation='UNEXPECTED';
     return true;}}
  };
  vm.createContext(ctx);
