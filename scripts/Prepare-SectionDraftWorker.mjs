@@ -11,7 +11,8 @@ const [a,b,filename,...rest]=process.argv.slice(2);
 check(process.platform==='win32'&&a==='--authorize'&&b==='--authorize-save'&&filename&&rest.length===0,
   'Usage: Prepare-SectionDraftWorker.mjs --authorize --authorize-save <local definition JSON>');
 const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');canonical(lab);
-const definition=JSON.parse(read(path.resolve(filename),16384,{singleLink:true}).toString('utf8').replace(/^\uFEFF/,''));
+const definitionBytes=read(path.resolve(filename),16384,{singleLink:true});
+const definition=JSON.parse(definitionBytes.toString('utf8').replace(/^\uFEFF/,''));
 const joined=definition?.schemaVersion===2;
 check(definition&&(joined?Object.keys(definition).sort().join(',')==='calibrationDirectory,jointPolicy,schemaVersion,specs'&&
   definition.jointPolicy===joinedPolicy&&typeof definition.calibrationDirectory==='string':
@@ -58,5 +59,5 @@ if(joined){
  extras['calibration-report.json']=report;
 }
 console.log(JSON.stringify(prepareSession(dir,data,grant,{Mode:'project',Construction:grant.construction,
-  ProjectIds:projectPlans.map(p=>p.projectId),Layouts:projectPlans,MaxJobs:2,ExpiresInMinutes:60},
+  ProjectIds:projectPlans.map(p=>p.projectId),Layouts:projectPlans,SectionDefinitionSha256:fileEvidence(definitionBytes).sha256,MaxJobs:2,ExpiresInMinutes:60},
   extras)));

@@ -22,10 +22,21 @@ param(
 )
 $ErrorActionPreference='Stop'
 $lab=Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
+# An explicitly bound empty definition is an error, never a request for the default composition.
+foreach($name in @('SectionDraftDefinition','ProjectDefinition')){
+    if($PSBoundParameters.ContainsKey($name) -and [string]::IsNullOrWhiteSpace([string]$PSBoundParameters[$name])){
+        throw "$name was explicitly supplied but is empty. No worker was prepared."
+    }
+}
 if($CalibratedFine -and ($Family -ne 'project' -or $Action -notin @('Prepare','Run'))){throw 'CalibratedFine requires explicit project Prepare or Run.'}
 if($SectionDraftDefinition -and (!$Worker -or $Family -ne 'project' -or $Action -notin @('Prepare','Run') -or
     $CalibratedFine -or $ProjectDefinition -or $HingedDirectory -or $MoventoDirectory)){throw 'SectionDraftDefinition requires a separate locally prepared section project scope.'}
 . (Join-Path $PSScriptRoot 'operator-common.ps1')
+$sectionIntent=$null
+if($PSBoundParameters.ContainsKey('SectionDraftDefinition')){
+    $sectionIntent=Get-SectionDefinitionIntent $SectionDraftDefinition
+    $SectionDraftDefinition=$sectionIntent.Path
+}
 function Complete-Preparation($session) {
     if($ReturnSession){return $session}
     $session | Format-List | Out-Host
@@ -67,6 +78,7 @@ if($Action -eq 'Run'){
     }
     $prepareParams.Action='Prepare';$prepareParams.ReturnSession=$true
     $session=& $PSCommandPath @prepareParams
+    if($null -ne $sectionIntent){Assert-PreparedSectionRoute $session $sectionIntent}
     & node (Join-Path $PSScriptRoot 'Run-ResidentSession.mjs') $HostDirectory $session.RunDirectory
     if($LASTEXITCODE -ne 0){throw 'Resident acceptance failed or uncertain; inspect private reports. Do not retry.'}
     return
@@ -80,10 +92,12 @@ if ($Action -eq 'Prepare') {
     if($Family -eq 'project'){
         if(!$Worker){throw 'Project composition requires -Worker.'}
         Initialize-ProductWorker $PSScriptRoot | Out-Host
-        if($SectionDraftDefinition){
-            $out=node (Join-Path $PSScriptRoot 'Prepare-SectionDraftWorker.mjs') --authorize --authorize-save (Resolve-Path -LiteralPath $SectionDraftDefinition).Path
+        if($null -ne $sectionIntent){
+            $out=node (Join-Path $PSScriptRoot 'Prepare-SectionDraftWorker.mjs') --authorize --authorize-save $sectionIntent.Path
             if($LASTEXITCODE -ne 0){throw 'Section draft preparation failed.'}
-            Complete-Preparation ($out | ConvertFrom-Json)
+            $session=$out | ConvertFrom-Json
+            Assert-PreparedSectionRoute $session $sectionIntent
+            Complete-Preparation $session
             return
         }
         $prepArgs=@('--authorize','--authorize-save')

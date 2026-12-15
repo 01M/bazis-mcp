@@ -222,3 +222,72 @@ try{
  const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
  assert.ifError(result.error);assert.equal(result.status,0,result.stdout+'\n'+result.stderr);assert.match(result.stdout,/property-launch-ok/);
 });
+
+test('explicit section intent cannot silently fall back to mixed composition, including through recursive Run preparation',{skip:process.platform!=='win32'},()=>{
+ const quote=s=>"'"+s.replaceAll("'","''")+"'";
+ const batch=fileURLToPath(new URL('../scripts/MoventoBatch.ps1',import.meta.url));
+ const ps=String.raw`
+$ErrorActionPreference='Stop'
+$root=Join-Path ([IO.Path]::GetTempPath()) ('bazis-route-'+[guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory $root)
+$env:LOCALAPPDATA=$root
+Copy-Item -LiteralPath `+quote(batch)+String.raw` -Destination $root
+Copy-Item -LiteralPath `+quote(helper)+String.raw` -Destination $root
+# Use the actual command and helper, but stub the build and Node actions.
+Add-Content -LiteralPath (Join-Path $root 'operator-common.ps1') 'function Initialize-ProductWorker([string]$ScriptsDirectory) {}'
+$batch=Join-Path $root 'MoventoBatch.ps1'
+$definition=Join-Path $root 'definition.json'
+$global:routeTest=@{Calls=[System.Collections.Generic.List[string]]::new();Kind='correct';Version=4;Definition=$definition}
+function node {
+    $name=Split-Path -Leaf $args[0]
+    $global:routeTest.Calls.Add($name)
+    $global:LASTEXITCODE=0
+    if($name -eq 'Run-ResidentSession.mjs'){return}
+    if($name -ne 'Prepare-SectionDraftWorker.mjs'){throw 'Unexpected default composition preparation'}
+    if($args[1] -cne '--authorize' -or $args[2] -cne '--authorize-save' -or $args[3] -cne $global:routeTest.Definition){
+        throw 'Definition route arguments differ'
+    }
+    $ids=@('layout-a','layout-b')
+    $version=$global:routeTest.Version
+    if($global:routeTest.Kind -eq 'wrongVersion'){$version=1}
+    $plans=@(foreach($id in $ids){@{projectId=$id;schemaVersion=$version;construction='shared-carcass-open-sections';jointPolicy='calibrated-dowel8x30-v1'}})
+    $digest=(Get-FileHash -LiteralPath $global:routeTest.Definition).Hash
+    if($global:routeTest.Kind -eq 'wrongHash'){$digest='wrong'}
+    $construction=if($global:routeTest.Kind -eq 'wrongRoute'){'composition'}else{'shared-carcass-open-sections'}
+    @{Mode='project';Construction=$construction;SectionDefinitionSha256=$digest;Layouts=$plans;ProjectIds=$ids;RunDirectory=$root}|ConvertTo-Json -Depth 10 -Compress
+}
+function Invoke-ExpectedFailure([scriptblock]$Command,[string]$Reason){
+    $failed=$false
+    try{& $Command}catch{if($_.Exception.Message -notmatch $Reason){throw};$failed=$true}
+    if(!$failed){throw "Missing rejection: $Reason"}
+}
+try{
+    $hostPath=Join-Path $root 'synthetic-host'
+    foreach($bad in @($null,'','   ')){
+        foreach($action in @('Run','Prepare')){
+            Invoke-ExpectedFailure {& $batch -Action $action -Worker -Family project -SectionDraftDefinition $bad -HostDirectory $hostPath} 'explicitly supplied but is empty'
+        }
+        Invoke-ExpectedFailure {& $batch -Action Run -Worker -Family project -ProjectDefinition $bad -HostDirectory $hostPath} 'explicitly supplied but is empty'
+    }
+    Invoke-ExpectedFailure {& $batch -Action Run -Worker -Family project -SectionDraftDefinition $definition -HostDirectory $hostPath} 'existing definition file'
+    if($global:routeTest.Calls.Count -ne 0){throw 'Preparation or controller ran for missing input'}
+    foreach($version in @(1,2)){
+        @{schemaVersion=$version;specs=@(@{widthMm=1000},@{widthMm=1400});jointPolicy='calibrated-dowel8x30-v1'}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $definition
+        $global:routeTest.Version=$version+2
+        foreach($kind in @('wrongRoute','wrongHash','wrongVersion','correct')){
+            $global:routeTest.Calls.Clear();$global:routeTest.Kind=$kind
+            if($kind -eq 'correct'){
+                & $batch -Action Run -Worker -Family project -SectionDraftDefinition $definition -HostDirectory $hostPath
+                if(($global:routeTest.Calls -join ',') -cne 'Prepare-SectionDraftWorker.mjs,Run-ResidentSession.mjs'){throw 'Valid section route did not reach controller exactly once'}
+            }else{
+                Invoke-ExpectedFailure {& $batch -Action Run -Worker -Family project -SectionDraftDefinition $definition -HostDirectory $hostPath} 'Prepared worker route'
+                if(($global:routeTest.Calls -join ',') -cne 'Prepare-SectionDraftWorker.mjs'){throw 'Wrong route reached controller'}
+            }
+        }
+    }
+    'explicit-section-route-ok'
+}finally{Remove-Item -LiteralPath $root -Recurse -Force}
+`;
+ const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
+ assert.ifError(result.error);assert.equal(result.status,0,result.stdout+'\n'+result.stderr);assert.match(result.stdout,/explicit-section-route-ok/);
+});

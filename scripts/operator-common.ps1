@@ -85,3 +85,42 @@ function Get-ReadyResidentHost([string]$Lab,[string]$Revision) {
             }
         } | Sort-Object CreationTime -Descending | Select-Object -First 1 -ExpandProperty FullName
 }
+
+
+# Read the selected definition before any native launch or preparation.
+# Node remains the authoritative compiler; this gate binds the requested
+# route and exact definition bytes to the returned worker manifest.
+function Get-SectionDefinitionIntent([string]$Path) {
+    if([string]::IsNullOrWhiteSpace($Path) -or !(Test-Path -LiteralPath $Path -PathType Leaf)){
+        throw 'SectionDraftDefinition must name an existing definition file.'
+    }
+    $resolved=(Resolve-Path -LiteralPath $Path).Path
+    $digest=(Get-FileHash -LiteralPath $resolved -Algorithm SHA256).Hash
+    $def=Read-Json $resolved
+    if($def.schemaVersion -notin @(1,2) -or @($def.specs).Count -ne 2){
+        throw 'SectionDraftDefinition must contain schemaVersion 1 or 2 and exactly two specs.'
+    }
+    if($def.schemaVersion -eq 2 -and $def.jointPolicy -cne 'calibrated-dowel8x30-v1'){
+        throw 'SectionDraftDefinition has an unsupported joint policy.'
+    }
+    if((Get-FileHash -LiteralPath $resolved -Algorithm SHA256).Hash -ine $digest){
+        throw 'SectionDraftDefinition changed during inspection.'
+    }
+    [pscustomobject]@{Path=$resolved;Sha256=$digest;PlanVersion=if($def.schemaVersion -eq 2){4}else{3}}
+}
+function Assert-PreparedSectionRoute($Session,$Intent) {
+    $plans=@($Session.Layouts)
+    if($Session.Mode -cne 'project' -or $Session.Construction -cne 'shared-carcass-open-sections' -or
+       $Session.SectionDefinitionSha256 -ine $Intent.Sha256 -or $plans.Count -ne 2 -or
+       @($Session.ProjectIds).Count -ne 2){
+        throw 'Prepared worker route or definition digest differs from explicit section intent. No resident request authorized.'
+    }
+    for($i=0;$i -lt 2;$i++){
+        $p=$plans[$i]
+        if($p.schemaVersion -ne $Intent.PlanVersion -or $p.construction -cne 'shared-carcass-open-sections' -or
+           [string]::IsNullOrWhiteSpace($p.projectId) -or $p.projectId -cne $Session.ProjectIds[$i] -or
+           ($Intent.PlanVersion -eq 4 -and $p.jointPolicy -cne 'calibrated-dowel8x30-v1')){
+            throw 'Prepared worker route differs from explicit section intent. No resident request authorized.'
+        }
+    }
+}
