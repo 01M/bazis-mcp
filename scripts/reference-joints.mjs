@@ -144,12 +144,13 @@ export function collectReferenceJoints(asset){
 // preserving the measured distance along the seam. No generated spacing or
 // thickness adaptation. Caller must mount the actual pinned native object and
 // compare native readback before publishing anything.
-export function transferReferenceJoint(candidate,a,b,fittingId,others=[]){
+function transferWithPolicy(candidate,a,b,fittingId,others,calibration){
   check(candidate?.schemaVersion===1&&candidate.engineeringApproved===false&&typeof fittingId==='string'&&fittingId.length>0,
     'Invalid reference joint candidate.');
   const from=jointContact(candidate.contact.receiver,candidate.contact.edge),to=jointContact(a,b);
   check(equivalent(signature(from.receiver),candidate.receiver)&&equivalent(signature(from.edge),candidate.edge)&&
-    equivalent(candidate.receiver,signature(to.receiver))&&equivalent(candidate.edge,signature(to.edge)),
+    (calibration?bareDowelCalibrationAllowed(candidate,from,to):
+      equivalent(candidate.receiver,signature(to.receiver))&&equivalent(candidate.edge,signature(to.edge))),
     'Core/physical thickness or veneer count differs.');
   validateBoreSet(candidate.bores,[from.receiver,from.edge]);
   check(new Set(candidate.bores.map(h=>h.panelId)).size===2&&candidate.bores.every(h=>h.fittingId===candidate.source.fittingId),
@@ -174,9 +175,33 @@ export function transferReferenceJoint(candidate,a,b,fittingId,others=[]){
   return {schemaVersion:1,source:candidate.source,fittingId,receiverPanelId:to.receiver.id,edgePanelId:to.edge.id,
     fitting:{...candidate.fitting,pose,bounds},bores,nativeMountVerified:false,engineeringApproved:false};
 }
+export function transferReferenceJoint(candidate,a,b,fittingId,others=[]){
+  return transferWithPolicy(candidate,a,b,fittingId,others,false);
+}
+// This is an experimental thickness transition ONLY for the observed native
+// dowel. Keep the donor's measured offset, seam distance and bore dimensions;
+// the native drill must independently establish whether they survive.
+function bareDowelCalibrationAllowed(c,from,to){
+  if(c.fitting.name!=='Шкант 8х30'||c.bores.length!==2||
+    ![c.receiver,c.edge].every(s=>near(s.coreThicknessMm,16)&&
+      ((s.veneerCount===1&&near(s.physicalThicknessMm,16.5))||
+       (s.veneerCount===2&&near(s.physicalThicknessMm,17))))||
+    ![to.receiver,to.edge].map(signature).every(s=>near(s.coreThicknessMm,16)&&near(s.physicalThicknessMm,16)&&s.veneerCount===0))
+    return false;
+  const r=c.bores.find(h=>h.panelId===from.receiver.id),e=c.bores.find(h=>h.panelId===from.edge.id);
+  if(!r||!e)return false;
+  const p=local(from,r.position),q=local(from,e.position);
+  return [r,e].every(h=>near(h.diameterMm,8)&&h.drillMode===2)&&
+    near(r.depthMm,10)&&near(e.depthMm,22)&&equivalent(p,q)&&
+    near(p[0],0)&&Math.abs(p[1])<=0.251&&
+    equivalent(vectorLocal(from,r.direction),[-1,0,0])&&equivalent(vectorLocal(from,e.direction),[1,0,0]);
+}
+export function transferBareDowelCalibration(c,a,b,id,others=[]){
+  return {...transferWithPolicy(c,a,b,id,others,true),calibration:'bare-mdf16-dowel8x30-v1'};
+}
 // Compile an explicitly selected set, with no automatic choice of hardware
 // count or spacing. Check the combined bore inventory on common partitions.
-export function compileReferenceJointSet(panels,sites){
+function compileJointSet(panels,sites,transfer){
   check(Array.isArray(panels)&&Array.isArray(sites)&&sites.length>0&&sites.length<=128,'Invalid joint set.');
   const byId=new Map(panels.map(p=>[p.id,p]));
   check(byId.size===panels.length&&panels.every(p=>volume(p.bounds)),'Invalid joint panel inventory.');
@@ -184,13 +209,19 @@ export function compileReferenceJointSet(panels,sites){
   for(const s of sites){
     check(typeof s.fittingId==='string'&&!used.has(s.fittingId)&&byId.has(s.a)&&byId.has(s.b),'Duplicate fitting or missing contact body.');
     used.add(s.fittingId);
-    const r=transferReferenceJoint(s.candidate,byId.get(s.a),byId.get(s.b),s.fittingId,panels);
+    const r=transfer(s.candidate,byId.get(s.a),byId.get(s.b),s.fittingId,panels);
     for(const h of r.bores)
       check(!bores.some(b=>b.panelId===h.panelId&&overlaps(boreBox(b),boreBox(h))),
         'Combined joints collide inside a shared panel.');
     bores.push(...r.bores);recipes.push(r);
   }
   return {recipes,bores,nativeMountVerified:false,engineeringApproved:false};
+}
+export function compileReferenceJointSet(panels,sites){
+  return compileJointSet(panels,sites,transferReferenceJoint);
+}
+export function compileBareDowelCalibrationSet(panels,sites){
+  return {...compileJointSet(panels,sites,transferBareDowelCalibration),calibration:'bare-mdf16-dowel8x30-v1'};
 }
 export function verifyJointBores(actual,expected){
   check(Array.isArray(actual)&&Array.isArray(expected)&&actual.length===expected.length,'Native joint bore count differs.');

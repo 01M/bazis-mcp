@@ -94,3 +94,5 @@ Accepted scope: new common carcass geometry, stable panel identities, shared par
 Do not repeat either layout simply to re-establish baseline. Next new capability is actual native joint/catalog mounting and independent bore association for the shared carcass, using confirmed local catalog evidence and existing trusted native operations, not synthetic drilling carriers or guessed vendor coordinates.
 
 Reference joint evidence slice: read-only accepted local donor discovery and rigid full-edge-to-face blind-bore transfer contract, strict thickness and bore fit gates. [Reference joints](reference-joints.md). Candidate CI and local compatibility evidence pending; actual native mounting and engineering approval remain open.
+
+Local reference evidence: 20 real dowels, 16 mm core with veneer, no direct bare-16 match. Explicit private 24-dowel/48-bore grouped calibration candidate pending CI/native; actual production spacing, strength and other joint types remain unapproved.

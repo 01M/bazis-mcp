@@ -16,6 +16,7 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ['dowel-calibration-waive-article','scripts/reference-joints.mjs','tests/dowel-calibration.test.mjs','observed dowel calibration keeps strict transfer intact and permits only measured unveneered 16 mm hypothesis',[["c.fitting.name!=='Шкант 8х30'||c.bores.length!==2","c.bores.length!==2"]]],
  ['joint-ignore-thickness','scripts/reference-joints.mjs','tests/reference-joints.test.mjs','property: reference joint transport preserves blind bore geometry and rejects thickness, face and clearance changes',[["equivalent(candidate.receiver,signature(to.receiver))","true"]]],
  ['joint-ignore-bore-fit','scripts/reference-joints.mjs','tests/reference-joints.test.mjs','joint discovery refuses unverified or inconsistent reference evidence and unsupported bore patterns',[["check(p&&boreFitsPanel(h,p),'Unsupported blind bore geometry.');","check(p,'Unsupported blind bore geometry.');"]]],
  ['section-skip-numbering','bridge/cabinet-runtime.js','tests/clean-section-runtime.test.mjs','native section draft executes clean construction and independent candidate and published reloads',[["      nativeMoventoArrange(arrangePositions,model,'allObjects');","      /* disabled native numbering */"]]],

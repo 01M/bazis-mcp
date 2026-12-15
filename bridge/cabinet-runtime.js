@@ -835,6 +835,40 @@ function createCabinetRuntime(localGrant) {
   }
   // Geometry-only project adapter: the same trusted panel/finish primitives,
   // but no legacy laboratory drilling carriers and no fixture in the result.
+  // Read only: shared by the accepted geometry worker and isolated joint probe.
+  function inspectSectionPanels(original,numbered,extraObjects=0){
+    check(validateSectionedCabinetPlacements(original),'Invalid section placements.');
+    const key='bazis-mcp.section.identity',name='Shared carcass draft';
+    const normalized={...original,blockOriginMm:[0,0,0],placements:original.placements.map(p=>({...p,
+      worldMinMm:[p.worldMinMm[0]-1000,...p.worldMinMm.slice(1)],
+      worldMaxMm:[p.worldMaxMm[0]-1000,...p.worldMaxMm.slice(1)]}))};
+    const identity=o=>objectData.GetObjectUserProperties(o).get(key);
+      const model=currentFileData.model;
+      check(model.Count===1,'Draft contains unexpected root or laboratory fixture.');
+      const block=model.Objects[0];
+      check(objectTypeChecker.ObjectIsBlock(block)&&block.Name===name&&identity(block)==='carcass'&&block.List&&
+        block.Count===normalized.placements.length+extraObjects&&equalVec(v(block.ToGlobal(vec([0,0,0]))),[0,0,0]),
+        'Draft carcass hierarchy differs.');
+      const objects=Array.from({length:block.Count},(_,i)=>block.Objects[i]);
+      const byId=new Map(objects.map(o=>[identity(o),o]));
+      check(byId.size===objects.length&&new Set([String(block.UID),...objects.map(o=>String(o.UID))]).size===objects.length+1,
+        'Duplicate draft identities.');
+      const panelEvidence=normalized.placements.map(p=>{
+        const o=byId.get(p.panelId);
+        check(o&&objectTypeChecker.ObjectIsPanel(o)&&!o.List&&o.Name===p.panelId,'Draft panel missing: '+p.panelId);
+        const base=readback(o,p,normalized.blockOriginMm,1),edge=edgeReport(o,p,base);
+        const {uid:_uid,...geometry}=base;
+        check(Number.isInteger(o.TextureOrientation)&&Number.isInteger(o.FrontFace),'Missing draft face/texture metadata.');
+        const pos=o.ArtPos;
+        if(numbered)check(typeof pos==='string'&&pos.trim().length>0,'Missing native draft position.');
+        return {...geometry,edge:edge.edge,material:o.MaterialName,thickness:o.Thickness,
+          textureOrientation:o.TextureOrientation,frontFace:o.FrontFace,
+          designation:o.Designation,articlePosition:pos};
+      });
+
+    return {block,objects,byId,panelEvidence};
+  }
+
   function buildCleanSectioned(g,io){
     const original=g.layout,plan=g.plan,dir=path.dirname(g.filename),candidate=path.join(dir,'candidate.b3d');
     const key='bazis-mcp.section.identity',name='Shared carcass draft';
@@ -853,37 +887,13 @@ function createCabinetRuntime(localGrant) {
     check(localGrant.mode==='worker-section-draft'&&validateSectionedDraftPlan(plan,original)&&Date.now()<g.expiresAt,
       'Wrong shared carcass draft plan or authorization.');
     verifyFixtureProjection();
-    // Translate the already independently checked laboratory placement to the
-    // real product origin, without changing its local axes or face dimensions.
     const normalized={...original,blockOriginMm:[0,0,0],placements:original.placements.map(p=>({...p,
       worldMinMm:[p.worldMinMm[0]-1000,...p.worldMinMm.slice(1)],
       worldMaxMm:[p.worldMaxMm[0]-1000,...p.worldMaxMm.slice(1)]}))};
-    const identity=o=>objectData.GetObjectUserProperties(o).get(key);
     function inspect(numbered){
-      const model=currentFileData.model;
-      check(model.Count===1,'Draft contains unexpected root or laboratory fixture.');
-      const block=model.Objects[0];
-      check(objectTypeChecker.ObjectIsBlock(block)&&block.Name===name&&identity(block)==='carcass'&&block.List&&
-        block.Count===normalized.placements.length&&equalVec(v(block.ToGlobal(vec([0,0,0]))),[0,0,0]),
-        'Draft carcass hierarchy differs.');
-      const objects=Array.from({length:block.Count},(_,i)=>block.Objects[i]);
-      const byId=new Map(objects.map(o=>[identity(o),o]));
-      check(byId.size===objects.length&&new Set([String(block.UID),...objects.map(o=>String(o.UID))]).size===objects.length+1,
-        'Duplicate draft identities.');
+      const {objects,panelEvidence}=inspectSectionPanels(original,numbered);
       const calc=fastenerOperations.NewHoleDrilling();
-      const panelEvidence=normalized.placements.map(p=>{
-        const o=byId.get(p.panelId);
-        check(o&&objectTypeChecker.ObjectIsPanel(o)&&!o.List&&o.Name===p.panelId,'Draft panel missing: '+p.panelId);
-        const base=readback(o,p,normalized.blockOriginMm,1),edge=edgeReport(o,p,base);
-        const {uid:_uid,...geometry}=base;
-        check(Number.isInteger(o.TextureOrientation)&&Number.isInteger(o.FrontFace),'Missing draft face/texture metadata.');
-        const pos=o.ArtPos;
-        if(numbered)check(typeof pos==='string'&&pos.trim().length>0,'Missing native draft position.');
-        calc.AddBody(o);
-        return {...geometry,edge:edge.edge,material:o.MaterialName,thickness:o.Thickness,
-          textureOrientation:o.TextureOrientation,frontFace:o.FrontFace,
-          designation:o.Designation,articlePosition:pos};
-      });
+      for(const o of objects)calc.AddBody(o);
       // No internal attachment is claimed. Verify absence of unexpected
       // native calculated drilling rather than emitting the expected zero.
       calc.DrillHoles();
@@ -962,7 +972,7 @@ function createCabinetRuntime(localGrant) {
       throw error;
     }
   }
-  return {preflight,canBuild,canSave,buildPrepared,savePrepared,runStandalone,inspectCabinet,buildForFurniture,buildCleanSectioned};
+  return {preflight,canBuild,canSave,buildPrepared,savePrepared,runStandalone,inspectCabinet,buildForFurniture,buildCleanSectioned,inspectSectionPanels};
 }
 
 
