@@ -61,3 +61,16 @@ Do not repeat shaft or six-mode probes. Prefer the already demonstrated root-fin
 Two possible product policies: an explicitly authorized dedicated high-detail workflow with the output's required verification/view setting recorded, or a setting-independent validation contract that independently proves equivalent analytic shape/topology/material and compares full exact mesh at a calibrated common accuracy while reporting any lower-detail representation. The latter requires evidence for all affected objects, not just first mismatch. Neither policy has been implemented or approved for general use. Keep the existing strict validator until the policy is chosen. If high-detail workflow is selected, source checks must run before changing accuracy; whole-source fidelity and both layouts must be verified, and the original setting and anchor must be restored on every failure/success path. Do not claim unconditional geometry acceptance from the current diagnostic files.
 
 Current CI baseline: 1e7f060 / CI #129 passed on Node 22.14 and 26, 144 tests and 20 targeted mutations; the new independent source-plan gate has not yet been natively accepted. The old host stopped on the failed mixed job; do not reuse it. Full probe is completed, no more manual launch for it.
+
+## Calibrated mixed composition accepted — 2026-12-15
+
+Operator PowerShell transcript at revision `74d2b60b776c9625315653e5bf46bc59c7f55a30`, [CI #136](https://github.com/01M/bazis-mcp/actions/runs/49425047520): 190/190 tests and 24/24 targeted mutations on each Windows runtime. One new manually started resident host ran a locally authorized `-CalibratedFine` session with the same accepted hinged and MOVENTO source assets as the earlier failed composition. Both distinct layouts passed the real stdio MCP worker and independent artifact gates.
+
+| Layout | Gap (mm) | Panels | Calculated bores | Result |
+| --- | ---: | ---: | ---: | --- |
+| hinged + MOVENTO | 20 | 29 | 358 | verified |
+| hinged + MOVENTO | 40 | 29 | 358 | verified |
+
+Both jobs: fixtureFree=true, positionsVerified=true, diagnostic=null; distinct saved and reopened outputs; geometryQuality.policy=calibrated-fine-v1, originalAccuracy=0.02711263857781887, verificationAccuracy=0.00903754619260629, originalAccuracyRestored=true, originalAccuracyGeometryVerified=false. Worker returned idle with remainingJobs=0; controller emitted McpCalibratedProjectVerified (verifiedJobs=2) and ResidentSessionVerified (anchorRestored=true). Full independent source gate and strict calibrated snapshot/publication/reload evidence were required by this implementation. The transcript is operator evidence, not independent remote inspection of private B3D files. Private output identifiers/hashes remain local.
+
+The prior mixed import blocker is resolved for this explicit two-section calibrated policy and tested assets. It is not universal accuracy-independent acceptance, reversed order, 3–4 mixed sections, shared carcass, fresh joint installation or factory approval. engineeringApproved=false, manufacturingBlankSizesVerified=false. Do not repeat the shaft diagnostic or these two layouts merely to advance the roadmap. Proceed to semantic role/opening contracts and a genuinely new native component operation, with independent validation. The new host was restored; its present liveness is unknown and revision-bound.

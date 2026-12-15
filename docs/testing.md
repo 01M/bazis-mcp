@@ -97,3 +97,5 @@ CI #133 on aced869 passed 167 tests and 22 targeted mutations on Windows Node 22
 CI #134 on 4e37053 passed 177 tests (Node 22.14 log), both Windows runtimes and 22/22 targeted mutations. Third increment covers one-shot lab sequences, local registry/report selection, catalog fallback, XML mutations, numbering settings, adapter dispatch and mutation-runner integrity. Two new catalog mutation targets exercise the generated invariants directly. New exact CI is required; native acceptance remains separate.
 
 The generated startup and prepared cabinet route tests exercise the real local gates with simulated processes/fixtures only. They do not establish native direct startup compatibility.
+
+CI #136 on 74d2b60: 190/190 tests and 24/24 targeted mutations on both Windows runtimes, no skipped tests. The operator selection property now compares cardinality before content and reports the failing fixture/seed. Actual native calibrated mixed acceptance on the same revision passed two layouts; see [native record](resident-acceptance-2026-12-15.md). This is separate evidence, not CI execution of BAZIS.
