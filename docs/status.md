@@ -125,3 +125,20 @@ Existing offline cabinet planner and bounded synthetic native cabinet path now s
 
 
 Clean section draft worker candidate: version-three project IDs, explicit geometry-only/no attachments/no drilling policy, synthetic fixture isolation, native numbering and shared publication; independent artifact verifies detailed panel/contour/finish evidence. Native acceptance pending. See [component increment](shared-carcass-components.md).
+
+## Clean shared-carcass geometry accepted — 2026-12-15
+
+Operator PowerShell transcript at exact revision `1cfab6eb079f7991fd8906a4c76d72eb878b81e5`, [CI #143](https://github.com/01M/bazis-mcp/actions/runs/49429644110) passed 200/200 tests, 26/26 mutations, zero skipped on Windows Node 22.14.0 and 26. The candidate passed the validation-branch gate before fast-forward to main.
+
+One new resident host, two locally authorized version-three project drafts through the real stdio MCP worker. No accepted ready-made cabinet geometry was imported; the pinned synthetic starting file served only as a disposable fixture, removed before construction.
+
+| Carcass dimensions W×H×D (mm) | Section clear widths (mm) | Shelf counts | Shelf front insets (mm) | Partitions | Panels | Calculated holes |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| 1000×800×400 | 400, 552 | 2, 1 | 20, 0 | 1 | 8 | 0 |
+| 1400×900×450 | 280, 300, 340, 400 | 0, 1, 2, 2 | 0, 0, 20, 35 | 3 | 12 | 0 |
+
+Both use synthetic MDF16 and 1 mm front band. Both jobs emitted state=verified, fixtureFree=true, positionsVerified=true, attachmentVerified=false, diagnostic=null; distinct B3D outputs (38121 and 36115 bytes), saved and reopened via independent artifact gates. Worker idle, remainingJobs=0. Controller emitted McpSectionDraftGeometryVerified (verifiedJobs=2) and ResidentSessionVerified (anchorRestored=true). This is operator transcript evidence, not remote inspection of private B3D files. No output IDs, private source paths or hashes required in tracked documentation.
+
+Accepted scope: new common carcass geometry, stable panel identities, shared partitions, independently sized shelves (including empty section), native contour/edge evidence, native numbering and candidate/final reload, absence of unintended calculated holes, exact independent artifact checks and anchor recovery on success. The second case reaches the current eight-internal-panel limit. No actual fastening, internal joint drilling, real shop material/blank-size approval, finished cabinet, structural validation or production release. attachmentVerified=false, engineeringApproved=false, manufacturingBlankSizesVerified=false remain mandatory.
+
+Do not repeat either layout simply to re-establish baseline. Next new capability is actual native joint/catalog mounting and independent bore association for the shared carcass, using confirmed local catalog evidence and existing trusted native operations, not synthetic drilling carriers or guessed vendor coordinates.
