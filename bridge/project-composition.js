@@ -210,10 +210,9 @@ function compositionMeshEvidence(o,hash){
     rawBounds:total?{min:min.map(n=>n/10000),max:max.map(n=>n/10000)}:null,sha256:hash(JSON.stringify(surfaces.sort()))};
 }
 
-function runNativeComposition(g,io){
-  const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
+// Shared strict native snapshot, including optional section identities for extensions.
+function createCompositionCapture(crypto,sectionIdentity=false){
   const check=(ok,message)=>{if(!ok)throw Error(message);};
-  const eq=productPlanner.equivalent,same=(a,b)=>a.toLowerCase()===b.toLowerCase();
   const v=p=>[p.x,p.y,p.z].map(x=>{check(Number.isFinite(x),'Invalid native vector.');return x;});
   const p2=p=>[p.x,p.y].map(x=>{check(Number.isFinite(x),'Invalid native contour point.');return x;}),vec=p=>geometry3d.VectorMake(...p),add=(a,b)=>a.map((x,i)=>x+b[i]);
   const list=(n,f)=>{check(Number.isInteger(n)&&n>=0&&n<=50000,'Invalid native list.');return Array.from({length:n},(_,i)=>f(i));};
@@ -231,7 +230,7 @@ function runNativeComposition(g,io){
     if(e.IsCircle()){const a=e.AsCircle();return {type:'circle',center:p2(a.Center),radius:a.CirRadius};}
     throw Error('Unsupported native contour.');
   });}
-  function capture(owners,shifts,numbered){
+  function capture(owners,shifts,numbered,allowUnnumbered=false){
     const entries=[],seen=new Set(),byUid=new Map(),components=[];
     for(let j=0;j<owners.length;j++){
       const rows=[],delta=shifts[j],shift=p=>add(p,delta);
@@ -276,9 +275,10 @@ function runNativeComposition(g,io){
           if(kind==='panel'||kind==='fastener'||kind==='block'||kind==='purchasedAssembly'){
             const p=objectData.GetObjectUserProperties(o);
             r.identity=['bazis-mcp.identity','bazis-mcp.hinged.identity'].map(k=>p.get(k)??null);
+            if(sectionIdentity)r.sectionId=p.get('bazis-mcp.section.identity')??null;
             if(numbered){
               r.numbering=props(o,['Designation','ArtPos','MakeAssemblyDrawing','MakeExplodedView']);
-              if(kind==='panel')check(typeof r.numbering.ArtPos==='string'&&r.numbering.ArtPos.trim(),'Unnumbered panel.');
+              if(kind==='panel'&&!allowUnnumbered)check(typeof r.numbering.ArtPos==='string'&&r.numbering.ArtPos.trim(),'Unnumbered panel.');
             }
           }
           const e={o,j,id,r,shift};entries.push(e);byUid.set(uid,e);rows.push(r);
@@ -312,6 +312,14 @@ function runNativeComposition(g,io){
       rows:c.rows.map(r=>({...r,bounds:{min:shift(r.bounds.min),max:shift(r.bounds.max)},pose:r.pose.map(shift)})),
       bores:c.bores.map(h=>({...h,position:shift(h.position)})).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))};
   }
+  return {capture,shiftSnapshot,vec,list};
+}
+
+function runNativeComposition(g,io){
+  const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const eq=productPlanner.equivalent,same=(a,b)=>a.toLowerCase()===b.toLowerCase();
+  const {capture,shiftSnapshot,vec,list}=createCompositionCapture(crypto);
   const dir=path.dirname(g.filename),report=(name,data)=>io.write(path.join(dir,name),data);
   let stage='preflight',committing=false,diagnostic=null,envelopeReported=false;
   const candidate=path.join(dir,'candidate.b3d');

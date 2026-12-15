@@ -158,3 +158,8 @@ See [current package and outstanding native gates](integrated-development-packag
 ### Integrated package: native outer fronts and drawer transfer
 
 See [current integrated package](integrated-development-package.md). Candidate v5 native front path and MOVENTO transfer admission are implemented but not natively accepted. CI #171 accepted the preceding offline foundation. Actual drawer mounting, rear wall mounting, licensed native production export and shop approval remain pending. No repeat of existing accepted native cases.
+
+
+### Integrated extension and production inspection package
+
+See [third integrated package](integrated-development-package.md). Private rear16 and exact MOVENTO extension candidates require real native acceptance. The v4/v5 verified artifact inspection packet (`Read-SectionSpecificationEvidence.mjs --packet`, with explicit worker and job IDs) contains finished geometry, native edge placement and local drilling, not approved blank sizes, native production documents or a CNC program. Baseline CI #174: 254 tests / 39 mutations. Candidate full Windows CI remains pending. No new manual acceptance requested.

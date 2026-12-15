@@ -8,9 +8,10 @@ import {projectSectionProduction} from './section-production-projection.mjs';
 import {compileHingedSection} from './hinged-section-plan.mjs';
 import {readCalibratedDowelSource} from './joined-section-plan.mjs';
 import {equivalent} from './reference-plan.mjs';
-const [workerId,jobId,...rest]=process.argv.slice(2);
+import {compileSectionProductionPacket} from './section-production-packet.mjs';
+const [workerId,jobId,...rest]=process.argv.slice(2),packet=rest.length===1&&rest[0]==='--packet';
 check(process.platform==='win32'&&/^movento-worker-[a-f0-9]{32}$/.test(workerId??'')&&
- /^[a-z0-9][a-z0-9_-]{0,47}$/.test(jobId??'')&&!rest.length,'Specify an exact local verified section worker and job.');
+ /^[a-z0-9][a-z0-9_-]{0,47}$/.test(jobId??'')&&(!rest.length||packet),'Specify an exact local verified section worker and job, optionally --packet.');
 const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),wd=path.join(lab,workerId);canonical(wd);
 const json=f=>JSON.parse(read(f,128*1024*1024,{singleLink:true}).toString('utf8'));
 const session=json(path.join(wd,'session.json'));
@@ -37,4 +38,7 @@ if(plan.schemaVersion===5){
 }
 const inspection=projectSectionProduction(plan,layout,reopened.inspection);
 check(fileEvidence(read(model,64*1024*1024,{singleLink:true})).sha256===verified.file.sha256,'Section source changed.');
-console.log(JSON.stringify({schemaVersion:1,kind:'joined-section',directory:dir,model,file:verified.file,carcassWidthMm:plan.spec.widthMm,inspection}));
+const result=packet?compileSectionProductionPacket({revision:session.Revision,planVersion:plan.schemaVersion,
+ modelSha256:verified.file.sha256,readbackSha256:fileEvidence(reportBytes).sha256},inspection,reopened.inspection):
+ {schemaVersion:1,kind:'joined-section',directory:dir,model,file:verified.file,carcassWidthMm:plan.spec.widthMm,inspection};
+console.log(JSON.stringify(result));

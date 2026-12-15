@@ -128,8 +128,8 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
   return root;
  }
  const native={filename,model:fixture()};
- function snapshot(){
-  const block=native.model.Objects[0];
+ let extensionMode=false,extensionFault='',extensionDir=null,extensionBase=null,extensionDowel=null,extensionCandidate=null;
+ function snapshot(block=native.model.Objects[0]){
   return {name:block.Name,properties:[...block.properties],panels:block.Objects.filter(o=>o.kind==='panel').map(o=>({name:o.Name,
    size:arr(o.GSize),position:arr(o.Position),axes:o.axes,properties:[...o.properties],designation:o.Designation,art:o.ArtPos,
    bands:o.Butts.Butts,material:o.MaterialName,texture:o.TextureOrientation,front:o.FrontFace})),
@@ -170,8 +170,9 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
     events.push(parameters.arrangeMode===1?'number':'check');
     if(parameters.arrangeMode===1){
      if(fault==='numbering')return false;
-     native.model.Objects[0].Objects.forEach((o,i)=>{
+     (extensionMode?native.model.Objects.flatMap(b=>b.Objects):native.model.Objects[0].Objects).forEach((o,i)=>{
       o.ArtPos=String(i+1);
+      if(extensionMode&&extensionFault==='drawing-flag'&&o.Name==='rear-overlay16')o.MakeAssemblyDrawing=true;
       if(joined&&o.kind==='panel'){
        if(fault==='numbering-clears-designation')o.Designation='';
        if(fault==='numbering-assigns-designation')o.Designation='N.'+String(i+1);
@@ -185,20 +186,41 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
     return true;
   }};
  },ArrangeMode:{allObjects:1,check:2},ArrangeAccuarcy:{thousandth:3}};
+ function decorate(o){
+  for(const [k,v] of Object.entries({IsAssemblyUnit:false,UseInDocs:true,UseInCutting:true,UseInCNC:true,UseInEstimate:true,
+   MakeAssemblyDrawing:false,MakeExplodedView:false,Designation:'',ArtPos:'',DatumMode:0})){
+   if(o[k]===undefined)o[k]=v;
+  }
+  if(o.List&&o.kind!=='model'&&!Object.getOwnPropertyDescriptor(o,'GabMin')){
+   const bounds=(max)=>vec(...[0,1,2].map(i=>Math[max?'max':'min'](...o.Objects.map(c=>arr(max?c.GabMax:c.GabMin)[i]))));
+   Object.defineProperties(o,{GabMin:{get:()=>bounds(false)},GabMax:{get:()=>bounds(true)},
+    GSize:{get:()=>vec(...arr(o.GabMax).map((n,i)=>n-arr(o.GabMin)[i]))}});
+  }
+  if(!o.List){
+   if(!o.ToObject)o.ToObject=q=>{
+    const origin=arr(o.ToGlobal(vec(0,0,0))),d=arr(q).map((n,i)=>n-origin[i]);
+    return vec(...[vec(1,0,0),vec(0,1,0),vec(0,0,1)].map(a=>arr(o.ToGlobal(a)).reduce((n,x,i)=>n+(x-origin[i])*d[i],0)));
+   };
+   if(!o.NToObject)o.NToObject=q=>{const origin=arr(o.ToGlobal(vec(0,0,0)));return o.ToObject(vec(...add(origin,arr(q))));};
+  }
+  if(o.List)for(const child of o.Objects)decorate(child);
+  return o;
+ }
  const ctx={require:n=>n==='fs'?fs:n==='path'?path:n==='crypto'?crypto:null,
   process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Lab'}},currentFileData:native,productPlanner:{equivalent},
   apiVersion:{GetRealScriptApiVersion:()=>9},geometry3d:{VectorMake:vec},
   objectTypeChecker:{ObjectIsPanel:o=>o.kind==='panel',ObjectIsBlock:o=>o.kind==='block',
-   ObjectIsLimits:o=>o.kind==='frame',ObjectIsFastener:o=>o.kind==='fastener'},
+   ObjectIsLimits:o=>o.kind==='frame',ObjectIsFastener:o=>o.kind==='fastener',ObjectIsFurnAsm:o=>o.kind==='hinge',ObjectIsExtrusionBody:()=>false},
+  elasticTransformation:{ObjectIsElasticBlock:()=>false},
   objects3d:{PanelOrientation:{front:1},
    DeleteObject(o){events.push('delete:'+o.UID);o.Owner.Objects.splice(o.Owner.Objects.indexOf(o),1);},
-   NewBlock:(n,parent)=>attach(parent,list('block',n,nextUid++,parent)),
-   NewPanel(w,h,_orientation,parent){events.push('panel');return makePanel(w,h,active.t,parent);},
-   CloneObject(o,parent){events.push('clone');const copy=makeDowel(dowelSnapshot(o),parent);if(fault==='clone-hole')copy.Holes.Items[0].Depth+=1;if(fault==='mount-changes-designation')parent.Objects[0].Designation='UNEXPECTED';return copy;}},
+   NewBlock:(n,parent)=>{const o=attach(parent,list('block',n,nextUid++,parent));return extensionMode?decorate(o):o;},
+   NewPanel(w,h,_orientation,parent){events.push('panel');const o=makePanel(w,h,active.t,parent);return extensionMode?decorate(o):o;},
+   CloneObject(o,parent){events.push('clone');const copy=makeDowel(dowelSnapshot(o),parent);if(fault==='clone-hole')copy.Holes.Items[0].Depth+=1;if(fault==='mount-changes-designation')parent.Objects[0].Designation='UNEXPECTED';if(extensionMode&&extensionFault==='clone-hole')copy.Holes.Items[0].Depth+=1;return extensionMode?decorate(copy):copy;}},
   materialData:{SetupActiveMaterial(name,t){active={name,t};},
    CreateButtMaterialData(Material,Thickness,Width,_a,Sign,Overhung,ClipPanel,Allowance){return {Material,Thickness,Width,Sign,Overhung,ClipPanel,Allowance};}},
   panelOperations:{AddButt(o,ElemIndex,b){o.Butts.Butts.push({...b,ElemIndex,CutIndex:-1});}},
-  objectData:{GetObjectUserProperties:o=>o.properties,AddObjectUserProperties(o,m){for(const [k,v] of m)o.properties.set(k,v);}},
+  objectData:{GetObjectAdditionalMaterials:()=>[],GetObjectUserProperties:o=>o.properties,AddObjectUserProperties(o,m){for(const [k,v] of m)o.properties.set(k,v);}},
   fastenerOperations:{
    CreateFurnitureInfo(filename){return {FileName:fault==='catalog-mismatch'?'wrong.fr3d':filename,FindDatumMode:()=>2};},
    MountFurniture(info,args){
@@ -234,9 +256,24 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
     }}};
   }},
   arrangePositions:api,historyOperations:{RegisterObjectChanging(){},CommitCurrentChanges(){events.push('commit');if(fault==='commit')throw Error('commit failure');}},
-  modelIOOperations:{LoadFileIntoCurrentModel(f,staging){assert.equal(f,donorPath);events.push('import-donor');donor(staging);if(fault==='import-mesh')staging.Objects[0].Objects[0].TriCount=()=>1;return true;},
-   SaveModelToFile(f){events.push('save');if(fault==='save')throw Error('save failure');put(f,'BZ85'+JSON.stringify(snapshot()));},
+  modelIOOperations:{LoadFileIntoCurrentModel(f,staging){assert.equal(f,extensionMode?extensionDowel:donorPath);events.push('import-donor');donor(staging);if(extensionMode)decorate(staging);if(fault==='import-mesh'||extensionMode&&extensionFault==='import-mesh')staging.Objects[0].Objects[0].TriCount=()=>1;return true;},
+   SaveModelToFile(f){events.push('save');if(fault==='save'||extensionMode&&extensionFault==='save')throw Error('save failure');put(f,'BZ85'+JSON.stringify(extensionMode?{roots:native.model.Objects.map(snapshot)}:snapshot()));},
    LoadModelFromFile(f){events.push('load:'+p.basename(f));if(!files.has(f)||fault==='candidate-load'&&f===candidate)return false;
+    if(extensionMode){
+     if(f===extensionCandidate&&extensionFault==='candidate-load')return false;
+     native.filename=f;
+     if(f===extensionDowel)native.model=donor(list('model','model',0,null));
+     else{
+      const data=JSON.parse(files.get(f).toString().slice(4));
+      native.model=list('model','model',0,null);
+      for(const row of data.roots??[data]){
+       const block=reopen(row).Objects[0];block.Owner=native.model;native.model.Objects.push(block);
+      }
+     }
+     decorate(native.model);
+     if(f===extensionCandidate&&extensionFault==='reopen-geometry')native.model.Objects[1].Objects[0].Position.x+=1;
+     return true;
+    }
     native.filename=f;native.model=f===filename?fixture():f===donorPath?donor(list('model','model',0,null)):reopen(JSON.parse(files.get(f).toString().slice(4)));
     if(fault==='donor-geometry'&&f===donorPath)native.model.Objects[0].Objects[0].Position.x+=1;
     if(fault==='published-corrupt'&&f===output)native.model.Objects[0].Objects[0].Position.x+=1;
@@ -254,5 +291,20 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
   vm.runInContext(composition.slice(composition.indexOf('function compositionMeshEvidence'),composition.indexOf('function runNativeComposition'))+'\n'+
    readFileSync(new URL('../bridge/dowel-calibration-probe.js',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../bridge/section-hinges.js',import.meta.url),'utf8'),ctx);
  }
- return {files,reports,events,output,candidate,native,filename,recipe,run:()=>ctx.runCleanSectionedCabinet({...recipe,...(joined?{calibration}:{}),filename,output,expiresAt:Date.now()+60000},io)};
+ function runExtension(rear,inspection,extensionError=''){
+  assert.equal(joined,true);assert.ok(files.has(output));
+  extensionMode=true;extensionFault=extensionError;extensionDir=p.join(lab,'extension-probe-'+'e'.repeat(32));
+  extensionBase=p.join(extensionDir,'base.b3d');extensionDowel=p.join(extensionDir,'dowel.b3d');extensionCandidate=p.join(extensionDir,'candidate.b3d');
+  put(extensionBase,files.get(output));put(extensionDowel,donorData);
+  ctx.modelIOOperations.LoadModelFromFile(extensionBase);
+  vm.runInContext("delete globalThis[Symbol.for('bazis-mcp.bridge')]",ctx);
+  vm.runInContext(readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8')+'\n'+
+   readFileSync(new URL('../bridge/section-extension.js',import.meta.url),'utf8'),ctx);
+  ctx.runNativeSectionExtension({directory:extensionDir,base:{path:extensionBase,file:hash(extensionBase)},
+   dowel:{path:extensionDowel,file:hash(extensionDowel)},expiresAt:Date.now()+60000,
+   recipe:{plan:recipe.plan,layout:recipe.layout,inspection,frontRecipe:null,baseBores:recipe.jointRecipe.bores,rear,transfer:null,asset:null}});
+  const report=JSON.parse(files.get(p.join(extensionDir,'report.json')).toString());
+  return {report,base:extensionBase,candidate:extensionCandidate};
+ }
+ return {files,reports,events,output,candidate,native,filename,recipe,runExtension,run:()=>ctx.runCleanSectionedCabinet({...recipe,...(joined?{calibration}:{}),filename,output,expiresAt:Date.now()+60000},io)};
 }
