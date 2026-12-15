@@ -214,3 +214,17 @@ test('property: arbitrary depth recipes are persisted exactly and incomplete nat
     }
   });
 });
+
+test('joined project queue requires true attachments and explicit unverified physical mesh evidence',()=>{
+ for(const [fields,valid] of [[{attachmentVerified:true,physicalMeshVerified:false},true],[{attachmentVerified:false,physicalMeshVerified:false},false],
+  [{attachmentVerified:true,physicalMeshVerified:true},false],[{attachmentVerified:true},false],[{},false]]){
+  const projectId='layout-'+'a'.repeat(32),tasks=[];
+  const q=sandbox.createProductQueue({workerId:'worker',projectPlans:[{projectId,schemaVersion:4}],maxJobs:2,expiresAt:100},{
+    now:()=>0,schedule:f=>tasks.push(f),record:()=>{},log:()=>{},build:()=>({...result('project'),...fields})
+  },E);
+  q.dispatch('submitProject',{projectId,jobId:'one'});tasks.shift()();
+  const job=q.dispatch('productJob',{jobId:'one'});assert.equal(job.state,valid?'verified':'failed');
+  if(valid){assert.equal(job.attachmentVerified,true);assert.equal(job.physicalMeshVerified,false);}
+  else{assert.equal(job.attachmentVerified,undefined);assert.equal(job.physicalMeshVerified,undefined);assert.equal(job.outputRelativePath,null);}
+ }
+});

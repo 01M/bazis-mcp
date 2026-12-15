@@ -884,13 +884,28 @@ function createCabinetRuntime(localGrant) {
       io.canonical(dir);io.verifyInput();
     };
     checkScope();
-    check(localGrant.mode==='worker-section-draft'&&validateSectionedDraftPlan(plan,original)&&Date.now()<g.expiresAt,
+    const joined=plan.schemaVersion===4,jointRecipe=g.jointRecipe;
+    check(localGrant.mode==='worker-section-draft'&&
+      (joined?validateJoinedSectionRecipe(plan,original,jointRecipe,g.calibration):validateSectionedDraftPlan(plan,original)&&g.jointRecipe===undefined&&g.calibration===undefined)&&Date.now()<g.expiresAt,
       'Wrong shared carcass draft plan or authorization.');
     verifyFixtureProjection();
     const normalized={...original,blockOriginMm:[0,0,0],placements:original.placements.map(p=>({...p,
       worldMinMm:[p.worldMinMm[0]-1000,...p.worldMinMm.slice(1)],
       worldMaxMm:[p.worldMaxMm[0]-1000,...p.worldMaxMm.slice(1)]}))};
+    const jointReport={donorRepresentations:[]};
+    const mount=joined?createNativeDowelMount({...jointRecipe,panelCount:plan.panels},
+      b=>crypto.createHash('sha256').update(b).digest('hex'),'bazis-mcp.section.identity',jointReport):null;
+    let originalPanels;
+    const unnumbered=a=>a.map(({articlePosition,...r})=>r);
     function inspect(numbered){
+      if(joined){
+        const r=inspectSectionPanels(original,numbered,plan.fittings),evidence=mount.inspect(r,numbered);
+        check(eq(unnumbered(r.panelEvidence),originalPanels),'Mounted panel geometry or finish differs.');
+        return {...evidence,fixtureFree:true,positionsVerified:numbered,panels:r.panelEvidence.length,calculatedHoles:evidence.bores.length,
+          attachmentVerified:true,nativeMountVerified:true,physicalMeshVerified:false,jointPolicy:plan.jointPolicy,calibrationId:plan.calibrationId,
+          contacts:plan.contacts,fittings:evidence.fittingEvidence.length,construction:plan.construction,
+          sizeMm:[plan.spec.widthMm,plan.spec.heightMm,plan.spec.depthMm]};
+      }
       const {objects,panelEvidence}=inspectSectionPanels(original,numbered);
       const calc=fastenerOperations.NewHoleDrilling();
       for(const o of objects)calc.AddBody(o);
@@ -915,6 +930,13 @@ function createCabinetRuntime(localGrant) {
     }
     try{
       fs.writeFileSync(path.join(dir,'build-attempted'),'1',{flag:'wx'});started=true;
+      if(joined){
+        stage='calibrated-donor';
+        check(Date.now()<g.expiresAt&&modelIOOperations.LoadModelFromFile(g.calibration.path),'Cannot load calibrated donor.');
+        checkScope(g.calibration.path);mount.capture(currentFileData.model);
+        check(modelIOOperations.LoadModelFromFile(g.filename),'Cannot reload private fixture.');
+        checkScope();verifyFixtureProjection();
+      }
       stage='isolate-fixture';
       const model=currentFileData.model;
       // Exact pinned fixture and full baseline check above; only its two roots
@@ -931,13 +953,21 @@ function createCabinetRuntime(localGrant) {
       for(const {panel,placement} of created)
         objectData.AddObjectUserProperties(panel,new Map([[key,placement.panelId]]));
       applyPanelBands(created);
+      if(joined){
+        const r=inspectSectionPanels(original,false);
+        originalPanels=unnumbered(r.panelEvidence);
+        mount.verifyBores(mount.calculate(r),[]);
+        stage='dowel-import';checkScope();check(Date.now()<g.expiresAt,'Dowel mount authorization expired.');
+        mount.mount(model,r.block,g.calibration.path,()=>{stage='dowel-mount';});checkScope();
+        stage='dowel-drilling';
+      }
       inspect(false);
       stage='numbering';
       nativeMoventoArrange(arrangePositions,model,'allObjects');
       nativeMoventoArrange(arrangePositions,model,'check');
       const inspection=inspect(true);
       checkScope();check(Date.now()<g.expiresAt,'Draft authorization expired.');
-      stage='commit';committing=true;historyOperations.CommitCurrentChanges('Shared carcass geometry draft');committed=true;
+      stage='commit';committing=true;historyOperations.CommitCurrentChanges(joined?'Calibrated shared carcass joints':'Shared carcass geometry draft');committed=true;
       check(eq(inspect(true),inspection),'Draft commit changed geometry or metadata.');
       stage='save';checkScope();check(Date.now()<g.expiresAt,'Draft save authorization expired.');
       fs.writeFileSync(path.join(dir,'save-attempted'),'1',{flag:'wx'});
@@ -958,7 +988,7 @@ function createCabinetRuntime(localGrant) {
         },
         complete(reopened){
           io.verifyInput();
-          report('build-result.json',{status:'saved-draft',buildMethod:'native-shared-carcass-draft',file,inspection});
+          report('build-result.json',{status:'saved-draft',buildMethod:joined?'native-shared-carcass-dowels':'native-shared-carcass-draft',file,inspection});
           report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection:reopened});
           return {file,inspection:reopened};
         }
@@ -967,7 +997,7 @@ function createCabinetRuntime(localGrant) {
       if(started){
         const recovery=error.recovery??recover();
         report('build-failure.json',{stage,message:String(error.message),committing,committed,recovery,
-          publication:error.publication??null,retryAllowed:false});
+          publication:error.publication??null,...(joined?{lastDrilling:jointReport.lastDrilling??null,lastRepresentation:jointReport.lastRepresentation??null}:{}),retryAllowed:false});
       }
       throw error;
     }
@@ -989,4 +1019,68 @@ function validateSectionedDraftPlan(plan,layout){
 }
 function runCleanSectionedCabinet(g,io){
   return createCabinetRuntime({mode:'worker-section-draft',layout:g.layout}).buildCleanSectioned(g,io);
+}
+
+// Independent bounded native admission for the new locally authorized scope.
+// Reconstruct all required full contacts, and check the measured bore sites
+// and pair/role association independently of the offline compiler.
+function validateJoinedSectionRecipe(plan,layout,recipe,calibration){
+ try{
+  const {jointPolicy,calibrationId,contacts,fittings,...base}=plan;
+  if(plan.schemaVersion!==4||jointPolicy!=='calibrated-dowel8x30-v1'||
+    !/^[a-f0-9]{64}$/.test(calibrationId)||calibration?.file?.sha256!==calibrationId||
+    !validateSectionedDraftPlan({...base,schemaVersion:3,calculatedHoles:0},layout)||
+    contacts!==2*plan.panels-4||fittings!==2*contacts||plan.calculatedHoles!==2*fittings||
+    recipe?.contacts?.length!==contacts||recipe?.recipes?.length!==fittings||recipe?.bores?.length!==plan.calculatedHoles||
+    recipe?.donors?.length!==2)return false;
+  const eq=productPlanner.equivalent,near=(a,b)=>typeof a==='number'&&Number.isFinite(a)&&Math.abs(a-b)<0.001;
+  const box=p=>({id:p.panelId,axis:p.localZ[0]!==0?0:1,min:[p.worldMinMm[0]-1000,...p.worldMinMm.slice(1)],
+   max:[p.worldMaxMm[0]-1000,...p.worldMaxMm.slice(1)]});
+  const panels=layout.placements.map(box),pairs=[],volumes=[];
+  for(let i=0;i<panels.length;i++)for(let j=i+1;j<panels.length;j++){
+   const a=panels[i],b=panels[j];
+   if(a.axis===b.axis)continue;
+   const lo=a.min.map((x,k)=>Math.max(x,b.min[k])),hi=a.max.map((x,k)=>Math.min(x,b.max[k]));
+   const n=[0,1].filter(k=>near(lo[k],hi[k]));
+   if(n.length!==1||hi[2]<=lo[2])continue;
+   const axis=n[0],receiver=a.axis===axis?a:b,edge=receiver===a?b:a,t=edge.axis;
+   if(!near(lo[t],edge.min[t])||!near(hi[t],edge.max[t]))continue;
+   pairs.push({ids:[a.id,b.id],receiver,edge,axis,t,lo,hi});
+  }
+  if(pairs.length!==contacts||!eq(recipe.contacts,pairs.map(p=>p.ids)))return false;
+  const mesh={method:'native-triangle-vertices-v1',triangles:0,surfaces:0,rawBounds:null,
+   sha256:'4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'};
+  const repr={kind:'native-drilling-only',holeDefinitionCount:2,mesh};
+  const definitions=[
+   {position:[16.5,0,0],direction:[1,0,0],diameterMm:8,depthMm:22,drillMode:2},
+   {position:[16.5,0,0],direction:[-1,0,0],diameterMm:8,depthMm:10,drillMode:2}];
+  const nativeFitting=f=>f?.name==='Шкант 8х30'&&f.datumMode===3&&eq(f.size,[32,8,8])&&eq(f.holeDefinitions,definitions);
+  if(!recipe.donors.every((d,i)=>d.id==='joint-1-'+(i+1)&&nativeFitting(d.fitting)&&eq(d.representation,repr)))return false;
+  const intersects=(a,b)=>[0,1,2].every(k=>Math.min(a.max[k],b.max[k])-Math.max(a.min[k],b.min[k])>0.001);
+  for(const [i,pair] of pairs.entries())for(let j=0;j<2;j++){
+   const r=recipe.recipes[2*i+j],{receiver,edge,axis,t,lo,hi}=pair,id='joint-'+(i+1)+'-'+(j+1);
+   const sign=near(receiver.max[axis],edge.min[axis])?1:-1;
+   const N=[0,0,0];N[axis]=sign;const T=[-N[1],N[0],0],Z=[0,0,1],point=lo.slice();
+   point[t]=(lo[t]+hi[t])/2+0.25*T[t];point[2]+=[72,296][j];
+   const origin=point.map((v,k)=>v-16.5*N[k]),add=v=>origin.map((x,k)=>x+v[k]);
+   if(r.fittingId!==id||r.source?.family!=='section-dowel-calibration'||r.source.componentId!==calibrationId||
+    r.source.fittingId!==recipe.donors[j].id||r.receiverPanelId!==receiver.id||r.edgePanelId!==edge.id||
+    r.nativeMountVerified!==false||r.engineeringApproved!==false||!nativeFitting(r.fitting)||
+    !eq(r.fitting.pose,[origin,add(N),add(T),add(Z)])||r.bores?.length!==2)return false;
+   const envelope={min:point.map((x,k)=>k===axis?x+Math.min(-10*sign,22*sign):x-4),
+    max:point.map((x,k)=>k===axis?x+Math.max(-10*sign,22*sign):x+4)};
+   if(!eq(r.fitting.bounds,envelope))return false;
+   for(const [body,depth,direction] of [[receiver,10,N.map(x=>-x)],[edge,22,N]]){
+    const expected={panelId:body.id,fittingId:id,position:point,direction,diameterMm:8,depthMm:depth,drillMode:2};
+    if(r.bores.filter(h=>eq(h,expected)).length!==1)return false;
+    const end=point.map((x,k)=>x+depth*direction[k]),v={id:body.id,
+     min:point.map((x,k)=>k===axis?Math.min(x,end[k]):x-4),
+     max:point.map((x,k)=>k===axis?Math.max(x,end[k]):x+4)};
+    if(v.min.some((x,k)=>x<body.min[k]-0.001||v.max[k]>body.max[k]+0.001)||
+      panels.some(b=>b.id!==body.id&&intersects(v,b))||volumes.some(b=>b.id===body.id&&intersects(v,b)))return false;
+    volumes.push(v);
+   }
+  }
+  return eq(recipe.recipes.flatMap(r=>r.bores),recipe.bores);
+ }catch{return false;}
 }

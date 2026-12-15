@@ -6,14 +6,35 @@ import crypto from 'node:crypto';
 import {check,canonical,read,fileEvidence,newRun,prepareSession} from './local-preparation.mjs';
 import {compileSectionDraft} from './sectioned-worker-plan.mjs';
 import {equivalent} from './reference-plan.mjs';
+import {joinedPolicy,calibrationRevision,readCalibratedDowelSource,compileJoinedSection} from './joined-section-plan.mjs';
 const [a,b,filename,...rest]=process.argv.slice(2);
 check(process.platform==='win32'&&a==='--authorize'&&b==='--authorize-save'&&filename&&rest.length===0,
   'Usage: Prepare-SectionDraftWorker.mjs --authorize --authorize-save <local definition JSON>');
 const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');canonical(lab);
 const definition=JSON.parse(read(path.resolve(filename),16384,{singleLink:true}).toString('utf8').replace(/^\uFEFF/,''));
-check(definition&&Object.keys(definition).sort().join(',')==='schemaVersion,specs'&&definition.schemaVersion===1&&
+const joined=definition?.schemaVersion===2;
+check(definition&&(joined?Object.keys(definition).sort().join(',')==='calibrationDirectory,jointPolicy,schemaVersion,specs'&&
+  definition.jointPolicy===joinedPolicy&&typeof definition.calibrationDirectory==='string':
+  Object.keys(definition).sort().join(',')==='schemaVersion,specs'&&definition.schemaVersion===1)&&
   Array.isArray(definition.specs)&&definition.specs.length===2,'Expected two explicitly defined section drafts.');
-const compiled=definition.specs.map(spec=>compileSectionDraft(spec,'layout-'+crypto.randomUUID().replaceAll('-','')));
+let calibration=null,report=null,donorData=null;
+if(joined){
+ const dir=path.resolve(definition.calibrationDirectory);
+ check(path.dirname(dir).toLowerCase()===lab.toLowerCase()&&/^joint-probe-[a-f0-9]{32}$/.test(path.basename(dir)),'Wrong private calibration directory.');
+ canonical(dir);
+ const manifest=JSON.parse(read(path.join(dir,'probe.json'),65536,{singleLink:true}).toString('utf8'));
+ check(manifest.Revision===calibrationRevision&&manifest.Mode==='bare-mdf16-dowel-calibration'&&
+  manifest.RunDirectory===dir&&manifest.ReportPath===path.join(dir,'report.json')&&manifest.Contacts===12&&
+  manifest.PlannedFittings===24&&manifest.PlannedHoles===48,'Wrong accepted calibration manifest.');
+ report=JSON.parse(read(path.join(dir,'report.json'),16*1024*1024,{singleLink:true}).toString('utf8'));
+ calibration=readCalibratedDowelSource(report);
+ donorData=read(path.join(dir,'candidate.b3d'),64*1024*1024,{singleLink:true});
+ check(donorData.subarray(0,4).toString('ascii')==='BZ85'&&equivalent(fileEvidence(donorData),calibration.file),'Calibrated native donor bytes differ.');
+}
+const compiled=definition.specs.map(spec=>{
+ const id='layout-'+crypto.randomUUID().replaceAll('-','');
+ return joined?compileJoinedSection(spec,id,calibration):compileSectionDraft(spec,id);
+});
 check(!equivalent(compiled[0].plan.spec,compiled[1].plan.spec),'Two distinct draft specs required.');
 const expected={bytes:31158,sha256:'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b'};
 let data=null;
@@ -29,6 +50,13 @@ for(const entry of fs.readdirSync(lab,{withFileTypes:true})){
 check(data,'No pinned synthetic cabinet fixture; do not substitute a customer model.');
 const projectPlans=compiled.map(c=>c.plan),layouts=compiled.map(c=>c.layout),dir=newRun(lab,'movento-worker-');
 const grant={mode:'project',construction:'shared-carcass-open-sections',file:expected,projectPlans,layouts,maxJobs:2,expiresAt:Date.now()+3600000};
+const extras={'projects.json':projectPlans};
+if(joined){
+ grant.calibration={path:path.join(dir,'calibration.b3d'),file:calibration.file,reportFile:fileEvidence(Buffer.from(JSON.stringify(report,null,2)))};
+ grant.jointRecipes=compiled.map(c=>c.recipe);
+ fs.writeFileSync(grant.calibration.path,donorData,{flag:'wx'});
+ extras['calibration-report.json']=report;
+}
 console.log(JSON.stringify(prepareSession(dir,data,grant,{Mode:'project',Construction:grant.construction,
   ProjectIds:projectPlans.map(p=>p.projectId),Layouts:projectPlans,MaxJobs:2,ExpiresInMinutes:60},
-  {'projects.json':projectPlans})));
+  extras)));

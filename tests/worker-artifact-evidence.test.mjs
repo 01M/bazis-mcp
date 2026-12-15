@@ -5,7 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
-import {verifyWorkerSession,verifyWorkerArtifact,describeWorkerFailure} from '../scripts/worker-artifact-evidence.mjs';
+import {verifyWorkerSession,verifyWorkerArtifact,describeWorkerFailure,verifyJoinedWorkerEvidence} from '../scripts/worker-artifact-evidence.mjs';
+import {syntheticAcceptedCalibration} from '../fixtures/joined-native.mjs';
+import {nativeSectionFixture,draftFixtureLayout} from '../fixtures/sectioned-native.mjs';
+import {readCalibratedDowelSource,compileJoinedSection} from '../scripts/joined-section-plan.mjs';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 function setup(){
  const lab=fs.mkdtempSync(path.join(tmpdir(),'bazis-artifact-')),worker={workerId:'movento-worker-'+'a'.repeat(32),family:'hinged',
@@ -118,4 +121,24 @@ test('property: artifact acceptance binds generated output bytes and every durab
       assert.throws(()=>verifyWorkerArtifact(f.lab,f.worker,job,f.plan));
     }finally{f.close();}
   });
+});
+
+test('joined artifact verification binds the calibration report, private donor bytes, grant and full native readback',()=>{
+ const f=setup();try{
+   const report=syntheticAcceptedCalibration(),source=readCalibratedDowelSource(report),
+    base=draftFixtureLayout(440,552,850,420,2,20),compiled=compileJoinedSection(base.plan.spec,base.plan.projectId,source),
+    ins=JSON.parse(JSON.stringify(nativeSectionFixture({...compiled,jointRecipe:compiled.recipe}).run().inspection));
+   const donorFile=path.join(f.wd,'calibration.b3d'),reportFile=path.join(f.wd,'calibration-report.json'),grantFile=path.join(f.wd,'grant.json'),
+    reportText=JSON.stringify(report,null,2),data='BZ85 synthetic accepted dowel calibration';
+   fs.writeFileSync(donorFile,data);fs.writeFileSync(reportFile,reportText);
+   const grant={calibration:{path:donorFile,file:report.candidateFile,reportFile:{bytes:Buffer.byteLength(reportText),sha256:sha(reportText)}}},
+    grantText=JSON.stringify(grant);
+   fs.writeFileSync(grantFile,grantText);f.write(path.join(f.wd,'session.json'),{...f.session,GrantSha256:sha(grantText)});
+   assert.equal(verifyJoinedWorkerEvidence(f.wd,compiled.plan,ins),true);
+   for(const [file,original] of [[donorFile,data],[reportFile,reportText],[grantFile,grantText]]){
+     fs.writeFileSync(file,original+' ');assert.throws(()=>verifyJoinedWorkerEvidence(f.wd,compiled.plan,ins));fs.writeFileSync(file,original);
+   }
+   const bad=structuredClone(ins);bad.bores[0].fittingId=bad.bores[2].fittingId;
+   assert.throws(()=>verifyJoinedWorkerEvidence(f.wd,compiled.plan,bad));
+ }finally{f.close();}
 });

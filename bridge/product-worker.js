@@ -25,6 +25,8 @@ function createProductQueue(scope,ops,ErrorType){
     if(fine)keys.push('geometryQuality');
     const draft=Boolean(scope.projectPlans)&&recipe.schemaVersion===3;
     if(draft)keys.push('attachmentVerified');
+    const joined=Boolean(scope.projectPlans)&&recipe.schemaVersion===4;
+    if(joined)keys.push('attachmentVerified','physicalMeshVerified');
     if(!result||typeof result!=='object'||Array.isArray(result)||Object.keys(result).length!==keys.length||
       !keys.every(k=>Object.hasOwn(result,k))||
       typeof result.outputRelativePath!=='string'||!new RegExp('^'+prefix+'-[a-f0-9]{32}/export/result[.]b3d$').test(result.outputRelativePath)||
@@ -33,6 +35,7 @@ function createProductQueue(scope,ops,ErrorType){
       result.diagnostic!==null||result.fixtureFree!==true||result.positionsVerified!==true)
       throw Error('Incomplete or inconsistent native verification evidence.');
     if(draft&&result.attachmentVerified!==false)throw Error('Missing explicit unresolved attachment evidence.');
+    if(joined&&(result.attachmentVerified!==true||result.physicalMeshVerified!==false))throw Error('Missing calibrated joint evidence.');
     if(fine){
       const q=result.geometryQuality;
       if(!q||Object.keys(q).length!==5||q.policy!=='calibrated-fine-v1'||
@@ -52,7 +55,7 @@ function createProductQueue(scope,ops,ErrorType){
       ops.record(verified);Object.assign(j,verified);
     }catch(error){
       faulted=true;
-      delete j.fixtureFree;delete j.positionsVerified;delete j.attachmentVerified;
+      delete j.fixtureFree;delete j.positionsVerified;delete j.attachmentVerified;delete j.physicalMeshVerified;
       Object.assign(j,{state:'failed',outputRelativePath:null,sha256:null,bytes:null,
         diagnostic:'Native job failed or outcome uncertain. Inspect private worker/job reports; do not retry.'});
       try{ops.record(j);}catch{}
@@ -293,6 +296,8 @@ function createSectionDraftWorker(grant,ErrorType){
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   const io=nativeWorkerIO(fs,path,crypto),{check,same,canonical,bytes,write}=io,dir=grant.directory;
   const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');
+  const joined=grant.calibration!==undefined;
+  const validPlan=(p,i)=>joined?validateJoinedSectionRecipe(p,grant.layouts[i],grant.jointRecipes[i],grant.calibration):validateSectionedDraftPlan(p,grant.layouts[i]);
   check(process.platform==='win32'&&same(path.dirname(dir),lab)&&/^movento-worker-[a-f0-9]{32}$/.test(path.basename(dir))&&
     grant.mode==='project'&&grant.construction==='shared-carcass-open-sections'&&grant.maxJobs===2&&
     grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+3600000&&
@@ -300,26 +305,31 @@ function createSectionDraftWorker(grant,ErrorType){
     grant.file?.sha256==='fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b'&&grant.file.bytes===31158&&
     Array.isArray(grant.projectPlans)&&grant.projectPlans.length===2&&Array.isArray(grant.layouts)&&grant.layouts.length===2&&
     new Set(grant.projectPlans.map(p=>p.projectId)).size===2&&
-    grant.projectPlans.every((p,i)=>validateSectionedDraftPlan(p,grant.layouts[i]))&&
+    (joined?Array.isArray(grant.jointRecipes)&&grant.jointRecipes.length===2&&same(grant.calibration.path,path.join(dir,'calibration.b3d')):
+      grant.jointRecipes===undefined)&&grant.projectPlans.every(validPlan)&&
     !productPlanner.equivalent(grant.projectPlans[0].spec,grant.projectPlans[1].spec),'Wrong shared carcass local grant.');
   canonical(dir);bytes(grant.initialModel,grant.file);
+  const verifyDonor=()=>{if(joined)bytes(grant.calibration.path,grant.calibration.file);};
+  verifyDonor();
   const session=nativeWorkerSession(grant,grant.file,fs,path,crypto,io);
   return createProductQueue({...session.scope,projectPlans:grant.projectPlans},{
     now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:session.record,reuseDocument:session.reuseDocument,
     log:error=>console.error('[SHARED CARCASS WORKER]',String(error.message)),
     build(j,plan){
-      const layout=grant.layouts[grant.projectPlans.findIndex(p=>p.projectId===j.projectId)];
-      check(validateSectionedDraftPlan(plan,layout),'Invalid authorized draft layout.');
+      const i=grant.projectPlans.findIndex(p=>p.projectId===j.projectId),layout=grant.layouts[i];
+      check(validPlan(plan,i),'Invalid authorized section layout.');verifyDonor();
       const job=session.begin('project',()=>bytes(grant.initialModel,grant.file)),{d,filename,output,data}=job;
       fs.writeFileSync(filename,data,{flag:'wx'});write(path.join(d,'plan.json'),plan);
-      const verifyInput=()=>{bytes(grant.initialModel,grant.file);bytes(filename,grant.file);};
+      const verifyInput=()=>{bytes(grant.initialModel,grant.file);bytes(filename,grant.file);verifyDonor();};
       session.open(j,job);
-      const evidence=runCleanSectionedCabinet({filename,output,plan,layout,expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
+      const evidence=runCleanSectionedCabinet({filename,output,plan,layout,...(joined?{calibration:grant.calibration,jointRecipe:grant.jointRecipes[i]}:{}),expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
         {verifyInput,canonical,bytes,write});
       const ins=evidence.inspection;
-      check(ins?.fixtureFree===true&&ins.positionsVerified===true&&ins.attachmentVerified===false&&
-        ins.construction===plan.construction&&ins.panels===plan.panels&&ins.calculatedHoles===0,'Draft runtime evidence differs.');
-      return {...session.finish(job,evidence.file,verifyInput),attachmentVerified:false};
+      check(ins?.fixtureFree===true&&ins.positionsVerified===true&&ins.attachmentVerified===joined&&
+        ins.construction===plan.construction&&ins.panels===plan.panels&&ins.calculatedHoles===plan.calculatedHoles&&
+        (!joined||(ins.nativeMountVerified===true&&ins.physicalMeshVerified===false&&ins.jointPolicy===plan.jointPolicy&&
+          ins.calibrationId===plan.calibrationId&&ins.contacts===plan.contacts&&ins.fittings===plan.fittings)),'Section runtime evidence differs.');
+      return {...session.finish(job,evidence.file,verifyInput),attachmentVerified:joined,...(joined?{physicalMeshVerified:false}:{})};
     }
   },ErrorType);
 }

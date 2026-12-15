@@ -1,5 +1,6 @@
 import {property} from '../fixtures/property.mjs';
 import {draftFixtureLayout} from '../fixtures/sectioned-native.mjs';
+import {joinedFixtureRecipe,calibrationFile} from '../fixtures/joined-native.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +15,7 @@ class E extends Error{constructor(status,code,message){super(message);this.statu
 function launch(family,fault='',second=false,custom=false,widths=[850,800]){
   const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'movento-worker-'+'a'.repeat(32)),initialModel=p.join(dir,'model.b3d'),
     files=new Map(),folders=new Set([dir,p.join(dir,'jobs')]),scheduled=[],calls=[],errors=[];
-  const draft=family==='draft',project=family==='project'||draft;
+  const joined=family==='joined',draft=family==='draft'||joined,project=family==='project'||draft;
   const data=draft?Buffer.alloc(31158,42):Buffer.from('synthetic immutable component');
   // The actual fixture is private. Simulate only its digest for the exact
   // synthetic buffer; all other bytes still use real SHA-256.
@@ -40,6 +41,7 @@ function launch(family,fault='',second=false,custom=false,widths=[850,800]){
     if(fault!=='no-file')put(output,b);
     native.filename=fault==='wrong-context'?initialModel:output;
     if(fault==='source-changed')files.set(draft?initialModel:family==='project'?grant.sources[0].path:templatePath,Buffer.from('modified source'));
+    if(joined&&fault==='donor-changed')files.set(grant.calibration.path,Buffer.from('modified calibration'));
     return {file,inspection:ins};
   }
   const hingedPlan=w=>({carcassSizeMm:[w,600,400],openingWidthMm:w-32,summary:{panels:1,joinery:1,calculatedHoles:1,doors:2,shelves:1,hinges:4}});
@@ -75,16 +77,23 @@ function launch(family,fault='',second=false,custom=false,widths=[850,800]){
     }
   }
   if(draft){
-    const recipes=[draftFixtureLayout(400,552,800,400,2,20),draftFixtureLayout(320,432,720,450,0,0)];
+    const bases=[draftFixtureLayout(400,552,800,400,2,20),draftFixtureLayout(320,432,720,450,0,0)],recipes=joined?bases.map(joinedFixtureRecipe):bases;
     recipes[1].plan.projectId='layout-'+'b'.repeat(32);
     grant={mode:'project',construction:'shared-carcass-open-sections',directory:dir,initialModel,
       file:{bytes:data.length,sha256:pinned},maxJobs:2,expiresAt:Date.now()+60000,
       projectPlans:recipes.map(r=>r.plan),layouts:recipes.map(r=>r.layout)};
+    if(joined){
+      grant.calibration={path:p.join(dir,'calibration.b3d'),file:calibrationFile};
+      grant.jointRecipes=recipes.map(r=>r.jointRecipe);
+      files.set(grant.calibration.path,Buffer.from('BZ85 synthetic accepted dowel calibration'));
+    }
     vm.runInNewContext(fs.readFileSync(new URL('../bridge/cabinet-runtime.js',import.meta.url),'utf8'),ctx);
     ctx.runCleanSectionedCabinet=g=>{
-      calls.push({kind:'draft',plan:g.plan,layout:g.layout});
+      calls.push({kind:joined?'joined':'draft',plan:g.plan,layout:g.layout,...(joined?{calibration:g.calibration,recipe:g.jointRecipe}:{})});
       return writeOutput(g.output,inspection(g.plan,{construction:g.plan.construction,panels:g.plan.panels,
-        calculatedHoles:fault==='unexpected-hole'?1:0,attachmentVerified:fault==='attachment-claim'?true:false}));
+        calculatedHoles:fault==='unexpected-hole'?g.plan.calculatedHoles+1:g.plan.calculatedHoles,attachmentVerified:fault==='attachment-claim'?!joined:joined,
+        ...(joined?{nativeMountVerified:true,physicalMeshVerified:fault==='mesh-claim',jointPolicy:g.plan.jointPolicy,calibrationId:g.plan.calibrationId,
+         contacts:g.plan.contacts,fittings:g.plan.fittings}:{})}));
     };
   }
   vm.runInNewContext(source,ctx);
@@ -171,5 +180,20 @@ test('clean section worker dispatches two distinct prepared drafts and rejects c
  for(const fault of ['attachment-claim','unexpected-hole','bad-inspection','no-file','wrong-context','context-before','source-changed']){
    const bad=launch('draft',fault);assert.equal(bad.job.state,'failed',fault+' '+bad.errors.join('; '));
    assert.equal(bad.worker.state,'faulted');assert.equal(bad.job.outputRelativePath,null);assert.equal(bad.job.attachmentVerified,undefined);
+ }
+});
+
+test('joined worker dispatches two scoped recipes and rejects changed donor bytes or incomplete native evidence',()=>{
+ const f=launch('joined','',true);
+ assert.equal(f.job.state,'verified',f.errors.join('; '));assert.equal(f.next.state,'verified',f.errors.join('; '));
+ assert.equal(f.job.attachmentVerified,true);assert.equal(f.next.attachmentVerified,true);
+ assert.equal(f.job.physicalMeshVerified,false);assert.equal(f.next.physicalMeshVerified,false);
+ assert.notEqual(f.job.outputRelativePath,f.next.outputRelativePath);
+ assert.deepEqual(f.calls.filter(c=>c.kind==='joined').map(c=>c.recipe),f.grant.jointRecipes);
+ assert.equal(f.worker.remainingJobs,0);
+ for(const fault of ['donor-changed','mesh-claim','attachment-claim','unexpected-hole','bad-inspection','no-file','wrong-context','context-before','source-changed']){
+   const bad=launch('joined',fault);assert.equal(bad.job.state,'failed',fault+' '+bad.errors.join('; '));
+   assert.equal(bad.worker.state,'faulted');assert.equal(bad.job.outputRelativePath,null);
+   assert.equal(bad.job.attachmentVerified,undefined);assert.equal(bad.job.physicalMeshVerified,undefined);
  }
 });

@@ -45,7 +45,7 @@ export function workerSources(grant){
     planner:source('./reference-plan.mjs'),worker:source('../bridge/product-worker.js'),
     bridge:source('../bridge/bazis-bridge.js'),
     ...(grant.family==='hinged'||grant.all?{hingedRuntime:source('../bridge/hinged-product.js')}:{}),
-    ...(grant.mode==='project'||grant.all?{compositionRuntime:source('../bridge/project-composition.js'),cabinetRuntime:source('../bridge/cabinet-runtime.js')}:{})};
+    ...(grant.mode==='project'||grant.all?{compositionRuntime:source('../bridge/project-composition.js'),cabinetRuntime:source('../bridge/cabinet-runtime.js'),dowelRuntime:source('../bridge/dowel-calibration-probe.js')}:{})};
 }
 // The BAZIS editor can rewrite generated JS on open. Enumerate exact
 // UTF-8 byte representations from trusted generated source, never from a

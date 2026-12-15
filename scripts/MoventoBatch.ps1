@@ -24,7 +24,7 @@ $ErrorActionPreference='Stop'
 $lab=Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
 if($CalibratedFine -and ($Family -ne 'project' -or $Action -notin @('Prepare','Run'))){throw 'CalibratedFine requires explicit project Prepare or Run.'}
 if($SectionDraftDefinition -and (!$Worker -or $Family -ne 'project' -or $Action -notin @('Prepare','Run') -or
-    $CalibratedFine -or $ProjectDefinition -or $HingedDirectory -or $MoventoDirectory)){throw 'SectionDraftDefinition requires a separate project geometry draft scope.'}
+    $CalibratedFine -or $ProjectDefinition -or $HingedDirectory -or $MoventoDirectory)){throw 'SectionDraftDefinition requires a separate locally prepared section project scope.'}
 . (Join-Path $PSScriptRoot 'operator-common.ps1')
 function Complete-Preparation($session) {
     if($ReturnSession){return $session}

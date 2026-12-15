@@ -222,3 +222,18 @@ test('section draft contract cannot claim joinery, nonzero bores or wrong panel 
   assert.equal(validResult('submitProject',{jobId:'one',projectId},j),true);
   assert.equal(validResult('submitProject',{jobId:'one',projectId},{...j,attachmentVerified:true}),false);
 });
+
+test('joined project plans and jobs distinguish planned attachments, actual native drilling and unverified physical solids',()=>{
+ const projectId='layout-'+'a'.repeat(32),spec={widthMm:1000,heightMm:800,depthMm:400,panelThicknessMm:16,frontEdgeBandThicknessMm:1,
+  sections:[{id:'left',openingWidthMm:400,shelfCount:2,shelfFrontInsetMm:20},{id:'right',openingWidthMm:552,shelfCount:1}]};
+ const p={schemaVersion:4,projectId,construction:'shared-carcass-open-sections',spec,panels:8,contacts:12,fittings:24,calculatedHoles:48,
+  jointPolicy:'calibrated-dowel8x30-v1',calibrationId:'a'.repeat(64),attachmentVerified:false,engineeringApproved:false,manufacturingBlankSizesVerified:false};
+ assert.equal(validResult('planProject',{projectId},p),true);
+ for(const bad of [{...p,contacts:11},{...p,fittings:23},{...p,calculatedHoles:47},{...p,attachmentVerified:true},{...p,calibrationId:'bad'}])
+  assert.equal(validResult('planProject',{projectId},bad),false);
+ const j={jobId:'one',projectId,state:'verified',outputRelativePath:'project-'+'c'.repeat(32)+'/export/result.b3d',sha256:'b'.repeat(64),bytes:10,
+  diagnostic:null,fixtureFree:true,positionsVerified:true,attachmentVerified:true,physicalMeshVerified:false};
+ assert.equal(validResult('submitProject',{jobId:'one',projectId},j),true);
+ for(const bad of [{...j,physicalMeshVerified:true},{...j,attachmentVerified:false},{...j,physicalMeshVerified:undefined},{...j,state:'failed'}])
+  assert.equal(validResult('submitProject',{jobId:'one',projectId},bad),false);
+});
