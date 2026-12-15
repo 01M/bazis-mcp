@@ -35,3 +35,5 @@ Keep minimized and generated regressions, strict mutation checks, local scope an
 
 
 Integration rule: executable candidates pass both Windows CI jobs and mutation checks on a validation branch before fast-forward main with expected SHA. No new operator action until the next feature-sized native handoff. Historical failures #138 and fixes are documented in testing and property coverage; native checkpoint 1cfab6e is now accepted for geometry-only shared carcasses.
+
+Next candidate: [reference joint evidence](docs/reference-joints.md), read-only discovery from accepted local hinged/MOVENTO plans and strict rigid transfer compiler. Verify candidate CI before integration. Then run `node scripts/Inspect-ReferenceJoints.mjs` once on the operator checkout; no new native launch or exports. Use measured compatibility and bore patterns to select the actual next native fitting route; no native mounting has yet been integrated.
