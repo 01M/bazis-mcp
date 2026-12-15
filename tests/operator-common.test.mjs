@@ -271,7 +271,7 @@ try{
     }
     Invoke-ExpectedFailure {& $batch -Action Run -Worker -Family project -SectionDraftDefinition $definition -HostDirectory $hostPath} 'existing definition file'
     if($global:routeTest.Calls.Count -ne 0){throw 'Preparation or controller ran for missing input'}
-    foreach($version in @(1,2)){
+    foreach($version in @(1,2,3)){
         @{schemaVersion=$version;specs=@(@{widthMm=1000},@{widthMm=1400});jointPolicy='calibrated-dowel8x30-v1'}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $definition
         $global:routeTest.Version=$version+2
         foreach($kind in @('wrongRoute','wrongHash','wrongVersion','correct')){

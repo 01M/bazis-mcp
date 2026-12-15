@@ -7,6 +7,8 @@ import {isDeepStrictEqual as exact} from 'node:util';
 import {equivalent,resolveProjectPlan} from './reference-plan.mjs';
 import {verifySectionDraftEvidence} from './sectioned-worker-plan.mjs';
 import {readCalibratedDowelSource,verifyJoinedSectionEvidence} from './joined-section-plan.mjs';
+import {verifyHingedSectionEvidence} from './hinged-section-plan.mjs';
+import {verifyHingeCalibrationReport} from './hinge-catalog-evidence.mjs';
 const check=(ok,message)=>{if(!ok)throw Error(message);};
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();
 const read=f=>{
@@ -33,7 +35,13 @@ export function verifyJoinedWorkerEvidence(wd,plan,ins){
     plan.calibrationId===grant.calibration.file.sha256,'Calibrated donor authorization differs.');
   const source=readCalibratedDowelSource(json(reportFile));
   check(exact(source.file,grant.calibration.file),'Calibrated native source differs.');
-  verifyJoinedSectionEvidence(plan,ins,source);
+  if(plan.schemaVersion===5){
+    const c=grant.hingeCatalog,reportPath=path.join(wd,'hinge-calibration-report.json');
+    check(c?.datumMode===2&&same(c.reportPath,reportPath)&&exact(hash(reportPath),c.reportFile)&&
+      same(verifyHingeCalibrationReport(json(reportPath)),c.filename)&&exact(hash(c.filename),c.file)&&plan.hingeCatalogId===c.file.sha256,
+      'Calibrated hinge catalog authorization differs.');
+    verifyHingedSectionEvidence(plan,ins,source,c.file);
+  }else verifyJoinedSectionEvidence(plan,ins,source);
   return true;
 }
 function inventory(ins){
@@ -71,12 +79,12 @@ export function verifyWorkerArtifact(lab,worker,job,plan){
   check(!['composition-failure.json','hinged-failure.json','build-failure.json','reopen-failure.json'].some(n=>fs.existsSync(path.join(dir,n))),'Failure evidence exists.');
   const ins=reopened.inspection,counts=inventory(ins);
   check(counts.panels===plan.panels&&counts.calculatedHoles===plan.calculatedHoles,'Artifact inventory differs from MCP plan.');
-  if(family==='project'&&[3,4].includes(plan.schemaVersion)){
-    const joined=plan.schemaVersion===4;
+  if(family==='project'&&[3,4,5].includes(plan.schemaVersion)){
+    const hinged=plan.schemaVersion===5,joined=hinged||plan.schemaVersion===4;
     const wd=path.join(lab,worker.workerId),plans=json(path.join(wd,'projects.json'));
     check(exact(plans.find(p=>p.projectId===plan.projectId),plan)&&job.attachmentVerified===joined&&job.geometryQuality===undefined&&
       job.physicalMeshVerified===(joined?false:undefined)&&
-      saved.buildMethod===(joined?'native-shared-carcass-dowels':'native-shared-carcass-draft')&&equivalent(saved.inspection,reopened.inspection)&&
+      saved.buildMethod===(hinged?'native-shared-carcass-hinges':joined?'native-shared-carcass-dowels':'native-shared-carcass-draft')&&equivalent(saved.inspection,reopened.inspection)&&
       !fs.existsSync(path.join(dir,'composition-quality.json')),'Draft authorization or readback differs.');
     const initial=hash(path.join(wd,'model.b3d')),copy=hash(path.join(dir,'model.b3d'));
     check(initial.bytes===31158&&initial.sha256==='fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b'&&exact(initial,copy),

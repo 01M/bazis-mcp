@@ -137,6 +137,18 @@ const joinedSectionPlan=z.strictObject({schemaVersion:z.literal(4),projectId,con
     if(!p.spec.sections||p.spec.panelThicknessMm!==16||p.spec.frontEdgeBandThicknessMm!==1||p.spec.carcassJoinery!==undefined)return false;
     try{return planCabinet(p.spec).panels.length===p.panels&&p.contacts===2*p.panels-4&&p.fittings===2*p.contacts&&p.calculatedHoles===2*p.fittings;}catch{return false;}
   });
+const hingedSectionPlan=z.strictObject({schemaVersion:z.literal(5),projectId,construction:z.literal('shared-carcass-open-sections'),
+  spec:cabinetSpecSchema,panels:count.min(6).max(14),contacts:count.min(6).max(20),fittings:count.min(12).max(40),
+  calculatedHoles:count.min(34).max(100),jointPolicy:z.literal('calibrated-dowel8x30-v1'),calibrationId:z.string().regex(/^[0-9a-f]{64}$/),
+  frontSides:z.array(z.enum(['left','right'])).min(1).max(2),hingeCatalogId:z.string().regex(/^[0-9a-f]{64}$/),
+  fronts:count.min(1).max(2),hinges:count.min(2).max(4),carcassPanels:count.min(5).max(12),carcassHoles:count.min(24).max(80),
+  attachmentVerified:z.literal(false),engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false)}).refine(p=>{
+    if(!p.spec.sections||p.spec.panelThicknessMm!==16||p.spec.frontEdgeBandThicknessMm!==1||p.spec.carcassJoinery!==undefined||p.spec.heightMm<400)return false;
+    try{return planCabinet(p.spec).panels.length===p.carcassPanels&&p.contacts===2*p.carcassPanels-4&&
+      p.fittings===2*p.contacts&&p.carcassHoles===2*p.fittings&&p.fronts===p.frontSides.length&&
+      new Set(p.frontSides).size===p.frontSides.length&&p.hinges===p.fronts*2&&p.panels===p.carcassPanels+p.fronts&&
+      p.calculatedHoles===p.carcassHoles+5*p.hinges;}catch{return false;}
+  });
 const schemas: Readonly<Record<string, z.ZodType>> = {
   productWorker:z.union([projectWorker,z.strictObject({...provenance,workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),
     state:z.enum(['idle','busy','faulted','expired','stopping']),family:productFamily,templateWidthMm:coordinate.positive(),
@@ -150,7 +162,7 @@ const schemas: Readonly<Record<string, z.ZodType>> = {
   planProduct:z.strictObject({widthMm:coordinate.positive(),depthMm:coordinate.positive().optional(),templateDepthMm:coordinate.positive().optional(),family:productFamily,openingWidthMm:coordinate.positive(),templateWidthMm:coordinate.positive(),
     panels:count.positive(),joinery:count.positive(),calculatedHoles:count.positive(),doors:count.positive().optional(),shelves:count.positive().optional(),hinges:count.positive().optional(),
     engineeringApproved:z.literal(false),manufacturingBlankSizesVerified:z.literal(false)}).refine(r=>r.openingWidthMm<r.widthMm&&r.widthMm<=r.templateWidthMm&&(r.depthMm===undefined?r.templateDepthMm===undefined:r.family==='hinged'&&r.templateDepthMm!==undefined&&r.depthMm<r.templateDepthMm)),
-  submitProduct:productJob,planProject:z.union([projectPlan,sectionDraftPlan,joinedSectionPlan]),submitProject:projectJob,productJob:z.union([productJob,projectJob]),shutdownProductWorker:z.strictObject({stopping:z.literal(true)}),
+  submitProduct:productJob,planProject:z.union([projectPlan,sectionDraftPlan,joinedSectionPlan,hingedSectionPlan]),submitProject:projectJob,productJob:z.union([productJob,projectJob]),shutdownProductWorker:z.strictObject({stopping:z.literal(true)}),
   ping: z.strictObject({ ready: z.literal(true) }),
   environment: runtimeEnvironment,
   model: z.strictObject({ filename: z.string().max(256), rootObjects: count, modelContext }),

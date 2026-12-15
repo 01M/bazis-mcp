@@ -237,3 +237,14 @@ test('joined project plans and jobs distinguish planned attachments, actual nati
  for(const bad of [{...j,physicalMeshVerified:true},{...j,attachmentVerified:false},{...j,physicalMeshVerified:undefined},{...j,state:'failed'}])
   assert.equal(validResult('submitProject',{jobId:'one',projectId},bad),false);
 });
+
+test('hinged section response binds total and carcass inventories without implying production approval',()=>{
+ const projectId='layout-'+'a'.repeat(32),spec={widthMm:1000,heightMm:800,depthMm:400,panelThicknessMm:16,frontEdgeBandThicknessMm:1,
+  sections:[{id:'left',openingWidthMm:400,shelfCount:2,shelfFrontInsetMm:20},{id:'right',openingWidthMm:552,shelfCount:1}]};
+ const p={schemaVersion:5,projectId,construction:'shared-carcass-open-sections',spec,panels:10,contacts:12,fittings:24,calculatedHoles:68,
+  jointPolicy:'calibrated-dowel8x30-v1',calibrationId:'a'.repeat(64),frontSides:['left','right'],hingeCatalogId:'b'.repeat(64),
+  fronts:2,hinges:4,carcassPanels:8,carcassHoles:48,attachmentVerified:false,engineeringApproved:false,manufacturingBlankSizesVerified:false};
+ assert.equal(validResult('planProject',{projectId},p),true);
+ for(const bad of [{...p,frontSides:['left','left']},{...p,hinges:2},{...p,carcassHoles:46},{...p,panels:8},{...p,calculatedHoles:67},{...p,attachmentVerified:true}])
+  assert.equal(validResult('planProject',{projectId},bad),false);
+});

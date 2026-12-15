@@ -39,7 +39,7 @@ try{
   const w=await tool('bazis_product_worker');
   if(process.argv[2])check(w.workerId===process.argv[2],'Wrong worker: stop the old script and open the latest prepared model/script.');
   check(w.state==='idle'&&w.remainingJobs>=2,'Worker is not ready for two jobs.');
-  const jobs=[],family=w.family??'movento',project=w.mode==='project';
+  const jobs=[],plans=[],family=w.family??'movento',project=w.mode==='project';
   const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');
   verifyWorkerSession(lab,w,process.argv[2],currentCleanRevision());authorized=true;
   const cases=project?w.projectIds.map(projectId=>({projectId})):w.templateDepthMm===undefined?[{widthMm:w.maxWidthMm},{widthMm:w.minWidthMm}]:
@@ -65,13 +65,13 @@ try{
     verifyWorkerArtifact(lab,w,job,plan);
     const same=await tool(project?'bazis_build_project':'bazis_submit_product',{jobId,...args});
     check(same.state==='verified'&&same.sha256===job.sha256,'Duplicate submission was not idempotent.');
-    console.log(JSON.stringify(job));jobs.push(job);
+    console.log(JSON.stringify(job));jobs.push(job);plans.push(plan);
   }
   const after=await tool('bazis_product_worker');
   check(after.state==='idle'&&after.remainingJobs===w.remainingJobs-2,'Worker did not remain ready.');
   check(new Set(jobs.map(j=>j.outputRelativePath)).size===2,'Outputs not distinct.');
   if(resident)write(path.join(lab,w.workerId,'host-acceptance.json'),{workerId:w.workerId,revision:w.revision,jobs:jobs.map(j=>({jobId:j.jobId,sha256:j.sha256}))});
-  console.log(JSON.stringify({status:project?(jobs.every(j=>j.attachmentVerified===true&&j.physicalMeshVerified===false)?'McpCalibratedSectionJointsVerified':jobs.every(j=>j.attachmentVerified===false)?'McpSectionDraftGeometryVerified':jobs.some(j=>j.geometryQuality)?'McpCalibratedProjectVerified':'McpMixedProjectVerified'):w.templateDepthMm!==undefined?(w.minWidthMm===w.maxWidthMm?'McpHingedSeedDepthVerified':'McpHingedSeedWidthDepthVerified'):family==='hinged'?'McpHingedProductWorkerVerified':'McpNumberedProductWorkerVerified',...(project?{mode:'project'}:{family}),verifiedJobs:jobs.length,fixtureFree:true,positionsVerified:true,worker:after,...(jobs.every(j=>j.attachmentVerified===true&&j.physicalMeshVerified===false)?{attachmentVerified:true,physicalMeshVerified:false}:jobs.every(j=>j.attachmentVerified===false)?{attachmentVerified:false}:{}),engineeringApproved:false,manufacturingBlankSizesVerified:false}));
+  console.log(JSON.stringify({status:project?(plans.every(p=>p.schemaVersion===5)?'McpCalibratedHingedSectionsVerified':jobs.every(j=>j.attachmentVerified===true&&j.physicalMeshVerified===false)?'McpCalibratedSectionJointsVerified':jobs.every(j=>j.attachmentVerified===false)?'McpSectionDraftGeometryVerified':jobs.some(j=>j.geometryQuality)?'McpCalibratedProjectVerified':'McpMixedProjectVerified'):w.templateDepthMm!==undefined?(w.minWidthMm===w.maxWidthMm?'McpHingedSeedDepthVerified':'McpHingedSeedWidthDepthVerified'):family==='hinged'?'McpHingedProductWorkerVerified':'McpNumberedProductWorkerVerified',...(project?{mode:'project'}:{family}),verifiedJobs:jobs.length,fixtureFree:true,positionsVerified:true,worker:after,...(plans.every(p=>p.schemaVersion===5)?{frontAttachmentVerified:true,motionClearanceVerified:false}:{}),...(jobs.every(j=>j.attachmentVerified===true&&j.physicalMeshVerified===false)?{attachmentVerified:true,physicalMeshVerified:false}:jobs.every(j=>j.attachmentVerified===false)?{attachmentVerified:false}:{}),engineeringApproved:false,manufacturingBlankSizesVerified:false}));
 }finally{
   try{
     if(resident&&authorized){

@@ -25,7 +25,7 @@ function createProductQueue(scope,ops,ErrorType){
     if(fine)keys.push('geometryQuality');
     const draft=Boolean(scope.projectPlans)&&recipe.schemaVersion===3;
     if(draft)keys.push('attachmentVerified');
-    const joined=Boolean(scope.projectPlans)&&recipe.schemaVersion===4;
+    const joined=Boolean(scope.projectPlans)&&[4,5].includes(recipe.schemaVersion);
     if(joined)keys.push('attachmentVerified','physicalMeshVerified');
     if(!result||typeof result!=='object'||Array.isArray(result)||Object.keys(result).length!==keys.length||
       !keys.every(k=>Object.hasOwn(result,k))||
@@ -297,7 +297,9 @@ function createSectionDraftWorker(grant,ErrorType){
   const io=nativeWorkerIO(fs,path,crypto),{check,same,canonical,bytes,write}=io,dir=grant.directory;
   const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');
   const joined=grant.calibration!==undefined;
-  const validPlan=(p,i)=>joined?validateJoinedSectionRecipe(p,grant.layouts[i],grant.jointRecipes[i],grant.calibration):validateSectionedDraftPlan(p,grant.layouts[i]);
+  const hinged=grant.hingeCatalog!==undefined;
+  const validPlan=(p,i)=>hinged?validateHingedSectionRecipe(p,grant.layouts[i],grant.jointRecipes[i],grant.calibration,grant.frontRecipes[i],grant.hingeCatalog):
+    joined?validateJoinedSectionRecipe(p,grant.layouts[i],grant.jointRecipes[i],grant.calibration):validateSectionedDraftPlan(p,grant.layouts[i]);
   check(process.platform==='win32'&&same(path.dirname(dir),lab)&&/^movento-worker-[a-f0-9]{32}$/.test(path.basename(dir))&&
     grant.mode==='project'&&grant.construction==='shared-carcass-open-sections'&&grant.maxJobs===2&&
     grant.expiresAt>Date.now()&&grant.expiresAt<=Date.now()+3600000&&
@@ -306,10 +308,14 @@ function createSectionDraftWorker(grant,ErrorType){
     Array.isArray(grant.projectPlans)&&grant.projectPlans.length===2&&Array.isArray(grant.layouts)&&grant.layouts.length===2&&
     new Set(grant.projectPlans.map(p=>p.projectId)).size===2&&
     (joined?Array.isArray(grant.jointRecipes)&&grant.jointRecipes.length===2&&same(grant.calibration.path,path.join(dir,'calibration.b3d')):
-      grant.jointRecipes===undefined)&&grant.projectPlans.every(validPlan)&&
+      grant.jointRecipes===undefined)&&
+    (hinged?joined&&Array.isArray(grant.frontRecipes)&&grant.frontRecipes.length===2&&
+      typeof grant.hingeCatalog.filename==='string'&&path.extname(grant.hingeCatalog.filename).toLowerCase()==='.fr3d'&&
+      same(grant.hingeCatalog.reportPath,path.join(dir,'hinge-calibration-report.json')):grant.frontRecipes===undefined)&&
+    grant.projectPlans.every(validPlan)&&
     !productPlanner.equivalent(grant.projectPlans[0].spec,grant.projectPlans[1].spec),'Wrong shared carcass local grant.');
   canonical(dir);bytes(grant.initialModel,grant.file);
-  const verifyDonor=()=>{if(joined)bytes(grant.calibration.path,grant.calibration.file);};
+  const verifyDonor=()=>{if(joined)bytes(grant.calibration.path,grant.calibration.file);if(hinged){bytes(grant.hingeCatalog.filename,grant.hingeCatalog.file);bytes(grant.hingeCatalog.reportPath,grant.hingeCatalog.reportFile);}};
   verifyDonor();
   const session=nativeWorkerSession(grant,grant.file,fs,path,crypto,io);
   return createProductQueue({...session.scope,projectPlans:grant.projectPlans},{
@@ -322,13 +328,14 @@ function createSectionDraftWorker(grant,ErrorType){
       fs.writeFileSync(filename,data,{flag:'wx'});write(path.join(d,'plan.json'),plan);
       const verifyInput=()=>{bytes(grant.initialModel,grant.file);bytes(filename,grant.file);verifyDonor();};
       session.open(j,job);
-      const evidence=runCleanSectionedCabinet({filename,output,plan,layout,...(joined?{calibration:grant.calibration,jointRecipe:grant.jointRecipes[i]}:{}),expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
+      const evidence=runCleanSectionedCabinet({filename,output,plan,layout,...(joined?{calibration:grant.calibration,jointRecipe:grant.jointRecipes[i]}:{}),...(hinged?{frontRecipe:grant.frontRecipes[i],hingeCatalog:grant.hingeCatalog}:{}),expiresAt:Math.min(grant.expiresAt,Date.now()+900000)},
         {verifyInput,canonical,bytes,write});
       const ins=evidence.inspection;
       check(ins?.fixtureFree===true&&ins.positionsVerified===true&&ins.attachmentVerified===joined&&
         ins.construction===plan.construction&&ins.panels===plan.panels&&ins.calculatedHoles===plan.calculatedHoles&&
         (!joined||(ins.nativeMountVerified===true&&ins.physicalMeshVerified===false&&ins.jointPolicy===plan.jointPolicy&&
-          ins.calibrationId===plan.calibrationId&&ins.contacts===plan.contacts&&ins.fittings===plan.fittings)),'Section runtime evidence differs.');
+          ins.calibrationId===plan.calibrationId&&ins.contacts===plan.contacts&&ins.fittings===plan.fittings))&&
+        (!hinged||(ins.frontAttachmentVerified===true&&ins.motionClearanceVerified===false&&ins.hingeCatalogId===plan.hingeCatalogId&&ins.hinges===plan.hinges)),'Section runtime evidence differs.');
       return {...session.finish(job,evidence.file,verifyInput),attachmentVerified:joined,...(joined?{physicalMeshVerified:false}:{})};
     }
   },ErrorType);

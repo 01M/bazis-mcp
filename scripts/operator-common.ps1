@@ -97,16 +97,16 @@ function Get-SectionDefinitionIntent([string]$Path) {
     $resolved=(Resolve-Path -LiteralPath $Path).Path
     $digest=(Get-FileHash -LiteralPath $resolved -Algorithm SHA256).Hash
     $def=Read-Json $resolved
-    if($def.schemaVersion -notin @(1,2) -or @($def.specs).Count -ne 2){
-        throw 'SectionDraftDefinition must contain schemaVersion 1 or 2 and exactly two specs.'
+    if($def.schemaVersion -notin @(1,2,3) -or @($def.specs).Count -ne 2){
+        throw 'SectionDraftDefinition must contain schemaVersion 1, 2 or 3 and exactly two specs.'
     }
-    if($def.schemaVersion -eq 2 -and $def.jointPolicy -cne 'calibrated-dowel8x30-v1'){
+    if($def.schemaVersion -in @(2,3) -and $def.jointPolicy -cne 'calibrated-dowel8x30-v1'){
         throw 'SectionDraftDefinition has an unsupported joint policy.'
     }
     if((Get-FileHash -LiteralPath $resolved -Algorithm SHA256).Hash -ine $digest){
         throw 'SectionDraftDefinition changed during inspection.'
     }
-    [pscustomobject]@{Path=$resolved;Sha256=$digest;PlanVersion=if($def.schemaVersion -eq 2){4}else{3}}
+    [pscustomobject]@{Path=$resolved;Sha256=$digest;PlanVersion=[int]$def.schemaVersion+2}
 }
 function Assert-PreparedSectionRoute($Session,$Intent) {
     $plans=@($Session.Layouts)
@@ -119,7 +119,7 @@ function Assert-PreparedSectionRoute($Session,$Intent) {
         $p=$plans[$i]
         if($p.schemaVersion -ne $Intent.PlanVersion -or $p.construction -cne 'shared-carcass-open-sections' -or
            [string]::IsNullOrWhiteSpace($p.projectId) -or $p.projectId -cne $Session.ProjectIds[$i] -or
-           ($Intent.PlanVersion -eq 4 -and $p.jointPolicy -cne 'calibrated-dowel8x30-v1')){
+           ($Intent.PlanVersion -in @(4,5) -and $p.jointPolicy -cne 'calibrated-dowel8x30-v1')){
             throw 'Prepared worker route differs from explicit section intent. No resident request authorized.'
         }
     }

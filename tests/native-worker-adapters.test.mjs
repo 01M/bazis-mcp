@@ -1,6 +1,7 @@
 import {property} from '../fixtures/property.mjs';
 import {draftFixtureLayout} from '../fixtures/sectioned-native.mjs';
 import {joinedFixtureRecipe,calibrationFile} from '../fixtures/joined-native.mjs';
+import {hingedSectionFixture,catalog as sampleCatalog} from '../fixtures/hinged-section-native.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,7 +16,7 @@ class E extends Error{constructor(status,code,message){super(message);this.statu
 function launch(family,fault='',second=false,custom=false,widths=[850,800]){
   const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'movento-worker-'+'a'.repeat(32)),initialModel=p.join(dir,'model.b3d'),
     files=new Map(),folders=new Set([dir,p.join(dir,'jobs')]),scheduled=[],calls=[],errors=[];
-  const joined=family==='joined',draft=family==='draft'||joined,project=family==='project'||draft;
+  const fronted=family==='fronted',joined=family==='joined'||fronted,draft=family==='draft'||joined,project=family==='project'||draft;
   const data=draft?Buffer.alloc(31158,42):Buffer.from('synthetic immutable component');
   // The actual fixture is private. Simulate only its digest for the exact
   // synthetic buffer; all other bytes still use real SHA-256.
@@ -42,6 +43,7 @@ function launch(family,fault='',second=false,custom=false,widths=[850,800]){
     native.filename=fault==='wrong-context'?initialModel:output;
     if(fault==='source-changed')files.set(draft?initialModel:family==='project'?grant.sources[0].path:templatePath,Buffer.from('modified source'));
     if(joined&&fault==='donor-changed')files.set(grant.calibration.path,Buffer.from('modified calibration'));
+    if(fronted&&fault==='catalog-changed')files.set(grant.hingeCatalog.filename,Buffer.from('changed catalog'));
     return {file,inspection:ins};
   }
   const hingedPlan=w=>({carcassSizeMm:[w,600,400],openingWidthMm:w-32,summary:{panels:1,joinery:1,calculatedHoles:1,doors:2,shelves:1,hinges:4}});
@@ -77,7 +79,7 @@ function launch(family,fault='',second=false,custom=false,widths=[850,800]){
     }
   }
   if(draft){
-    const bases=[draftFixtureLayout(400,552,800,400,2,20),draftFixtureLayout(320,432,720,450,0,0)],recipes=joined?bases.map(joinedFixtureRecipe):bases;
+    const bases=[draftFixtureLayout(400,552,800,400,2,20),draftFixtureLayout(320,432,720,450,0,0)],recipes=fronted?bases.map(b=>hingedSectionFixture(b)):joined?bases.map(joinedFixtureRecipe):bases;
     recipes[1].plan.projectId='layout-'+'b'.repeat(32);
     grant={mode:'project',construction:'shared-carcass-open-sections',directory:dir,initialModel,
       file:{bytes:data.length,sha256:pinned},maxJobs:2,expiresAt:Date.now()+60000,
@@ -87,13 +89,21 @@ function launch(family,fault='',second=false,custom=false,widths=[850,800]){
       grant.jointRecipes=recipes.map(r=>r.jointRecipe);
       files.set(grant.calibration.path,Buffer.from('BZ85 synthetic accepted dowel calibration'));
     }
-    vm.runInNewContext(fs.readFileSync(new URL('../bridge/cabinet-runtime.js',import.meta.url),'utf8'),ctx);
+    if(fronted){
+      const catalogData=Buffer.from('synthetic calibrated catalog'),reportData=Buffer.from('synthetic calibration report');
+      grant.hingeCatalog={...sampleCatalog,file:sha(catalogData),reportPath:p.join(dir,'hinge-calibration-report.json'),reportFile:sha(reportData)};
+      grant.frontRecipes=recipes.map(r=>r.frontRecipe);
+      grant.projectPlans.forEach(p=>p.hingeCatalogId=grant.hingeCatalog.file.sha256);
+      files.set(grant.hingeCatalog.filename,catalogData);files.set(grant.hingeCatalog.reportPath,reportData);
+    }
+    vm.runInNewContext(fs.readFileSync(new URL('../bridge/cabinet-runtime.js',import.meta.url),'utf8')+'\n'+
+      fs.readFileSync(new URL('../bridge/section-hinges.js',import.meta.url),'utf8'),ctx);
     ctx.runCleanSectionedCabinet=g=>{
-      calls.push({kind:joined?'joined':'draft',plan:g.plan,layout:g.layout,...(joined?{calibration:g.calibration,recipe:g.jointRecipe}:{})});
+      calls.push({kind:fronted?'fronted':joined?'joined':'draft',plan:g.plan,layout:g.layout,...(joined?{calibration:g.calibration,recipe:g.jointRecipe}:{}),...(fronted?{frontRecipe:g.frontRecipe,hingeCatalog:g.hingeCatalog}:{})});
       return writeOutput(g.output,inspection(g.plan,{construction:g.plan.construction,panels:g.plan.panels,
         calculatedHoles:fault==='unexpected-hole'?g.plan.calculatedHoles+1:g.plan.calculatedHoles,attachmentVerified:fault==='attachment-claim'?!joined:joined,
         ...(joined?{nativeMountVerified:true,physicalMeshVerified:fault==='mesh-claim',jointPolicy:g.plan.jointPolicy,calibrationId:g.plan.calibrationId,
-         contacts:g.plan.contacts,fittings:g.plan.fittings}:{})}));
+         contacts:g.plan.contacts,fittings:g.plan.fittings}:{}) ,...(fronted?{frontAttachmentVerified:fault!=='front-claim',motionClearanceVerified:fault==='motion-claim',hingeCatalogId:g.plan.hingeCatalogId,hinges:g.plan.hinges}:{})}));
     };
   }
   vm.runInNewContext(source,ctx);
@@ -195,5 +205,16 @@ test('joined worker dispatches two scoped recipes and rejects changed donor byte
    const bad=launch('joined',fault);assert.equal(bad.job.state,'failed',fault+' '+bad.errors.join('; '));
    assert.equal(bad.worker.state,'faulted');assert.equal(bad.job.outputRelativePath,null);
    assert.equal(bad.job.attachmentVerified,undefined);assert.equal(bad.job.physicalMeshVerified,undefined);
+ }
+});
+
+test('hinged section worker passes exact scoped fronts to both jobs and rejects changed catalog or missing front evidence',()=>{
+ const f=launch('fronted','',true);
+ assert.equal(f.job.state,'verified',f.errors.join('; '));assert.equal(f.next.state,'verified',f.errors.join('; '));
+ assert.equal(f.worker.remainingJobs,0);assert.notEqual(f.job.outputRelativePath,f.next.outputRelativePath);
+ assert.deepEqual(f.calls.filter(c=>c.kind==='fronted').map(c=>c.frontRecipe),f.grant.frontRecipes);
+ for(const fault of ['catalog-changed','front-claim','motion-claim','attachment-claim','unexpected-hole','source-changed']){
+  const bad=launch('fronted',fault);
+  assert.equal(bad.job.state,'failed',fault+' '+bad.errors.join('; '));assert.equal(bad.worker.state,'faulted');
  }
 });

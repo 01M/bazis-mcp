@@ -156,3 +156,8 @@ CI #162 at 9f75e83 passed 226/226 tests and 33/33 mutations, both Windows versio
 ## Integrated development package
 
 See [current package and outstanding native gates](integrated-development-package.md). Component intent, source screening, joined XML comparison and batch orchestration are candidates pending exact validation and actual new native evidence. No operator acceptance requested at this intermediate point.
+
+
+### Integrated package: native outer fronts and drawer transfer
+
+See [current integrated package](integrated-development-package.md). Candidate v5 native front path and MOVENTO transfer admission are implemented but not natively accepted. CI #171 accepted the preceding offline foundation. Actual drawer mounting, rear wall mounting, licensed native production export and shop approval remain pending. No repeat of existing accepted native cases.

@@ -39,12 +39,12 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
  const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'project-'+'b'.repeat(32)),filename=p.join(dir,'model.b3d'),
   output=p.join(dir,'export','result.b3d'),candidate=p.join(dir,'candidate.b3d');
  const files=new Map(),reports=new Map(),folders=new Set([dir]),events=[];
- const joined=recipe.plan.schemaVersion===4,donorPath=p.join(dir,'calibration.b3d'),donorData=Buffer.from('BZ85 synthetic accepted dowel calibration');
+ const hinged=recipe.plan.schemaVersion===5,joined=hinged||recipe.plan.schemaVersion===4,donorPath=p.join(dir,'calibration.b3d'),donorData=Buffer.from('BZ85 synthetic accepted dowel calibration');
  let nextUid=200,active={name:'МДФ тестовый 16 мм\rLAB-MDF16',t:16};
  const material=active.name;
  const list=(kind,Name,UID,parent)=>({
   kind,Name,UID,Owner:parent,List:true,Objects:[],Position:vec(0,0,0),properties:new Map(),
-  get Count(){return this.Objects.length;},ToGlobal(v){return vec(...add(arr(this.Position),arr(v)));}});
+  get Count(){return this.Objects.length;},ToGlobal(v){const local=vec(...add(arr(this.Position),arr(v)));return this.Owner?this.Owner.ToGlobal(local):local;}});
  function attach(parent,o){parent.Objects.push(o);return o;}
  function makePanel(w,h,t,parent,uid=nextUid++){
   const o={kind:'panel',Name:'',UID:uid,Owner:parent,List:false,Position:vec(0,0,0),properties:new Map(),
@@ -85,6 +85,40 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
   for(const d of recipe.jointRecipe.donors)makeDowel({id:d.id,...d.fitting,articlePosition:'12'},block);
   return owner;
  }
+ function makeHinge(owner,position,side,id,art=''){
+  // The fake catalog derives local holes from the requested mount point,
+  // independently of the prepared expected bore inventory.
+  const sign=side==='left'?1:-1,root=list('hinge','Synthetic hinge assembly',nextUid++,owner);
+  root.Position=vec(...position);root.ArtPos=art;root.Designation='';
+  let parent=owner;
+  Object.defineProperty(root,'Owner',{get:()=>parent,set:o=>{parent.Objects.splice(parent.Objects.indexOf(root),1);parent=o;o.Objects.push(root);}});
+  root.ReTransform=()=>{if(fault==='hinge-reparent')root.Objects[0].Position.x+=1;};
+  attach(owner,root);if(id)root.properties.set('bazis-mcp.section.identity',id);
+  function leaf(name,origin,definition){
+   const o={kind:definition?'fastener':'other',Name:name,UID:nextUid++,Owner:root,List:false,Position:vec(...origin),properties:new Map(),
+    ArtPos:null,Designation:'',TriListsCount:0,TriCount:()=>0,TriLists:[],
+    ToGlobal(v){return this.Owner.ToGlobal(vec(...add(arr(this.Position),arr(v))));},
+    get GabMin(){return this.ToGlobal(vec(0,0,0));},get GabMax(){return this.ToGlobal(vec(1,1,1));}};
+   if(!definition){
+    const point=(x,y,z)=>vec(x,y,z);
+    o.TriListsCount=1;o.TriCount=()=>1;o.TriLists=[{Count:1,Material:{MaterialName:'Synthetic metal',DiffuseColor:0,Path:''},
+     Triangles:[{Vertex1:point(0,0,0),Vertex2:point(1,0,0),Vertex3:point(0,1,0)}]}];
+   }
+   if(definition)o.Holes={Count:1,Items:[{Position:vec(0,0,0),Direction:vec(...definition.direction),Diameter:definition.diameter,Depth:definition.depth,DrillMode:2}]};
+   return attach(root,o);
+  }
+  leaf('Blum 71B3550',[0,0,0]);leaf('Blum 173L6100',[0,0,0]);
+  leaf('Cup',[sign*6.5,0,0],{direction:[0,0,-1],diameter:35,depth:13});
+  for(const d of [-22.5,22.5])leaf('Cup screw',[sign*16,d,0],{direction:[0,0,-1],diameter:2,depth:10});
+  for(const d of [-16,16])leaf('Plate screw',[0,d,37],{direction:[-sign,0,0],diameter:2,depth:10});
+  for(let i=0;i<6;i++)leaf('Auxiliary '+i,[0,i,0]);
+  Object.defineProperties(root,{GabMin:{get:()=>vec(...[0,1,2].map(i=>Math.min(...root.Objects.map(o=>arr(o.GabMin)[i]))))},
+   GabMax:{get:()=>vec(...[0,1,2].map(i=>Math.max(...root.Objects.map(o=>arr(o.GabMax)[i]))))}});
+  return root;
+ }
+ function hingeSnapshot(o){
+  return {id:o.properties.get('bazis-mcp.section.identity'),position:arr(o.Position),side:o.Position.x===16?'left':'right',art:o.ArtPos};
+ }
  function fixture(){
   const root=list('model','model',0,null);
   attach(root,{kind:'frame',Name:'Габаритная рамка',UID:105,List:false,Owner:root});
@@ -99,7 +133,7 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
   return {name:block.Name,properties:[...block.properties],panels:block.Objects.filter(o=>o.kind==='panel').map(o=>({name:o.Name,
    size:arr(o.GSize),position:arr(o.Position),axes:o.axes,properties:[...o.properties],designation:o.Designation,art:o.ArtPos,
    bands:o.Butts.Butts,material:o.MaterialName,texture:o.TextureOrientation,front:o.FrontFace})),
-   dowels:block.Objects.filter(o=>o.kind==='fastener').map(dowelSnapshot)};
+   dowels:block.Objects.filter(o=>o.kind==='fastener').map(dowelSnapshot),hinges:block.Objects.filter(o=>o.kind==='hinge').map(hingeSnapshot)};
  }
  function reopen(data){
   const root=list('model','model',0,null),block=attach(root,list('block',data.name,nextUid++,root));
@@ -111,6 +145,7 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
    o.TextureOrientation=a.texture;o.FrontFace=a.front;o.Butts.Butts=a.bands;
   }
   for(const a of data.dowels??[])makeDowel(a,block);
+  for(const a of data.hinges??[])makeHinge(block,a.position,a.side,a.id,a.art);
   return root;
  }
  const put=(f,b)=>files.set(f,Buffer.from(b)),hash=f=>({bytes:files.get(f).length,sha256:crypto.createHash('sha256').update(files.get(f)).digest('hex')});
@@ -164,7 +199,18 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
    CreateButtMaterialData(Material,Thickness,Width,_a,Sign,Overhung,ClipPanel,Allowance){return {Material,Thickness,Width,Sign,Overhung,ClipPanel,Allowance};}},
   panelOperations:{AddButt(o,ElemIndex,b){o.Butts.Butts.push({...b,ElemIndex,CutIndex:-1});}},
   objectData:{GetObjectUserProperties:o=>o.properties,AddObjectUserProperties(o,m){for(const [k,v] of m)o.properties.set(k,v);}},
-  fastenerOperations:{NewHoleDrilling(){
+  fastenerOperations:{
+   CreateFurnitureInfo(filename){return {FileName:fault==='catalog-mismatch'?'wrong.fr3d':filename,FindDatumMode:()=>2};},
+   MountFurniture(info,args){
+    assert.equal(args.furnOwner,native.model);events.push('hinge-mount');
+    assert.equal(args.panel1.kind,'panel');assert.equal(args.panel2.kind,'panel');
+    const side=args.panel1.Name==='side-left'?'left':'right',o=makeHinge(args.furnOwner,arr(args.position),side);
+    if(fault==='hinge-bore')o.Objects.find(o=>o.kind==='fastener').Holes.Items[0].Depth+=1;
+    if(fault==='hinge-identity')o.Objects[0].Name='Wrong hinge';
+    if(fault==='hinge-mutates-dowel')args.panel1.Owner.Objects.find(o=>o.kind==='fastener').Holes.Items[0].Depth+=1;
+    return o;
+   },
+   NewHoleDrilling(){
    let bodies=[],fasteners=[],drilled=false;
    return {AddBody:o=>bodies.push(o),AddFastener:o=>fasteners.push(o),DrillHoles(){events.push('drill');drilled=true;},
     Bodies:{FindBodyInfo(o){
@@ -187,7 +233,7 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
      return {Holes:{Count:holes.length,Items:holes}};
     }}};
   }},
-  arrangePositions:api,historyOperations:{CommitCurrentChanges(){events.push('commit');if(fault==='commit')throw Error('commit failure');}},
+  arrangePositions:api,historyOperations:{RegisterObjectChanging(){},CommitCurrentChanges(){events.push('commit');if(fault==='commit')throw Error('commit failure');}},
   modelIOOperations:{LoadFileIntoCurrentModel(f,staging){assert.equal(f,donorPath);events.push('import-donor');donor(staging);if(fault==='import-mesh')staging.Objects[0].Objects[0].TriCount=()=>1;return true;},
    SaveModelToFile(f){events.push('save');if(fault==='save')throw Error('save failure');put(f,'BZ85'+JSON.stringify(snapshot()));},
    LoadModelFromFile(f){events.push('load:'+p.basename(f));if(!files.has(f)||fault==='candidate-load'&&f===candidate)return false;
@@ -195,6 +241,7 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
     if(fault==='donor-geometry'&&f===donorPath)native.model.Objects[0].Objects[0].Position.x+=1;
     if(fault==='published-corrupt'&&f===output)native.model.Objects[0].Objects[0].Position.x+=1;
     if(joined&&fault==='reopen-changes-designation'&&f===output)native.model.Objects[0].Objects[0].Designation='UNEXPECTED';
+    if(hinged&&fault==='hinge-reopen'&&f===output)native.model.Objects[0].Objects.find(o=>o.kind==='hinge').Objects[2].Position.x+=1;
     return true;}}
  };
  vm.createContext(ctx);
@@ -205,7 +252,7 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
  if(joined){
   const composition=readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
   vm.runInContext(composition.slice(composition.indexOf('function compositionMeshEvidence'),composition.indexOf('function runNativeComposition'))+'\n'+
-   readFileSync(new URL('../bridge/dowel-calibration-probe.js',import.meta.url),'utf8'),ctx);
+   readFileSync(new URL('../bridge/dowel-calibration-probe.js',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../bridge/section-hinges.js',import.meta.url),'utf8'),ctx);
  }
  return {files,reports,events,output,candidate,native,filename,recipe,run:()=>ctx.runCleanSectionedCabinet({...recipe,...(joined?{calibration}:{}),filename,output,expiresAt:Date.now()+60000},io)};
 }

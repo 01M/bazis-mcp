@@ -46,13 +46,19 @@ function preflight(id){
     equivalent(s.ProjectIds,plans.map(p=>p.projectId)),'Prepared project route differs.');
   if(grant.construction==='shared-carcass-open-sections'){
    check(s.Construction===grant.construction&&equivalent(s.Layouts,plans)&&
-    plans.every(p=>p.schemaVersion===(grant.calibration?4:3)),'Wrong prepared section route.');
+    plans.every(p=>p.schemaVersion===(grant.hingeCatalog?5:grant.calibration?4:3)),'Wrong prepared section route.');
    if(grant.calibration){
     const c=grant.calibration;
     check(same(c.path,path.join(dir,'calibration.b3d'))&&
      equivalent(fileEvidence(read(c.path,64*1024*1024,{singleLink:true})),c.file)&&
      equivalent(fileEvidence(read(path.join(dir,'calibration-report.json'),16*1024*1024,{singleLink:true})),c.reportFile),
      'Prepared calibration bytes differ.');
+   }
+   if(grant.hingeCatalog){
+    const c=grant.hingeCatalog;
+    check(same(c.reportPath,path.join(dir,'hinge-calibration-report.json'))&&
+     equivalent(fileEvidence(read(c.filename,64*1024*1024,{singleLink:true})),c.file)&&
+     equivalent(fileEvidence(read(c.reportPath,4*1024*1024,{singleLink:true})),c.reportFile),'Prepared hinge catalog differs.');
    }
   }
  }

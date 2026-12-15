@@ -836,7 +836,7 @@ function createCabinetRuntime(localGrant) {
   // Geometry-only project adapter: the same trusted panel/finish primitives,
   // but no legacy laboratory drilling carriers and no fixture in the result.
   // Read only: shared by the accepted geometry worker and isolated joint probe.
-  function inspectSectionPanels(original,numbered,extraObjects=0){
+  function inspectSectionPanels(original,numbered,extraObjects=0,frontPlacements=[]){
     check(validateSectionedCabinetPlacements(original),'Invalid section placements.');
     const key='bazis-mcp.section.identity',name='Shared carcass draft';
     const normalized={...original,blockOriginMm:[0,0,0],placements:original.placements.map(p=>({...p,
@@ -847,21 +847,21 @@ function createCabinetRuntime(localGrant) {
       check(model.Count===1,'Draft contains unexpected root or laboratory fixture.');
       const block=model.Objects[0];
       check(objectTypeChecker.ObjectIsBlock(block)&&block.Name===name&&identity(block)==='carcass'&&block.List&&
-        block.Count===normalized.placements.length+extraObjects&&equalVec(v(block.ToGlobal(vec([0,0,0]))),[0,0,0]),
+        block.Count===normalized.placements.length+frontPlacements.length+extraObjects&&equalVec(v(block.ToGlobal(vec([0,0,0]))),[0,0,0]),
         'Draft carcass hierarchy differs.');
       const objects=Array.from({length:block.Count},(_,i)=>block.Objects[i]);
       const byId=new Map(objects.map(o=>[identity(o),o]));
       check(byId.size===objects.length&&new Set([String(block.UID),...objects.map(o=>String(o.UID))]).size===objects.length+1,
         'Duplicate draft identities.');
-      const panelEvidence=normalized.placements.map(p=>{
+      const panelEvidence=[...normalized.placements,...frontPlacements].map(p=>{
         const o=byId.get(p.panelId);
         check(o&&objectTypeChecker.ObjectIsPanel(o)&&!o.List&&o.Name===p.panelId,'Draft panel missing: '+p.panelId);
-        const base=readback(o,p,normalized.blockOriginMm,1),edge=edgeReport(o,p,base);
+        const base=readback(o,p,normalized.blockOriginMm,bandsFor(p).length),edge=edgeReport(o,p,base);
         const {uid:_uid,...geometry}=base;
         check(Number.isInteger(o.TextureOrientation)&&Number.isInteger(o.FrontFace),'Missing draft face/texture metadata.');
         const pos=o.ArtPos;
         if(numbered)check(typeof pos==='string'&&pos.trim().length>0,'Missing native draft position.');
-        return {...geometry,edge:edge.edge,material:o.MaterialName,thickness:o.Thickness,
+        return {...geometry,...(p.vertical?{edges:edge.edges}:{edge:edge.edge}),material:o.MaterialName,thickness:o.Thickness,
           textureOrientation:o.TextureOrientation,frontFace:o.FrontFace,
           designation:o.Designation,articlePosition:pos};
       });
@@ -884,18 +884,22 @@ function createCabinetRuntime(localGrant) {
       io.canonical(dir);io.verifyInput();
     };
     checkScope();
-    const joined=plan.schemaVersion===4,jointRecipe=g.jointRecipe;
+    const hinged=plan.schemaVersion===5,joined=hinged||plan.schemaVersion===4,jointRecipe=g.jointRecipe,basePlan=hinged?hingedSectionBasePlan(plan):plan;
+    const frontPlacements=hinged?g.frontRecipe?.placements:[];
     check(localGrant.mode==='worker-section-draft'&&
-      (joined?validateJoinedSectionRecipe(plan,original,jointRecipe,g.calibration):validateSectionedDraftPlan(plan,original)&&g.jointRecipe===undefined&&g.calibration===undefined)&&Date.now()<g.expiresAt,
+      (hinged?validateHingedSectionRecipe(plan,original,jointRecipe,g.calibration,g.frontRecipe,g.hingeCatalog):
+        (g.frontRecipe===undefined&&g.hingeCatalog===undefined&&(joined?validateJoinedSectionRecipe(plan,original,jointRecipe,g.calibration):validateSectionedDraftPlan(plan,original)&&g.jointRecipe===undefined&&g.calibration===undefined)))&&Date.now()<g.expiresAt,
       'Wrong shared carcass draft plan or authorization.');
     verifyFixtureProjection();
     const normalized={...original,blockOriginMm:[0,0,0],placements:original.placements.map(p=>({...p,
       worldMinMm:[p.worldMinMm[0]-1000,...p.worldMinMm.slice(1)],
       worldMaxMm:[p.worldMaxMm[0]-1000,...p.worldMaxMm.slice(1)]}))};
     const jointReport={donorRepresentations:[]};
-    const mount=joined?createNativeDowelMount({...jointRecipe,panelCount:plan.panels},
+    const mount=joined?createNativeDowelMount({...jointRecipe,panelCount:basePlan.panels},
       b=>crypto.createHash('sha256').update(b).digest('hex'),'bazis-mcp.section.identity',jointReport):null;
-    let originalPanels,numberingTransition,diagnostic=null;
+    const hinges=hinged?createNativeSectionHinges(g.frontRecipe,jointRecipe.bores,g.hingeCatalog,b=>crypto.createHash('sha256').update(b).digest('hex')):null;
+    let originalPanels,numberingTransition,hingeNumberingTransition,diagnostic=null,preHingeGeometry;
+    const withoutNumbering=rows=>rows.map(h=>({...h,rows:h.rows.map(({articlePosition,designation,...r})=>r)}));
     const unnumbered=a=>a.map(({articlePosition,...r})=>r);
     const numberingFields=a=>a.map(({articlePosition,designation,...r})=>r);
     function firstDifference(expected,actual,field){
@@ -927,7 +931,16 @@ function createCabinetRuntime(localGrant) {
     }
     function inspect(numbered,allowNumbering=false){
       if(joined){
-        const r=inspectSectionPanels(original,numbered,plan.fittings),evidence=mount.inspect(r,numbered);
+        const r=inspectSectionPanels(original,numbered,basePlan.fittings+(hinged?plan.hinges:0),frontPlacements);
+        const baseIds=new Set([...original.placements.map(p=>p.panelId),...jointRecipe.recipes.map(p=>p.fittingId)]);
+        const evidence=mount.inspect({...r,objects:r.objects.filter(o=>baseIds.has(objectData.GetObjectUserProperties(o).get(key))),
+          panelEvidence:r.panelEvidence.slice(0,basePlan.panels)},numbered);
+        if(hinged){
+          const full=hinges.inspect(r);
+          compareInspection({hingeEvidence:preHingeGeometry},{hingeEvidence:withoutNumbering(full.hingeEvidence)},'Native hinge geometry changed outside mount');
+          Object.assign(evidence,full,{panelEvidence:r.panelEvidence,frontAttachmentVerified:true,motionClearanceVerified:false,
+            hingeCatalogId:plan.hingeCatalogId,hinges:full.hingeEvidence.length});
+        }
         comparePanels(originalPanels,r.panelEvidence,allowNumbering);
         check(r.panelEvidence.every(p=>typeof p.designation==='string'),'Invalid native panel designation.');
         return {...evidence,fixtureFree:true,positionsVerified:numbered,panels:r.panelEvidence.length,calculatedHoles:evidence.bores.length,
@@ -989,6 +1002,20 @@ function createCabinetRuntime(localGrant) {
         stage='dowel-import';checkScope();check(Date.now()<g.expiresAt,'Dowel mount authorization expired.');
         mount.mount(model,r.block,g.calibration.path,()=>{stage='dowel-mount';});checkScope();
         stage='dowel-drilling';
+        if(hinged){
+          mount.inspect(inspectSectionPanels(original,false,basePlan.fittings),false);
+          stage='front-panels';
+          const frontCreated=createPanels(r.block,{placements:frontPlacements});
+          for(const {panel,placement} of frontCreated)objectData.AddObjectUserProperties(panel,new Map([[key,placement.panelId]]));
+          applyPanelBands(frontCreated);
+          const withFronts=inspectSectionPanels(original,false,basePlan.fittings,frontPlacements);
+          comparePanels(originalPanels,withFronts.panelEvidence.slice(0,basePlan.panels));
+          originalPanels=withFronts.panelEvidence;
+          stage='hinge-mount';
+          const observed=hinges.mount(model,r.block,withFronts.byId,()=>{checkScope();check(Date.now()<g.expiresAt,'Hinge mount authorization expired.');});
+          preHingeGeometry=withoutNumbering(observed.hingeEvidence);
+          stage='combined-drilling';
+        }
       }
       const beforeNumbering=inspect(false);
       stage='numbering';
@@ -1000,6 +1027,7 @@ function createCabinetRuntime(localGrant) {
         const afterNumbering=inspect(true,true);
         const snapshot=rows=>rows.map(p=>({...p,articlePosition:p.articlePosition??null}));
         numberingTransition={schemaVersion:1,before:snapshot(beforeNumbering.panelEvidence),after:snapshot(afterNumbering.panelEvidence)};
+        if(hinged)hingeNumberingTransition={schemaVersion:1,before:beforeNumbering.hingeEvidence,after:afterNumbering.hingeEvidence};
         originalPanels=afterNumbering.panelEvidence;
         stage='numbering-check';
         nativeMoventoArrange(arrangePositions,model,'check');
@@ -1007,7 +1035,7 @@ function createCabinetRuntime(localGrant) {
       }else nativeMoventoArrange(arrangePositions,model,'check');
       const inspection=inspect(true);
       checkScope();check(Date.now()<g.expiresAt,'Draft authorization expired.');
-      stage='commit';committing=true;historyOperations.CommitCurrentChanges(joined?'Calibrated shared carcass joints':'Shared carcass geometry draft');committed=true;
+      stage='commit';committing=true;historyOperations.CommitCurrentChanges(hinged?'Calibrated shared carcass hinged fronts':joined?'Calibrated shared carcass joints':'Shared carcass geometry draft');committed=true;
       compareInspection(inspection,inspect(true),'Draft commit changed geometry or metadata');
       stage='save';checkScope();check(Date.now()<g.expiresAt,'Draft save authorization expired.');
       fs.writeFileSync(path.join(dir,'save-attempted'),'1',{flag:'wx'});
@@ -1028,9 +1056,10 @@ function createCabinetRuntime(localGrant) {
         },
         complete(reopened){
           io.verifyInput();
-          const savedInspection=joined?{...inspection,numberingTransition}:inspection;
-          const reopenedInspection=joined?{...reopened,numberingTransition}:reopened;
-          report('build-result.json',{status:'saved-draft',buildMethod:joined?'native-shared-carcass-dowels':'native-shared-carcass-draft',file,inspection:savedInspection});
+          const extra=hinged?{numberingTransition,hingeNumberingTransition}:joined?{numberingTransition}:{};
+          const savedInspection={...inspection,...extra};
+          const reopenedInspection={...reopened,...extra};
+          report('build-result.json',{status:'saved-draft',buildMethod:hinged?'native-shared-carcass-hinges':joined?'native-shared-carcass-dowels':'native-shared-carcass-draft',file,inspection:savedInspection});
           report('reopen-result.json',{status:'reopened-draft',method:'native-reload',file,inspection:reopenedInspection});
           return {file,inspection:reopenedInspection};
         }
@@ -1039,7 +1068,7 @@ function createCabinetRuntime(localGrant) {
       if(started){
         const recovery=error.recovery??recover();
         report('build-failure.json',{stage,message:String(error.message),committing,committed,recovery,
-          publication:error.publication??null,diagnostic,...(joined?{lastDrilling:jointReport.lastDrilling??null,lastRepresentation:jointReport.lastRepresentation??null,numberingTransition:numberingTransition??null}:{}),retryAllowed:false});
+          publication:error.publication??null,diagnostic,...(joined?{lastDrilling:jointReport.lastDrilling??null,lastRepresentation:jointReport.lastRepresentation??null,numberingTransition:numberingTransition??null,...(hinged?{hingeNumberingTransition:hingeNumberingTransition??null}:{})}:{}),retryAllowed:false});
       }
       throw error;
     }

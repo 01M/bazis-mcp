@@ -10,7 +10,7 @@ const global=(a,axes,p)=>a.map((x,i)=>x+axes.reduce((s,n,j)=>s+n[i]*p[j],0));
 const unit=v=>v3(v)&&near(dot(v,v),1)&&v.every(x=>near(x,0)||near(Math.abs(x),1));
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 export function projectSectionProduction(plan,layout,inspection){
- check(plan?.schemaVersion===4&&inspection?.attachmentVerified===true&&inspection.fixtureFree===true&&inspection.positionsVerified===true&&
+ check([4,5].includes(plan?.schemaVersion)&&inspection?.attachmentVerified===true&&inspection.fixtureFree===true&&inspection.positionsVerified===true&&
   inspection.physicalMeshVerified===false&&inspection.calibrationId===plan.calibrationId&&
   inspection.panels===plan.panels&&inspection.calculatedHoles===plan.calculatedHoles&&
   Array.isArray(layout?.placements)&&layout.placements.length===plan.panels&&
@@ -29,7 +29,8 @@ export function projectSectionProduction(plan,layout,inspection){
    v3(p.ownerOriginMm)&&origin.every((x,i)=>near(x,p.ownerOriginMm[i]))&&
    v3(p.faceSizeMm)&&size.every((x,i)=>near(x,p.faceSizeMm[i]))&&
    typeof a.material==='string'&&a.material.length>0&&near(a.thickness,size[2])&&
-   typeof a.articlePosition==='string'&&a.articlePosition.trim().length>0&&typeof a.designation==='string'&&a.edge,
+   typeof a.articlePosition==='string'&&a.articlePosition.trim().length>0&&typeof a.designation==='string'&&
+   (p.vertical?Array.isArray(a.edges)&&a.edges.length===4:a.edge),
    'Invalid panel basis or production metadata.');
   // Verify the actual contour endpoints against the proposed local frame
   // before using it. A swapped or reversed axis must not silently pass.
@@ -38,7 +39,7 @@ export function projectSectionProduction(plan,layout,inspection){
    check(Array.isArray(local)&&local.length===2&&local.every(Number.isFinite)&&v3(world)&&
     global(origin,axes,[...local,0]).every((x,i)=>near(x,world[i])),'Contour frame differs from verified readback.');
   }
-  panels.push({id:p.panelId,name:p.panelId,material:a.material,thickness:a.thickness,size,bands:1,veneers:0,
+  panels.push({id:p.panelId,name:p.panelId,material:a.material,thickness:a.thickness,size,bands:p.vertical?4:1,veneers:0,
    designation:a.designation,articlePosition:a.articlePosition});
   for(const h of inspection.bores.filter(h=>h.panelId===p.panelId)){
    check(v3(h.position)&&unit(h.direction)&&typeof h.fittingId==='string'&&
@@ -59,6 +60,6 @@ export function projectSectionProduction(plan,layout,inspection){
   }
  }
  check(bores.length===plan.calculatedHoles,'Unassociated bore in production projection.');
- return {fixtureFree:true,panels,joineryHoles:bores,runnerHoles:[],expectedFittings:plan.fittings,
+ return {fixtureFree:true,panels,joineryHoles:bores,runnerHoles:[],expectedFittings:plan.fittings,...(plan.schemaVersion===5?{expectedHinges:plan.hinges}:{}),
   productionDocumentsVerified:false,manufacturingBlankSizesVerified:false,engineeringApproved:false};
 }

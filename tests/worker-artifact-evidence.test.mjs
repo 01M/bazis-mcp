@@ -142,3 +142,32 @@ test('joined artifact verification binds the calibration report, private donor b
    assert.throws(()=>verifyJoinedWorkerEvidence(f.wd,compiled.plan,bad));
  }finally{f.close();}
 });
+
+
+test('hinged section artifact binds exact calibrated catalog bytes and verifies the complete front readback',async()=>{
+ const {compileHingedSection}=await import('../scripts/hinged-section-plan.mjs');
+ const {fileEvidence}=await import('../scripts/local-preparation.mjs');
+ const f=setup();try{
+  const donorReport=syntheticAcceptedCalibration(),source=readCalibratedDowelSource(donorReport),base=draftFixtureLayout(440,552,850,420,2,20);
+  const filename=path.join(f.wd,'calibrated.fr3d'),catalogData=Buffer.from('synthetic calibrated catalog'),
+   hingeReport={status:'committed-in-memory',sourceUnchanged:true,newCalculatedHoles:20,oldCalculatedHoles:16,
+    selected:{filename,datumMode:2},mounts:Array.from({length:4},()=>({transferGeometryPreserved:true,transferHolesPreserved:true,
+     newObjects:[{name:'Blum 71B3550'},{name:'Blum 173L6100'}]}))},
+   donorPath=path.join(f.wd,'calibration.b3d'),reportPath=path.join(f.wd,'calibration-report.json'),
+   hingePath=path.join(f.wd,'hinge-calibration-report.json'),grantPath=path.join(f.wd,'grant.json');
+  const donorText=JSON.stringify(donorReport,null,2),hingeText=JSON.stringify(hingeReport,null,2);
+  const catalog={filename,file:fileEvidence(catalogData),datumMode:2,reportPath:hingePath,reportFile:fileEvidence(Buffer.from(hingeText))};
+  const c=compileHingedSection(base.plan.spec,base.plan.projectId,source,['left','right'],catalog.file),
+   ins=JSON.parse(JSON.stringify(nativeSectionFixture({...c,jointRecipe:c.recipe,hingeCatalog:catalog}).run().inspection));
+  const grant={calibration:{path:donorPath,file:source.file,reportFile:fileEvidence(Buffer.from(donorText))},hingeCatalog:catalog},
+   grantText=JSON.stringify(grant);
+  for(const [file,data] of [[filename,catalogData],[donorPath,'BZ85 synthetic accepted dowel calibration'],[reportPath,donorText],[hingePath,hingeText],[grantPath,grantText]])fs.writeFileSync(file,data);
+  f.write(path.join(f.wd,'session.json'),{...f.session,GrantSha256:sha(grantText)});
+  assert.equal(verifyJoinedWorkerEvidence(f.wd,c.plan,ins),true);
+  for(const [file,data] of [[filename,catalogData],[hingePath,hingeText],[grantPath,grantText]]){
+   fs.appendFileSync(file,' ');assert.throws(()=>verifyJoinedWorkerEvidence(f.wd,c.plan,ins));fs.writeFileSync(file,data);
+  }
+  const bad=structuredClone(ins);bad.frontAttachmentVerified=false;
+  assert.throws(()=>verifyJoinedWorkerEvidence(f.wd,c.plan,bad));
+ }finally{f.close();}
+});

@@ -16,7 +16,7 @@ Read [AGENTS.md](AGENTS.md), [status](docs/status.md), [Native First V2](docs/na
 
 ## Active integrated package
 
-See [integrated package](docs/integrated-development-package.md). Candidate includes component intent, exact MOVENTO source screening, joined XML comparison and grouped resident execution. No new native result; do not request operator work until native component integration is ready for grouped acceptance. Exact validation CI is mandatory.
+See [integrated package](docs/integrated-development-package.md). Foundation accepted at 94f2d50 (CI #171, 240/240, 36/36). New candidate includes native outer fronts through the existing worker, combined bore/numbering/mesh evidence, explicit v5 XML projection, and exact MOVENTO opening transfer admission. No new native result; do not request operator work until grouped acceptance is ready. Exact validation CI is mandatory.
 
 ## Next feature-sized work
 
