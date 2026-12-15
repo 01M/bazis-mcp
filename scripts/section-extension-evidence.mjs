@@ -22,10 +22,22 @@ function basis(row){
  check(a.every(v=>equivalent(dot(v,v),1))&&equivalent(dot(a[0],a[1]),0)&&equivalent(dot(a[0],a[2]),0)&&equivalent(dot(a[1],a[2]),0)&&equivalent(cross(a[0],a[1]),a[2]),'Invalid native panel basis.');
  return a;
 }
-function sameSet(a,b){
- check(Array.isArray(a)&&Array.isArray(b)&&a.length===b.length,'Extension semantic inventory differs.');
+function sameSet(a,b,label,match=equivalent){
+ check(Array.isArray(a)&&Array.isArray(b)&&a.length===b.length,'Extension semantic inventory differs: '+label);
  const left=b.slice();
- for(const h of a){const i=left.findIndex(k=>equivalent(h,k));check(i>=0,'Extension semantic bore/finish differs.');left.splice(i,1);}
+ for(const h of a){
+  const i=left.findIndex(k=>match(h,k));
+  check(i>=0,'Extension semantic bore/finish differs: '+label+' actual='+JSON.stringify(h).slice(0,300));
+  left.splice(i,1);
+ }
+}
+// Only the new, unbanded rectangular rear is independent of line orientation.
+// Every distinct edge must still match exactly once. Native indexing, direction
+// and order are retained in the snapshots and compared through save/reopen.
+export function verifyRearRectangle(contour,w,h){
+ check(Number.isFinite(w)&&w>0&&Number.isFinite(h)&&h>0,'Invalid rear rectangle dimensions.');
+ const expected=[[[0,0],[w,0]],[[w,0],[w,h]],[[w,h],[0,h]],[[0,h],[0,0]]].map(([start,end])=>({type:'line',start,end}));
+ sameSet(contour,expected,'rear contour',(a,b)=>equivalent(a,b)||equivalent(a,{...b,start:b.end,end:b.start}));
 }
 function checkBase(base,recipe){
  const {plan,inspection}=recipe,rows=base.rows;
@@ -45,7 +57,7 @@ function checkBase(base,recipe){
    check(equivalent(mapped,world),'Accepted base contour frame differs.');
   }
   sameSet(r.panel.bands,(p.edges??[p.edge]).map(e=>({Material:e.material,Thickness:e.thickness,Width:e.width,ElemIndex:e.elemIndex,
-   CutIndex:e.cutIndex,ClipPanel:e.clipPanel,Allowance:e.allowance,Overhung:e.overhung,Sign:e.sign})));
+   CutIndex:e.cutIndex,ClipPanel:e.clipPanel,Allowance:e.allowance,Overhung:e.overhung,Sign:e.sign})),'base bands: '+p.panelId);
  }
  for(const f of inspection.fittingEvidence){
   const r=select(rows,r=>r.kind==='fastener'&&r.sectionId===f.id,'Missing accepted base dowel.');
@@ -71,7 +83,7 @@ function checkBase(base,recipe){
     'Accepted base hinge hierarchy/mesh differs.');
   }
  }
- sameSet(tools.groupedSectionBores(base),inspection.bores);
+ sameSet(tools.groupedSectionBores(base),inspection.bores,'base bores');
 }
 function checkRear(snapshot,rear){
  const rows=snapshot.rows,p=rear.panel;
@@ -80,7 +92,7 @@ function checkRear(snapshot,rear){
  const [w,h,t]=sub(p.bounds.max,p.bounds.min);
  check(equivalent(r.bounds,p.bounds)&&equivalent(r.size,[w,h,t])&&equivalent(r.pose,[p.bounds.min,add(p.bounds.min,[1,0,0]),add(p.bounds.min,[0,1,0]),add(p.bounds.min,[0,0,1])])&&
   r.panel.material===p.material&&r.panel.thickness===t&&r.panel.bent===false&&!r.panel.bands.length&&!r.panel.plastics.length&&!r.panel.cuts.length,'Rear geometry/finish differs.');
- sameSet(r.panel.contour,[[[0,0],[w,0]],[[w,0],[w,h]],[[w,h],[0,h]],[[0,h],[0,0]]].map(([start,end])=>({type:'line',start,end})));
+ verifyRearRectangle(r.panel.contour,w,h);
  for(const j of rear.recipes){
   const f=j.fitting,r=select(rows,r=>r.kind==='fastener'&&r.sectionId===j.fittingId,'Missing rear dowel.');
   const donor=select(rear.donors,d=>d.id===j.source.fittingId,'Missing rear donor.');
@@ -122,7 +134,7 @@ function semanticFinal(s,recipe){
   drilling.push({panelId,fittingId:id,carrierRowId:f.id,localEntry:h.localEntry,localDirection:h.localDirection,...fields(h)});
   return {panelId,fittingId:id,...fields(h)};
  });
- sameSet(bores,[...inspection.bores,...(rear?.bores??[]),...(transfer?.bores??[])]);
+ sameSet(bores,[...inspection.bores,...(rear?.bores??[]),...(transfer?.bores??[])],'final bores');
  check(s.panels===plan.panels+(rear?1:0)+(transfer?.drawerPanels.length??0),'Wrong extension panel total.');
  return {parts:[...panelIds].map(([rowId,id])=>({id,row:by.get(rowId)})),drilling};
 }
