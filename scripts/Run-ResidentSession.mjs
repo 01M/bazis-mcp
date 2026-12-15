@@ -20,6 +20,7 @@ const request=path.join(host,'request.json'),started=path.join(dir,'host-started
 check(hm.Revision===revision&&json(path.join(host,'host-ready.json')).revision===revision&&
   session.Revision===revision&&same(hm.ScriptPath,path.join(host,'host.js'))&&
   !fs.existsSync(path.join(host,'host-stopped.json'))&&!fs.existsSync(path.join(host,'stop.json'))&&
+  !fs.existsSync(path.join(host,'batch-stopped.json'))&&
   !fs.existsSync(path.join(dir,'worker-attempted'))&&!fs.existsSync(path.join(dir,'host-claimed')),
   'Host or worker is stale, consumed or stopped.');
 async function waitFor(f,ms){

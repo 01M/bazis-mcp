@@ -93,3 +93,34 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
     await assert.rejects(exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}}));
   }finally{await rm(home,{recursive:true,force:true});}
 });
+
+test('joined-section XML comparison uses explicit identity and expands actual parent quantity',
+ {skip:process.platform!=='win32',timeout:90000},async()=>{
+ const home=await mkdtemp(join(tmpdir(),'bazis-joined-spec-'));
+ try{
+  const dir=join(home,'BazisMcpLab','project-'+'c'.repeat(32)),out=join(dir,'export'),model=join(out,'result.b3d');
+  await mkdir(out,{recursive:true});
+  const data=Buffer.from('synthetic joined artifact');await writeFile(model,data);
+  const file={bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')};
+  const panels=['p1','p2'].map(id=>({id,name:'Synthetic panel',material:'MDF\rA',size:[100,200,16],thickness:16,bands:0,veneers:0}));
+  const joineryHoles=panels.map(p=>({panelId:p.id,diameterMm:8,depthMm:10,drillMode:2,localEntry:[10,20,0],localDirection:[0,0,1]}));
+  const projection=join(home,'projection.json'),xml=join(home,'spec.xml');
+  await writeFile(projection,JSON.stringify({schemaVersion:1,kind:'joined-section',directory:dir,model,file,carcassWidthMm:200,inspection:{panels,joineryHoles,runnerHoles:[]}}));
+  const panel='<Объект><ТипОбъекта>Панель</ТипОбъекта><Наименование>Synthetic panel</Наименование><Количество>1</Количество><Длина_готовой_детали>200</Длина_готовой_детали><Ширина_готовой_детали>100</Ширина_готовой_детали><Длина_детали_без_облицовки>200</Длина_детали_без_облицовки><Ширина_детали_без_облицовки>100</Ширина_детали_без_облицовки><ОбщаяТолщина>16</ОбщаяТолщина><ОсновнойМатериал><Наименование>MDF</Наименование><Код>A</Код><Толщина>16</Толщина></ОсновнойМатериал><Отверстия><Отверстие><ПозицияX>10</ПозицияX><ПозицияY>20</ПозицияY><ПозицияZ>0</ПозицияZ><НаправлениеX>0</НаправлениеX><НаправлениеY>0</НаправлениеY><НаправлениеZ>1</НаправлениеZ><Диаметр>8</Диаметр><Тип>Глухое</Тип><Глубина>10</Глубина></Отверстие></Отверстия></Объект>';
+  const content='<Проект><Изделие><СписокЭлементов><Объект><ТипОбъекта>Сборка</ТипОбъекта><Наименование>Assembly</Наименование><Количество>2</Количество><СписокЭлементов>'+panel+'</СписокЭлементов></Объект></СписокЭлементов></Изделие></Проект>';
+  const worker='movento-worker-'+'a'.repeat(32);
+  const stub='function node { if($args[0] -notmatch "Read-SectionSpecificationEvidence.mjs$" -or $args[1] -cne $env:BAZIS_TEST_WORKER -or $args[2] -cne "accept-test"){throw "Wrong source adapter arguments"}; $global:LASTEXITCODE=0; Get-Content -Raw -LiteralPath $env:BAZIS_TEST_PROJECTION }; ';
+  const run=extra=>exec('pwsh',['-NoProfile','-NonInteractive','-Command',stub+'& ./scripts/Read-MoventoSpecification.ps1 -SpecificationPath $env:BAZIS_TEST_XML -SectionWorkerId $env:BAZIS_TEST_WORKER '+extra],{env:{...process.env,LOCALAPPDATA:home,BAZIS_TEST_XML:xml,BAZIS_TEST_WORKER:worker,BAZIS_TEST_PROJECTION:projection}});
+  await writeFile(xml,content);
+  assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationCompared/);
+  const report=JSON.parse(await readFile(join(dir,(await readdir(dir)).find(n=>/^native-specification-.*\.json$/.test(n))),'utf8'));
+  assert.equal(report.Summary.EvidenceKind,'joined-section');assert.equal(report.Summary.ExportedPanelQuantity,2);
+  assert.equal(report.Summary.ExportedHoleCount,2);assert.equal(report.Summary.LocalHoleGeometryVerified,true);
+  assert.equal(report.Summary.ProductionDocumentsApproved,false);
+  for(const changed of [content.replace('<Количество>2</Количество>','<Количество>1</Количество>'),content.replace('<Глубина>10</Глубина>','<Глубина>9</Глубина>')]){
+   await writeFile(xml,changed);assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationNeedsReview/);
+  }
+  await assert.rejects(run(''));
+  assert.equal(createHash('sha256').update(await readFile(model)).digest('hex'),file.sha256);
+ }finally{await rm(home,{recursive:true,force:true});}
+});

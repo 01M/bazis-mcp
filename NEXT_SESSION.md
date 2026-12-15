@@ -14,6 +14,10 @@ Read [AGENTS.md](AGENTS.md), [status](docs/status.md), [Native First V2](docs/na
 - Earlier 018d714 / CI #120: four resident sessions, eight successful jobs, four anchor restores (hinged 850/800 twice; MOVENTO 850/800; two hinged-only layouts); fifth mixed failure stopped that old host. Direct script-argument launch opened editor but did not execute; do not retry. Earlier clean depth and combined width/depth acceptance retained.
 - Current host restored but liveness unknown. A ready marker is historical evidence, not liveness; hosts are revision-bound. `node scripts/SessionBrief.mjs` is read-only and available when local state matters. Do not resubmit failed/uncertain jobs or clear markers. No new operator action needed until next feature-sized native handoff. The most recent joined worker consumed both jobs and restored its anchor; do not assume the previous host is reusable.
 
+## Active integrated package
+
+See [integrated package](docs/integrated-development-package.md). Candidate includes component intent, exact MOVENTO source screening, joined XML comparison and grouped resident execution. No new native result; do not request operator work until native component integration is ready for grouped acceptance. Exact validation CI is mandatory.
+
 ## Next feature-sized work
 
 1. **Native shared-carcass component interfaces (A/B):** calibrated dowel contacts are natively accepted through the MCP worker. Next derive explicit opening/hinged-front interfaces, actual native hinge mounting and clearance evidence using the existing accepted hinge calibration and immutable local assets; no invented vendor coordinates or parallel CAD. Keep the v3/v4 scope and strict collision checks. Also establish actual native specification/part-list and drawing export against accepted joined B3D; distinguish calculated geometry/bores from verified blanks and shop approval.

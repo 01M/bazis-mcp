@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$SpecificationPath,
-    [string]$RunDirectory
+    [string]$RunDirectory,
+    [string]$SectionWorkerId,
+    [string]$SectionJobId
 )
 $ErrorActionPreference='Stop'
 $lab=Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
@@ -47,26 +49,41 @@ function BoreMatch($a,$b){
     }
     return $true
 }
-if(!$RunDirectory){
-    $RunDirectory=Get-ChildItem -LiteralPath $lab -Directory -Filter 'movento-*' |
-        Where-Object {$_.Name -match '^movento-[a-f0-9]{32}$'} |
-        Sort-Object CreationTime -Descending |
-        Where-Object {
-            $p=Join-Path $_.FullName 'reopen-result.json'
-            (Test-Path -LiteralPath $p -PathType Leaf) -and (Read-Json $p).inspection.fixtureFree -eq $true
-        } | Select-Object -First 1 -ExpandProperty FullName
+$section=$PSBoundParameters.ContainsKey('SectionWorkerId') -or $PSBoundParameters.ContainsKey('SectionJobId')
+if($section){
+    Require (!$PSBoundParameters.ContainsKey('RunDirectory') -and $SectionWorkerId -match '^movento-worker-[a-f0-9]{32}$' -and
+        $SectionJobId -match '^[a-z0-9][a-z0-9_-]{0,47}$') 'Supply exact SectionWorkerId and SectionJobId, not RunDirectory.'
+    $raw=& node (Join-Path $PSScriptRoot 'Read-SectionSpecificationEvidence.mjs') $SectionWorkerId $SectionJobId
+    Require ($LASTEXITCODE -eq 0) 'Joined section artifact evidence failed.'
+    $projection=$raw | ConvertFrom-Json
+    Require ($projection.schemaVersion -eq 1 -and $projection.kind -ceq 'joined-section') 'Wrong production projection.'
+    $dir=$projection.directory;$model=$projection.model
+    $reopen=[pscustomobject]@{file=$projection.file;inspection=$projection.inspection}
+    $session=[pscustomobject]@{CarcassWidthMm=$projection.carcassWidthMm}
+    Require ((Split-Path $dir -Parent) -ieq $lab -and (Split-Path $dir -Leaf) -match '^project-[a-f0-9]{32}$' -and
+        $model -ieq (Join-Path $dir 'export\result.b3d') -and (Get-FileHash -LiteralPath $model).Hash -ieq $reopen.file.sha256) 'Joined section model evidence mismatch.'
+}else{
+    if(!$RunDirectory){
+        $RunDirectory=Get-ChildItem -LiteralPath $lab -Directory -Filter 'movento-*' |
+            Where-Object {$_.Name -match '^movento-[a-f0-9]{32}$'} |
+            Sort-Object CreationTime -Descending |
+            Where-Object {
+                $p=Join-Path $_.FullName 'reopen-result.json'
+                (Test-Path -LiteralPath $p -PathType Leaf) -and (Read-Json $p).inspection.fixtureFree -eq $true
+            } | Select-Object -First 1 -ExpandProperty FullName
+    }
+    Require (![string]::IsNullOrWhiteSpace($RunDirectory)) 'No clean product evidence.'
+    $dir=(Resolve-Path -LiteralPath $RunDirectory).Path
+    Require ((Split-Path $dir -Parent) -ieq $lab -and (Split-Path $dir -Leaf) -match '^movento-[a-f0-9]{32}$') 'Wrong product directory.'
+    $session=Read-Json (Join-Path $dir 'session.json')
+    $build=Read-Json (Join-Path $dir 'build-result.json')
+    $reopen=Read-Json (Join-Path $dir 'reopen-result.json')
+    $model=Join-Path $dir 'export\result.b3d'
+    Require ($session.OutputPath -ieq $model -and $build.status -eq 'saved-draft' -and $reopen.status -eq 'reopened-draft' -and
+        $build.inspection.fixtureFree -eq $true -and $reopen.inspection.fixtureFree -eq $true -and
+        $reopen.inspection.joineryHolesMatched -eq $true -and $reopen.inspection.runnerHolesMatched -eq $true -and
+        $build.file.sha256 -ceq $reopen.file.sha256 -and (Get-FileHash -LiteralPath $model).Hash -ieq $reopen.file.sha256) 'Clean model evidence mismatch.'
 }
-Require (![string]::IsNullOrWhiteSpace($RunDirectory)) 'No clean product evidence.'
-$dir=(Resolve-Path -LiteralPath $RunDirectory).Path
-Require ((Split-Path $dir -Parent) -ieq $lab -and (Split-Path $dir -Leaf) -match '^movento-[a-f0-9]{32}$') 'Wrong product directory.'
-$session=Read-Json (Join-Path $dir 'session.json')
-$build=Read-Json (Join-Path $dir 'build-result.json')
-$reopen=Read-Json (Join-Path $dir 'reopen-result.json')
-$model=Join-Path $dir 'export\result.b3d'
-Require ($session.OutputPath -ieq $model -and $build.status -eq 'saved-draft' -and $reopen.status -eq 'reopened-draft' -and
-    $build.inspection.fixtureFree -eq $true -and $reopen.inspection.fixtureFree -eq $true -and
-    $reopen.inspection.joineryHolesMatched -eq $true -and $reopen.inspection.runnerHolesMatched -eq $true -and
-    $build.file.sha256 -ceq $reopen.file.sha256 -and (Get-FileHash -LiteralPath $model).Hash -ieq $reopen.file.sha256) 'Clean model evidence mismatch.'
 $xmlPath=(Resolve-Path -LiteralPath $SpecificationPath).Path
 Require ((Get-Item -LiteralPath $xmlPath).Length -le 32MB) 'XML exceeds size limit.'
 $xmlHash=(Get-FileHash -LiteralPath $xmlPath).Hash.ToLowerInvariant()
@@ -92,6 +109,20 @@ $nodes=@($doc.SelectNodes("//Объект[ТипОбъекта='Панель']")
 Require ($nodes.Count -gt 0 -and $nodes.Count -le 100) 'No supported panel rows in XML.'
 foreach($node in $nodes){
     $n=Number $node 'Количество'
+    Require ($null -ne $n -and $n -ge 1 -and $n -eq [Math]::Floor($n)) 'Missing or invalid panel quantity.'
+    if($section){
+        # Native item quantity is local to the ancestor assembly. Expand
+        # only actual XML ancestors; reject missing/noninteger quantities.
+        $parent=$node.ParentNode
+        while($null -ne $parent -and $parent.LocalName -cne 'Изделие'){
+            if($parent.LocalName -ceq 'Объект'){
+                $mult=Number $parent 'Количество'
+                Require ($null -ne $mult -and $mult -ge 1 -and $mult -eq [Math]::Floor($mult) -and $mult -le 100) 'Unsupported ancestor panel quantity.'
+                $n=$n*$mult
+            }
+            $parent=$parent.ParentNode
+        }
+    }
     Require ($null -ne $n -and $n -ge 1 -and $n -le 100 -and $n -eq [Math]::Floor($n)) 'Unsupported panel quantity.'
     $quantity+=[int]$n
     Require ($quantity -le 100) 'Too many exported panels.'
@@ -150,13 +181,14 @@ foreach($node in $nodes){
 Require ((Get-FileHash -LiteralPath $xmlPath).Hash -ieq $xmlHash -and (Get-FileHash -LiteralPath $model).Hash -ieq $reopen.file.sha256) 'Input changed during inspection.'
 $summary=[ordered]@{
     Status=if($matched -eq $expected.Count -and $quantity -eq $expected.Count -and $matchedBores -eq $expected.Count -and $blankCount -eq $expected.Count -and $matchedFinishCounts -eq $expected.Count -and $issues.Count -eq 0){'NativeSpecificationCompared'}else{'NativeSpecificationNeedsReview'}
-    FixtureFree=$true;CarcassWidthMm=$session.CarcassWidthMm
+    FixtureFree=$true;CarcassWidthMm=$session.CarcassWidthMm;EvidenceKind=if($section){'joined-section'}else{'movento'}
+    NativeNumberingExportVerified=$false;ProductionDocumentsApproved=$false
     ExpectedPanels=$expected.Count;ExportedPanelQuantity=$quantity;MatchedFinishedGeometryAndMaterial=$matched
     PanelsWithMatchingLocalHoleGeometry=$matchedBores;PanelsWithMatchingHoleDiameterDepthInventory=$matchedBores;ExpectedCalculatedHoles=$holes.Count;ExportedHoleCount=$holeCount
     ExportedThroughHoles=$throughCount;ExportedBlindHoles=($holeCount-$throughCount)
     ExportedBands=$edgeCount;ExportedVeneers=$veneerCount;PanelsWithMatchingFinishCounts=$matchedFinishCounts
     PanelsWithUnresolvedMaterialId=$unresolvedMaterialCount;MaterialDatabaseBindingVerified=$false
-    LocalHoleGeometryVerified=($matchedBores -eq $expected.Count -and $expected.Count -gt 0)
+    LocalHoleGeometryVerified=($matchedBores -eq $expected.Count -and $quantity -eq $expected.Count -and $holeCount -eq $holes.Count -and $expected.Count -gt 0)
     FinishPlacementVerified=$false
     PanelsWithNativeUncoatedDimensions=$blankCount
     ManufacturingBlankSizesVerified=$false;EngineeringApproved=$false

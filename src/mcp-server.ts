@@ -4,6 +4,7 @@ import { BridgeError, createBridgeClient } from './bridge-client.js';
 import { CabinetGeometryError, cabinetSpecSchema, planCabinet } from './cabinet-plan.js';
 
 import { DrawerGeometryError, drawerSpecSchema, planDrawer } from './drawer-plan.js';
+import { FurnitureIntentError, furnitureIntentSchema, planFurnitureIntent } from './furniture-plan.js';
 
 const empty = z.strictObject({});
 const modelContext = z.string().regex(/^[0-9a-f]{64}$/);
@@ -105,6 +106,17 @@ export function createServer(callBridge = createBridgeClient()) {
     } catch (error) {
       if (!(error instanceof DrawerGeometryError)) throw error;
       return {isError:true,content:[{type:'text',text:JSON.stringify({code:'INVALID_DRAWER_GEOMETRY',message:error.message})}]};
+    }
+  });
+  server.registerTool('bazis_plan_furniture', {
+    description: 'Offline combined shared-carcass design intent: identified sections, outer overlay hinged front candidates using measured 71B3550/173L6100 bore pattern, TANDEM drawer drafts in named openings, exact MOVENTO component requests and optional rear overlay. Explicit geometry and attachment exclusions. Not a native build plan or production approval; nativeBuildReady=false, no local file access, no B3D writes.',
+    inputSchema: furnitureIntentSchema,
+    annotations: {readOnlyHint:true,idempotentHint:true,openWorldHint:false}
+  }, async (args):Promise<CallToolResult>=>{
+    try{return {content:[{type:'text',text:JSON.stringify(planFurnitureIntent(args))}]};}
+    catch(error){
+      if(!(error instanceof FurnitureIntentError)&&!(error instanceof DrawerGeometryError))throw error;
+      return {isError:true,content:[{type:'text',text:JSON.stringify({code:'INVALID_FURNITURE_INTENT',message:error.message})}]};
     }
   });
   return server;

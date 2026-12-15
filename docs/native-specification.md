@@ -2,7 +2,7 @@
 
 ## Current scope
 
-BAZIS-Mebelshchik command **Мебель → Спецификация XML** produced a real specification at Stage 12 after manual Fix Positions. Direct scripted specification/drawing export is not established in the inspected API. Use native production commands where supported; verify installed licensed facilities, not guessed API calls. The current reader is MOVENTO-specific, not a generic hinged/mixed-project exporter. Current strengthened XML tests are synthetic; new native numbered export remains pending.
+BAZIS-Mebelshchik command **Мебель → Спецификация XML** produced a real specification at Stage 12 after manual Fix Positions. Direct scripted specification/drawing export is not established in the inspected API. Use native production commands where supported; verify installed licensed facilities, not guessed API calls. The original MOVENTO reader now also has a joined-section comparison adapter (schemaVersion 4 only), selected with both explicit SectionWorkerId and SectionJobId. It is not a generic hinged/mixed-project exporter. Current strengthened XML tests are synthetic; new native numbered export remains pending.
 
 ## Operator workflow
 
@@ -15,6 +15,8 @@ Only when required by [native acceptance](native-acceptance.md), use a verified 
 Omit RunDirectory only when the latest eligible run is deliberately intended. This script reads private XML with .NET XML parsing, DTD and external resolution disabled, checks source B3D and XML evidence, expands grouped quantity, compares names, material name/code where provided by the plan, core/finished thickness and finished face dimensions, then matches per-panel local hole coordinates, directions, diameter, drill mode and blind depth. Native through holes explicitly omit depth; missing blind depth is an error. Position/size comparisons use 0.101 mm export rounding tolerance; direction components use 0.001. Finish counts must match. Actual uncoated dimensions are recorded, not inferred from GSize. Native material IDs and hierarchical item rows are preserved; hole-only `-Отв.` entries are distinguished. Missing expected local geometry cannot receive a full comparison status. The v2 MOVENTO runtime produces the necessary local bore evidence; old manifests lack this detail and must not be retrospectively promoted.
 
 Read the typed report: `NativeSpecificationCompared` or `NativeSpecificationNeedsReview` and Issues, not display color or a count alone. The comparison does not establish full edge/veneer placement, material database binding, blank allowances, procurement approval, drawing output or engineering approval. `FinishPlacementVerified=false`, `MaterialDatabaseBindingVerified=false`, `ManufacturingBlankSizesVerified=false`, `EngineeringApproved=false`, `ProcurementApproved=false` remain explicit. Keep XML and JSON reports local.
+
+For the new joined-section route, supply both `-SectionWorkerId` and `-SectionJobId` instead of `-RunDirectory`. The reader verifies the existing artifact and projects the observed drilling to each verified local panel frame. Actual XML from the joined route remains pending; synthetic tests are not export evidence.
 
 ## Historical real export (Stage 12)
 
@@ -31,3 +33,8 @@ At b7855a3, CI #78, two clean MOVENTO products passed native numbering and reloa
 Version and confirm actual shop profile: material DB binding, stock sizes, cut/blank allowances, edge/face placement, real hardware quantities and procurement identity, machining tolerances, hinge loading/clearance and native documentation settings. Investigate standard native XML/drawing/assembly/BOM/PDF/DXF/CNC/cutting/estimate outputs and revision linkage, then compare actual files. Do not issue machine-ready manufacturing data without appropriate engineering review. See [roadmap C/D/E](native-first-roadmap.md).
 
 References: [XML structure](https://cdn.bazissoft.ru/documentation/ru/XML_structure.pdf), printed pp. 5–9 and 15–16; [2025 XML toolbar update](https://bazissoft.ru/updates/sys/2025/2025-12-25); [Script API](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html), modelIOOperations and arrangePositions.
+
+
+## Integrated development package
+
+See [current package and outstanding native gates](integrated-development-package.md). Component intent, source screening, joined XML comparison and batch orchestration are candidates pending exact validation and actual new native evidence. No operator acceptance requested at this intermediate point.
