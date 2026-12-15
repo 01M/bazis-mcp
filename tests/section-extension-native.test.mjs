@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {nativeSectionFixture} from '../fixtures/sectioned-native.mjs';
 import {joinedFixtureRecipe} from '../fixtures/joined-native.mjs';
+import {verifySectionExtensionReport} from '../scripts/section-extension-evidence.mjs';
 import {compileRearSection} from '../scripts/rear-section-plan.mjs';
 function prepare(){
  const r=joinedFixtureRecipe(),f=nativeSectionFixture(r),inspection=JSON.parse(JSON.stringify(f.run().inspection)),
@@ -28,4 +29,26 @@ test('private rear extension fails closed on donor, drilling, drawing metadata a
   assert.equal(out.report.published,false);assert.equal(f.native.filename,out.base);
   assert.equal(f.native.model.Count,1);
  }
+});
+
+test('independent private extension evidence rejects changed source, local bore, numbering, recovery and approval',()=>{
+ const {f,rear,inspection}=prepare(),out=f.runExtension(rear,inspection),recipe={plan:f.recipe.plan,inspection,rear,transfer:null};
+ assert.equal(verifySectionExtensionReport(recipe,out.report).privateEvidenceVerified,true);
+ for(const change of [
+  r=>{r.sourceEvidence.base.rows.find(x=>x.kind==='panel').panel.material='changed';},
+  r=>{r.sourceEvidence.rear.rows.find(x=>x.kind==='panel').panel.material='changed';},
+  r=>{r.inspection.bores[0].localEntry[0]++;},
+  r=>{r.numberingTransition.before.rows.find(x=>x.kind==='panel').numbering.MakeAssemblyDrawing=true;},
+  r=>{r.restoredInspection.bores[0].depthMm++;},
+  r=>{r.engineeringApproved=true;},
+  r=>{r.restored=false;}
+ ]){
+  const report=JSON.parse(JSON.stringify(out.report));change(report);
+  assert.throws(()=>verifySectionExtensionReport(recipe,report));
+ }
+});
+test('private extension evidence refuses a consistent unapproved manufacturing status',()=>{
+ const {f,rear,inspection}=prepare(),out=f.runExtension(rear,inspection),recipe={plan:f.recipe.plan,inspection,rear,transfer:null};
+ out.report.productionDocumentsVerified=true;
+ assert.throws(()=>verifySectionExtensionReport(recipe,out.report),/unsupported approval/);
 });

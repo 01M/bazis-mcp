@@ -238,13 +238,14 @@ function runNativeSectionExtension(g){
   stage='reopen';load(candidate);nativeMoventoArrange(arrangePositions,currentFileData.model,'check');const reopened=observe(true);compare(numbered,reopened);
   check(eq(digest(candidate),file),'Private candidate bytes differ.');
   Object.assign(report,{status:'SectionExtensionCompleted',nativeMountVerified:true,drawerNativeMountVerified:Boolean(recipe.transfer),
-   rearNativeMountVerified:Boolean(recipe.rear),panels:numbered.panels,calculatedHoles:numbered.bores.length,candidateFile:file,inspection:reopened,numberingTransition:{before:beforeNumbering,after:numbered}});
+   rearNativeMountVerified:Boolean(recipe.rear),panels:numbered.panels,calculatedHoles:numbered.bores.length,candidateFile:file,inspection:reopened,numberingTransition:{before:beforeNumbering,after:numbered},
+   sourceEvidence:{base:baselineNumbered,movento:source,rear:rearSnapshot}});
  }catch(error){report.stage=stage;report.message=String(error.message).slice(0,500);report.diagnostic=diagnostic;}
  finally{
   try{
    check(baselineNumbered,'Base snapshot unavailable for recovery.');
    check([...inputs.map(x=>x.path),candidate].some(f=>same(currentFileData.filename,f)),'Document outside extension scope; do not replace it.');
-   load(g.base.path,true);const restored=verifyBase();compare(baselineNumbered,restored);copies();report.restored=true;
+   load(g.base.path,true);const restored=verifyBase();compare(baselineNumbered,restored);copies();report.restored=true;report.restoredInspection=restored;
   }catch(error){report.status='SectionExtensionFailed';report.nativeMountVerified=false;report.drawerNativeMountVerified=false;report.rearNativeMountVerified=false;
    report.recoveryError=String(error.message).slice(0,500);}
   fs.writeFileSync(path.join(dir,'report.json'),JSON.stringify(report,null,2),{flag:'wx'});

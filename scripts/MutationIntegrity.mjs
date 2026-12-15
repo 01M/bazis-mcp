@@ -16,6 +16,7 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ['extension-evidence-waive-production-status','scripts/section-extension-evidence.mjs','tests/section-extension-native.test.mjs','private extension evidence refuses a consistent unapproved manufacturing status',[["'manufacturingBlankSizesVerified','productionDocumentsVerified'","'manufacturingBlankSizesVerified'"]]],
  ['production-packet-waive-edge-length','scripts/section-production-packet.mjs','tests/section-production-packet.test.mjs','production packet refuses missing identity, edge placement, associated drilling or source digests',[["near(e.lengthMm,Math.hypot(line.endMm[0]-line.startMm[0],line.endMm[1]-line.startMm[1]))","true"]]],
  ['extension-waive-native-association','bridge/section-extension.js','tests/section-extension-snapshot.test.mjs','native extension rejects wrong source association, changed source drilling and unsupported root inventory',[["check(sameSet(actual,transfer.bores),","check(true,"]]],
  ['rear-waive-stock','scripts/rear-section-plan.mjs','tests/rear-section-plan.test.mjs','rear attachment rejects changed stock, short seams and existing machining conflicts before mutation',[["p.material===rear.material&&",""]]],
