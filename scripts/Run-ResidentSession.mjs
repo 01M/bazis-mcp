@@ -23,8 +23,8 @@ check(hm.Revision===revision&&json(path.join(host,'host-ready.json')).revision==
   !fs.existsSync(path.join(host,'batch-stopped.json'))&&
   !fs.existsSync(path.join(dir,'worker-attempted'))&&!fs.existsSync(path.join(dir,'host-claimed')),
   'Host or worker is stale, consumed or stopped.');
-async function waitFor(f,ms){
-  const end=Date.now()+ms;
+async function waitFor(f,ms,absoluteDeadline=Date.now()+ms){
+  const end=absoluteDeadline;
   while(Date.now()<end){
     if(fs.existsSync(path.join(dir,'host-failure.json'))||fs.existsSync(path.join(host,'host-stopped.json')))throw Error('Resident host stopped; inspect private failure report.');
     if(fs.existsSync(f)){
@@ -45,7 +45,8 @@ try{
   // Exclusive publication of a complete request: link a private temporary file,
   // then unlink its original name. The host never sees partially written JSON.
   const pending=path.join(dir,'host-request.json');
-  write(pending,extension?{extensionId:id,hostScriptSha256,grantSha256:prepared.m.GrantSha256}:{workerId:id,hostScriptSha256});fs.linkSync(pending,request);submitted=true;fs.unlinkSync(pending);
+  const startBefore=Date.now()+30000;
+  write(pending,extension?{extensionId:id,hostScriptSha256,grantSha256:prepared.m.GrantSha256,startBefore}:{workerId:id,hostScriptSha256,startBefore});fs.linkSync(pending,request);submitted=true;fs.unlinkSync(pending);
   if(extension){
     stage='wait-native-extension';
     const native=await waitFor(path.join(dir,'host-native-complete.json'),900000);
@@ -59,7 +60,8 @@ try{
     write(tmp,receipt);fs.linkSync(tmp,final);fs.unlinkSync(tmp);
   }else{
     stage='wait-native-ready';
-    await waitFor(started,30000);
+    await waitFor(started,30000,startBefore);
+    check(Date.now()<startBefore,'Resident bridge readiness deadline expired.');
     stage='acceptance';
     const child=spawn(process.execPath,[fileURLToPath(new URL('./Run-ProductWorkerAcceptance.mjs',import.meta.url)),id,'--resident'],{stdio:'inherit'});
     const [code]=await once(child,'close');check(code===0,'Native acceptance failed or uncertain; inspect existing job records.');
@@ -75,6 +77,12 @@ try{
   write(path.join(dir,'resident-result.json'),summary);
   console.log(JSON.stringify(summary));
 }catch(error){
+  if(submitted){
+    // If native claim has already won, its outcome remains uncertain.
+    // Preserve the request and prevent later claim or host reuse.
+    try{fs.writeFileSync(path.join(dir,'host-claimed'),'cancelled',{flag:'wx'});}catch{}
+    try{write(path.join(host,'batch-stopped.json'),{workerId:id,revision,retryAllowed:false});}catch{}
+  }
   if(extension&&submitted)try{write(path.join(dir,'host-extension-rejected.json'),{extensionId:id,revision,retryAllowed:false});}catch{}
   const summary={status:'ResidentSessionFailedOrUncertain',...(extension?{extensionId:id}:{workerId:id,evidence:describeWorkerFailure(lab,dir)}),stage,message:String(error.message).slice(0,500),retryAllowed:false};
   try{write(path.join(dir,'resident-result.json'),summary);}catch{}

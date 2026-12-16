@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {equivalent,verifyCompositionSource} from './reference-plan.mjs';
 import {compilePrivateExtensionProductionPacket} from './section-extension-production.mjs';
+import {verifySectionPositionGroups,localMachining} from './section-position-groups.mjs';
+import {boreFitsPanel} from './reference-joints.mjs';
 const check=(v,m)=>{if(!v)throw Error(m);};
 const src=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
 const sandbox={};
@@ -129,6 +131,7 @@ function semanticFinal(s,recipe){
   const p=by.get(h.panel),f=by.get(h.fitting),panelId=panelIds.get(h.panel),id=fittingId(f);
   check(panelId&&id&&f?.kind==='fastener'&&vector(h.position)&&vector(h.direction)&&p.pose.length===4&&p.pose.every(vector),'Missing actual final carrier or body.');
   const axes=basis(p);
+  check(boreFitsPanel(h,{bounds:p.bounds}),'Final blind bore does not retain material.');
   check(equivalent(h.localEntry,axes.map(a=>dot(sub(h.position,p.pose[0]),a)))&&
    equivalent(h.localDirection,axes.map(a=>dot(h.direction,a))),'Final local bore projection differs.');
   drilling.push({panelId,fittingId:id,carrierRowId:f.id,localEntry:h.localEntry,localDirection:h.localDirection,...fields(h)});
@@ -136,7 +139,10 @@ function semanticFinal(s,recipe){
  });
  sameSet(bores,[...inspection.bores,...(rear?.bores??[]),...(transfer?.bores??[])],'final bores');
  check(s.panels===plan.panels+(rear?1:0)+(transfer?.drawerPanels.length??0),'Wrong extension panel total.');
- return {parts:[...panelIds].map(([rowId,id])=>({id,row:by.get(rowId)})),drilling};
+ const parts=[...panelIds].map(([rowId,id])=>({id,row:by.get(rowId)}));
+ verifySectionPositionGroups(parts.map(({id,row:r})=>({articlePosition:r.numbering.ArtPos,profile:{size:r.size,panel:r.panel,
+  designation:r.numbering.Designation,flags:r.flags},drilling:drilling.filter(h=>h.panelId===id).map(localMachining)})));
+ return {parts,drilling};
 }
 export function verifySectionExtensionReport(recipe,report,{packetSource=null}={}){
  check(report?.status==='SectionExtensionCompleted'&&report.restored===true&&report.nativeMountVerified===true&&

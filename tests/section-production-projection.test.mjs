@@ -54,3 +54,10 @@ test('property: section production local projection retains seam coordinates and
   assert.throws(()=>run(bad));
  });
 });
+
+test('section projection rejects full-depth blind drilling and unlike parts sharing an article position',()=>{
+ const f=complete(fixture());
+ f.inspection.bores[0].depthMm=16;assert.throws(()=>run(f),/blind bore/);
+ f.inspection.bores[0].depthMm=10;f.inspection.panelEvidence[1].articlePosition=f.inspection.panelEvidence[0].articlePosition;
+ assert.throws(()=>run(f),/share article position/);
+});

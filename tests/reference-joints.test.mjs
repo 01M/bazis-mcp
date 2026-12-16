@@ -109,3 +109,19 @@ test('property: opposite-side joint sets on one partition fail closed when blind
   else assert.equal(compileReferenceJointSet(panels,sites).bores.length,4);
  });
 });
+
+test('blind bore rejects opposite-face breakthrough and near-zero residual in all cardinal directions',()=>{
+ for(const t of [12,16,18,25])for(const axis of [0,1,2])for(const sign of [-1,1]){
+  const min=[10,20,30],max=min.map((x,i)=>x+(i===axis?t:200)),entry=min.map((x,i)=>i===axis?(sign>0?x:max[i]):x+100);
+  const direction=[0,0,0];direction[axis]=sign;
+  const p={bounds:{min,max}},b=h('body',entry,direction,8,10);
+  assert.equal(boreFitsPanel(b,p),true);
+  for(const depthMm of [t,t-0.0005,t+0.001])assert.equal(boreFitsPanel({...b,depthMm},p),false);
+  assert.equal(boreFitsPanel({...b,depthMm:t-0.01},p),true);
+ }
+ property('blind-residual',96,r=>{
+  const t=r.int(12,40),length=r.int(60,300),p={bounds:{min:[0,0,0],max:[t,length,200]}};
+  assert.equal(boreFitsPanel(h('p',[t/2,0,100],[0,1,0],8,length),p),false);
+  assert.equal(boreFitsPanel(h('p',[t/2,0,100],[0,1,0],8,length-1),p),true);
+ });
+});

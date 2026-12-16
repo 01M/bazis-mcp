@@ -37,6 +37,20 @@ function startResidentHost(config){
     bytes(config.anchor,config.file);
   }
   let active=false,stopped=false,timer,pendingExtension=null;
+  // A prepared grant does not authorize dispatch after the controller's deadline.
+  function notRevoked(){
+    check(!fs.existsSync(path.join(dir,'batch-stopped.json')),'Resident controller stopped; host reuse forbidden.');
+  }
+  function admissionOpen(r){
+    notRevoked();
+    const now=Date.now();
+    check(Number.isSafeInteger(r.startBefore)&&r.startBefore>now&&r.startBefore<=now+30000,'Resident request admission expired or invalid.');
+  }
+  function claim(r,wd){
+    admissionOpen(r);
+    fs.writeFileSync(path.join(wd,'host-claimed'),'1',{flag:'wx'});
+    admissionOpen(r);
+  }
   function stop(){
     stopped=true;clearInterval(timer);delete globalThis[symbol];execution.CancelExecution();
   }
@@ -64,10 +78,12 @@ function startResidentHost(config){
     if(g.movento)check(same(g.movento.path,path.join(wd,'movento.b3d')),'Wrong private MOVENTO path.');
     const verifyInputs=()=>{for(const x of [g.base,g.dowel,g.movento].filter(Boolean))check(bytes(x.path,x.file).subarray(0,4).toString('ascii')==='BZ85','Wrong private extension input format.');};
     verifyInputs();
-    fs.writeFileSync(path.join(wd,'host-claimed'),'1',{flag:'wx'});
+    claim(r,wd);
     active=true;
     check(modelIOOperations.LoadModelFromFile(g.base.path)&&same(currentFileData.filename,g.base.path),'Cannot open private extension base.');
+    admissionOpen(r);
     runNativeSectionExtension(g,true);
+    notRevoked();
     const reportData=read(reportPath,128*1024*1024),report=JSON.parse(reportData.toString('utf8'));
     check(report.status==='SectionExtensionCompleted'&&report.restored===true&&report.nativeMountVerified===true&&report.published===false&&
       same(currentFileData.filename,g.base.path),'Private extension failed or uncertain.');
@@ -91,7 +107,7 @@ function startResidentHost(config){
     check(Object.keys(receipt).length===7&&receipt.extensionId===expected.extensionId&&receipt.revision===expected.revision&&
       receipt.grantSha256===expected.grantSha256&&receipt.reportSha256===expected.reportSha256&&
       receipt.candidateSha256===expected.candidateFile.sha256&&receipt.privateEvidenceVerified===true&&receipt.published===false&&
-      Object.keys(r).length===3&&r.extensionId===p.request.extensionId&&r.hostScriptSha256===scriptHash&&r.grantSha256===p.request.grantSha256&&
+      Object.keys(r).length===4&&r.startBefore===p.request.startBefore&&r.extensionId===p.request.extensionId&&r.hostScriptSha256===scriptHash&&r.grantSha256===p.request.grantSha256&&
       digest(read(path.join(wd,'report.json'),128*1024*1024))===expected.reportSha256&&
       digest(read(path.join(wd,'extension-grant.json'),128*1024*1024))===expected.grantSha256,
       'Independent extension receipt differs; host reuse forbidden.');
@@ -104,6 +120,7 @@ function startResidentHost(config){
     let workerDir;
     try{
       if(pendingExtension){workerDir=pendingExtension.directory;completeExtension();return;}
+      notRevoked();
       check(same(currentFileData.filename,config.anchor),'Host anchor changed.');
       if(fs.existsSync(path.join(dir,'stop.json'))){
         check(!fs.existsSync(request),'Cannot stop with a pending request.');
@@ -115,13 +132,14 @@ function startResidentHost(config){
       canonical(request);if(fs.statSync(request).nlink===2)return;
       bytes(config.anchor,config.file);
       const r=json(request);
+      admissionOpen(r);
       if(Object.hasOwn(r,'extensionId')){
-        check(Object.keys(r).length===3&&typeof r.extensionId==='string'&&/^extension-probe-[a-f0-9]{32}$/.test(r.extensionId)&&
+        check(Object.keys(r).length===4&&typeof r.extensionId==='string'&&/^extension-probe-[a-f0-9]{32}$/.test(r.extensionId)&&
           /^[a-f0-9]{64}$/.test(r.grantSha256??'')&&r.hostScriptSha256===scriptHash&&digest(read(manifest.ScriptPath,16*1024*1024))===scriptHash,
           'Host extension request identity differs.');
         workerDir=path.join(lab,r.extensionId);canonical(workerDir);startExtension(r,workerDir);return;
       }
-      check(Object.keys(r).length===2&&typeof r.workerId==='string'&&/^movento-worker-[a-f0-9]{32}$/.test(r.workerId)&&
+      check(Object.keys(r).length===3&&typeof r.workerId==='string'&&/^movento-worker-[a-f0-9]{32}$/.test(r.workerId)&&
         r.hostScriptSha256===scriptHash&&digest(read(manifest.ScriptPath,16*1024*1024))===scriptHash,
         'Host source verification or request identity differs.');
       workerDir=path.join(lab,r.workerId);canonical(workerDir);
@@ -139,18 +157,19 @@ function startResidentHost(config){
         !fs.existsSync(path.join(workerDir,'worker-attempted')),'Prepared grant identity, revision or expiry differs.');
       const initial=grant.mode==='project'&&grant.construction===undefined?grant.sources[productPlanner.projectBaseIndex(grant.sources)].file:grant.file;
       bytes(grant.initialModel,initial);
-      fs.writeFileSync(path.join(workerDir,'host-claimed'),'1',{flag:'wx'});
+      claim(r,workerDir);
       active=true;
       check(modelIOOperations.LoadModelFromFile(grant.initialModel)&&same(currentFileData.filename,grant.initialModel),'Cannot open prepared worker model.');
+      admissionOpen(r);
       startBazisBridge({grant,
         onReady(){
-          try{write(path.join(workerDir,'host-started.json'),{workerId:r.workerId,revision:config.revision});}
+          try{admissionOpen(r);write(path.join(workerDir,'host-started.json'),{workerId:r.workerId,revision:config.revision});}
           catch(error){failed(error,workerDir);}
         },
         onError:error=>failed(error,workerDir),
         onClosed(worker){
           try{
-            worker.reuseDocument();
+            notRevoked();worker.reuseDocument();
             const receipt=json(path.join(workerDir,'host-acceptance.json'));
             check(receipt.workerId===r.workerId&&receipt.revision===config.revision&&Array.isArray(receipt.jobs)&&
               receipt.jobs.length===2&&new Set(receipt.jobs.map(j=>j.jobId)).size===2&&receipt.jobs.every(j=>{
@@ -162,7 +181,7 @@ function startResidentHost(config){
             check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot restore private host anchor.');
             bytes(config.anchor,config.file);
             const receiptRequest=json(request);
-            check(receiptRequest.workerId===r.workerId&&receiptRequest.hostScriptSha256===scriptHash,'Host request changed during execution.');
+            check(receiptRequest.workerId===r.workerId&&receiptRequest.startBefore===r.startBefore&&receiptRequest.hostScriptSha256===scriptHash,'Host request changed during execution.');
             write(path.join(workerDir,'host-complete.json'),{workerId:r.workerId,revision:config.revision,anchorRestored:true});
             fs.unlinkSync(request);active=false;
           }catch(error){failed(error,workerDir);}

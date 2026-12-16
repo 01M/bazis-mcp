@@ -228,3 +228,19 @@ test('joined project queue requires true attachments and explicit unverified phy
   else{assert.equal(job.attachmentVerified,undefined);assert.equal(job.physicalMeshVerified,undefined);assert.equal(job.outputRelativePath,null);}
  }
 });
+
+test('hinged section MCP status requires explicit front attachment and unresolved motion clearance',()=>{
+ const projectId='layout-'+'a'.repeat(32);
+ for(const [fields,valid] of [[{frontAttachmentVerified:true,motionClearanceVerified:false},true],[{},false],
+  [{frontAttachmentVerified:false,motionClearanceVerified:false},false],[{frontAttachmentVerified:true,motionClearanceVerified:true},false]]){
+  const tasks=[],records=[],q=sandbox.createProductQueue({workerId:'worker',projectPlans:[{projectId,schemaVersion:5}],maxJobs:2,expiresAt:100},{
+   now:()=>0,schedule:f=>tasks.push(f),record:j=>records.push({...j}),log:()=>{},
+   build:()=>({...result('project'),attachmentVerified:true,physicalMeshVerified:false,...fields})
+  },E);
+  q.dispatch('submitProject',{projectId,jobId:'one'});tasks.shift()();
+  const status=q.dispatch('productJob',{jobId:'one'});
+  assert.equal(status.state,valid?'verified':'failed');
+  assert.equal(status.frontAttachmentVerified,valid?true:undefined);assert.equal(status.motionClearanceVerified,valid?false:undefined);
+  assert.equal(records.at(-1).frontAttachmentVerified,status.frontAttachmentVerified);
+ }
+});

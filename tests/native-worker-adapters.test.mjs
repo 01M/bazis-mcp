@@ -213,6 +213,7 @@ test('hinged section worker passes exact scoped fronts to both jobs and rejects 
  assert.equal(f.job.state,'verified',f.errors.join('; '));assert.equal(f.next.state,'verified',f.errors.join('; '));
  assert.equal(f.worker.remainingJobs,0);assert.notEqual(f.job.outputRelativePath,f.next.outputRelativePath);
  assert.deepEqual(f.calls.filter(c=>c.kind==='fronted').map(c=>c.frontRecipe),f.grant.frontRecipes);
+ for(const j of [f.job,f.next]){assert.equal(j.frontAttachmentVerified,true);assert.equal(j.motionClearanceVerified,false);}
  for(const fault of ['catalog-changed','front-claim','motion-claim','attachment-claim','unexpected-hole','source-changed']){
   const bad=launch('fronted',fault);
   assert.equal(bad.job.state,'failed',fault+' '+bad.errors.join('; '));assert.equal(bad.worker.state,'faulted');

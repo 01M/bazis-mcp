@@ -62,6 +62,9 @@ export function boreFitsPanel(h,p){
   const n=cardinal(h.direction);if(n<0)return false;
   const {min,max}=p.bounds,tip=add(h.position,scale(h.direction,h.depthMm)),r=h.diameterMm/2;
   if(!near(h.position[n],h.direction[n]>0?min[n]:max[n]))return false;
+  // Blind mode must leave material at the opposite face along the actual
+  // drilling axis (including edge bores), beyond numerical tolerance.
+  if(!(h.depthMm<max[n]-min[n]-eps&&(h.direction[n]>0?max[n]-tip[n]:tip[n]-min[n])>eps))return false;
   return [0,1,2].every(i=>i===n?tip[i]>=min[i]-eps&&tip[i]<=max[i]+eps:
     Math.min(h.position[i],tip[i])-r>=min[i]-eps&&Math.max(h.position[i],tip[i])+r<=max[i]+eps);
 }

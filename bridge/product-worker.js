@@ -27,6 +27,8 @@ function createProductQueue(scope,ops,ErrorType){
     if(draft)keys.push('attachmentVerified');
     const joined=Boolean(scope.projectPlans)&&[4,5].includes(recipe.schemaVersion);
     if(joined)keys.push('attachmentVerified','physicalMeshVerified');
+    const hinged=Boolean(scope.projectPlans)&&recipe.schemaVersion===5;
+    if(hinged)keys.push('frontAttachmentVerified','motionClearanceVerified');
     if(!result||typeof result!=='object'||Array.isArray(result)||Object.keys(result).length!==keys.length||
       !keys.every(k=>Object.hasOwn(result,k))||
       typeof result.outputRelativePath!=='string'||!new RegExp('^'+prefix+'-[a-f0-9]{32}/export/result[.]b3d$').test(result.outputRelativePath)||
@@ -36,6 +38,7 @@ function createProductQueue(scope,ops,ErrorType){
       throw Error('Incomplete or inconsistent native verification evidence.');
     if(draft&&result.attachmentVerified!==false)throw Error('Missing explicit unresolved attachment evidence.');
     if(joined&&(result.attachmentVerified!==true||result.physicalMeshVerified!==false))throw Error('Missing calibrated joint evidence.');
+    if(hinged&&(result.frontAttachmentVerified!==true||result.motionClearanceVerified!==false))throw Error('Missing calibrated front evidence.');
     if(fine){
       const q=result.geometryQuality;
       if(!q||Object.keys(q).length!==5||q.policy!=='calibrated-fine-v1'||
@@ -55,7 +58,7 @@ function createProductQueue(scope,ops,ErrorType){
       ops.record(verified);Object.assign(j,verified);
     }catch(error){
       faulted=true;
-      delete j.fixtureFree;delete j.positionsVerified;delete j.attachmentVerified;delete j.physicalMeshVerified;
+      delete j.fixtureFree;delete j.positionsVerified;delete j.attachmentVerified;delete j.physicalMeshVerified;delete j.frontAttachmentVerified;delete j.motionClearanceVerified;
       Object.assign(j,{state:'failed',outputRelativePath:null,sha256:null,bytes:null,
         diagnostic:'Native job failed or outcome uncertain. Inspect private worker/job reports; do not retry.'});
       try{ops.record(j);}catch{}
@@ -336,7 +339,8 @@ function createSectionDraftWorker(grant,ErrorType){
         (!joined||(ins.nativeMountVerified===true&&ins.physicalMeshVerified===false&&ins.jointPolicy===plan.jointPolicy&&
           ins.calibrationId===plan.calibrationId&&ins.contacts===plan.contacts&&ins.fittings===plan.fittings))&&
         (!hinged||(ins.frontAttachmentVerified===true&&ins.motionClearanceVerified===false&&ins.hingeCatalogId===plan.hingeCatalogId&&ins.hinges===plan.hinges)),'Section runtime evidence differs.');
-      return {...session.finish(job,evidence.file,verifyInput),attachmentVerified:joined,...(joined?{physicalMeshVerified:false}:{})};
+      return {...session.finish(job,evidence.file,verifyInput),attachmentVerified:joined,...(joined?{physicalMeshVerified:false}:{}),
+        ...(hinged?{frontAttachmentVerified:ins.frontAttachmentVerified,motionClearanceVerified:ins.motionClearanceVerified}:{})};
     }
   },ErrorType);
 }

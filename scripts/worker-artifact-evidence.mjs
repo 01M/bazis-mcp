@@ -81,6 +81,12 @@ export function verifyWorkerArtifact(lab,worker,job,plan){
   check(counts.panels===plan.panels&&counts.calculatedHoles===plan.calculatedHoles,'Artifact inventory differs from MCP plan.');
   if(family==='project'&&[3,4,5].includes(plan.schemaVersion)){
     const hinged=plan.schemaVersion===5,joined=hinged||plan.schemaVersion===4;
+    // Previously accepted v5 artifacts predate the public front fields. Only
+    // these exact source revisions may omit both; full readback is mandatory.
+    const legacyFront=hinged&&['d8659f653bf6f9fa64e0873526e7b6d0fbaa1c76','d953d364c6f86b48d07714ffcb9240693b83e8f4','218c61c05e08943d57f869ad00df09251dd746c7'].includes(worker.revision)&&
+      job.frontAttachmentVerified===undefined&&job.motionClearanceVerified===undefined;
+    check(hinged?(legacyFront||job.frontAttachmentVerified===true&&job.motionClearanceVerified===false&&ins.frontAttachmentVerified===true&&ins.motionClearanceVerified===false):
+      job.frontAttachmentVerified===undefined&&job.motionClearanceVerified===undefined,'Public front attachment evidence differs.');
     const wd=path.join(lab,worker.workerId),plans=json(path.join(wd,'projects.json'));
     check(exact(plans.find(p=>p.projectId===plan.projectId),plan)&&job.attachmentVerified===joined&&job.geometryQuality===undefined&&
       job.physicalMeshVerified===(joined?false:undefined)&&
@@ -93,7 +99,7 @@ export function verifyWorkerArtifact(lab,worker,job,plan){
       verifyJoinedWorkerEvidence(wd,plan,ins);
     }else verifySectionDraftEvidence(plan,ins);
   }else if(family==='project'){
-    check(job.attachmentVerified===undefined&&job.physicalMeshVerified===undefined,'Unexpected section evidence on composed project.');
+    check(job.attachmentVerified===undefined&&job.physicalMeshVerified===undefined&&job.frontAttachmentVerified===undefined&&job.motionClearanceVerified===undefined,'Unexpected section evidence on composed project.');
     const wd=path.join(lab,worker.workerId);
     const plans=json(path.join(wd,'projects.json')),catalog=json(path.join(wd,'components.json'));
     check(catalog.schemaVersion===1&&exact(plans.find(p=>p.projectId===plan.projectId),plan),'Project was not locally registered.');
@@ -127,7 +133,7 @@ export function verifyWorkerArtifact(lab,worker,job,plan){
     check(equivalent(ins.sizeMm,[sections[n-1].envelope.max[0],Math.max(...sections.map(a=>a.envelope.max[1])),Math.max(...sections.map(a=>a.envelope.max[2]))]),
       'Project overall envelope differs.');
   }else{
-    check(job.attachmentVerified===undefined&&job.physicalMeshVerified===undefined,'Unexpected section evidence on product.');
+    check(job.attachmentVerified===undefined&&job.physicalMeshVerified===undefined&&job.frontAttachmentVerified===undefined&&job.motionClearanceVerified===undefined,'Unexpected section evidence on product.');
     check(equivalent(saved.inspection,reopened.inspection),'Saved and reopened product evidence differs.');
     if(family==='hinged')check(equivalent(ins.carcassSizeMm,localPlan.carcassSizeMm),'Reopened hinged dimensions differ.');
   }

@@ -1,6 +1,7 @@
 // Readback-to-production coordinate projection. No native export is fabricated.
 // The caller must independently verify the complete accepted worker artifact.
 import {isDeepStrictEqual as exact} from 'node:util';
+import {verifySectionPositionGroups,localMachining} from './section-position-groups.mjs';
 const check=(v,m)=>{if(!v)throw Error(m);};
 const near=(a,b)=>typeof a==='number'&&Number.isFinite(a)&&Math.abs(a-b)<0.001;
 const v3=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
@@ -50,7 +51,8 @@ export function projectSectionProduction(plan,layout,inspection){
    check(along>=0&&near(localEntry[along],localDirection[along]>0?0:size[along]),'Bore entry does not meet its local panel face.');
    const radius=h.diameterMm/2,tip=localEntry.map((x,i)=>x+localDirection[i]*h.depthMm);
    check(localEntry.every((x,i)=>x>=(i===along?0:radius)-0.001&&x<=size[i]-(i===along?0:radius)+0.001)&&
-    tip.every((x,i)=>x>=-0.001&&x<=size[i]+0.001),'Local bore exceeds panel.');
+    tip.every((x,i)=>x>=-0.001&&x<=size[i]+0.001)&&h.depthMm<size[along]-0.001&&
+    (localDirection[along]>0?size[along]-tip[along]:tip[along])>0.001,'Local blind bore exceeds panel or reaches opposite face.');
    check(global(origin,axes,localEntry).every((x,i)=>near(x,h.position[i]))&&
     global([0,0,0],axes,localDirection).every((x,i)=>near(x,h.direction[i])),'Bore round trip differs.');
    const projected={panelId:p.panelId,fittingId:h.fittingId,localEntry,localDirection,
@@ -60,6 +62,9 @@ export function projectSectionProduction(plan,layout,inspection){
   }
  }
  check(bores.length===plan.calculatedHoles,'Unassociated bore in production projection.');
+ verifySectionPositionGroups(inspection.panelEvidence.map(a=>({articlePosition:a.articlePosition,profile:{size:a.size,material:a.material,thickness:a.thickness,
+  designation:a.designation,texture:a.textureOrientation,face:a.frontFace,contour:a.segments.map(s=>({index:s.index,a:s.a,b:s.b})),edges:a.edges??[a.edge]},
+  drilling:bores.filter(h=>h.panelId===a.panelId).map(localMachining)})));
  return {fixtureFree:true,panels,joineryHoles:bores,runnerHoles:[],expectedFittings:plan.fittings,...(plan.schemaVersion===5?{expectedHinges:plan.hinges}:{}),
   productionDocumentsVerified:false,manufacturingBlankSizesVerified:false,engineeringApproved:false};
 }

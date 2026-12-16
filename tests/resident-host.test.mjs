@@ -19,18 +19,18 @@ function fixture(start='anchor',editor=x=>x){
  json(p.join(dir,'host.json'),{RunDirectory:dir,ModelPath:anchor,ScriptPath:script,Revision:revision,ScriptSha256:sha(files.get(script)),EditorScriptSha256:hostScriptVariants(trusted),LaunchEmptyAuthorized:start!=='anchor'});
  put(script,editor(trusted));
  const config={directory:dir,anchor,file,revision,fingerprints:{movento:fingerprint,hinged:fingerprint,project:fingerprint},allowEmptyStartup:start!=='anchor'};
- const native=start==='anchor'?{filename:anchor}:{filename:start==='foreign'?'C:\\Customer\\order.b3d':'',model:{Count:start==='nonempty'?1:0}};let tick,continued=0,cancelled=0,links=1;
+ const native=start==='anchor'?{filename:anchor}:{filename:start==='foreign'?'C:\\Customer\\order.b3d':'',model:{Count:start==='nonempty'?1:0}};let tick,continued=0,cancelled=0,links=1,now=Date.now(),afterLoad=()=>{};
  const fake={existsSync:f=>files.has(f)||folders.has(f),lstatSync:()=>({isSymbolicLink:()=>false}),realpathSync:f=>f,
    statSync:f=>({isFile:()=>files.has(f),size:files.get(f)?.length,nlink:f===p.join(dir,'request.json')?links:1}),
    readFileSync:f=>{if(!files.has(f))throw Error('missing '+f);return files.get(f);},
    writeFileSync(f,b,o){assert.equal(o.flag,'wx');assert.ok(!files.has(f),'overwrite '+f);put(f,b);},
    unlinkSync:f=>{assert.ok(files.delete(f));}};
- const ctx={require:n=>n==='fs'?fake:n==='path'?path:n==='crypto'?crypto:null,process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Lab'}},
+ const ctx={Date:{now:()=>now},require:n=>n==='fs'?fake:n==='path'?path:n==='crypto'?crypto:null,process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Lab'}},
    apiVersion:{GetRealScriptApiVersion:()=>9},currentFileData:native,console:{error(){}},
    execution:{ContinueExecution(){continued++;},CancelExecution(){cancelled++;}},
    setInterval(f){tick=f;return 1;},clearInterval(){tick=null;},
    productPlanner:{projectBaseIndex:()=>0},
-   modelIOOperations:{LoadModelFromFile(f){calls.push(f);native.filename=f;return files.has(f);}},
+   modelIOOperations:{LoadModelFromFile(f){calls.push(f);native.filename=f;afterLoad();return files.has(f);}},
    runNativeSectionExtension(g,authorized){assert.equal(authorized,true);assert.equal(native.filename,g.base.path);
     put(p.join(g.directory,'candidate.b3d'),'BZ85 private extension');const b=files.get(p.join(g.directory,'candidate.b3d'));
     json(p.join(g.directory,'report.json'),{status:'SectionExtensionCompleted',restored:true,nativeMountVerified:true,published:false,candidateFile:{bytes:b.length,sha256:sha(b)}});},
@@ -44,7 +44,7 @@ function fixture(start='anchor',editor=x=>x){
    json(p.join(wd,'grant.json'),grant);
    json(p.join(wd,'session.json'),{Revision:revision,ImplementationSha256:fingerprint,GrantSha256:sha(files.get(p.join(wd,'grant.json'))),
      RunDirectory:wd,ModelPath:model,ScriptPath:ws,ScriptSha256:sha(files.get(ws))});
-   json(p.join(dir,'request.json'),{workerId:id,hostScriptSha256:sha(files.get(script))});
+   json(p.join(dir,'request.json'),{workerId:id,hostScriptSha256:sha(files.get(script)),startBefore:now+30000});
    return {id,wd,model};
  }
  function finish(r,receipt=true){
@@ -60,7 +60,7 @@ function fixture(start='anchor',editor=x=>x){
    json(p.join(wd,'extension-grant.json'),{directory:wd,base:pin(base),dowel:pin(dowel),expiresAt});
    const grantSha256=sha(files.get(p.join(wd,'extension-grant.json')));
    json(p.join(wd,'probe.json'),{Mode:'private-shared-carcass-extension',Revision:revision,GrantSha256:grantSha256,RunDirectory:wd,ModelPath:base,ReportPath:p.join(wd,'report.json'),ExpiresAt:expiresAt,Rear:true,Drawer:false});
-   json(p.join(dir,'request.json'),{extensionId:id,hostScriptSha256:sha(files.get(script)),grantSha256});
+   json(p.join(dir,'request.json'),{extensionId:id,hostScriptSha256:sha(files.get(script)),grantSha256,startBefore:now+30000});
    return {id,wd,base};
  }
  function acceptExtension(r,patch={}){
@@ -69,7 +69,7 @@ function fixture(start='anchor',editor=x=>x){
     candidateSha256:n.candidateFile.sha256,privateEvidenceVerified:true,published:false,...patch});
  }
  return {dir,anchor,native,calls,bridges,files,get,put,json,request,finish,extension,acceptExtension,run:()=>tick?.(),links:n=>{links=n;},
-   facts:()=>({continued,cancelled})};
+   advance:ms=>{now+=ms;},afterLoad:f=>{afterLoad=f;},facts:()=>({continued,cancelled})};
 }
 test('resident host consumes two distinct local sessions, automatically restores the anchor and never executes worker files',()=>{
  const f=fixture();assert.deepEqual(f.facts(),{continued:1,cancelled:0});
@@ -192,4 +192,30 @@ test('resident extension fails closed on changed grant, candidate, report or ind
   assert.equal(f.facts().cancelled,1,fault);assert.equal(f.files.has(p.join(e.wd,'host-complete.json')),false,fault);
   assert.ok(f.files.has(p.join(f.dir,'request.json')),fault);
  }
+});
+
+test('resident admission deadline and cancellation fence prevent delayed worker and extension dispatch',()=>{
+ for(const route of ['request','extension'])for(const fault of ['expired','cancelled','revoked','after-load']){
+  const f=fixture(),r=f[route]('c');
+  if(fault==='expired')f.advance(30000);
+  if(fault==='cancelled')f.put(p.join(r.wd,'host-claimed'),'cancelled');
+  if(fault==='revoked')f.json(p.join(f.dir,'batch-stopped.json'),{retryAllowed:false});
+  if(fault==='after-load')f.afterLoad(()=>f.advance(30000));
+  f.run();
+  assert.equal(f.calls.length,fault==='after-load'?1:0,fault);
+  assert.equal(f.bridges.length,0,fault);
+  assert.equal(f.files.has(p.join(r.wd,'candidate.b3d')),false,fault);
+  assert.equal(f.files.has(p.join(r.wd,'host-started.json')),false,fault);
+  assert.equal(f.facts().cancelled,1,fault);
+  assert.ok(f.files.has(p.join(f.dir,'request.json')),fault);
+ }
+});
+test('property: resident request expires even with a still valid grant and staged link',()=>{
+ property('resident-start-deadline',48,r=>{
+  const f=fixture(),route=r.pick(['request','extension']),e=f[route]('c');
+  f.links(2);f.run();f.advance(r.int(30000,45000));f.links(1);f.run();
+  assert.equal(f.calls.length,0);assert.equal(f.bridges.length,0);
+  assert.equal(f.facts().cancelled,1);
+  assert.equal(f.files.has(p.join(e.wd,'candidate.b3d')),false);
+ });
 });

@@ -48,3 +48,7 @@ See [current integrated package](integrated-development-package.md). Candidate v
 ### Integrated extension and production inspection package
 
 See [third integrated package](integrated-development-package.md). Private rear16 and exact MOVENTO extension candidates require real native acceptance. The v4/v5 verified artifact inspection packet (`Read-SectionSpecificationEvidence.mjs --packet`, with explicit worker and job IDs) contains finished geometry, native edge placement and local drilling, not approved blank sizes, native production documents or a CNC program. Baseline CI #174: 254 tests / 39 mutations. Candidate full Windows CI remains pending. No new manual acceptance requested.
+
+## Audit follow-up
+
+Prefer one genuine XML export from an already accepted numbered schemaVersion 5 shared carcass, using a private copy/read-only native export and explicit worker/job comparator. No repeat build. The independent section production projection rejects different manufacturing profiles under one article position; identical local geometry/finish/drilling may group. This does not certify native XML numbering/quantity semantics or shop machining rules. Native export still pending.
