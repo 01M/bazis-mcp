@@ -83,3 +83,5 @@ Operator transcript confirms `HistoricalPrivateSectionExtensionEvidenceVerified`
 - Second audit: full v5 queue/HTTP/MCP stdio regression, strict front pair negatives, active host acknowledgement/abort and deferred job revocation, hinged-seed ray residual, actual section artifact grouping, and grouped native XML adapter fixture. Actual BAZIS and native XML still pending.
 
 - Third audit: near-unit legacy hinged ray normalization, first-host ACK observation and post-restore revocation mutations; XML product scope/multiplicity, unsupported nonempty edge lists and both mixed grouped/single row orders. Actual native XML export and grouped row semantics remain pending.
+
+- Native XML grouping discrepancy: pure allocation regressions and 64 seeded renumber/order cases; model profile, XML bore and uniqueness mutations; synthetic PowerShell adapter replay. Real saved XML replay pending; no full production approval.

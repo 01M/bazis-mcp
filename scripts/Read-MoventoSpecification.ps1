@@ -105,6 +105,8 @@ $pending=[Collections.Generic.List[object]]::new()
 foreach($p in $expected){$pending.Add($p)}
 $holes=@($native.joineryHoles)+@($native.runnerHoles)
 $rows=[Collections.Generic.List[object]]::new()
+$sectionRows=[Collections.Generic.List[object]]::new()
+$sectionMappingVerified=$false;$renumbered=0;$groupedRows=0
 $issues=[Collections.Generic.List[string]]::new()
 $quantity=0;$holeCount=0;$blankCount=0;$matched=0;$matchedBores=0;$throughCount=0;$edgeCount=0;$veneerCount=0;$unresolvedMaterialCount=0;$matchedFinishCounts=0
 # Traverse exactly the same item hierarchy as Read-NativeItems below. Reject
@@ -187,21 +189,11 @@ foreach($entry in ($entries | Sort-Object -Property @{Expression={if($_.Quantity
     if($blankL -gt 0 -and $blankW -gt 0){$blankCount+=[int]$n}
     $position=Text $node 'Позиция'
     $ids=@()
-    # Section projections are already checked for equivalent local
-    # manufacturing profiles within each position. Native grouped rows
-    # can use one representative name for several distinct internal IDs.
-    if($section){
-        $group=@($expected | Where-Object {$_.articlePosition -ceq $position})
-        if([string]::IsNullOrWhiteSpace($position) -or !$group.Count -or !@($group | Where-Object {$_.name -ceq $name}).Count){
-            $issues.Add("Unrecognized native panel position or representative name: $position / $name")
-        }
-    }
+    if(!$section){
     for($k=0;$k -lt $n;$k++){
         $candidates=@(for($i=0;$i -lt $pending.Count;$i++){
             $p=$pending[$i];$parts=$p.material -split "\r",2
-            if($section){
-                if([string]::IsNullOrWhiteSpace($position) -or $p.articlePosition -cne $position -or ($n -eq 1 -and $name -cne $p.name)){continue}
-            }elseif($name -cne $p.name){continue}
+            if($name -cne $p.name){continue}
             if($material -cne $parts[0] -or ($parts.Count -gt 1 -and $materialCode -cne $parts[1]) -or !(Near $core $p.thickness) -or
                 !(Pair $finishL $finishW $p.size[0] $p.size[1]) -or !(Near $totalThickness $p.size[2])){continue}
             if($designation -match '^DRAFT\.WALL\.' -and $designation -cne ('DRAFT.WALL.'+$p.id)){continue}
@@ -217,18 +209,55 @@ foreach($entry in ($entries | Sort-Object -Property @{Expression={if($_.Quantity
         if($selected.bores){$matchedBores++}else{$issues.Add("Local hole position/direction/diameter/depth inventory differs or missing for panel: $name")}
         $pending.RemoveAt($selected.index)
     }
-    $rows.Add([pscustomobject]@{
+    }
+    $row=[pscustomobject]@{
         Name=$name;Designation=$designation;Position=$position;Quantity=[int]$n
         Material=$material;MaterialCode=$materialCode;MaterialId=$materialId;CoreThicknessMm=$core;TotalThicknessMm=$totalThickness
         FinishedLengthMm=$finishL;FinishedWidthMm=$finishW;UncoatedLengthMm=$blankL;UncoatedWidthMm=$blankW
         HolesPerPanel=$nativeHoles.Count;ThroughHolesPerPanel=@($nativeHoles | Where-Object {$_.drillMode -eq 1}).Count;EdgeCountPerPanel=$edges.Count;VeneerCountPerPanel=$veneers.Count;MatchedPanelIds=$ids
-    })
+        ModelArticlePositions=@()
+    }
+    $rows.Add($row)
+    if($section){
+        $entryData=[ordered]@{}
+        foreach($property in $row.PSObject.Properties){$entryData[$property.Name]=$property.Value}
+        $entryData['nativeHoles']=$nativeHoles
+        $sectionRows.Add([pscustomobject]$entryData)
+    }
+}
+if($section){
+    # Allocate the entire export jointly. The matcher consumes only the verified
+    # local projection and parsed XML facts; no arbitrary first-candidate match.
+    $payload=@{panels=$expected;holes=$holes;rows=$sectionRows.ToArray()} | ConvertTo-Json -Depth 100 -Compress
+    $raw=$payload | & node (Join-Path $PSScriptRoot 'Compare-SectionXmlRows.mjs')
+    Require ($LASTEXITCODE -eq 0) 'Section XML allocation failed.'
+    $mapping=$raw | ConvertFrom-Json
+    if(!$mapping.ok){foreach($issue in $mapping.issues){$issues.Add([string]$issue)}}
+    else{
+        Require (@($mapping.rows).Count -eq $rows.Count) 'Wrong section mapping row count.'
+        for($i=0;$i -lt $rows.Count;$i++){
+            $row=$rows[$i];$m=$mapping.rows[$i]
+            Require (@($m.ids).Count -eq $row.Quantity -and @($m.modelArticlePositions).Count -eq $row.Quantity) 'Wrong mapped quantity.'
+            $row.MatchedPanelIds=@($m.ids);$row.ModelArticlePositions=@($m.modelArticlePositions)
+            if($row.Quantity -gt 1){$groupedRows++}
+            foreach($id in $m.ids){
+                $found=@($pending | Where-Object {$_.id -ceq $id})
+                Require ($found.Count -eq 1) 'Missing or reused mapped model panel.'
+                if($found[0].articlePosition -cne $row.Position){$renumbered++}
+                $matched++;$matchedBores++;$matchedFinishCounts++;[void]$pending.Remove($found[0])
+            }
+        }
+        Require ($pending.Count -eq 0) 'Unconsumed mapped model panels.'
+        $sectionMappingVerified=$true
+    }
 }
 Require ((Get-FileHash -LiteralPath $xmlPath).Hash -ieq $xmlHash -and (Get-FileHash -LiteralPath $model).Hash -ieq $reopen.file.sha256) 'Input changed during inspection.'
 $summary=[ordered]@{
     Status=if($matched -eq $expected.Count -and $quantity -eq $expected.Count -and $matchedBores -eq $expected.Count -and $blankCount -eq $expected.Count -and $matchedFinishCounts -eq $expected.Count -and $issues.Count -eq 0){'NativeSpecificationCompared'}else{'NativeSpecificationNeedsReview'}
     FixtureFree=$true;CarcassWidthMm=$session.CarcassWidthMm;EvidenceKind=if($section){'joined-section'}else{'movento'}
-    NativeNumberingExportVerified=$false;NativePanelPositionsMatched=($section -and $matched -eq $expected.Count -and $quantity -eq $expected.Count -and $issues.Count -eq 0);ProductionDocumentsApproved=$false
+    NativeNumberingExportVerified=$false;NativePanelPositionsMatched=($sectionMappingVerified -and $renumbered -eq 0 -and $issues.Count -eq 0);ProductionDocumentsApproved=$false
+    NativePanelMappingVerified=($sectionMappingVerified -and $issues.Count -eq 0);ModelGroupingProfilesVerified=($sectionMappingVerified -and $issues.Count -eq 0)
+    RenumberedPanelCount=$renumbered;GroupedPanelRows=$groupedRows;XmlContourGeometryVerified=$false;XmlFinishMaterialVerified=$false;XmlFinishPlacementVerified=$false
     ExpectedPanels=$expected.Count;ExportedPanelQuantity=$quantity;MatchedFinishedGeometryAndMaterial=$matched
     PanelsWithMatchingLocalHoleGeometry=$matchedBores;PanelsWithMatchingHoleDiameterDepthInventory=$matchedBores;ExpectedCalculatedHoles=$holes.Count;ExportedHoleCount=$holeCount
     ExportedThroughHoles=$throughCount;ExportedBlindHoles=($holeCount-$throughCount)

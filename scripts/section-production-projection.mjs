@@ -41,7 +41,9 @@ export function projectSectionProduction(plan,layout,inspection){
     global(origin,axes,[...local,0]).every((x,i)=>near(x,world[i])),'Contour frame differs from verified readback.');
   }
   panels.push({id:p.panelId,name:p.panelId,material:a.material,thickness:a.thickness,size,bands:p.vertical?4:1,veneers:0,
-   designation:a.designation,articlePosition:a.articlePosition});
+   designation:a.designation,articlePosition:a.articlePosition,
+   manufacturingProfile:{size,material:a.material,thickness:a.thickness,texture:a.textureOrientation,face:a.frontFace,
+    contour:a.segments.map((s,i)=>({index:i,a:s.a,b:s.b})),edges:a.edges??[a.edge],veneers:0}});
   for(const h of inspection.bores.filter(h=>h.panelId===p.panelId)){
    check(v3(h.position)&&unit(h.direction)&&typeof h.fittingId==='string'&&
     h.drillMode===2&&Number.isFinite(h.diameterMm)&&h.diameterMm>0&&Number.isFinite(h.depthMm)&&h.depthMm>0,

@@ -102,15 +102,17 @@ test('joined-section XML comparison uses explicit identity and expands actual pa
   await mkdir(out,{recursive:true});
   const data=Buffer.from('synthetic joined artifact');await writeFile(model,data);
   const file={bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')};
-  const panels=['p1','p2'].map((id,i)=>({id,name:i===0?'Synthetic panel':'Second identical panel',articlePosition:'7',material:'MDF\rA',size:[100,200,16],thickness:16,bands:0,veneers:0}));
+  const profile={size:[100,200,16],material:'MDF\rA',thickness:16,texture:0,face:0,
+   contour:[[0,0],[100,0],[100,200],[0,200]].map((a,i,points)=>({index:i,a,b:points[(i+1)%4]})),edges:[],veneers:0};
+  const panels=['p1','p2'].map((id,i)=>({id,name:i===0?'Synthetic panel':'Second identical panel',articlePosition:'7',material:'MDF\rA',size:[100,200,16],thickness:16,bands:0,veneers:0,manufacturingProfile:structuredClone(profile)}));
   const joineryHoles=panels.map(p=>({panelId:p.id,diameterMm:8,depthMm:10,drillMode:2,localEntry:[10,20,0],localDirection:[0,0,1]}));
   const projection=join(home,'projection.json'),xml=join(home,'spec.xml');
   await writeFile(projection,JSON.stringify({schemaVersion:1,kind:'joined-section',directory:dir,model,file,carcassWidthMm:200,inspection:{panels,joineryHoles,runnerHoles:[]}}));
   const panel='<Объект><ТипОбъекта>Панель</ТипОбъекта><Наименование>Synthetic panel</Наименование><Позиция>7</Позиция><Количество>1</Количество><Длина_готовой_детали>200</Длина_готовой_детали><Ширина_готовой_детали>100</Ширина_готовой_детали><Длина_детали_без_облицовки>200</Длина_детали_без_облицовки><Ширина_детали_без_облицовки>100</Ширина_детали_без_облицовки><ОбщаяТолщина>16</ОбщаяТолщина><ОсновнойМатериал><Наименование>MDF</Наименование><Код>A</Код><Толщина>16</Толщина></ОсновнойМатериал><Отверстия><Отверстие><ПозицияX>10</ПозицияX><ПозицияY>20</ПозицияY><ПозицияZ>0</ПозицияZ><НаправлениеX>0</НаправлениеX><НаправлениеY>0</НаправлениеY><НаправлениеZ>1</НаправлениеZ><Диаметр>8</Диаметр><Тип>Глухое</Тип><Глубина>10</Глубина></Отверстие></Отверстия></Объект>';
   const content='<Проект><Изделие><Количество>1</Количество><СписокЭлементов><Объект><ТипОбъекта>Сборка</ТипОбъекта><Наименование>Assembly</Наименование><Количество>2</Количество><СписокЭлементов>'+panel+'</СписокЭлементов></Объект></СписокЭлементов></Изделие></Проект>';
   const worker='movento-worker-'+'a'.repeat(32);
-  const stub='function node { if($args[0] -notmatch "Read-SectionSpecificationEvidence.mjs$" -or $args[1] -cne $env:BAZIS_TEST_WORKER -or $args[2] -cne "accept-test"){throw "Wrong source adapter arguments"}; $global:LASTEXITCODE=0; Get-Content -Raw -LiteralPath $env:BAZIS_TEST_PROJECTION }; ';
-  const run=extra=>exec('pwsh',['-NoProfile','-NonInteractive','-Command',stub+'& ./scripts/Read-MoventoSpecification.ps1 -SpecificationPath $env:BAZIS_TEST_XML -SectionWorkerId $env:BAZIS_TEST_WORKER '+extra],{env:{...process.env,LOCALAPPDATA:home,BAZIS_TEST_XML:xml,BAZIS_TEST_WORKER:worker,BAZIS_TEST_PROJECTION:projection}});
+  const stub='function node { if($args[0] -match "Compare-SectionXmlRows.mjs$"){ $input | & $env:BAZIS_TEST_NODE @args; return }; if($args[0] -notmatch "Read-SectionSpecificationEvidence.mjs$" -or $args[1] -cne $env:BAZIS_TEST_WORKER -or $args[2] -cne "accept-test"){throw "Wrong source adapter arguments"}; $global:LASTEXITCODE=0; Get-Content -Raw -LiteralPath $env:BAZIS_TEST_PROJECTION }; ';
+  const run=extra=>exec('pwsh',['-NoProfile','-NonInteractive','-Command',stub+'& ./scripts/Read-MoventoSpecification.ps1 -SpecificationPath $env:BAZIS_TEST_XML -SectionWorkerId $env:BAZIS_TEST_WORKER '+extra],{env:{...process.env,LOCALAPPDATA:home,BAZIS_TEST_XML:xml,BAZIS_TEST_WORKER:worker,BAZIS_TEST_PROJECTION:projection,BAZIS_TEST_NODE:process.execPath}});
   await writeFile(xml,content);
   assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationCompared/);
   const report=JSON.parse(await readFile(join(dir,(await readdir(dir)).find(n=>/^native-specification-.*\.json$/.test(n))),'utf8'));
@@ -123,10 +125,23 @@ test('joined-section XML comparison uses explicit identity and expands actual pa
   const grouped='<Проект><Изделие><Количество>1</Количество><СписокЭлементов>'+panel.replace('<Количество>1</Количество>','<Количество>2</Количество>')+'</СписокЭлементов></Изделие></Проект>';
   await writeFile(xml,grouped);assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationCompared/);
   const projected=JSON.parse(await readFile(projection,'utf8'));
-  projected.inspection.panels[1].articlePosition='8';await writeFile(projection,JSON.stringify(projected));
-  assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationNeedsReview/);
-  projected.inspection.panels[1].articlePosition='7';await writeFile(projection,JSON.stringify(projected));
-  for(const changed of [content.replace('<Позиция>7</Позиция>','<Позиция>8</Позиция>'),content.replace('<Позиция>7</Позиция>',''),content.replace('<Количество>2</Количество>','<Количество>1</Количество>'),content.replace('<Глубина>10</Глубина>','<Глубина>9</Глубина>')]){
+  // Model positions are local identities; actual export may renumber/group.
+  projected.inspection.panels[0].articlePosition='9';projected.inspection.panels[1].articlePosition='8';
+  await writeFile(projection,JSON.stringify(projected));
+  const renumbered=grouped.replace('<Позиция>7</Позиция>','<Позиция>20</Позиция>');
+  await writeFile(xml,renumbered);const before=new Set(await readdir(dir));
+  assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationCompared/);
+  const mapped=JSON.parse(await readFile(join(dir,(await readdir(dir)).find(n=>!before.has(n)&&/^native-specification-.*\.json$/.test(n))),'utf8'));
+  assert.equal(mapped.Summary.NativePanelMappingVerified,true);assert.equal(mapped.Summary.ModelGroupingProfilesVerified,true);
+  assert.equal(mapped.Summary.NativePanelPositionsMatched,false);assert.equal(mapped.Summary.RenumberedPanelCount,2);
+  assert.equal(mapped.Summary.XmlContourGeometryVerified,false);assert.equal(mapped.Summary.XmlFinishMaterialVerified,false);
+  assert.deepEqual(mapped.Panels[0].ModelArticlePositions,['9','8']);assert.equal(mapped.Panels[0].Position,'20');
+  for(const change of [p=>{p.inspection.joineryHoles[1].depthMm=11;},p=>{p.inspection.panels[1].manufacturingProfile.face=1;}]){
+   const bad=structuredClone(projected);change(bad);await writeFile(projection,JSON.stringify(bad));
+   assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationNeedsReview/);
+  }
+  projected.inspection.panels[0].articlePosition='7';projected.inspection.panels[1].articlePosition='7';await writeFile(projection,JSON.stringify(projected));
+  for(const changed of [content.replace('<Позиция>7</Позиция>',''),content.replace('<Количество>2</Количество>','<Количество>1</Количество>'),content.replace('<Глубина>10</Глубина>','<Глубина>9</Глубина>')]){
    await writeFile(xml,changed);assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationNeedsReview/);
   }
   // Scope and product multiplicity must not silently collapse into one unit.
