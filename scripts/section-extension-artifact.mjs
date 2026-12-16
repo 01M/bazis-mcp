@@ -1,6 +1,8 @@
 // Read-only independent check of an exact private extension, using the
 // current clean checkout to reconstruct the original authorized script.
 import fs from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {check,canonical,read,same,hash,fileEvidence} from './local-preparation.mjs';
 import {resolveSectionExtension,extensionConfig} from './section-extension-input.mjs';
@@ -8,7 +10,7 @@ import {bundleSectionExtension} from './section-extension-bundle.mjs';
 import {verifyFormatting} from './resident-source-evidence.mjs';
 import {verifySectionExtensionReport} from './section-extension-evidence.mjs';
 import {equivalent} from './reference-plan.mjs';
-export function verifyPreparedExtension(lab,dir,revision,{unconsumed=false}={}){
+export function verifyPreparedExtension(lab,dir,revision,{unconsumed=false,historical=false}={}){
  check(same(path.dirname(dir),lab)&&/^extension-probe-[a-f0-9]{32}$/.test(path.basename(dir)),'Wrong private extension directory.');
  canonical(lab);canonical(dir);
 const readJson=f=>JSON.parse(read(f,128*1024*1024,{singleLink:true}).toString('utf8'));
@@ -21,7 +23,13 @@ const g=extensionConfig(dir,m.ExpiresAt,resolved);
 check(m.Rear===Boolean(g.recipe.rear)&&m.Drawer===Boolean(g.recipe.transfer),'Extension route differs.');
 const grantData=read(path.join(dir,'extension-grant.json'),128*1024*1024,{singleLink:true});
 check(hash(grantData)===m.GrantSha256&&grantData.toString('utf8')===JSON.stringify(g),'Exact private extension grant differs.');
-const expected=Buffer.from(bundleSectionExtension(g),'utf8'),actual=read(m.ScriptPath,16*1024*1024,{singleLink:true});
+// The only historical native extension was built before the hinged-seed
+// planner was hardened. Reconstruct its exact trusted source, not a modified
+// copy of its prepared script. No historical execution or admission.
+check(!historical||(!unconsumed&&revision==='d8659f653bf6f9fa64e0873526e7b6d0fbaa1c76'),'Wrong historical extension source.');
+const historicalPlanner=historical?execFileSync('git',['show',revision+':scripts/reference-plan.mjs'],{
+ cwd:fileURLToPath(new URL('../',import.meta.url)),encoding:'utf8',maxBuffer:4*1024*1024,windowsHide:true}):null;
+const expected=Buffer.from(bundleSectionExtension(g,{historicalPlanner}),'utf8'),actual=read(m.ScriptPath,16*1024*1024,{singleLink:true});
 check(hash(expected)===m.ScriptSha256,'Trusted extension reconstruction differs.');
 if(!expected.equals(actual))verifyFormatting(expected,actual);
 for(const x of [g.base,g.dowel,g.movento].filter(Boolean))check(equivalent(fileEvidence(read(x.path,64*1024*1024,{singleLink:true})),x.file),'Pinned extension input differs.');
@@ -31,8 +39,8 @@ for(const x of [g.base,g.dowel,g.movento].filter(Boolean))check(equivalent(fileE
   'Private extension expired or consumed.');
  return {m,g};
 }
-export function verifyExtensionArtifact(lab,dir,revision,{packet=false}={}){
- const {m,g}=verifyPreparedExtension(lab,dir,revision);
+export function verifyExtensionArtifact(lab,dir,revision,{packet=false,historical=false}={}){
+ const {m,g}=verifyPreparedExtension(lab,dir,revision,{historical});
 for(const marker of ['attempted','save-attempted'])check(read(path.join(dir,marker),16,{singleLink:true}).toString()==='1','Missing exclusive extension marker.');
 const reportBytes=read(m.ReportPath,128*1024*1024,{singleLink:true}),report=JSON.parse(reportBytes.toString('utf8'));
 const file=read(path.join(dir,'candidate.b3d'),64*1024*1024,{singleLink:true});

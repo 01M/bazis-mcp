@@ -169,5 +169,8 @@ test('hinged section artifact binds exact calibrated catalog bytes and verifies 
   }
   const bad=structuredClone(ins);bad.frontAttachmentVerified=false;
   assert.throws(()=>verifyJoinedWorkerEvidence(f.wd,c.plan,bad));
+  const grouped=structuredClone(ins);grouped.panelEvidence.at(-1).articlePosition=grouped.panelEvidence[0].articlePosition;
+  grouped.numberingTransition.after=structuredClone(grouped.panelEvidence);
+  assert.throws(()=>verifyJoinedWorkerEvidence(f.wd,c.plan,grouped),/share article position/);
  }finally{f.close();}
 });

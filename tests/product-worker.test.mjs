@@ -244,3 +244,12 @@ test('hinged section MCP status requires explicit front attachment and unresolve
   assert.equal(records.at(-1).frontAttachmentVerified,status.frontAttachmentVerified);
  }
 });
+
+test('revoked resident queue cannot start a previously admitted deferred native job',()=>{
+ let allowed=true,builds=0;const tasks=[],q=sandbox.createProductQueue({workerId:'worker',templateWidthMm:900,minWidthMm:800,maxWidthMm:850,maxJobs:2,expiresAt:100},{
+  canDispatch:()=>allowed,now:()=>0,plan:()=>({plan:{}}),record(){},schedule:f=>tasks.push(f),log(){},build(){builds++;return result();}
+ },E);
+ q.dispatch('submitProduct',{jobId:'one',widthMm:850});allowed=false;tasks.shift()();
+ assert.equal(builds,0);assert.equal(q.dispatch('productJob',{jobId:'one'}).state,'failed');
+ assert.equal(q.dispatch('productWorker',{}).state,'faulted');
+});

@@ -6,6 +6,17 @@ Read [AGENTS.md](AGENTS.md), [status](docs/status.md), [Native First V2](docs/na
 
 ## Current native checkpoint
 
+## Second independent audit — integration blocked on 318099b (2026-12-16)
+
+CI #189 passed 282 tests and 54 targeted mutations per runtime, but was not sufficient: the strict TypeScript job response omitted the newly returned v5 front fields. Candidate follow-up extends only the strict paired verified project status, exercises actual queue -> authenticated native-script HTTP bridge -> TypeScript client -> real MCP stdio tools (both status aliases and idempotent resubmission; native build is stubbed). Neither v4 nor an incomplete job can claim partial or contradictory front evidence.
+
+Resident startup now requires an exclusive controller-ready acknowledgement bound to the exact worker/revision/start deadline, before any RPC dispatch. Missing acknowledgement expires; controller stop is observed while active; revocation closes HTTP listener without successful reuse callback and queued native execution checks admission again. Native synchronous work already entered is not preemptible. Host/source-only tests cover delayed ready, acknowledgement timeout, revocation after acknowledgement and deferred job cancellation; actual HTTP closure tested offline. No live BAZIS race reproduced.
+
+Hinged-seed blind bore verification independently requires residual >0.001 mm along the actual ray (face, edge, angled), while through mode remains separate. Current independent section artifact acceptance now also invokes local production projection/group validation. Historical d8659f6 rear script reconstruction reads the exact committed historical planner only for explicit read-only historical mode, never admits an old grant; new planner still validates current evidence.
+
+Section XML comparator requires explicit matching native panel position, recognized representative name, quantity, material, geometry, drilling and finish counts. A grouped row may use one representative name across verified identical local manufacturing profiles, including different internal IDs. Tests use synthetic direct grouped rows and ancestor quantities, reject mismatched/missing position and different expected positions. NativePanelPositionsMatched is scoped to panels; full numbering, actual XML behavior, material DB, blank sizes and production approvals remain unverified. First native step is one genuine XML export from a disposable copy of an already accepted v5 model, no rebuild. Exact candidate CI and review required before main; no native handoff yet.
+
+
 ## Independent audit hardening — 2026-12-16
 
 Four reported observations on main 218c61c were reviewed in source. Resident dispatch previously retained a valid hour-long grant even after the 30-second readiness timeout; now each request has its own 30-second start deadline, checked before claim, after claim, after native model load and on bridge readiness. Controller failure reserves the exclusive claim marker if not already won, writes a host stop marker and preserves the request. An in-flight synchronous native operation cannot be preempted; it remains uncertain and no reuse or retry is authorized. The batch stop marker is now observed before idle dispatch as well as extension acceptance. Native execution of this race was not reproduced; synthetic tests exercise expiry, revocation, claim cancellation and expiry during load on both routes.

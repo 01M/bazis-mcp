@@ -16,6 +16,10 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ['resident-ignore-active-revocation','bridge/resident-host.js','tests/resident-host.test.mjs','active resident bridge without controller acknowledgement closes on late ready or timeout and never reuses anchor',[["if(activeWorker){workerDir=activeWorker.wd;workerAuthorized(activeWorker.r,workerDir);}",""]]],
+ ['resident-ignore-ack','bridge/resident-host.js','tests/resident-host.test.mjs','active resident bridge without controller acknowledgement closes on late ready or timeout and never reuses anchor',[["if(acknowledged(r,wd))return true;","return true;"]]],
+ ['resident-queue-ignore-revocation','bridge/product-worker.js','tests/product-worker.test.mjs','revoked resident queue cannot start a previously admitted deferred native job',[["||(ops.canDispatch&&!ops.canDispatch())",""]]],
+ ['hinged-waive-blind-residual','scripts/reference-plan.mjs','tests/hinged-depth.test.mjs','hinged seed blind depth retains material along signed face and edge drilling axes',[["Number.isFinite(exit)&&exit-h.depthMm>0.001","true"]]],
  ['resident-waive-start-deadline','bridge/resident-host.js','tests/resident-host.test.mjs','resident admission deadline and cancellation fence prevent delayed worker and extension dispatch',[["Number.isSafeInteger(r.startBefore)&&r.startBefore>now&&r.startBefore<=now+30000","true"]]],
  ['resident-waive-controller-stop','bridge/resident-host.js','tests/resident-host.test.mjs','resident admission deadline and cancellation fence prevent delayed worker and extension dispatch',[["check(!fs.existsSync(path.join(dir,'batch-stopped.json')),'Resident controller stopped; host reuse forbidden.');","check(true,'Resident controller stopped; host reuse forbidden.');"]]],
  ['blind-waive-residual','scripts/reference-joints.mjs','tests/reference-joints.test.mjs','blind bore rejects opposite-face breakthrough and near-zero residual in all cardinal directions',[["if(!(h.depthMm<max[n]-min[n]-eps&&(h.direction[n]>0?max[n]-tip[n]:tip[n]-min[n])>eps))return false;",""]]],
@@ -58,8 +62,8 @@ const mutations=[
  ['skip-comparisons',comp,project,compositionFault,[["function compare(actual,expected,components=g.sources){","function compare(actual,expected,components=g.sources){ return;"]]],
  ['skip-drilling',comp,project,compositionSuccess,[["calc.DrillHoles();","if(false)calc.DrillHoles();"]]],
  ['skip-numbering',comp,project,compositionSuccess,[["nativeMoventoArrange(arrangePositions,model,'allObjects');","if(false)nativeMoventoArrange(arrangePositions,model,'allObjects');"]]],
- ['project-adapter-disabled',worker,adapters,adapterSuccess,[["function createNativeProjectWorker(grant,ErrorType){","function createNativeProjectWorker(grant,ErrorType){throw Error('disabled');"]]],
- ['product-adapter-disabled',worker,adapters,adapterSuccess,[["function createProductWorker(grant,ErrorType){","function createProductWorker(grant,ErrorType){throw Error('disabled');"]]],
+ ['project-adapter-disabled',worker,adapters,adapterSuccess,[["function createNativeProjectWorker(grant,ErrorType,canDispatch){","function createNativeProjectWorker(grant,ErrorType,canDispatch){throw Error('disabled');"]]],
+ ['product-adapter-disabled',worker,adapters,adapterSuccess,[["function createProductWorker(grant,ErrorType,canDispatch){","function createProductWorker(grant,ErrorType,canDispatch){throw Error('disabled');"]]],
  ['drop-depth',worker,queue,queueSuccess,[["return ops.plan(width,depth);","return ops.plan(width);"]]],
  ['drop-recipe',worker,queue,queueSuccess,[["ops.build(Object.freeze(view(j)),recipe)","ops.build(Object.freeze(view(j)),null)"]]],
  ['drop-durable-status',worker,queue,queueSuccess,[["j.state='running';ops.record(view(j));","j.state='running';"],["ops.record(verified);Object.assign(j,verified);","Object.assign(j,verified);"]]],

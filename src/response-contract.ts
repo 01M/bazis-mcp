@@ -107,10 +107,12 @@ const calibratedGeometryQuality=z.strictObject({policy:z.literal('calibrated-fin
 const projectJob=z.strictObject({jobId,projectId,state:z.enum(['queued','running','verified','failed']),
   outputRelativePath:z.string().regex(/^project-[a-f0-9]{32}\/export\/result\.b3d$/).nullable(),
   sha256:z.string().regex(/^[0-9a-f]{64}$/).nullable(),bytes:count.min(5).max(64*1024*1024).nullable(),
-  diagnostic:z.string().max(256).nullable(),fixtureFree:z.literal(true).optional(),positionsVerified:z.literal(true).optional(),geometryQuality:calibratedGeometryQuality.optional(),attachmentVerified:z.boolean().optional(),physicalMeshVerified:z.literal(false).optional()})
+  diagnostic:z.string().max(256).nullable(),fixtureFree:z.literal(true).optional(),positionsVerified:z.literal(true).optional(),geometryQuality:calibratedGeometryQuality.optional(),attachmentVerified:z.boolean().optional(),physicalMeshVerified:z.literal(false).optional(),
+  frontAttachmentVerified:z.literal(true).optional(),motionClearanceVerified:z.literal(false).optional()})
   .refine(j=>j.state==='verified'?j.outputRelativePath!==null&&j.sha256!==null&&j.bytes!==null&&j.diagnostic===null&&
     j.fixtureFree===true&&j.positionsVerified===true&&!(j.geometryQuality&&j.attachmentVerified!==undefined)&&
-    (j.attachmentVerified===true?j.physicalMeshVerified===false:j.physicalMeshVerified===undefined):j.fixtureFree===undefined&&j.positionsVerified===undefined&&j.geometryQuality===undefined&&j.attachmentVerified===undefined&&j.physicalMeshVerified===undefined&&
+    (j.attachmentVerified===true?j.physicalMeshVerified===false:j.physicalMeshVerified===undefined)&&
+    (j.frontAttachmentVerified===undefined?j.motionClearanceVerified===undefined:j.attachmentVerified===true&&j.motionClearanceVerified===false):j.fixtureFree===undefined&&j.positionsVerified===undefined&&j.geometryQuality===undefined&&j.attachmentVerified===undefined&&j.physicalMeshVerified===undefined&&j.frontAttachmentVerified===undefined&&j.motionClearanceVerified===undefined&&
     j.outputRelativePath===null&&j.sha256===null&&j.bytes===null&&(j.state==='failed')===(j.diagnostic!==null));
 const provenance={revision:z.string().regex(/^[a-f0-9]{40}$/).optional(),implementationSha256:z.string().regex(/^[a-f0-9]{64}$/).optional()};
 const projectWorker=z.strictObject({...provenance,workerId:z.string().regex(/^movento-worker-[a-f0-9]{32}$/),

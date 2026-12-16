@@ -36,7 +36,7 @@ function startResidentHost(config){
     check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot open the private host anchor.');
     bytes(config.anchor,config.file);
   }
-  let active=false,stopped=false,timer,pendingExtension=null;
+  let active=false,stopped=false,timer,pendingExtension=null,activeWorker=null,abortBridge=null;
   // A prepared grant does not authorize dispatch after the controller's deadline.
   function notRevoked(){
     check(!fs.existsSync(path.join(dir,'batch-stopped.json')),'Resident controller stopped; host reuse forbidden.');
@@ -52,7 +52,9 @@ function startResidentHost(config){
     admissionOpen(r);
   }
   function stop(){
-    stopped=true;clearInterval(timer);delete globalThis[symbol];execution.CancelExecution();
+    stopped=true;clearInterval(timer);delete globalThis[symbol];
+    if(abortBridge){const abort=abortBridge;abortBridge=null;abort();}
+    execution.CancelExecution();
   }
   function failed(error,workerDir){
     if(stopped)return;
@@ -115,11 +117,31 @@ function startResidentHost(config){
     write(path.join(wd,'host-complete.json'),expected);
     fs.unlinkSync(request);pendingExtension=null;active=false;
   }
+  // Controller acknowledgement is a local, exact request-bound admission,
+  // not a remote grant. Once acknowledged, normal jobs may outlive the startup deadline.
+  function acknowledged(r,wd){
+    const f=path.join(wd,'host-controller-ready.json');
+    if(!fs.existsSync(f)||fs.statSync(f).nlink===2)return false;
+    const a=json(f);
+    check(Object.keys(a).length===4&&a.workerId===r.workerId&&a.revision===config.revision&&
+      a.startBefore===r.startBefore&&Number.isSafeInteger(a.acceptedAt)&&a.acceptedAt<r.startBefore&&
+      a.acceptedAt>=r.startBefore-30000&&a.acceptedAt<=Date.now(),'Invalid controller readiness acknowledgement.');
+    return true;
+  }
+  function workerAuthorized(r,wd){
+    notRevoked();
+    if(acknowledged(r,wd))return true;
+    admissionOpen(r);return false;
+  }
   function tick(){
-    if(stopped||active&&!pendingExtension)return;
+    if(stopped)return;
     let workerDir;
     try{
       if(pendingExtension){workerDir=pendingExtension.directory;completeExtension();return;}
+      if(active){
+        if(activeWorker){workerDir=activeWorker.wd;workerAuthorized(activeWorker.r,workerDir);}
+        return;
+      }
       notRevoked();
       check(same(currentFileData.filename,config.anchor),'Host anchor changed.');
       if(fs.existsSync(path.join(dir,'stop.json'))){
@@ -161,7 +183,10 @@ function startResidentHost(config){
       active=true;
       check(modelIOOperations.LoadModelFromFile(grant.initialModel)&&same(currentFileData.filename,grant.initialModel),'Cannot open prepared worker model.');
       admissionOpen(r);
+      activeWorker={r,wd:workerDir};
       startBazisBridge({grant,
+        onAbortReady(abort){abortBridge=abort;},
+        canDispatch(){return !stopped&&workerAuthorized(r,workerDir);},
         onReady(){
           try{admissionOpen(r);write(path.join(workerDir,'host-started.json'),{workerId:r.workerId,revision:config.revision});}
           catch(error){failed(error,workerDir);}
@@ -169,7 +194,7 @@ function startResidentHost(config){
         onError:error=>failed(error,workerDir),
         onClosed(worker){
           try{
-            notRevoked();worker.reuseDocument();
+            check(!stopped&&workerAuthorized(r,workerDir),'Controller readiness not acknowledged.');worker.reuseDocument();
             const receipt=json(path.join(workerDir,'host-acceptance.json'));
             check(receipt.workerId===r.workerId&&receipt.revision===config.revision&&Array.isArray(receipt.jobs)&&
               receipt.jobs.length===2&&new Set(receipt.jobs.map(j=>j.jobId)).size===2&&receipt.jobs.every(j=>{
@@ -183,7 +208,7 @@ function startResidentHost(config){
             const receiptRequest=json(request);
             check(receiptRequest.workerId===r.workerId&&receiptRequest.startBefore===r.startBefore&&receiptRequest.hostScriptSha256===scriptHash,'Host request changed during execution.');
             write(path.join(workerDir,'host-complete.json'),{workerId:r.workerId,revision:config.revision,anchorRestored:true});
-            fs.unlinkSync(request);active=false;
+            fs.unlinkSync(request);active=false;activeWorker=null;abortBridge=null;
           }catch(error){failed(error,workerDir);}
         }
       });

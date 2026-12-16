@@ -6,9 +6,10 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual as exact} from 'node:util';
 import {equivalent,resolveProjectPlan} from './reference-plan.mjs';
 import {verifySectionDraftEvidence} from './sectioned-worker-plan.mjs';
-import {readCalibratedDowelSource,verifyJoinedSectionEvidence} from './joined-section-plan.mjs';
-import {verifyHingedSectionEvidence} from './hinged-section-plan.mjs';
+import {readCalibratedDowelSource,compileJoinedSection,verifyJoinedSectionEvidence} from './joined-section-plan.mjs';
+import {compileHingedSection,verifyHingedSectionEvidence} from './hinged-section-plan.mjs';
 import {verifyHingeCalibrationReport} from './hinge-catalog-evidence.mjs';
+import {projectSectionProduction} from './section-production-projection.mjs';
 const check=(ok,message)=>{if(!ok)throw Error(message);};
 const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase();
 const read=f=>{
@@ -41,7 +42,12 @@ export function verifyJoinedWorkerEvidence(wd,plan,ins){
       same(verifyHingeCalibrationReport(json(reportPath)),c.filename)&&exact(hash(c.filename),c.file)&&plan.hingeCatalogId===c.file.sha256,
       'Calibrated hinge catalog authorization differs.');
     verifyHingedSectionEvidence(plan,ins,source,c.file);
-  }else verifyJoinedSectionEvidence(plan,ins,source);
+    const compiled=compileHingedSection(plan.spec,plan.projectId,source,plan.frontSides,c.file);
+    projectSectionProduction(plan,{placements:[...compiled.layout.placements,...compiled.frontRecipe.placements]},ins);
+  }else{
+    verifyJoinedSectionEvidence(plan,ins,source);
+    projectSectionProduction(plan,compileJoinedSection(plan.spec,plan.projectId,source).layout,ins);
+  }
   return true;
 }
 function inventory(ins){

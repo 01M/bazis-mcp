@@ -248,3 +248,18 @@ test('hinged section response binds total and carcass inventories without implyi
  for(const bad of [{...p,frontSides:['left','left']},{...p,hinges:2},{...p,carcassHoles:46},{...p,panels:8},{...p,calculatedHoles:67},{...p,attachmentVerified:true}])
   assert.equal(validResult('planProject',{projectId},bad),false);
 });
+
+test('verified front status is paired, scoped to mounted joined projects and forbidden on incomplete jobs',()=>{
+ const projectId='layout-'+'a'.repeat(32),j={jobId:'one',projectId,state:'verified',outputRelativePath:'project-'+'c'.repeat(32)+'/export/result.b3d',
+  sha256:'b'.repeat(64),bytes:10,diagnostic:null,fixtureFree:true,positionsVerified:true,attachmentVerified:true,physicalMeshVerified:false,
+  frontAttachmentVerified:true,motionClearanceVerified:false};
+ for(const [method,args] of [['submitProject',{jobId:'one',projectId}],['productJob',{jobId:'one'}]]){
+  assert.equal(validResult(method,args,j),true);
+  for(const patch of [{frontAttachmentVerified:undefined},{motionClearanceVerified:undefined},{frontAttachmentVerified:false},
+   {motionClearanceVerified:true},{attachmentVerified:false,physicalMeshVerified:undefined},{attachmentVerified:undefined,physicalMeshVerified:undefined}]){
+   assert.equal(validResult(method,args,{...j,...patch}),false);
+  }
+  assert.equal(validResult(method,args,{jobId:'one',projectId,state:'queued',outputRelativePath:null,sha256:null,bytes:null,diagnostic:null,
+   frontAttachmentVerified:true,motionClearanceVerified:false}),false);
+ }
+});

@@ -41,7 +41,7 @@ function startBazisBridge(hostConfig) {
   }
 
   const authorizedProductGrant=hostConfig?hostConfig.grant:productGrant;
-  const productWorker = authorizedProductGrant ? createProductWorker(authorizedProductGrant,BridgeError) : null;
+  const productWorker = authorizedProductGrant ? createProductWorker(authorizedProductGrant,BridgeError,hostConfig?.canDispatch) : null;
 
   function invalid() {
     throw new BridgeError(400, 'INVALID_REQUEST', 'Invalid operation or parameters.');
@@ -577,6 +577,7 @@ function startBazisBridge(hostConfig) {
   }
 
   function dispatch(method, params) {
+    if(hostConfig&&!hostConfig.canDispatch())throw new BridgeError(503,'WORKER_NOT_IDLE','Controller readiness not acknowledged.');
     if (method === 'ping') return { ready: true };
     if(['productWorker','planProduct','submitProduct','planProject','submitProject','productJob','shutdownProductWorker'].includes(method)){
       if(!productWorker)throw new BridgeError(403,'WORKER_NOT_AUTHORIZED','No locally authorized product worker.');
@@ -755,12 +756,21 @@ function startBazisBridge(hostConfig) {
     if(hostConfig)hostConfig.onError(error);
     else execution.CancelExecution();
   });
+  // Local host-only revocation. Never call successful onClosed/reuse on abort.
+  function abort(){
+    if(stopping)return;
+    stopping=true;
+    server.close(()=>{delete globalThis[instance];});
+    server.closeAllConnections();
+  }
+  if(hostConfig)hostConfig.onAbortReady(abort);
   globalThis[instance] = productWorker ? Symbol.for('bazis-mcp.product-worker') : true;
   if(!hostConfig)execution.ContinueExecution();
   server.listen({ host: '127.0.0.1', port, exclusive: true }, () => {
     if (preflightPassed) console.log('Local write-lab preflight passed; one compound creation attempt authorized.');
     if (preflightPassed && localGrant.scope === 'create-panel-in-block-and-save') console.log('One separate save attempt authorized after verified creation.');
     console.log('BAZIS bridge ready at 127.0.0.1:18765');
+    if(stopping)return;
     if(hostConfig)hostConfig.onReady();
   });
 }

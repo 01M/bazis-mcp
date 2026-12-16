@@ -1,6 +1,6 @@
 // Read-only independent check of an exact private extension.
-// The single historical source revision is explicitly supported because its
-// generated native script and grant reconstruction inputs are unchanged.
+// The single historical source revision is explicitly supported using its exact
+// committed native planner source and the current independent verifier.
 import path from 'node:path';
 import {check,read} from './local-preparation.mjs';
 import {currentCleanRevision} from './product-worker-bundle.mjs';
@@ -11,7 +11,7 @@ check(process.platform==='win32'&&/^extension-probe-[a-f0-9]{32}$/.test(id??'')&
  rest.length===Number(packet)+Number(historical),'Specify exact extension-probe ID, optionally --packet and --historical-d8659f6.');
 const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),revision=currentCleanRevision(),dir=path.join(lab,id);
 const sourceRevision=historical?historicalRevision:revision;
-const {reportSha256,candidateSha256,grantSha256,...result}=verifyExtensionArtifact(lab,dir,sourceRevision,{packet});
+const {reportSha256,candidateSha256,grantSha256,...result}=verifyExtensionArtifact(lab,dir,sourceRevision,{packet,historical});
 if(historical){
  const json=n=>JSON.parse(read(path.join(dir,n),128*1024*1024,{singleLink:true}).toString('utf8'));
  const native=json('host-native-complete.json'),terminal=json('resident-result.json'),rejected=json('host-extension-rejected.json');

@@ -153,11 +153,24 @@ foreach($node in $nodes){
     $veneers=@($node.SelectNodes('ОблицовкаПласти1/Пласть | ОблицовкаПласти2/Пласть'))
     $edgeCount+=$edges.Count*[int]$n;$veneerCount+=$veneers.Count*[int]$n
     if($blankL -gt 0 -and $blankW -gt 0){$blankCount+=[int]$n}
+    $position=Text $node 'Позиция'
     $ids=@()
+    # Section projections are already checked for equivalent local
+    # manufacturing profiles within each position. Native grouped rows
+    # can use one representative name for several distinct internal IDs.
+    if($section){
+        $group=@($expected | Where-Object {$_.articlePosition -ceq $position})
+        if([string]::IsNullOrWhiteSpace($position) -or !$group.Count -or !@($group | Where-Object {$_.name -ceq $name}).Count){
+            $issues.Add("Unrecognized native panel position or representative name: $position / $name")
+        }
+    }
     for($k=0;$k -lt $n;$k++){
         $candidates=@(for($i=0;$i -lt $pending.Count;$i++){
             $p=$pending[$i];$parts=$p.material -split "\r",2
-            if($name -cne $p.name -or $material -cne $parts[0] -or ($parts.Count -gt 1 -and $materialCode -cne $parts[1]) -or !(Near $core $p.thickness) -or
+            if($section){
+                if([string]::IsNullOrWhiteSpace($position) -or $p.articlePosition -cne $position -or ($n -eq 1 -and $name -cne $p.name)){continue}
+            }elseif($name -cne $p.name){continue}
+            if($material -cne $parts[0] -or ($parts.Count -gt 1 -and $materialCode -cne $parts[1]) -or !(Near $core $p.thickness) -or
                 !(Pair $finishL $finishW $p.size[0] $p.size[1]) -or !(Near $totalThickness $p.size[2])){continue}
             if($designation -match '^DRAFT\.WALL\.' -and $designation -cne ('DRAFT.WALL.'+$p.id)){continue}
             $pHoles=@($holes | Where-Object {$_.panelId -ceq $p.id})
@@ -172,7 +185,7 @@ foreach($node in $nodes){
         $pending.RemoveAt($selected.index)
     }
     $rows.Add([pscustomobject]@{
-        Name=$name;Designation=$designation;Position=(Text $node 'Позиция');Quantity=[int]$n
+        Name=$name;Designation=$designation;Position=$position;Quantity=[int]$n
         Material=$material;MaterialCode=$materialCode;MaterialId=$materialId;CoreThicknessMm=$core;TotalThicknessMm=$totalThickness
         FinishedLengthMm=$finishL;FinishedWidthMm=$finishW;UncoatedLengthMm=$blankL;UncoatedWidthMm=$blankW
         HolesPerPanel=$nativeHoles.Count;ThroughHolesPerPanel=@($nativeHoles | Where-Object {$_.drillMode -eq 1}).Count;EdgeCountPerPanel=$edges.Count;VeneerCountPerPanel=$veneers.Count;MatchedPanelIds=$ids
@@ -182,7 +195,7 @@ Require ((Get-FileHash -LiteralPath $xmlPath).Hash -ieq $xmlHash -and (Get-FileH
 $summary=[ordered]@{
     Status=if($matched -eq $expected.Count -and $quantity -eq $expected.Count -and $matchedBores -eq $expected.Count -and $blankCount -eq $expected.Count -and $matchedFinishCounts -eq $expected.Count -and $issues.Count -eq 0){'NativeSpecificationCompared'}else{'NativeSpecificationNeedsReview'}
     FixtureFree=$true;CarcassWidthMm=$session.CarcassWidthMm;EvidenceKind=if($section){'joined-section'}else{'movento'}
-    NativeNumberingExportVerified=$false;ProductionDocumentsApproved=$false
+    NativeNumberingExportVerified=$false;NativePanelPositionsMatched=($section -and $matched -eq $expected.Count -and $quantity -eq $expected.Count -and $issues.Count -eq 0);ProductionDocumentsApproved=$false
     ExpectedPanels=$expected.Count;ExportedPanelQuantity=$quantity;MatchedFinishedGeometryAndMaterial=$matched
     PanelsWithMatchingLocalHoleGeometry=$matchedBores;PanelsWithMatchingHoleDiameterDepthInventory=$matchedBores;ExpectedCalculatedHoles=$holes.Count;ExportedHoleCount=$holeCount
     ExportedThroughHoles=$throughCount;ExportedBlindHoles=($holeCount-$throughCount)

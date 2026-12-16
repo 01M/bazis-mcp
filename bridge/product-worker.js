@@ -50,7 +50,7 @@ function createProductQueue(scope,ops,ErrorType){
   }
   function execute(j,recipe){
     try{
-      if(active!==j||j.state!=='queued'||faulted||stopped||ops.now()>=scope.expiresAt)
+      if(active!==j||j.state!=='queued'||faulted||stopped||ops.now()>=scope.expiresAt||(ops.canDispatch&&!ops.canDispatch()))
         throw Error('Queued job is no longer authorized.');
       j.state='running';ops.record(view(j));
       const result=verifiedOutput(ops.build(Object.freeze(view(j)),recipe),recipe);
@@ -174,11 +174,11 @@ function nativeWorkerSession(grant,initialFile,fs,path,crypto,io){
   };
 }
 
-function createProductWorker(grant,ErrorType){
+function createProductWorker(grant,ErrorType,canDispatch){
   'use strict';
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),dir=grant.directory;
-  if(grant.mode==='project')return grant.construction==='shared-carcass-open-sections'?createSectionDraftWorker(grant,ErrorType):createNativeProjectWorker(grant,ErrorType);
+  if(grant.mode==='project')return grant.construction==='shared-carcass-open-sections'?createSectionDraftWorker(grant,ErrorType,canDispatch):createNativeProjectWorker(grant,ErrorType,canDispatch);
   const hinged=grant.family==='hinged',seedDepth=hinged&&grant.seedInspection!==undefined;
   const {check,same,canonical,bytes,write}=nativeWorkerIO(fs,path,crypto);
   check(process.platform==='win32'&&same(path.dirname(dir),lab)&&/^movento-worker-[a-f0-9]{32}$/i.test(path.basename(dir))&&
@@ -206,7 +206,7 @@ function createProductWorker(grant,ErrorType){
   }
   plan(grant.minWidthMm,grant.minDepthMm);plan(grant.maxWidthMm,grant.maxDepthMm);
   return createProductQueue(scope,{
-    now:()=>Date.now(),plan,schedule:fn=>setTimeout(fn,50),
+    canDispatch,now:()=>Date.now(),plan,schedule:fn=>setTimeout(fn,50),
     record:session.record,reuseDocument:session.reuseDocument,
     log:error=>console.error('[PRODUCT WORKER]',String(error.message)),
     build(j,recipe){
@@ -248,7 +248,7 @@ function createProductWorker(grant,ErrorType){
 }
 
 
-function createNativeProjectWorker(grant,ErrorType){
+function createNativeProjectWorker(grant,ErrorType,canDispatch){
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),dir=grant.directory;
   const {check,same,canonical,bytes,write}=nativeWorkerIO(fs,path,crypto);
@@ -270,7 +270,7 @@ function createNativeProjectWorker(grant,ErrorType){
   verifySources();bytes(grant.initialModel,initial.file);
   const session=nativeWorkerSession(grant,initial.file,fs,path,crypto,{check,same,canonical,bytes,write});
   return createProductQueue({...session.scope,projectPlans:grant.projectPlans},{
-    now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:session.record,reuseDocument:session.reuseDocument,
+    canDispatch,now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:session.record,reuseDocument:session.reuseDocument,
     log:error=>console.error('[PROJECT WORKER]',String(error.message)),
     build(j,plan){
       const job=session.begin('project',verifySources),{d,filename,output}=job;
@@ -295,7 +295,7 @@ function createNativeProjectWorker(grant,ErrorType){
 
 // Same queue, project-ID protocol and scratch lifecycle, with an explicit
 // geometry-only plan kind. No remote spec, paths, or native API input.
-function createSectionDraftWorker(grant,ErrorType){
+function createSectionDraftWorker(grant,ErrorType,canDispatch){
   const fs=require('fs'),path=require('path').win32,crypto=require('crypto');
   const io=nativeWorkerIO(fs,path,crypto),{check,same,canonical,bytes,write}=io,dir=grant.directory;
   const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');
@@ -322,7 +322,7 @@ function createSectionDraftWorker(grant,ErrorType){
   verifyDonor();
   const session=nativeWorkerSession(grant,grant.file,fs,path,crypto,io);
   return createProductQueue({...session.scope,projectPlans:grant.projectPlans},{
-    now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:session.record,reuseDocument:session.reuseDocument,
+    canDispatch,now:()=>Date.now(),schedule:fn=>setTimeout(fn,50),record:session.record,reuseDocument:session.reuseDocument,
     log:error=>console.error('[SHARED CARCASS WORKER]',String(error.message)),
     build(j,plan){
       const i=grant.projectPlans.findIndex(p=>p.projectId===j.projectId),layout=grant.layouts[i];

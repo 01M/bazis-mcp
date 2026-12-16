@@ -75,3 +75,18 @@ test('property: depth changes preserve full rigid basis, finish and drilling for
     }
   });
 });
+
+test('hinged seed blind depth retains material along signed face and edge drilling axes',()=>{
+ for(const [axis,extent] of [[0,16],[1,600],[2,400]])for(const sign of [-1,1]){
+  const s=seed(),h=s.bores[0];h.position=[8,55,380];h.position[axis]=sign>0?0:extent;
+  h.direction=[0,0,0];h.direction[axis]=sign;
+  h.depthMm=extent-1;validateHingedDraft(s);
+  for(const depth of [extent,extent-0.0005,extent+0.001]){
+   h.depthMm=depth;assert.throws(()=>validateHingedDraft(s),/blind bore|axis leaves panel/);
+  }
+  h.depthMm=extent;h.drillMode=1;validateHingedDraft(s);
+ }
+ const s=seed(),h=s.bores[0];h.position=[0,55,380];h.direction=[Math.SQRT1_2,Math.SQRT1_2,0];
+ h.depthMm=16/Math.SQRT1_2-0.01;validateHingedDraft(s);
+ h.depthMm=16/Math.SQRT1_2;assert.throws(()=>validateHingedDraft(s),/blind bore/);
+});

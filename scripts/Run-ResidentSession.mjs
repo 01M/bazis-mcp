@@ -61,7 +61,12 @@ try{
   }else{
     stage='wait-native-ready';
     await waitFor(started,30000,startBefore);
-    check(Date.now()<startBefore,'Resident bridge readiness deadline expired.');
+    const acceptedAt=Date.now();
+    check(acceptedAt<startBefore,'Resident bridge readiness deadline expired.');
+    const ack=path.join(dir,'host-controller-ready.pending');
+    write(ack,{workerId:id,revision,startBefore,acceptedAt});
+    fs.linkSync(ack,path.join(dir,'host-controller-ready.json'));fs.unlinkSync(ack);
+    check(Date.now()<startBefore,'Controller acknowledgement publication expired.');
     stage='acceptance';
     const child=spawn(process.execPath,[fileURLToPath(new URL('./Run-ProductWorkerAcceptance.mjs',import.meta.url)),id,'--resident'],{stdio:'inherit'});
     const [code]=await once(child,'close');check(code===0,'Native acceptance failed or uncertain; inspect existing job records.');

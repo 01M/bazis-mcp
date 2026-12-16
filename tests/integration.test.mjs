@@ -464,3 +464,68 @@ test('property: prepared cabinet routing follows a separate build/save state mac
     }finally{await f.close();}
   });
 });
+
+test('v5 worker queue reaches both real MCP job tools through authenticated HTTP and strict response contract',{timeout:20000},async()=>{
+ const {hingedSectionFixture}=await import('../fixtures/hinged-section-native.mjs');
+ const plan={...hingedSectionFixture().plan,projectId:'layout-'+'a'.repeat(32)};
+ const bridge=await readFile(new URL('../bridge/bazis-bridge.js',import.meta.url),'utf8');
+ const worker=await readFile(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
+ let listener,abort,allowed=false,builds=0,closed=0;
+ const hostConfig={grant:{},canDispatch:()=>allowed,onAbortReady:f=>{abort=f;},onReady(){},onError:e=>{throw e;},onClosed(){closed++;}};
+ const context={hostConfig,Buffer,TextDecoder,process,setTimeout,clearTimeout,console:{log(){},error(){}},
+  require(name){
+   if(name==='fs')return {readFileSync:()=>secret};
+   if(name==='http')return {createServer(...args){
+    listener=createServer(...args);const listen=listener.listen.bind(listener);
+    listener.listen=(options,...rest)=>listen({...options,port:0},...rest);return listener;
+   }};
+   return require(name);
+  },
+  currentFileData:{model:syntheticModel(),filename:'C:\\scratch\\synthetic.b3d'},
+  objectTypeChecker:checker,apiVersion:{GetRealScriptApiVersion:()=>9},execution:{ContinueExecution(){},CancelExecution(){}}
+ };
+ runInNewContext(worker,context);
+ // Exercise the real queue and HTTP bridge; only the native geometry builder
+ // is stubbed here. Native adapters are separately covered by their own suite.
+ context.createProductWorker=(_grant,ErrorType,canDispatch)=>context.createProductQueue({
+  workerId:'movento-worker-'+'b'.repeat(32),projectPlans:[plan,{...plan,projectId:'layout-'+'c'.repeat(32)}],maxJobs:2,expiresAt:Date.now()+60000
+ },{canDispatch,now:()=>Date.now(),schedule:f=>setTimeout(f,10),record(){},log(){},
+  build(){builds++;return {outputRelativePath:'project-'+'d'.repeat(32)+'/export/result.b3d',sha256:'e'.repeat(64),bytes:1000,diagnostic:null,
+   fixtureFree:true,positionsVerified:true,attachmentVerified:true,physicalMeshVerified:false,frontAttachmentVerified:true,motionClearanceVerified:false};}
+ },ErrorType);
+ runInNewContext(bridge.replace('\nstartBazisBridge();','\nstartBazisBridge(hostConfig);'),context);
+ await once(listener,'listening');const port=listener.address().port;
+ const client=createBridgeClient(async()=>secret,5000,port);
+ let child,exited,watchdog,home;
+ try{
+  await assert.rejects(client('submitProject',{projectId:plan.projectId,jobId:'one'}),{code:'WORKER_NOT_IDLE'});
+  assert.equal(builds,0);allowed=true;
+  home=await mkdtemp(join(tmpdir(),'bazis-v5-mcp-'));await writeFile(join(home,'.bazis-mcp-token'),secret);
+  const launcher=`import { serveStdio } from '@modelcontextprotocol/server/stdio';\nimport { createServer } from './dist/mcp-server.js';\nimport { createBridgeClient } from './dist/bridge-client.js';\nawait serveStdio(() => createServer(createBridgeClient(undefined, 5000, ${port}))); `;
+  child=spawn(process.execPath,['--input-type=module','-e',launcher],{env:{...process.env,HOME:home,USERPROFILE:home},stdio:['pipe','pipe','pipe']});
+  child.stderr.resume();exited=once(child,'close');watchdog=setTimeout(()=>child.kill(),10000);
+  const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();let seq=0;
+  async function call(method,params={}){
+   child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:++seq,method,params})+'\n');
+   const line=await lines.next();assert.equal(line.done,false);const reply=JSON.parse(line.value);assert.equal(reply.id,seq);assert.equal(reply.error,undefined);return reply.result;
+  }
+  async function tool(name,args){const reply=await call('tools/call',{name,arguments:args});assert.equal(reply.isError??false,false,JSON.stringify(reply));return JSON.parse(reply.content[0].text);}
+  await call('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'v5-test',version:'1'}});
+  child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+  const args={projectId:plan.projectId,jobId:'one'};
+  assert.equal((await tool('bazis_plan_project',{projectId:plan.projectId})).schemaVersion,5);
+  assert.equal((await tool('bazis_build_project',args)).state,'queued');
+  let job;for(let i=0;i<30;i++){job=await tool('bazis_get_job',{jobId:'one'});if(job.state==='verified')break;await delay(20);}
+  assert.equal(job.state,'verified');assert.equal(job.frontAttachmentVerified,true);assert.equal(job.motionClearanceVerified,false);
+  assert.deepEqual(await tool('bazis_product_job',{jobId:'one'}),job);
+  assert.deepEqual(await tool('bazis_build_project',args),job);assert.equal(builds,1);
+  allowed=false;await assert.rejects(client('productWorker',{}),{code:'WORKER_NOT_IDLE'});
+  const stopped=once(listener,'close');abort();await stopped;
+  assert.equal(listener.listening,false);assert.equal(closed,0);
+  await assert.rejects(client('productWorker',{}),{code:'BRIDGE_UNAVAILABLE'});
+ }finally{
+  clearTimeout(watchdog);if(child){child.kill();await exited;}
+  if(listener.listening){listener.closeAllConnections();await new Promise(resolve=>listener.close(resolve));}
+  if(home)await rm(home,{recursive:true,force:true});
+ }
+});
