@@ -6,6 +6,15 @@ Read [AGENTS.md](AGENTS.md), [status](docs/status.md), [Native First V2](docs/na
 
 ## Current native checkpoint
 
+## Third independent audit — integration blocked on daff574 (2026-12-16)
+
+CI #190 was green (287/287 tests and 58/58 mutations per runtime), including real HTTP/MCP v5 with a synthetic native builder. The subsequent independent review found a near-unit direction counterexample in legacy hinged-seed, first observation of a stale controller ACK, missing revocation recheck after anchor restoration, and XML scope/multiplicity and row-order weaknesses. This candidate normalizes the accepted direction for both blind tip and exit distance calculations without altering observed source data; adds signed/angled near-unit regressions and mutation. Resident first host ACK observation must itself precede the deadline; the same already-admitted ACK may remain valid past the deadline. Recheck revocation after native restoration and immediately before worker/extension completion. Tests cover late published ACK with earlier timestamp, timely ACK continuing after deadline, and revocation during anchor restore. No claim of live BAZIS race reproduction.
+
+The XML reader now requires explicit product quantity 1, exactly one product, and panel rows within the same recursive native item hierarchy used for inventory. Reject unexpected outside panels and unsupported nonempty edge lists (including drawing/СМЧертеж lists). Reserve individual identities before grouped quantities; prefer matching machining/finish/name; test mixed row orders, direct grouped rows and ancestor quantities. Missing native product quantity is deliberately unsupported rather than assumed to be one; actual export schema remains to be confirmed. Native numbering export, blank dimensions, finish placement, production documents and engineering approvals remain unverified.
+
+Next native step after review and exact Windows CI: inspect the two already accepted v5 production packets and their ArtPos groups. Choose one existing verified cabinet, preferably with duplicate positions of equivalent parts if available. If neither has a repeat ArtPos, clearly scope the one real XML comparison to geometry, materials, quantities, drilling and observed positions, not proof of grouped row semantics. Use a disposable B3D copy, no rebuild, no renumbering of the accepted model, no old host reuse. The remaining rear/front combinations and parameterized MOVENTO are separate later gates.
+
+
 ## Second independent audit — integration blocked on 318099b (2026-12-16)
 
 CI #189 passed 282 tests and 54 targeted mutations per runtime, but was not sufficient: the strict TypeScript job response omitted the newly returned v5 front fields. Candidate follow-up extends only the strict paired verified project status, exercises actual queue -> authenticated native-script HTTP bridge -> TypeScript client -> real MCP stdio tools (both status aliases and idempotent resubmission; native build is stubbed). Neither v4 nor an incomplete job can claim partial or contradictory front evidence.

@@ -47,7 +47,7 @@ function fixture(start='anchor',editor=x=>x){
    json(p.join(dir,'request.json'),{workerId:id,hostScriptSha256:sha(files.get(script)),startBefore:now+30000});
    return {id,wd,model};
  }
- function acknowledge(r){const req=get(p.join(dir,'request.json'));json(p.join(r.wd,'host-controller-ready.json'),{workerId:r.id,revision,startBefore:req.startBefore,acceptedAt:now});}
+ function acknowledge(r,patch={}){const req=get(p.join(dir,'request.json'));json(p.join(r.wd,'host-controller-ready.json'),{workerId:r.id,revision,startBefore:req.startBefore,acceptedAt:now,...patch});}
  function finish(r,receipt=true){
    acknowledge(r);
    const jobs=['a','b'].map(jobId=>({jobId,sha256:jobId.repeat(64)}));
@@ -237,5 +237,33 @@ test('active resident bridge without controller acknowledgement closes on late r
   assert.equal(f.files.has(p.join(r.wd,'host-complete.json')),false);
   assert.equal(f.native.filename,r.model);
   assert.ok(f.files.has(p.join(f.dir,'request.json')));
+ }
+});
+
+test('host rejects first acknowledgement observed after deadline even with an earlier controller timestamp',()=>{
+ for(const route of ['tick','rpc']){
+  const f=fixture(),r=f.request('c'),req=f.get(p.join(f.dir,'request.json'));f.run();
+  const b=f.bridges[0];assert.equal(b.canDispatch(),false);
+  f.advance(30001);f.acknowledge(r,{acceptedAt:req.startBefore-1});
+  if(route==='rpc')assert.throws(()=>b.canDispatch(),/acknowledgement arrived after/);
+  f.run();assert.equal(f.aborted(),1);assert.equal(f.facts().cancelled,1);
+  assert.equal(b.canDispatch(),false);assert.equal(f.files.has(p.join(r.wd,'host-complete.json')),false);
+  assert.ok(f.files.has(p.join(f.dir,'request.json')));
+ }
+ // Once observed on time, the same receipt remains usable after the deadline.
+ const f=fixture(),r=f.request('c');f.run();f.advance(29999);f.acknowledge(r);
+ assert.equal(f.bridges[0].canDispatch(),true);f.advance(30000);f.run();
+ assert.equal(f.aborted(),0);assert.equal(f.bridges[0].canDispatch(),true);
+});
+test('controller revocation during native anchor restoration prevents completion receipts on both routes',()=>{
+ for(const route of ['request','extension']){
+  const f=fixture(),r=f[route]('c');
+  const revoke=()=>{if(f.native.filename===f.anchor)f.json(p.join(f.dir,'batch-stopped.json'),{retryAllowed:false});};
+  if(route==='request'){f.run();f.afterLoad(revoke);f.finish(r);}
+  else{f.afterLoad(revoke);f.run();}
+  assert.equal(f.native.filename,f.anchor);
+  assert.equal(f.facts().cancelled,1,route);assert.ok(f.files.has(p.join(f.dir,'request.json')));
+  assert.equal(f.files.has(p.join(r.wd,'host-complete.json')),false,route);
+  if(route==='extension')assert.equal(f.files.has(p.join(r.wd,'host-native-complete.json')),false);
  }
 });

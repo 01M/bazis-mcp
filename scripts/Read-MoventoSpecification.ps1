@@ -96,7 +96,9 @@ $doc=[System.Xml.XmlDocument]::new()
 $doc.XmlResolver=$null
 try{$doc.Load($reader)}finally{$reader.Dispose()}
 Require ($doc.DocumentElement.LocalName -ceq 'Проект') 'Not a BAZIS native specification project.'
-Require (@($doc.DocumentElement.SelectNodes('Изделие')).Count -eq 1) 'Export exactly one product.'
+Require (@($doc.DocumentElement.SelectNodes('Изделие')).Count -eq 1 -and @($doc.SelectNodes('//Изделие')).Count -eq 1) 'Export exactly one product.'
+$product=$doc.DocumentElement.SelectSingleNode('Изделие')
+Require ((Number $product 'Количество') -eq 1) 'Export exactly one product instance with explicit quantity 1.'
 $native=$reopen.inspection
 $expected=@($native.panels)
 $pending=[Collections.Generic.List[object]]::new()
@@ -105,25 +107,47 @@ $holes=@($native.joineryHoles)+@($native.runnerHoles)
 $rows=[Collections.Generic.List[object]]::new()
 $issues=[Collections.Generic.List[string]]::new()
 $quantity=0;$holeCount=0;$blankCount=0;$matched=0;$matchedBores=0;$throughCount=0;$edgeCount=0;$veneerCount=0;$unresolvedMaterialCount=0;$matchedFinishCounts=0
-$nodes=@($doc.SelectNodes("//Объект[ТипОбъекта='Панель']"))
+# Traverse exactly the same item hierarchy as Read-NativeItems below. Reject
+# panel rows elsewhere instead of silently ignoring or importing them.
+function Read-PanelRows([System.Xml.XmlNode]$parent,[int]$depth){
+    Require ($depth -le 32) 'Native panel hierarchy too deep.'
+    foreach($item in $parent.SelectNodes('СписокЭлементов/*')){
+        if((Text $item 'ТипОбъекта') -ceq 'Панель'){
+            Require ($item.LocalName -ceq 'Объект') 'Unsupported native panel item.'
+            [pscustomobject]@{Node=$item}
+        }
+        Read-PanelRows $item ($depth+1)
+    }
+}
+$nodes=@(Read-PanelRows $product 0)
 Require ($nodes.Count -gt 0 -and $nodes.Count -le 100) 'No supported panel rows in XML.'
-foreach($node in $nodes){
+Require ($nodes.Count -eq @($doc.SelectNodes("//*[ТипОбъекта='Панель']")).Count) 'Panel outside the single native product item hierarchy.'
+$index=0
+$entries=@(foreach($row in $nodes){
+    $node=$row.Node
     $n=Number $node 'Количество'
     Require ($null -ne $n -and $n -ge 1 -and $n -eq [Math]::Floor($n)) 'Missing or invalid panel quantity.'
-    if($section){
-        # Native item quantity is local to the ancestor assembly. Expand
-        # only actual XML ancestors; reject missing/noninteger quantities.
-        $parent=$node.ParentNode
-        while($null -ne $parent -and $parent.LocalName -cne 'Изделие'){
-            if($parent.LocalName -ceq 'Объект'){
-                $mult=Number $parent 'Количество'
-                Require ($null -ne $mult -and $mult -ge 1 -and $mult -eq [Math]::Floor($mult) -and $mult -le 100) 'Unsupported ancestor panel quantity.'
-                $n=$n*$mult
-            }
-            $parent=$parent.ParentNode
+    # Native quantities are relative to actual ancestor items, not the
+    # whole project. Apply the same expansion to both supported routes.
+    $parent=$node.ParentNode
+    while($null -ne $parent -and ![object]::ReferenceEquals($parent,$product)){
+        if($parent.ParentNode.LocalName -ceq 'СписокЭлементов'){
+            $mult=Number $parent 'Количество'
+            Require ($null -ne $mult -and $mult -ge 1 -and $mult -eq [Math]::Floor($mult) -and $mult -le 100) 'Unsupported ancestor panel quantity.'
+            $n=$n*$mult
         }
+        $parent=$parent.ParentNode
     }
+    Require ([object]::ReferenceEquals($parent,$product)) 'Panel outside product.'
     Require ($null -ne $n -and $n -ge 1 -and $n -le 100 -and $n -eq [Math]::Floor($n)) 'Unsupported panel quantity.'
+    [pscustomobject]@{Node=$node;Quantity=[int]$n;Designation=(Text $node 'Обозначение');Order=$index}
+    $index++
+})
+# Reserve exact individual identities first, then allocate grouped rows
+# from the remaining compatible parts, irrespective of XML row order.
+foreach($entry in ($entries | Sort-Object -Property @{Expression={if($_.Quantity -eq 1){0}else{1}}},@{Expression={if($_.Designation -match '^DRAFT\.WALL\.'){0}else{1}}},Order)){
+    $node=$entry.Node
+    $n=$entry.Quantity
     $quantity+=[int]$n
     Require ($quantity -le 100) 'Too many exported panels.'
     $name=Text $node 'Наименование';$designation=Text $node 'Обозначение'
@@ -150,6 +174,14 @@ foreach($node in $nodes){
     $holeCount+=$nativeHoles.Count*[int]$n
     $throughCount+=@($nativeHoles | Where-Object {$_.drillMode -eq 1}).Count*[int]$n
     $edges=@($node.SelectNodes('СписокКромок1/Кромка | СписокКромок2/Кромка | СписокКромок3/Кромка | СписокКромок4/Кромка'))
+    # Curved/drawing edge lists (e.g. СписокКромокСМЧертеж) have not
+    # been calibrated. Do not equate an omitted list to zero edge treatment.
+    foreach($list in $node.SelectNodes(".//*[starts-with(local-name(),'СписокКромок')]")){
+        if((![object]::ReferenceEquals($list.ParentNode,$node) -or $list.Name -cnotin @('СписокКромок1','СписокКромок2','СписокКромок3','СписокКромок4')) -and
+            ($null -ne $list.SelectSingleNode('*') -or ![string]::IsNullOrWhiteSpace($list.InnerText) -or $list.Attributes.Count -gt 0)){
+            $issues.Add("Unsupported nonempty native edge list: $($list.Name) / $name")
+        }
+    }
     $veneers=@($node.SelectNodes('ОблицовкаПласти1/Пласть | ОблицовкаПласти2/Пласть'))
     $edgeCount+=$edges.Count*[int]$n;$veneerCount+=$veneers.Count*[int]$n
     if($blankL -gt 0 -and $blankW -gt 0){$blankCount+=[int]$n}
@@ -174,10 +206,11 @@ foreach($node in $nodes){
                 !(Pair $finishL $finishW $p.size[0] $p.size[1]) -or !(Near $totalThickness $p.size[2])){continue}
             if($designation -match '^DRAFT\.WALL\.' -and $designation -cne ('DRAFT.WALL.'+$p.id)){continue}
             $pHoles=@($holes | Where-Object {$_.panelId -ceq $p.id})
-            [pscustomobject]@{index=$i;id=$p.id;bores=(BoreMatch $nativeHoles $pHoles)}
+            $finish=($null -ne $p.bands -and $null -ne $p.veneers -and $p.bands -eq $edges.Count -and $p.veneers -eq $veneers.Count)
+            [pscustomobject]@{index=$i;id=$p.id;bores=(BoreMatch $nativeHoles $pHoles);finish=$finish;exactName=($p.name -ceq $name)}
         })
         if(!$candidates.Count){$issues.Add("Unmatched exported panel: $name / $designation");continue}
-        $selected=$candidates | Sort-Object bores -Descending | Select-Object -First 1
+        $selected=$candidates | Sort-Object -Property @{Expression='bores';Descending=$true},@{Expression='finish';Descending=$true},@{Expression='exactName';Descending=$true},index | Select-Object -First 1
         $ids+=$selected.id;$matched++
         $matchedPanel=$pending[$selected.index]
         if($null -ne $matchedPanel.bands -and $null -ne $matchedPanel.veneers -and $matchedPanel.bands -eq $edges.Count -and $matchedPanel.veneers -eq $veneers.Count){$matchedFinishCounts++}else{$issues.Add("Edge/veneer count differs or is unavailable for panel: $name")}
@@ -225,7 +258,7 @@ function Read-NativeItems([System.Xml.XmlNode]$parent,[double]$multiplier,[int]$
         }
     }
 }
-$items=@(Read-NativeItems ($doc.DocumentElement.SelectSingleNode('Изделие')) 1 0)
+$items=@(Read-NativeItems $product 1 0)
 $report=[ordered]@{Summary=$summary;Panels=$rows.ToArray();NativeItems=$items;ProcurementApproved=$false;UnmatchedModelPanelIds=@($pending | ForEach-Object {$_.id})}
 [IO.File]::WriteAllText($reportPath,($report | ConvertTo-Json -Depth 90),[Text.UTF8Encoding]::new($false))
 [pscustomobject]($summary+@{ReportPath=$reportPath})

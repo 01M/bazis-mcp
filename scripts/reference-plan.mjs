@@ -474,14 +474,15 @@ export function validateHingedDraft(plan){
     check(p?.kind==='panel'&&f?.kind==='fastener'&&vector(h.position)&&vector(h.direction)&&
       near(Math.hypot(...h.direction),1)&&Number.isFinite(h.diameterMm)&&h.diameterMm>0&&
       Number.isFinite(h.depthMm)&&h.depthMm>0&&[1,2].includes(h.drillMode),'Invalid hinged bore definition');
-    const tip=add(h.position,scale(h.direction,h.depthMm));
+    const unitDirection=scale(h.direction,1/Math.hypot(...h.direction));
+    const tip=add(h.position,scale(unitDirection,h.depthMm));
     check(h.position.every((x,i)=>inside(x,p.bounds.min[i],p.bounds.max[i]))&&
       (h.drillMode===1||tip.every((x,i)=>inside(x,p.bounds.min[i],p.bounds.max[i]))),'Hinged bore axis leaves panel in 3D');
     if(h.drillMode===2){
       // A blind tip must stop before the first opposing boundary along the
       // actual unit drilling ray, including non-cardinal axes. A tangent
       // coordinate alone is not an exit boundary.
-      const exit=Math.min(...h.direction.map((d,i)=>Math.abs(d)<1e-9?Infinity:
+      const exit=Math.min(...unitDirection.map((d,i)=>Math.abs(d)<1e-9?Infinity:
         ((d>0?p.bounds.max[i]:p.bounds.min[i])-h.position[i])/d));
       check(Number.isFinite(exit)&&exit-h.depthMm>0.001,'Hinged blind bore reaches opposite face');
     }

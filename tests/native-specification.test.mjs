@@ -24,7 +24,7 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
       'build-result.json':{status:'saved-draft',file,inspection},'reopen-result.json':{status:'reopened-draft',file,inspection}}))
       await writeFile(join(dir,name),JSON.stringify(value));
     const xml=join(home,'spec.xml');
-    await writeFile(xml,'<?xml version="1.0" encoding="UTF-8"?><Проект><Изделие><СписокЭлементов><Объект><ТипОбъекта>Панель</ТипОбъекта><Наименование>Synthetic panel</Наименование><Обозначение>DRAFT.WALL.p</Обозначение><Количество>1</Количество><Длина_готовой_детали>200</Длина_готовой_детали><Ширина_готовой_детали>100</Ширина_готовой_детали><Длина_детали_без_облицовки>199</Длина_детали_без_облицовки><Ширина_детали_без_облицовки>99</Ширина_детали_без_облицовки><ОбщаяТолщина>17</ОбщаяТолщина><ОсновнойМатериал><Наименование>MDF</Наименование><Код>A</Код><Толщина>16</Толщина></ОсновнойМатериал><Отверстия><Отверстие><ПозицияX>10</ПозицияX><ПозицияY>20</ПозицияY><ПозицияZ>0</ПозицияZ><НаправлениеX>0</НаправлениеX><НаправлениеY>0</НаправлениеY><НаправлениеZ>1</НаправлениеZ><Диаметр>5</Диаметр><Тип>Глухое</Тип><Глубина>10</Глубина></Отверстие><Отверстие><ПозицияX>30</ПозицияX><ПозицияY>40</ПозицияY><ПозицияZ>17</ПозицияZ><НаправлениеX>0</НаправлениеX><НаправлениеY>0</НаправлениеY><НаправлениеZ>-1</НаправлениеZ><Диаметр>8</Диаметр><Тип>Сквозное</Тип></Отверстие></Отверстия></Объект></СписокЭлементов></Изделие></Проект>');
+    await writeFile(xml,'<?xml version="1.0" encoding="UTF-8"?><Проект><Изделие><Количество>1</Количество><СписокЭлементов><Объект><ТипОбъекта>Панель</ТипОбъекта><Наименование>Synthetic panel</Наименование><Обозначение>DRAFT.WALL.p</Обозначение><Количество>1</Количество><Длина_готовой_детали>200</Длина_готовой_детали><Ширина_готовой_детали>100</Ширина_готовой_детали><Длина_детали_без_облицовки>199</Длина_детали_без_облицовки><Ширина_детали_без_облицовки>99</Ширина_детали_без_облицовки><ОбщаяТолщина>17</ОбщаяТолщина><ОсновнойМатериал><Наименование>MDF</Наименование><Код>A</Код><Толщина>16</Толщина></ОсновнойМатериал><Отверстия><Отверстие><ПозицияX>10</ПозицияX><ПозицияY>20</ПозицияY><ПозицияZ>0</ПозицияZ><НаправлениеX>0</НаправлениеX><НаправлениеY>0</НаправлениеY><НаправлениеZ>1</НаправлениеZ><Диаметр>5</Диаметр><Тип>Глухое</Тип><Глубина>10</Глубина></Отверстие><Отверстие><ПозицияX>30</ПозицияX><ПозицияY>40</ПозицияY><ПозицияZ>17</ПозицияZ><НаправлениеX>0</НаправлениеX><НаправлениеY>0</НаправлениеY><НаправлениеZ>-1</НаправлениеZ><Диаметр>8</Диаметр><Тип>Сквозное</Тип></Отверстие></Отверстия></Объект></СписокЭлементов></Изделие></Проект>');
     const args=['-NoProfile','-File','scripts/Read-MoventoSpecification.ps1','-SpecificationPath',xml,'-RunDirectory',dir];
     const {stdout}=await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}});
     assert.match(stdout,/NativeSpecificationCompared/);
@@ -107,7 +107,7 @@ test('joined-section XML comparison uses explicit identity and expands actual pa
   const projection=join(home,'projection.json'),xml=join(home,'spec.xml');
   await writeFile(projection,JSON.stringify({schemaVersion:1,kind:'joined-section',directory:dir,model,file,carcassWidthMm:200,inspection:{panels,joineryHoles,runnerHoles:[]}}));
   const panel='<Объект><ТипОбъекта>Панель</ТипОбъекта><Наименование>Synthetic panel</Наименование><Позиция>7</Позиция><Количество>1</Количество><Длина_готовой_детали>200</Длина_готовой_детали><Ширина_готовой_детали>100</Ширина_готовой_детали><Длина_детали_без_облицовки>200</Длина_детали_без_облицовки><Ширина_детали_без_облицовки>100</Ширина_детали_без_облицовки><ОбщаяТолщина>16</ОбщаяТолщина><ОсновнойМатериал><Наименование>MDF</Наименование><Код>A</Код><Толщина>16</Толщина></ОсновнойМатериал><Отверстия><Отверстие><ПозицияX>10</ПозицияX><ПозицияY>20</ПозицияY><ПозицияZ>0</ПозицияZ><НаправлениеX>0</НаправлениеX><НаправлениеY>0</НаправлениеY><НаправлениеZ>1</НаправлениеZ><Диаметр>8</Диаметр><Тип>Глухое</Тип><Глубина>10</Глубина></Отверстие></Отверстия></Объект>';
-  const content='<Проект><Изделие><СписокЭлементов><Объект><ТипОбъекта>Сборка</ТипОбъекта><Наименование>Assembly</Наименование><Количество>2</Количество><СписокЭлементов>'+panel+'</СписокЭлементов></Объект></СписокЭлементов></Изделие></Проект>';
+  const content='<Проект><Изделие><Количество>1</Количество><СписокЭлементов><Объект><ТипОбъекта>Сборка</ТипОбъекта><Наименование>Assembly</Наименование><Количество>2</Количество><СписокЭлементов>'+panel+'</СписокЭлементов></Объект></СписокЭлементов></Изделие></Проект>';
   const worker='movento-worker-'+'a'.repeat(32);
   const stub='function node { if($args[0] -notmatch "Read-SectionSpecificationEvidence.mjs$" -or $args[1] -cne $env:BAZIS_TEST_WORKER -or $args[2] -cne "accept-test"){throw "Wrong source adapter arguments"}; $global:LASTEXITCODE=0; Get-Content -Raw -LiteralPath $env:BAZIS_TEST_PROJECTION }; ';
   const run=extra=>exec('pwsh',['-NoProfile','-NonInteractive','-Command',stub+'& ./scripts/Read-MoventoSpecification.ps1 -SpecificationPath $env:BAZIS_TEST_XML -SectionWorkerId $env:BAZIS_TEST_WORKER '+extra],{env:{...process.env,LOCALAPPDATA:home,BAZIS_TEST_XML:xml,BAZIS_TEST_WORKER:worker,BAZIS_TEST_PROJECTION:projection}});
@@ -120,7 +120,7 @@ test('joined-section XML comparison uses explicit identity and expands actual pa
   assert.equal(report.Summary.NativeNumberingExportVerified,false);
   assert.deepEqual(report.Panels[0].MatchedPanelIds,['p1','p2']);
   // Also exercise a direct grouped row, not just quantity inherited from an assembly.
-  const grouped='<Проект><Изделие><СписокЭлементов>'+panel.replace('<Количество>1</Количество>','<Количество>2</Количество>')+'</СписокЭлементов></Изделие></Проект>';
+  const grouped='<Проект><Изделие><Количество>1</Количество><СписокЭлементов>'+panel.replace('<Количество>1</Количество>','<Количество>2</Количество>')+'</СписокЭлементов></Изделие></Проект>';
   await writeFile(xml,grouped);assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationCompared/);
   const projected=JSON.parse(await readFile(projection,'utf8'));
   projected.inspection.panels[1].articlePosition='8';await writeFile(projection,JSON.stringify(projected));
@@ -128,6 +128,38 @@ test('joined-section XML comparison uses explicit identity and expands actual pa
   projected.inspection.panels[1].articlePosition='7';await writeFile(projection,JSON.stringify(projected));
   for(const changed of [content.replace('<Позиция>7</Позиция>','<Позиция>8</Позиция>'),content.replace('<Позиция>7</Позиция>',''),content.replace('<Количество>2</Количество>','<Количество>1</Количество>'),content.replace('<Глубина>10</Глубина>','<Глубина>9</Глубина>')]){
    await writeFile(xml,changed);assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationNeedsReview/);
+  }
+  // Scope and product multiplicity must not silently collapse into one unit.
+  for(const changed of [
+   grouped.replace('<Изделие><Количество>1</Количество>','<Изделие><Количество>2</Количество>'),
+   grouped.replace('<Изделие><Количество>1</Количество>','<Изделие>'),
+   grouped.replace('</Изделие></Проект>','</Изделие><СписокЭлементов>'+panel+'</СписокЭлементов></Проект>'),
+   grouped.replace('<СписокЭлементов>','<НеподдержаннаяГруппа>').replace('</СписокЭлементов>','</НеподдержаннаяГруппа>'),
+   grouped.replace('</Изделие>','<Изделие><Количество>1</Количество></Изделие></Изделие>')
+  ]){
+   await writeFile(xml,changed);await assert.rejects(run('-SectionJobId accept-test'));
+  }
+  for(const extra of ['<СписокКромокСМЧертеж><Кромка/></СписокКромокСМЧертеж>',
+   '<СписокКромок_СМЧертеж>not empty</СписокКромок_СМЧертеж>']){
+   await writeFile(xml,grouped.replace('</Объект>',extra+'</Объект>'));
+   assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationNeedsReview/);
+  }
+  await writeFile(xml,grouped.replace('</Объект>','<СписокКромокСМЧертеж/></Объект>'));
+  assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationCompared/);
+  // One unique row and a grouped pair with the same verified position.
+  // The grouped row must not steal the single row's exact identity.
+  projected.inspection.panels.push({...projected.inspection.panels[1],id:'p3',name:'Third identical panel'});
+  projected.inspection.joineryHoles.push({...projected.inspection.joineryHoles[0],panelId:'p3'});
+  await writeFile(projection,JSON.stringify(projected));
+  const pair=panel.replace('Synthetic panel','Second identical panel').replace('<Количество>1</Количество>','<Количество>2</Количество>');
+  for(const body of [pair+panel,panel+pair]){
+   await writeFile(xml,'<Проект><Изделие><Количество>1</Количество><СписокЭлементов>'+body+'</СписокЭлементов></Изделие></Проект>');
+   const previous=new Set(await readdir(dir));
+   assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationCompared/);
+   const report=JSON.parse(await readFile(join(dir,(await readdir(dir)).find(n=>!previous.has(n)&&/^native-specification-.*\.json$/.test(n))),'utf8'));
+   assert.equal(report.Summary.ExportedPanelQuantity,3);
+   assert.deepEqual(report.Panels.find(p=>p.Quantity===1).MatchedPanelIds,['p1']);
+   assert.deepEqual(report.Panels.find(p=>p.Quantity===2).MatchedPanelIds,['p2','p3']);
   }
   await assert.rejects(run(''));
   assert.equal(createHash('sha256').update(await readFile(model)).digest('hex'),file.sha256);

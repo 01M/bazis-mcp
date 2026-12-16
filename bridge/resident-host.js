@@ -96,6 +96,7 @@ function startResidentHost(config){
     const receipt={extensionId:r.extensionId,revision:config.revision,grantSha256:r.grantSha256,
       reportSha256:digest(reportData),candidateFile:report.candidateFile,anchorRestored:true};
     pendingExtension={directory:wd,request:r,receipt,deadline:Date.now()+180000,verifyInputs};
+    notRevoked();
     write(path.join(wd,'host-native-complete.json'),receipt);
   }
   function completeExtension(){
@@ -114,6 +115,8 @@ function startResidentHost(config){
       digest(read(path.join(wd,'extension-grant.json'),128*1024*1024))===expected.grantSha256,
       'Independent extension receipt differs; host reuse forbidden.');
     p.verifyInputs();bytes(path.join(wd,'candidate.b3d'),expected.candidateFile);bytes(config.anchor,config.file);
+    notRevoked();
+    check(Date.now()<p.deadline&&!fs.existsSync(path.join(wd,'host-extension-rejected.json')),'Extension acceptance revoked before completion.');
     write(path.join(wd,'host-complete.json'),expected);
     fs.unlinkSync(request);pendingExtension=null;active=false;
   }
@@ -126,6 +129,15 @@ function startResidentHost(config){
     check(Object.keys(a).length===4&&a.workerId===r.workerId&&a.revision===config.revision&&
       a.startBefore===r.startBefore&&Number.isSafeInteger(a.acceptedAt)&&a.acceptedAt<r.startBefore&&
       a.acceptedAt>=r.startBefore-30000&&a.acceptedAt<=Date.now(),'Invalid controller readiness acknowledgement.');
+    // The controller timestamp is not evidence that the file was published
+    // and seen in time. Only this live host can establish first admission.
+    check(activeWorker?.r===r&&activeWorker.wd===wd,'Wrong active worker acknowledgement.');
+    if(activeWorker.acceptedAt===null){
+      check(Date.now()<r.startBefore,'First host acknowledgement arrived after admission deadline.');
+      check(fs.existsSync(path.join(wd,'host-started.json')),'Bridge readiness not established.');
+      activeWorker.acceptedAt=a.acceptedAt;
+    }else check(a.acceptedAt===activeWorker.acceptedAt,'Controller acknowledgement changed.');
+    notRevoked();
     return true;
   }
   function workerAuthorized(r,wd){
@@ -183,7 +195,7 @@ function startResidentHost(config){
       active=true;
       check(modelIOOperations.LoadModelFromFile(grant.initialModel)&&same(currentFileData.filename,grant.initialModel),'Cannot open prepared worker model.');
       admissionOpen(r);
-      activeWorker={r,wd:workerDir};
+      activeWorker={r,wd:workerDir,acceptedAt:null};
       startBazisBridge({grant,
         onAbortReady(abort){abortBridge=abort;},
         canDispatch(){return !stopped&&workerAuthorized(r,workerDir);},
@@ -207,6 +219,7 @@ function startResidentHost(config){
             bytes(config.anchor,config.file);
             const receiptRequest=json(request);
             check(receiptRequest.workerId===r.workerId&&receiptRequest.startBefore===r.startBefore&&receiptRequest.hostScriptSha256===scriptHash,'Host request changed during execution.');
+            check(!stopped&&workerAuthorized(r,workerDir),'Controller revoked during anchor restoration.');
             write(path.join(workerDir,'host-complete.json'),{workerId:r.workerId,revision:config.revision,anchorRestored:true});
             fs.unlinkSync(request);active=false;activeWorker=null;abortBridge=null;
           }catch(error){failed(error,workerDir);}

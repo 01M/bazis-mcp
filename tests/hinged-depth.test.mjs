@@ -90,3 +90,18 @@ test('hinged seed blind depth retains material along signed face and edge drilli
  h.depthMm=16/Math.SQRT1_2-0.01;validateHingedDraft(s);
  h.depthMm=16/Math.SQRT1_2;assert.throws(()=>validateHingedDraft(s),/blind bore/);
 });
+
+test('hinged seed near-unit direction cannot manufacture a false blind residual',()=>{
+ for(const sign of [-1,1])for(const norm of [0.9991,0.9995,0.9999,1,1.0005,1.0009]){
+  const s=seed(),h=s.bores[0];h.position=[sign>0?0:16,55,380];h.direction=[sign*norm,0,0];
+  h.depthMm=10;const original=structuredClone(s);validateHingedDraft(s);assert.deepEqual(s,original);
+  for(const depth of [16-0.0005,16,16.001]){
+   h.depthMm=depth;assert.throws(()=>validateHingedDraft(s),/blind bore|axis leaves panel/);
+  }
+  h.depthMm=15.99;validateHingedDraft(s);
+  h.drillMode=1;h.depthMm=16;validateHingedDraft(s);
+ }
+ const s=seed(),h=s.bores[0];h.direction=[Math.SQRT1_2*0.9995,Math.SQRT1_2*0.9995,0];
+ h.depthMm=16/Math.SQRT1_2-0.01;validateHingedDraft(s);
+ h.depthMm=16/Math.SQRT1_2;assert.throws(()=>validateHingedDraft(s),/blind bore/);
+});

@@ -81,3 +81,5 @@ Operator transcript confirms `HistoricalPrivateSectionExtensionEvidenceVerified`
 - Audit 218c61c: seeded resident deadline and blind residual properties, exact start/revocation/claim and post-load tests, position group and scoped front evidence regressions. Native delayed-dispatch observation remains code-derived. See status for scope.
 
 - Second audit: full v5 queue/HTTP/MCP stdio regression, strict front pair negatives, active host acknowledgement/abort and deferred job revocation, hinged-seed ray residual, actual section artifact grouping, and grouped native XML adapter fixture. Actual BAZIS and native XML still pending.
+
+- Third audit: near-unit legacy hinged ray normalization, first-host ACK observation and post-restore revocation mutations; XML product scope/multiplicity, unsupported nonempty edge lists and both mixed grouped/single row orders. Actual native XML export and grouped row semantics remain pending.
