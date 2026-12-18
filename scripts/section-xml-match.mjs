@@ -2,6 +2,7 @@
 // projection. Native export numbering is evidence, not model identity.
 import {equivalent} from './reference-plan.mjs';
 import {localMachining} from './section-position-groups.mjs';
+import {p1FaceProfile} from './p1-face-profile.mjs';
 const finite=Number.isFinite,near=(a,b,t=0.101)=>finite(a)&&finite(b)&&Math.abs(a-b)<=t;
 const vec=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(finite);
 const nonempty=s=>typeof s==='string'&&s.trim().length>0;
@@ -31,22 +32,32 @@ function match(slots,ban=()=>false){
 function sameBores(a,b,compare){
  return a.length===b.length&&match(a.map((h,row)=>({row,ids:b.flatMap((k,i)=>compare(h,k)?[i]:[])})))!==null;
 }
-function profileComplete(p){
+function profileComplete(p, p1){
  const f=p.manufacturingProfile;
  return f&&vec(f.size,3)&&f.size.every(n=>n>0)&&equivalent(f.size,p.size)&&f.material===p.material&&
  finite(f.thickness)&&equivalent(f.thickness,p.thickness)&&Number.isInteger(f.texture)&&Number.isInteger(f.face)&&
  Array.isArray(f.contour)&&f.contour.length===4&&f.contour.every((e,i)=>e.index===i&&vec(e.a,2)&&vec(e.b,2)&&!equivalent(e.a,e.b))&&
- Array.isArray(f.edges)&&f.edges.length===p.bands&&f.veneers===0&&p.veneers===0&&
+ Array.isArray(f.edges)&&f.edges.length===p.bands&&(p1?
+  f.veneers===p.veneers&&f.veneerDetails?.length===p.veneers&&
+   equivalent(f.veneerDetails,p1FaceProfile(f.veneerDetails,p.thickness,p.size[2])):
+  f.veneers===0&&p.veneers===0)&&
  new Set(f.edges.map(e=>e.elemIndex)).size===f.edges.length&&f.edges.every(e=>nonempty(e.material)&&
   finite(e.thickness)&&e.thickness>0&&finite(e.width)&&e.width>0&&typeof e.clipPanel==='boolean'&&
   finite(e.allowance)&&finite(e.overhung)&&typeof e.sign==='string'&&Number.isInteger(e.elemIndex)&&e.elemIndex>=0&&e.elemIndex<4&&
   e.cutIndex===-1&&finite(e.lengthMm)&&e.lengthMm>0);
 }
 export function reconcileSectionXmlRows(panels,holes,rows){
+ return reconcileRows(panels,holes,rows,false);
+}
+// P1-only profile mode. Call after the independently authenticated projection.
+export function reconcileP1XmlRows(panels,holes,rows){
+ return reconcileRows(panels,holes,rows,true);
+}
+function reconcileRows(panels,holes,rows,p1){
  check(Array.isArray(panels)&&panels.length>0&&panels.length<=100&&Array.isArray(holes)&&Array.isArray(rows)&&rows.length<=100,'Invalid section XML inventory.');
  const by=new Map();
  for(const p of panels){
-  check(nonempty(p.id)&&!by.has(p.id)&&nonempty(p.name)&&nonempty(p.articlePosition)&&profileComplete(p),'Missing or duplicate verified model manufacturing profile.');
+  check(nonempty(p.id)&&!by.has(p.id)&&nonempty(p.name)&&nonempty(p.articlePosition)&&profileComplete(p,p1),'Missing or duplicate verified model manufacturing profile.');
   const drilling=holes.filter(h=>h.panelId===p.id).map(localMachining);
   check(drilling.every(h=>vec(h.localEntry,3)&&vec(h.localDirection,3)&&finite(h.diameterMm)&&h.diameterMm>0&&
     finite(h.depthMm)&&h.depthMm>0&&h.drillMode===2),'Invalid verified local machining.');
@@ -69,7 +80,8 @@ export function reconcileSectionXmlRows(panels,holes,rows){
  const anchors=[],reserved=new Set();
  for(const r of rows){
   const candidates=[...by.values()].filter(p=>p.name===r.Name&&
-   (!/^DRAFT[.]WALL[.]/.test(r.Designation??'')||r.Designation==='DRAFT.WALL.'+p.id)&&rowFits(r,p));
+   (!/^DRAFT[.]WALL[.]/.test(r.Designation??'')||r.Designation==='DRAFT.WALL.'+p.id)&&
+   (!p1||!/^P1[.]WALL[.]/.test(r.Designation??'')||r.Designation===p.designation)&&rowFits(r,p));
   if(candidates.length!==1)return reject('Missing or ambiguous XML representative: '+r.Name);
   const a=candidates[0];
   if(reserved.has(a.id))return reject('XML representative reused: '+r.Name);

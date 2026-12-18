@@ -85,3 +85,7 @@ Operator transcript confirms `HistoricalPrivateSectionExtensionEvidenceVerified`
 - Third audit: near-unit legacy hinged ray normalization, first-host ACK observation and post-restore revocation mutations; XML product scope/multiplicity, unsupported nonempty edge lists and both mixed grouped/single row orders. Actual native XML export and grouped row semantics remain pending.
 
 - Native XML grouping discrepancy: pure allocation regressions and 64 seeded renumber/order cases; model profile, XML bore and uniqueness mutations; synthetic PowerShell adapter replay. Real saved XML replay pending; no full production approval.
+
+## Measured design and overlay limits
+
+Seeded row partitions check pairwise non-overlap, area closure and a displaced bay. Overlay translation and setback cases distinguish exact contact from penetration, including a targeted boundary mutation. Neither establishes native mechanism travel.

@@ -16,6 +16,7 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ['overlay-contact-as-collision','scripts/drawer-overlay.mjs','tests/drawer-overlay.test.mjs','seeded push threshold is invariant under Z translation and body setback',[['high > f.min[2]','high >= f.min[2]']]],
  ['drawer-waive-cup-end','scripts/drawer-joints.mjs','tests/drawer-joints.test.mjs','drawer rejects detached cup even with intact axial pair',[['h.p[1]===end[1]','true']]],
  ['drawer-waive-face-location','scripts/drawer-joints.mjs','tests/drawer-joints.test.mjs','seeded drawer sizes retain matches and catch one displaced face',[['same(h.p,entry)','(mate==="low"?h.p[1]===entry[1] && Math.abs(h.p[0]-entry[0])<1:same(h.p,entry))']]],
  ['drawing-hide-shift','scripts/drawing-centres.mjs','tests/drawing-centres.test.mjs','drawing distinguishes local drift from decimal display and absent snapshots',[['differences(reference, view)','differences(reference, reference)']]],
