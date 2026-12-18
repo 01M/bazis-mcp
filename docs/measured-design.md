@@ -18,3 +18,11 @@ Runs advance from the left. Levels rise from the nominal base. Bay coordinates s
 Clear rectangles in each row share bottom and height. Complementary horizontal strips span the width and vertical strips stop at them. They are conceptual envelopes. Cabinet levels reuse planCabinet for open carcasses. Preview Z increases toward the viewer from the rear, reflecting planner Z using panel extent. Any depth difference remains in front. Never feed preview coordinates directly to the worker or the front-origin overlay screen.
 
 Source records manual review. Resolve survey datums, spans, joins, hardware, finishes, allowances and approval separately.
+
+## Measurement checks
+
+Optional level checks contain an id, axis (width, height or depth) and terms. Each term supplies id, length in mm, count, source and an explicit assumed boolean. Positive residuals are unallocated. Negative residuals exceed the available dimension. Even exact arithmetic with assumed inputs remains provisional. Checks report alternatives independently and never authorize construction.
+
+Optional site fields are height, commonDatum, minGap, maxGap and source. An unknown datum suppresses subtraction. A common datum allows comparison to the inclusive range. Optional cabinet.front requires thickness, gap and source. The two dimensions must exactly consume the remaining depth. This reserves space without mounting hardware.
+
+Use cabinet.clearHeights for bottom-to-top openings in mm. Supply one more opening than shelves. The clear heights and all horizontal panels must close the level exactly. Only the plain preview shelves move. The existing integer cabinet planner and native worker have no fractional placement guarantee.

@@ -48,3 +48,63 @@ test('existing cabinet planner places shelves into rear-origin frame',()=>{
   l.cabinet.depthMm=341;
   assert.throws(()=>planMeasured(s),/depth/);
 });
+
+test('seeded dimensional chains preserve signed residuals and explicit assumptions',()=>{
+  let seed=311;
+  for(let i=0;i<120;i++){
+    const s=sample(),l=s.runs[1].levels[0];
+    const n=1+((seed=Math.imul(seed,1664525)+1013904223>>>0)%90);
+    const delta=i%3-1;
+    const terms=[{id:'a',length:0.1,count:n,assumed:false,source:'sheet'},
+      {id:'b',length:(100000-n*100-delta)/1000,count:1,assumed:i%2===0,source:'section'}];
+    l.checks=[{id:'vertical',axis:'height',terms}];
+    const p=planMeasured(s),c=p.constraints[0];
+    assert.equal(c.residualMm,delta/1000);
+    assert.equal(c.status,delta<0?'overrun':delta>0?'unallocated':i%2===0?'assumed':'closed');
+    assert.ok(p.unresolved.includes('b/low'));
+    assert.equal(p.siteFitVerified,false);
+  }
+});
+test('unknown floor datum suppresses gap and common datum retains both range limits',()=>{
+  const s=sample();
+  s.site={height:500,source:'survey',commonDatum:false,minGap:3,maxGap:5};
+  assert.equal(planMeasured(s).constraints[0].gapMm,null);
+  for(const gap of [-1,0,2.999,3,5,5.001]){
+    s.site.height=500+gap;s.site.commonDatum=true;
+    const c=planMeasured(s).constraints[0];
+    assert.equal(c.gapMm,gap);
+    assert.equal(c.status,gap>=3&&gap<=5?'withinRange':'outsideRange');
+  }
+  s.site.maxGap=2;
+  assert.throws(()=>planMeasured(s));
+});
+test('front depth requires complete chain and rejects double counting',()=>{
+  const s=sample(),l=s.runs[1].levels[1];delete l.bays;
+  l.cabinet={panelThicknessMm:16,shelfCount:1,depthMm:320,front:{thickness:18,gap:2,source:'trial'}};
+  assert.equal(planMeasured(s).constraints[0].offsetMm,20);
+  l.cabinet.front.gap=1;
+  assert.throws(()=>planMeasured(s),/front depth/);
+  delete l.cabinet.front.gap;
+  assert.throws(()=>planMeasured(s));
+});
+
+test('measured half millimetres survive the integer cabinet allocator',()=>{
+  const s=sample(),l=s.runs[1].levels[1];delete l.bays;
+  const c=l.cabinet={panelThicknessMm:15,shelfCount:1,depthMm:320,clearHeights:[177.5,177.5]};
+  const shelf=planMeasured(s).boxes.find(p=>p.id.endsWith('/shelf-1'));
+  assert.equal(shelf.originMm.y,292.5);
+  c.clearHeights=[177.5,178];
+  assert.throws(()=>planMeasured(s),/opening height/);
+  c.clearHeights=[355];
+  assert.throws(()=>planMeasured(s),/opening count/);
+});
+test('seeded unequal opening heights match every derived shelf face',()=>{
+  let seed=444;
+  for(let i=0;i<100;i++){
+    const s=sample(),l=s.runs[1].levels[1];delete l.bays;
+    const a=20000+((seed=Math.imul(seed,1664525)+1013904223>>>0)%150000);
+    l.cabinet={panelThicknessMm:16,shelfCount:2,depthMm:310,clearHeights:[a/1000,90.5,(245500-a)/1000]};
+    const shelves=planMeasured(s).boxes.filter(p=>p.id.includes('/shelf-')).sort((p,q)=>p.originMm.y-q.originMm.y);
+    assert.deepEqual(shelves.map(p=>p.originMm.y),[(116000+a)/1000,(222500+a)/1000]);
+  }
+});

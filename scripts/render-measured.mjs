@@ -76,6 +76,14 @@ function viewer(plan) {
 }
 
 export function renderMeasured(plan) {
+  const labels={datumUnknown:'Нет общей высотной отметки',outsideRange:'Зазор вне допуска',
+    withinRange:'Зазор в пределах диапазона',assumed:'Размеры приняты условно',closed:'Цепь замкнута',
+    overrun:'Превышение',unallocated:'Остаток',frontEnvelope:'Зона фасада',frontUnknown:'Передняя зона не определена'};
+  const rows=(plan.constraints??[]).map(c=>{
+    const n=c.residualMm??c.gapMm??c.offsetMm;
+    const text=c.id+' — '+labels[c.status]+(n==null?'':' · '+n+' мм');
+    return '<li>'+text.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</li>';
+  }).join('');
   const { width, height, depth, boxes } = plan;
   const data = JSON.stringify({ width, height, depth, boxes }).replaceAll("<", "\\u003c");
   return `<!doctype html>
@@ -101,6 +109,7 @@ footer{font-size:14px}
 <nav><button id="front">Спереди</button><button id="home">Сбросить</button>
 <button id="minus" aria-label="Уменьшить">−</button><button id="plus" aria-label="Увеличить">+</button></nav></header>
 <main id="stage"><div id="scene"></div></main>
+${rows?'<details style="padding:8px 4vw;max-height:30vh;overflow:auto"><summary>Проверка размеров</summary><ul>'+rows+'</ul></details>':''}
 <footer><span class="unresolved">Конструкция не определена</span><span class="reserve">Резерв</span>
 Вращайте мышью или пальцем. Для масштаба используйте колесо или кнопки.</footer>
 <script>(${viewer.toString()})(${data})</script></html>`;

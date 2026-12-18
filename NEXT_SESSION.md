@@ -1,7 +1,7 @@
 # Development handoff — 2026-12-18
 
-Work on validation/measured-design only. Main held at 81de390. Check git status -sb and gh run list --branch validation/measured-design. No merge or operator rerun.
+Work on validation/measurement-constraints. Main held at 81de390. Run git status -sb and gh run list --branch validation/measurement-constraints. Check both jobs against the exact code SHA. No merge or operator rerun.
 
-Read [status](docs/status.md), [measured design](docs/measured-design.md) and [roadmap](docs/native-first-roadmap.md). Reuse the private elevation input outside Git.
+Follow [four stages](docs/order-workflow.md), [status](docs/status.md) and [measured design](docs/measured-design.md). Audit recorded. Shared workflow and private first item in progress. Reuse the private elevation with explicit clearHeights. Run npm run build then node scripts/Inspect-Measured.mjs INPUT NEW_PRIVATE_DIR.
 
-Next add explicit residual allocation for measured levels and front/body offsets. Require reviewed dimensions before deriving lower cabinets. Keep floor datum, wall template, hardware, native save/reopen, manufacturing and expert gates open. Reuse P2 evidence and existing worker. No live dispatch from the offline P1 controller.
+Next reconcile the lower width labels against their witness lines and the tower plinth against the common floor datum. Preserve residuals until attributed. Verify front applicability and clearance before native transfer. Do not copy donor drilling. Keep the existing worker, native reload, physical and expert gates.

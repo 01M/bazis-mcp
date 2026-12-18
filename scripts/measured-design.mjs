@@ -8,23 +8,46 @@ const length=mm.refine(n=>n>0);
 const id=z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/);
 const unique=s=>z.array(s).min(1).max(64).refine(a=>new Set(a.map(v=>v.id)).size===a.length);
 const bay=z.strictObject({id,x:mm,y:mm,width:length,height:length});
+const evidence=z.string().trim().min(1).max(512);
+const term=z.strictObject({id,length,count:z.number().int().min(1).max(1000),
+  source:evidence,assumed:z.boolean()});
+const chain=z.strictObject({id,axis:z.enum(['width','height','depth']),terms:unique(term)});
+const site=z.strictObject({height:length,source:evidence,commonDatum:z.boolean(),
+  minGap:mm,maxGap:mm}).refine(s=>s.minGap<=s.maxGap);
 const level=z.strictObject({id,height:length,bays:unique(bay).optional(),reserve:z.literal(true).optional(),
+  checks:unique(chain).optional(),
   cabinet:z.strictObject({panelThicknessMm:z.number().int().positive(),shelfCount:z.number().int().nonnegative(),
-    depthMm:z.number().int().positive()}).optional()})
+    clearHeights:z.array(length).min(1).max(33).optional(),
+    depthMm:z.number().int().positive(),front:z.strictObject({thickness:length,gap:mm,source:evidence}).optional()}).optional()})
   .refine(l=>[l.bays,l.reserve,l.cabinet].filter(Boolean).length<=1);
 const schema=z.strictObject({width:length,height:length,depth:length,source:z.string().trim().min(1).max(2048),
-  runs:unique(z.strictObject({id,width:length,levels:unique(level)}))});
+  site:site.optional(),runs:unique(z.strictObject({id,width:length,levels:unique(level)}))});
 const vec=(x,y,z)=>({x:x/1000,y:y/1000,z:z/1000});
 const check=(ok,message)=>{if(!ok)throw Error(message)};
 
 export function planMeasured(input){
-  const {width,height,depth,source,runs}=schema.parse(input);
-  const boxes=[],openings=[],unresolved=[];
+  const {width,height,depth,source,runs,site}=schema.parse(input);
+  const boxes=[],openings=[],unresolved=[],constraints=[];
+  if(site){
+    const gap=site.height-height;
+    constraints.push({id:'site',source:site.source,gapMm:site.commonDatum?gap/1000:null,
+      minGapMm:site.minGap/1000,maxGapMm:site.maxGap/1000,
+      status:!site.commonDatum?'datumUnknown':gap<site.minGap||gap>site.maxGap?'outsideRange':'withinRange'});
+  }
   let x=0;
   for(const run of runs){
     let y=0;
     for(const l of run.levels){
       const key=run.id+'/'+l.id,w=run.width,h=l.height;
+      for(const c of l.checks??[]){
+        const total={width:w,height:h,depth}[c.axis];
+        const used=c.terms.reduce((sum,t)=>sum+t.length*t.count,0);
+        const residual=total-used;
+        constraints.push({id:key+'/check/'+c.id,axis:c.axis,totalMm:total/1000,
+          terms:c.terms.map(({length,...t})=>({...t,lengthMm:length/1000})),
+          residualMm:residual/1000,status:residual<0?'overrun':residual>0?'unallocated':
+            c.terms.some(t=>t.assumed)?'assumed':'closed'});
+      }
       function add(suffix,role,u,v,a,b){
         if(!a||!b)return;
         const item={id:key+suffix,role,originMm:vec(x+u,y+v,0),sizeMm:vec(a,b,depth)};
@@ -32,10 +55,30 @@ export function planMeasured(input){
       }
       if(l.cabinet){
         check(l.cabinet.depthMm*1000<=depth,key+' exceeds available depth');
-        const plan=planCabinet({...l.cabinet,widthMm:w/1000,heightMm:h/1000});
+        const {front,clearHeights,...body}=l.cabinet;
+        const offset=depth-body.depthMm*1000;
+        if(front)check(offset===front.thickness+front.gap,key+' front depth mismatch');
+        constraints.push({id:key+'/front',offsetMm:offset/1000,
+          ...(front?{source:front.source,thicknessMm:front.thickness/1000,gapMm:front.gap/1000}:{}),
+          status:front?'frontEnvelope':'frontUnknown'});
+        const plan=planCabinet({...body,widthMm:w/1000,heightMm:h/1000});
+        // Only reposition plain review shelves. Existing native plans and drilling stay untouched.
+        const shelfY=new Map();
+        if(clearHeights){
+          const shelves=plan.panels.filter(p=>p.role==='shelf').sort((a,b)=>a.originMm.y-b.originMm.y);
+          check(clearHeights.length===shelves.length+1,key+' opening count mismatch');
+          const t=body.panelThicknessMm*1000;
+          let cursor=t;
+          for(const [i,shelf] of shelves.entries()){
+            cursor+=clearHeights[i];
+            shelfY.set(shelf.id,(y+cursor)/1000);
+            cursor+=t;
+          }
+          check(cursor+clearHeights.at(-1)+t===h,key+' opening height mismatch');
+        }
         for(const p of plan.panels){
           const o=p.originMm;
-          boxes.push({id:key+'/'+p.id,role:'panel',originMm:{x:x/1000+o.x,y:y/1000+o.y,
+          boxes.push({id:key+'/'+p.id,role:'panel',originMm:{x:x/1000+o.x,y:shelfY.get(p.id)??y/1000+o.y,
             z:depth/1000-o.z-p.sizeMm.z},sizeMm:p.sizeMm});
         }
       }else if(l.bays){
@@ -70,5 +113,5 @@ export function planMeasured(input){
   check(x===width,'width residual mm '+(width-x)/1000);
   return {source,width:width/1000,height:height/1000,depth:depth/1000,
     frame:'mm, lower left rear, +Z toward viewer',boxes,openings,unresolved,
-    nativeVerified:false,productionApproved:false,engineeringApproved:false};
+    constraints,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false};
 }

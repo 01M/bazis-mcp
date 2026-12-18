@@ -1,8 +1,12 @@
 # Current implementation and evidence
 
+## Measured constraints candidate
+
+[Order workflow](order-workflow.md) stages 1–3 are under way. Offline evidence includes datum-aware gap checks, signed dimensional residuals, front depth closure and fractional shelf placement. The first private elevation still has unresolved lower zones. No native build or engineering approval.
+
 ## 2026-12-18 validation checkpoint
 
-Main held at 81de390 (CI #194). The validation line includes de54322 (#195) and 8abb3a2 (#196, 303 tests and 69 mutations per Windows runtime). It restores the offline P1 controller, pinned XML intake and veneer-aware comparison from local 00d3d90 without publishing local branch history. See [P1 scope](../scripts/p1-resident/xml-export-intake.md), [overlay screen](drawer-overlay.md), [measured design](measured-design.md). CI #197 passed Node 26 but exposed different Windows device identifiers on Node 22.14. After the fix, local Node 26 passed 353 tests and 70 mutations, and Node 22.14 passed all 42 P1 tests. Verify both jobs on the follow-up revision.
+Main held at 81de390 (CI #194). The validation line includes de54322 (#195) and 8abb3a2 (#196, 303 tests and 69 mutations per Windows runtime). It restores the offline P1 controller, pinned XML intake and veneer-aware comparison from local 00d3d90 without publishing local branch history. See [P1 scope](../scripts/p1-resident/xml-export-intake.md), [overlay screen](drawer-overlay.md), [measured design](measured-design.md). CI #197 passed Node 26 but exposed different Windows device identifiers on Node 22.14. After the fix, local Node 26 passed 353 tests and 70 mutations, and Node 22.14 passed all 42 P1 tests. Follow-up 3a53c4c passed CI #198 with 353 tests and 70 mutations on each Windows runtime.
 
 Private P2 independent reload and bound XML comparison passed for 14 panels, 160 bores, 32 bands and five veneers. Three negative controls retained privately. Material IDs, blank allowances, travel, physical fixing and production approval remain open. No new native run. See [native specification](native-specification.md) for the separate on-demand export result.
 

@@ -91,3 +91,7 @@ Operator transcript confirms `HistoricalPrivateSectionExtensionEvidenceVerified`
 Seeded row partitions check pairwise non-overlap, area closure and a displaced bay. Overlay translation and setback cases distinguish exact contact from penetration, including a targeted boundary mutation. Neither establishes native mechanism travel.
 
 CI #197 exposed different path and descriptor device IDs on Windows Node 22.14. Reproduce with the P1 XML intake suite. Seeded device offsets preserve valid evidence across namespaces and reject a changed device on the second handle. Path identity, single links, size, timestamps and byte pins remain required.
+
+## Fractional shelf placement
+
+Two equal half-millimetre clear heights can become unequal when an integer allocator distributes the remainder. The measured preview regression checks the actual shelf face, rejects unclosed inputs and uses 100 seeded unequal pairs with an intermediate opening. Signed residuals are checked over 120 seeded chains. Native fractional placement remains unverified.
