@@ -1,7 +1,7 @@
 # Development handoff — 2026-12-18
 
-Work on validation/measurement-constraints. Main held at 81de390. Run git status -sb and gh run list --branch validation/measurement-constraints. Check both jobs against the exact code SHA. No merge or operator rerun.
+Work on validation/lower-assemblies. Main held at 81de390. Check git status -sb and gh run list --branch validation/lower-assemblies. Verify exact code SHA, both jobs and mutation counts. No merge or operator rerun.
 
-Follow [four stages](docs/order-workflow.md), [status](docs/status.md) and [measured design](docs/measured-design.md). Audit recorded. Shared workflow and private first item in progress. Reuse the private elevation with explicit clearHeights. Run npm run build then node scripts/Inspect-Measured.mjs INPUT NEW_PRIVATE_DIR.
+Follow [four stages](docs/order-workflow.md), [status](docs/status.md) and [measured design](docs/measured-design.md). Reuse the private lower assembly input and transfer-review.json. Regenerate after npm run build with node scripts/Inspect-Measured.mjs INPUT NEW_PRIVATE_DIR.
 
-Next reconcile the lower width labels against their witness lines and the tower plinth against the common floor datum. Preserve residuals until attributed. Verify front applicability and clearance before native transfer. Do not copy donor drilling. Keep the existing worker, native reload, physical and expert gates.
+Next implement explicit shelf datums through the nominal cabinet placement path with independent comparison. Preserve accepted defaults. Resolve drawer label reference faces, stock, floor, plinth and front assumptions separately. No inferred runner clearances or reused drilling. Review the existing worker gates before proposing a grouped private native trial.

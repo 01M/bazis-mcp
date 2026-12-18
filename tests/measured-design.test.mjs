@@ -108,3 +108,18 @@ test('seeded unequal opening heights match every derived shelf face',()=>{
     assert.deepEqual(shelves.map(p=>p.originMm.y),[(116000+a)/1000,(222500+a)/1000]);
   }
 });
+
+test('independent modules close the run and expose nominal half-step shifts',()=>{
+  const s=sample(),l=s.runs[1].levels[1];delete l.bays;
+  const cabinet={panelThicknessMm:15,shelfCount:1,depthMm:320,clearHeights:[177.5,177.5]};
+  l.modules=[{id:'gap',width:50.5,reserve:true},{id:'body',width:500,cabinet},{id:'end',width:49.5}];
+  const p=planMeasured(s);
+  assert.equal(p.boxes.find(b=>b.id==='b/high/unit/body/side-left').originMm.x,250.5);
+  assert.deepEqual(p.unresolved,['b/low','b/high/unit/end']);
+  assert.deepEqual(p.transfer[0].deltas,[{id:'shelf-1',axis:'y',minDeltaMm:-0.5,maxDeltaMm:-0.5}]);
+  assert.equal(p.nativeBuildReady,false);
+  l.modules[2].width+=0.001;
+  assert.throws(()=>planMeasured(s),/module width/);
+  l.modules[2].width=49.5;l.modules[2].id='gap';
+  assert.throws(()=>planMeasured(s));
+});

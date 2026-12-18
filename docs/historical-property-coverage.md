@@ -95,3 +95,7 @@ CI #197 exposed different path and descriptor device IDs on Windows Node 22.14. 
 ## Fractional shelf placement
 
 Two equal half-millimetre clear heights can become unequal when an integer allocator distributes the remainder. The measured preview regression checks the actual shelf face, rejects unclosed inputs and uses 100 seeded unequal pairs with an intermediate opening. Signed residuals are checked over 120 seeded chains. Native fractional placement remains unverified.
+
+## Measured transfer
+
+The synthetic split-level regression combines a fractional run offset with an odd shelf remainder. A source-only seeded property changes one extent at a time and requires both extrema, with reversed Z. The upper-bound mutation must fail that named property. Missing and duplicate panel identities fail closed.

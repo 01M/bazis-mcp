@@ -1,6 +1,10 @@
 # Current implementation and evidence
 
-## Measured constraints candidate
+## Lower assembly review
+
+Constraint revision a679b8f passed CI #199 with 358 tests and 70 mutations on each Windows runtime. The follow-up supports side-by-side modules and [offline panel placement comparison](measured-design.md). Fractional shelf differences remain visible. No new native evidence. The existing lab probe stock and joint assumptions do not establish compatibility with arbitrary review cabinets.
+
+## Measured constraints checkpoint
 
 [Order workflow](order-workflow.md) stages 1–3 are under way. Offline evidence includes datum-aware gap checks, signed dimensional residuals, front depth closure and fractional shelf placement. The first private elevation still has unresolved lower zones. No native build or engineering approval.
 

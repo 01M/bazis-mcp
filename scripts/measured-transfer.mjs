@@ -1,0 +1,40 @@
+// Compare the measured preview with nominal probe placements, never native evidence.
+const axes=['x','y','z'];
+function um(n){
+  const u=Math.round(n*1000);
+  if(!Number.isFinite(n)||Math.abs(n)>1000000||Math.abs(n*1000-u)>1e-6)
+    throw Error('Expected finite micrometre coordinates');
+  return u;
+}
+function vector(a){
+  if(!Array.isArray(a)||a.length!==3)throw Error('Missing coordinate triple');
+  return axes.map((_,i)=>um(a[i]));
+}
+const xyz=p=>axes.map(k=>um(p[k]));
+export function comparePanelLayout(key,boxes,front,nominal){
+  const [x,y,z]=xyz(front),origin=vector(nominal.blockOriginMm);
+  const pending=new Map(),deltas=[],panels=[];
+  if(!boxes.length)throw Error('Empty panel set');
+  for(const p of nominal.placements){
+    if(typeof p.panelId!=='string'||!p.panelId||pending.has(p.panelId))throw Error('Invalid nominal ID');
+    pending.set(p.panelId,p);
+  }
+  for(const b of boxes){
+    const id=b.id.slice(key.length+1),p=pending.get(id);
+    if(!b.id.startsWith(key+'/')||b.role!=='panel'||!p)throw Error('Unexpected measured panel');
+    pending.delete(id);
+    const [a,c,d]=xyz(b.originMm),size=xyz(b.sizeMm);
+    if(size.some(n=>n<=0))throw Error('Invalid panel extent');
+    const min=[a-x,c-y,z-d-size[2]],max=min.map((n,i)=>n+size[i]);
+    panels.push({id,minMm:min.map(n=>n/1000),maxMm:max.map(n=>n/1000)});
+    const lo=vector(p.worldMinMm),hi=vector(p.worldMaxMm);
+    axes.forEach((axis,i)=>{
+      if(hi[i]<=lo[i])throw Error('Invalid nominal extent');
+      const lower=min[i]-(lo[i]-origin[i]),upper=max[i]-(hi[i]-origin[i]);
+      if(lower!==0||upper!==0)deltas.push({id,axis,minDeltaMm:lower/1000,maxDeltaMm:upper/1000});
+    });
+  }
+  if(pending.size)throw Error('Missing measured panel');
+  return {frame:'local mm, front origin, +Z into body',panels,deltas,
+    nominalBoundsMatch:deltas.length===0,nativeBuildReady:false};
+}

@@ -26,3 +26,9 @@ Optional level checks contain an id, axis (width, height or depth) and terms. Ea
 Optional site fields are height, commonDatum, minGap, maxGap and source. An unknown datum suppresses subtraction. A common datum allows comparison to the inclusive range. Optional cabinet.front requires thickness, gap and source. The two dimensions must exactly consume the remaining depth. This reserves space without mounting hardware.
 
 Use cabinet.clearHeights for bottom-to-top openings in mm. Supply one more opening than shelves. The clear heights and all horizontal panels must close the level exactly. Only the plain preview shelves move. The existing integer cabinet planner and native worker have no fractional placement guarantee.
+
+## Lower assemblies and transfer review
+
+A level may instead specify modules, ordered left to right with a unique id and positive width. They inherit the level height and must exactly fill its width. Each can hold a cabinet, bays, a reserve or an unresolved zone, plus independent checks. No nested modules. Use bays for conceptual envelopes when panel construction is uncertain. Keep unassigned space explicit.
+
+The CLI also emits private transfer-review.json. Only plain cabinet panels appear in assemblies. Each panel is expressed in local front-origin coordinates with positive Z into the body. The comparison removes the laboratory block offset and checks both bounds of each axis against nominal cabinet probe placements by unique ID. Deltas are measured minus nominal in mm. Zero differences do not verify native geometry, contour, finishes, stock, drilling or permission. Both paths use the same underlying cabinet planner. This diagnostic detects placement changes and frame errors, and cannot independently certify the builder. Never use the report as a worker grant.
