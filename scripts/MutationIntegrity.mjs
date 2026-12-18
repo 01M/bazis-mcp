@@ -16,6 +16,8 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ['drawer-waive-cup-end','scripts/drawer-joints.mjs','tests/drawer-joints.test.mjs','drawer rejects detached cup even with intact axial pair',[['h.p[1]===end[1]','true']]],
+ ['drawer-waive-face-location','scripts/drawer-joints.mjs','tests/drawer-joints.test.mjs','seeded drawer sizes retain matches and catch one displaced face',[['same(h.p,entry)','(mate==="low"?h.p[1]===entry[1] && Math.abs(h.p[0]-entry[0])<1:same(h.p,entry))']]],
  ['drawing-hide-shift','scripts/drawing-centres.mjs','tests/drawing-centres.test.mjs','drawing distinguishes local drift from decimal display and absent snapshots',[['differences(reference, view)','differences(reference, reference)']]],
  ['drawing-ignore-baseline','scripts/drawing-centres.mjs','tests/drawing-centres.test.mjs','drawing separates persistent changes from baseline differences',[['differences(reference, before)','differences(reference, reference)']]],
  ['xml-waive-model-profile','scripts/section-xml-match.mjs','tests/section-xml-match.test.mjs','native XML renumbers 8+9 to 20 quantity two only for equivalent complete model profiles and matching machining',[["equivalent(a.manufacturingProfile,b.manufacturingProfile)&&",""]]],
