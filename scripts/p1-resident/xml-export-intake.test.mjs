@@ -55,3 +55,21 @@ test('optional operator witness binds paths and XML bytes but remains attestatio
  fs.writeFileSync(w,json(s));const out=after(f.admission,a.admissionSha256,w);assert.equal(out.operatorWitness.kind,'OperatorAttestationNotMachineVerified');assert.equal(out.activeModelMachineVerified,false);
  fs.writeFileSync(w,json({...s,activeModelPath:f.candidate}));assert.throws(()=>after(f.admission,a.admissionSha256,w),/does not attest/);
 });
+
+test('Windows path and handle device namespaces stay independently pinned',{skip:process.platform!=='win32'},t=>{
+ const original=fs.fstatSync;
+ let seed=883,change=false,count=0;
+ t.mock.method(fs,'fstatSync',(fd,opts)=>{
+  const stat=original(fd,opts);
+  if(opts?.bigint)stat.dev+=BigInt(seed)+(change&&++count===2?1n:0n);
+  return stat;
+ });
+ for(let i=0;i<12;i++){
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  const fixture=setup();
+  change=false;
+  fixture.open();
+  count=0;change=true;
+  assert.throws(()=>fixture.open(),/Unstable/);
+ }
+});

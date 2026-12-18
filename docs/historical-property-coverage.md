@@ -89,3 +89,5 @@ Operator transcript confirms `HistoricalPrivateSectionExtensionEvidenceVerified`
 ## Measured design and overlay limits
 
 Seeded row partitions check pairwise non-overlap, area closure and a displaced bay. Overlay translation and setback cases distinguish exact contact from penetration, including a targeted boundary mutation. Neither establishes native mechanism travel.
+
+CI #197 exposed different path and descriptor device IDs on Windows Node 22.14. Reproduce with the P1 XML intake suite. Seeded device offsets preserve valid evidence across namespaces and reject a changed device on the second handle. Path identity, single links, size, timestamps and byte pins remain required.

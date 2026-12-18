@@ -24,14 +24,26 @@ function canonical(p,dir){
 function read(p,max=cap){
  canonical(p,false);
  const fd=fs.openSync(p,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
- const sameFile=(a,b)=>a.ino===b.ino&&a.dev===b.dev&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs&&a.nlink===1n&&b.nlink===1n;
+ const sameMetadata=(a,b)=>a.isFile()&&b.isFile()&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs&&a.nlink===1n&&b.nlink===1n;
+ const sameFile=(a,b)=>a.dev===b.dev&&sameMetadata(a,b);
+ // Windows Node 22.14 reports different dev identifiers via path and handle.
+ // Compare devices within each API and reopen the path to verify volume + inode.
+ function matchesPath(stat,initial){
+  const current=fs.lstatSync(p,{bigint:true});
+  if(!sameFile(initial,current)||!sameMetadata(stat,current))return false;
+  if(process.platform!=='win32')return sameFile(stat,current);
+  const probe=fs.openSync(p,fs.constants.O_RDONLY);
+  try{return sameFile(stat,fs.fstatSync(probe,{bigint:true}));}
+  finally{fs.closeSync(probe);}
+ }
  try {
   const stat=fs.fstatSync(fd,{bigint:true});
-  need(stat.isFile()&&stat.ino!==0n&&stat.size>0n&&stat.size<=BigInt(max)&&sameFile(stat,fs.lstatSync(p,{bigint:true})),'Unstable, empty or oversized evidence');
+  const initial=fs.lstatSync(p,{bigint:true});
+  need(stat.isFile()&&stat.ino!==0n&&stat.size>0n&&stat.size<=BigInt(max)&&matchesPath(stat,initial),'Unstable, empty or oversized evidence');
   const buf=Buffer.alloc(Number(stat.size));let off=0;
   while(off<buf.length){const got=fs.readSync(fd,buf,off,buf.length-off,null);need(got>0,'Evidence truncated');off+=got;}
   canonical(p,false);
-  need(sameFile(stat,fs.fstatSync(fd,{bigint:true}))&&sameFile(stat,fs.lstatSync(p,{bigint:true})),'Evidence changed while reading');
+  need(sameFile(stat,fs.fstatSync(fd,{bigint:true}))&&matchesPath(stat,initial),'Evidence changed while reading');
   return buf;
  }finally{fs.closeSync(fd);}
 }
