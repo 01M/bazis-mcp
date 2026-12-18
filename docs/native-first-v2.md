@@ -2,6 +2,14 @@
 
 Adopted by the project owner on 2026-12-14. This is the required target architecture and implementation scope, not a description of features already delivered. It supersedes the old linear stage-15–20 roadmap and family-per-builder design. Preserve accepted native behavior and local safety boundaries. See [current status](status.md), [roadmap](native-first-roadmap.md), [handoff](../NEXT_SESSION.md), [capability audit](capability-audit.md), [native transfer evidence](cabinet-native-transfer.md), and [specification evidence](native-specification.md).
 
+## Owner decision — hybrid execution, 2026-12-18
+
+The owner approved a hybrid workflow for [real orders](order-workflow.md). AI interprets drawings, survey ambiguity and unusual construction decisions. Deterministic local code resolves dimensions, datums, component selection, repeatable machining rules and independent checks. Routine parameter changes should require no AI calls when they stay within reviewed rules. MCP orchestrates bounded operations. Reuse the existing worker for batches, with explicit local authority and immutable evidence.
+
+Use native components and Script API to materialize editable blocks and panels, apply material, finishes, fittings and drilling, then save, reload and inspect. Use the GUI only for unavailable commands such as specific production exports. Keep supplier, site, structural, production and expert decisions explicit. Freeze viewer expansion. Prioritize a real editable draft, then production evidence and reuse on another order. Measure elapsed time, operator interventions, AI calls and rework.
+
+The [vendor manual, section 6.4.4](https://s3-cold.bazissoft.ru/documentation/ru/Bazis.pdf#page=117) describes importing panels and fasteners from bCAD. Investigate only with an available project XML example or schema. Compare editability, contour, edges, materials, mount semantics, holes and production output after reopening a synthetic assembly. Specification XML is a different format. Consider direct file generation or headless execution if a supported writer or SDK becomes available. Do not assume either is impossible or already supported.
+
 ## 1. Goal and non-goals
 
 Reduce the time the owner's father spends engineering custom furniture orders, from measurements, photos, dimensioned sketches, interior layout and customer requirements to an editable native B3D, checked assembly, parts and manufacturing documentation. Target substantially fewer manual interactions and less engineering time, measured on a real order rather than asserted. The human engineer reviews and approves production release. The system must work beyond variants of existing cupboards.

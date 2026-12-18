@@ -99,3 +99,5 @@ Two equal half-millimetre clear heights can become unequal when an integer alloc
 ## Measured transfer
 
 The synthetic split-level regression combines a fractional run offset with an odd shelf remainder. A source-only seeded property changes one extent at a time and requires both extrema, with reversed Z. The upper-bound mutation must fail that named property. Missing and duplicate panel identities fail closed.
+
+Measured placement regression checks 80 seeded fractional shelf heights with nonzero offsets in all axes. It checks global extrema, local origin, panel face and front plane while keeping the legacy nominal deltas. Native verification remains separate.

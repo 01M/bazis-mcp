@@ -11,6 +11,39 @@ function vector(a){
   return axes.map((_,i)=>um(a[i]));
 }
 const xyz=p=>axes.map(k=>um(p[k]));
+
+// Keep the lab probe's integer allocator intact. Resolve measured shelves from
+// the top face, independently of the bottom-up elevation calculation.
+export function placeMeasuredCarcass(nominal,originMm,openingsUm){
+  const {heightMm,panelThicknessMm,shelfCount}=nominal.spec;
+  const blockOriginMm=vector(originMm).map(n=>n/1000);
+  const shift=vector(originMm).map((n,i)=>n-um(nominal.blockOriginMm[i]));
+  const shelfY=new Map();
+  if(openingsUm){
+    if(openingsUm.length!==shelfCount+1||!openingsUm.every(n=>Number.isSafeInteger(n)&&n>0))
+      throw Error('Invalid clear opening sequence');
+    let cursor=um(heightMm)-um(panelThicknessMm);
+    for(let i=shelfCount;i>0;i--){
+      cursor-=openingsUm[i]+um(panelThicknessMm);
+      shelfY.set('shelf-'+i,cursor);
+    }
+    if(cursor!==openingsUm[0]+um(panelThicknessMm))throw Error('Shelf chain does not close');
+  }
+  const placements=nominal.placements.map(p=>{
+    const owner=vector(p.ownerOriginMm),delta=shift.slice();
+    if(shelfY.has(p.panelId)){
+      const y=shelfY.get(p.panelId);
+      delta[1]+=y-owner[1];
+      owner[1]=y;
+      shelfY.delete(p.panelId);
+    }
+    const translate=a=>vector(a).map((n,i)=>(n+delta[i])/1000);
+    return {...p,ownerOriginMm:owner.map(n=>n/1000),worldMinMm:translate(p.worldMinMm),
+      worldMaxMm:translate(p.worldMaxMm),frontPlaneZ:(um(p.frontPlaneZ)+shift[2])/1000};
+  });
+  if(shelfY.size)throw Error('Missing shelf identity');
+  return {blockOriginMm,placements};
+}
 export function comparePanelLayout(key,boxes,front,nominal){
   const [x,y,z]=xyz(front),origin=vector(nominal.blockOriginMm);
   const pending=new Map(),deltas=[],panels=[];

@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {cabinetProbeLayout} from './cabinet-probe-layout.mjs';
-import {comparePanelLayout} from './measured-transfer.mjs';
+import {comparePanelLayout,placeMeasuredCarcass} from './measured-transfer.mjs';
 
 // Exact integer micrometres keep decimal measurement chains deterministic.
 const mm=z.number().min(0).max(100000).refine(n=>Math.round(n*1000)/1000===n)
@@ -89,7 +89,10 @@ export function planMeasured(input){
           boxes.push({id:key+'/'+p.id,role:'panel',originMm:{x:x/1000+o.x,y:shelfY.get(p.id)??y/1000+o.y,
             z:depth/1000-o.z-p.sizeMm.z},sizeMm:p.sizeMm});
         }
-        transfer.push({id:key,spec,...comparePanelLayout(key,boxes.slice(first),vec(x,y,depth),nominal)});
+        const layout=placeMeasuredCarcass(nominal,[x/1000,y/1000,offset/1000],clearHeights);
+        const compare=target=>comparePanelLayout(key,boxes.slice(first),vec(x,y,depth),target);
+        check(compare(layout).nominalBoundsMatch,key+' measured placement mismatch');
+        transfer.push({id:key,spec,...compare(nominal),layout});
       }else if(l.bays){
         // Horizontal members span the run. Uprights terminate at the adjacent rails.
         let bottom=0;

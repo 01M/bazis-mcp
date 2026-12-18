@@ -1,5 +1,9 @@
 # Current implementation and evidence
 
+## Hybrid execution
+
+Owner decision recorded in [Native First V2](native-first-v2.md). Lower assembly da6fd6e passed CI #200 on both Windows runtimes (361 tests, 71 mutations). Follow-up measured placements have an independent vertical chain check. No new native or production acceptance inferred.
+
 ## Lower assembly review
 
 Constraint revision a679b8f passed CI #199 with 358 tests and 70 mutations on each Windows runtime. The follow-up supports side-by-side modules and [offline panel placement comparison](measured-design.md). Fractional shelf differences remain visible. No new native evidence. The existing lab probe stock and joint assumptions do not establish compatibility with arbitrary review cabinets.

@@ -123,3 +123,21 @@ test('independent modules close the run and expose nominal half-step shifts',()=
   l.modules[2].width=49.5;l.modules[2].id='gap';
   assert.throws(()=>planMeasured(s));
 });
+
+test('placed cabinet uses measured shelf origin, back-to-front offset and world bounds',()=>{
+  let seed=217;
+  for(let i=0;i<80;i++){
+    const s=sample(),l=s.runs[1].levels[1];delete l.bays;
+    const a=50000+((seed=Math.imul(seed,1664525)+1013904223>>>0)%150000);
+    l.cabinet={panelThicknessMm:17,shelfCount:1,depthMm:310,clearHeights:[a/1000,(349000-a)/1000]};
+    const {layout,nativeBuildReady}=planMeasured(s).transfer[0];
+    assert.equal(nativeBuildReady,false);
+    assert.deepEqual(layout.blockOriginMm,[200,100,30]);
+    const shelf=layout.placements.find(p=>p.panelId==='shelf-1');
+    assert.deepEqual(shelf.ownerOriginMm,[17,(17000+a)/1000,310]);
+    assert.deepEqual(shelf.worldMinMm,[217,(117000+a)/1000,30]);
+    assert.deepEqual(shelf.worldMaxMm,[783,(134000+a)/1000,340]);
+    assert.equal(shelf.frontPlaneZ,30);
+    assert.deepEqual(shelf.faceSizeMm,[566,310,17]);
+  }
+});
