@@ -16,6 +16,8 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ['drawing-hide-shift','scripts/drawing-centres.mjs','tests/drawing-centres.test.mjs','drawing distinguishes local drift from decimal display and absent snapshots',[['differences(reference, view)','differences(reference, reference)']]],
+ ['drawing-ignore-baseline','scripts/drawing-centres.mjs','tests/drawing-centres.test.mjs','drawing separates persistent changes from baseline differences',[['differences(reference, before)','differences(reference, reference)']]],
  ['xml-waive-model-profile','scripts/section-xml-match.mjs','tests/section-xml-match.test.mjs','native XML renumbers 8+9 to 20 quantity two only for equivalent complete model profiles and matching machining',[["equivalent(a.manufacturingProfile,b.manufacturingProfile)&&",""]]],
  ['xml-waive-bore-matching','scripts/section-xml-match.mjs','tests/section-xml-match.test.mjs','native XML renumbers 8+9 to 20 quantity two only for equivalent complete model profiles and matching machining',[["&&sameBores(r.nativeHoles,p.drilling,xmlBore)",""]]],
  ['xml-waive-unique-allocation','scripts/section-xml-match.mjs','tests/section-xml-match.test.mjs','XML allocation reserves unique representatives and rejects ambiguous or reused assignments',[["if(match(slots,(row,other)=>row===slots[i].row&&other===id))","if(false)"]]],
