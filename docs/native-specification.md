@@ -2,7 +2,22 @@
 
 ## Current scope
 
-BAZIS-Mebelshchik command **Мебель → Спецификация XML** produced a real specification at Stage 12 after manual Fix Positions. Direct scripted specification/drawing export is not established in the inspected API. Use native production commands where supported; verify installed licensed facilities, not guessed API calls. The original MOVENTO reader now also has a joined-section comparison adapter (schemaVersion 4 only), selected with both explicit SectionWorkerId and SectionJobId. It is not a generic hinged/mixed-project exporter. Current strengthened XML tests are synthetic; new native numbered export remains pending.
+BAZIS-Mebelshchik command **Мебель → Спецификация XML** produced a real specification at Stage 12 after manual Fix Positions. Direct scripted specification/drawing export is not established in the inspected API. Use native production commands where supported; verify installed licensed facilities, not guessed API calls. The original MOVENTO reader now also has a joined-section comparison adapter (schemaVersion 4 only), selected with both explicit SectionWorkerId and SectionJobId. It is not a generic hinged/mixed-project exporter. Synthetic checks are not native evidence. The newer native export observations below apply to their specific verified models and paths.
+
+## Verified local UI export without operator clicks (2026-12-18)
+
+This is a **native BAZIS UI export driven by an explicitly started local helper**, not a headless Script API method, an MCP endpoint, or a new resident-worker capability. Tested once on BAZIS-Mebelshchik 2026.12.3 with portable [AutoHotkey v2.0.34](https://github.com/AutoHotkey/AutoHotkey/releases/tag/v2.0.34), in the existing interactive Windows session, with no administrator rights.
+
+**Why use a separate helper:** Windows exposes the visible `TFormMain`, but Codex Computer Use can omit it because it is owned by a zero-size `TApplication` ([open upstream report and independent reproducer](https://github.com/openai/codex/issues/57734)). Do not change window ownership, window styles, permissions, or UAC. The helper identified the existing working form by process/executable and class instead of matching the zero-size application window by title.
+
+1. Begin in a logged-in, unlocked Windows session with BAZIS already running and no native build in progress. Use only a disposable copy of a previously verified B3D. Check the copy against the accepted bytes and confirm that exact copy is the active document; stop on ambiguity.
+2. Locate one visible `TFormMain` belonging to the expected `Bazis.exe`; recheck ownership and document identity before sending input. If the matching copy is already open and BAZIS offers to reload it, decline the reload. Resume only the known BAZIS-Online inactivity dialog during an authorized session. Stop on any unexpected dialog; never use a generic “press OK” loop.
+3. Identify the toolbar action by the **Спецификация XML** tooltip, not by stored coordinates or a hard-coded window handle. In the native save dialog, set a new private XML path, read it back, verify the target does not exist, then save. For this reference only, the expected comparison warning identified two equivalent shelves with distinct positions (8 and 9). Choose **Продолжить**, not **Исправить** or **Расставить заново**; any other warning needs its own review. Do not save or renumber the B3D.
+4. Wait for a complete and stable XML file after closing the comparison dialog. Verify the copy and original B3D are unchanged, then compare the real file with the independent native reopen evidence. An absent, partial, already existing, or mismatching XML is not a successful export. Do not replay an uncertain write blindly or substitute a synthesized XML file.
+
+**Evidence:** The fresh export from a disposable MOVENTO 552 P1 copy was byte-identical to the independently checked manual export: 14 panels, 160 bores (158 blind, 2 through), and nine face-veneer layers on five panels. Shelf positions 8 and 9 remained separate in this export. The B3D bytes were unchanged. This establishes the export path for that tested model/session only; it does not establish exact shop finish placement, mechanical fit/travel, drawings, or production approval.
+
+**Run on demand only.** No installation, Startup folder, scheduled startup task, registry autorun, elevated helper, or lock-screen automation. Cold start, restart recovery, other layouts, and routine MCP integration are not verified. Local UI scripts, private CAD files, XML, screenshots and artifact hashes are not included in Git.
 
 ## Operator workflow
 
