@@ -1,6 +1,6 @@
 # Cabinet and product native transfer — historical evidence
 
-> Chronological record of experiments and operator reports. Each section retains its historical scope and "pending"/"next" statements as of that stage, not as current instructions. [Status](status.md) is authoritative for the current acceptance matrix; [operator guide](operator-guide.md) contains current commands. No need to rerun completed primitives.
+> Chronological record of experiments and operator reports. Each section retains its historical scope and "pending"/"next" statements as of that stage, not as current instructions. [Status](../status.md) is authoritative for the current acceptance matrix; [operator guide](../operator-guide.md) contains current commands. No need to rerun completed primitives.
 Base: 25aaedf, feat/offline-cabinet-plan. Windows CI #18 passed on Node 22.14.0 and 26; the offline planner did not access BAZIS. Nominal native cabinet geometry, six native bands and one native drilling pair have been observed; full drilling and save/reopen acceptance are pending. Do not merge this work into main. The existing single-panel MCP write/save grant and its pending negative tests remain unchanged.
 
 ## Stage 1: nominal geometry probe (operator run)
@@ -147,4 +147,4 @@ At 6a19446 native transfer/import failed without accepted output. At 48e6fd6 sep
 
 At 701d9d8 an experimental analytic-envelope exception was implemented; it is superseded by 59aa8d9 and subsequent integrity work. The strict comparison now rejects native differences; analytic extrusion bounds are diagnostic only. At e2d085c native triangle fingerprinting is implemented and CI-tested, not validated in BAZIS. Coordinate frame and tessellation behavior remain unproven. The new recovery mechanism attempts a separate hash-verified base/seed copy and readback, not native history rollback across document loads; its live behavior needs native acceptance.
 
-No accepted mixed B3D, no shared carcass, no new connections or engineering approval. The expected two-layout inventory of 29 panels and 358 calculated bores is a plan, not an accepted native result. See [status](status.md) and [testing](testing.md) for the current implementation.
+No accepted mixed B3D, no shared carcass, no new connections or engineering approval. The expected two-layout inventory of 29 panels and 358 calculated bores is a plan, not an accepted native result. See [status](../status.md) and [testing](../testing.md) for the current implementation.

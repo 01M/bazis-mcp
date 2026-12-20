@@ -21,7 +21,7 @@ This is a **native BAZIS UI export driven by an explicitly started local helper*
 
 ## Operator workflow
 
-Only when required by [native acceptance](native-acceptance.md), use a verified clean numbered MOVENTO result, not a customer original or failed candidate. If the worker prevents UI access, stop it while idle and verify termination. Export XML for that one product using the standard application command; do not overwrite or modify the accepted B3D. Prefer explicit run directory to prevent comparing an unrelated export.
+Only when required by [native acceptance](archive/native-acceptance.md), use a verified clean numbered MOVENTO result, not a customer original or failed candidate. If the worker prevents UI access, stop it while idle and verify termination. Export XML for that one product using the standard application command; do not overwrite or modify the accepted B3D. Prefer explicit run directory to prevent comparing an unrelated export.
 
 ```powershell
 .\scripts\Read-MoventoSpecification.ps1 -SpecificationPath 'C:\path\to\specification.xml' -RunDirectory 'C:\path\to\accepted-movento-run'

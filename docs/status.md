@@ -2,7 +2,7 @@
 
 ## Hybrid execution
 
-Owner decision recorded in [Native First V2](native-first-v2.md). Lower assembly da6fd6e passed CI #200 (361 tests, 71 mutations), measured placement a832156 passed CI #201 (362 tests, 71 mutations), isolated pure API 9 verifiers `f464aea` passed [CI #202](https://github.com/01M/bazis-mcp/actions/runs/50657116530) (384 tests, 77 mutations), and GOST/shop `ProductionProfile` rules plus documentation cleanup `74bcd83` passed [CI #203](https://github.com/01M/bazis-mcp/actions/runs/50662956512) on both Windows Node 22.14.0 and 26 (**392/392 tests, 0 skipped, 83/83 mutations**). Follow-up wires the shared GOST/shop verifier directly into `Inspect-Measured.mjs` (`compliance-report.json` via `scripts/measured-compliance.mjs`) and offline MCP tool `bazis_check_production_rules` (`src/production-rules.ts`), adding 6 tests and 2 source-only mutations (85 total; exact dual-runtime CI pending push). `main` remains held at 81de390. No new native or production acceptance inferred.
+Owner decision recorded in [Native First V2](native-first-v2.md). `main` was fast-forwarded from `81de390` to `edd0e4b` after [CI #204](https://github.com/01M/bazis-mcp/actions/runs/50664896527) and [CI #205](https://github.com/01M/bazis-mcp/actions/runs/50665308106) passed on both Windows Node 22.14.0 and 26 (**398/398 tests, 0 skipped, 85/85 targeted mutations**). Included milestones: measured elevation/transfer (`da6fd6e`, `a832156`), sanitized [API 9 observations](native-api9-observations.md) (`b3468fa`), isolated pure mesh/fitting/mitre-veneer verifiers (`f464aea`), deterministic [GOST and shop ProductionProfile checks](gost-rules.md) (`74bcd83`) and wiring into `Inspect-Measured.mjs` plus offline MCP tool `bazis_check_production_rules` (`edd0e4b`). Follow-up repository hygiene removes 23 obsolete remote `validation/*` branches, consolidates `test/` into `tests/`, moves historical archives into `docs/archive/` and records branch-cleanup rules in [AGENTS.md](../AGENTS.md). No new native or production acceptance inferred.
 
 ## Lower assembly review
 
@@ -40,7 +40,7 @@ This file is the canonical status table; [NEXT_SESSION](../NEXT_SESSION.md) is t
 
 ## Accepted native baseline
 
-Environment: BAZIS-Mebelshchik 2026.12.3, Script API 9, embedded Node 22.14.0. Operator evidence and its limits are in [native results](native-results.md) and [transfer history](cabinet-native-transfer.md).
+Environment: BAZIS-Mebelshchik 2026.12.3, Script API 9, embedded Node 22.14.0. Operator evidence and its limits are in [native results](archive/native-results.md) and [transfer history](archive/cabinet-native-transfer.md).
 
 | Milestone | Native acceptance / evidence | Scope |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ The MOVENTO counts refer to the tested construction, not a universal rule. Each 
 
 | Blocker | What is known | What is needed |
 | --- | --- | --- |
-| Mixed composition beyond calibrated scope | Two layouts verified at 74d2b60, with exact mesh verification at 0.00903754619260629 and original setting restored. | Original-setting geometry equivalence, additional assets/order and 3–4 mixed sections remain unverified. [Investigation and resolution](active-mesh-investigation.md). No waiver. |
+| Mixed composition beyond calibrated scope | Two layouts verified at 74d2b60, with exact mesh verification at 0.00903754619260629 and original setting restored. | Original-setting geometry equivalence, additional assets/order and 3–4 mixed sections remain unverified. [Investigation and resolution](archive/active-mesh-investigation.md). No waiver. |
 | Height adaptation | Reference's length-dependent front straighteners span candidate Y planes. | Real compatible replacement or verified parameterized mount, correct hole and hinge placement; no uniform stretch. |
 | New geometry and common carcass | Bounded existing templates and ordered row layouts only; two hinged-only row layouts and two calibrated mixed layouts accepted natively; broader layouts pending. | Native component contracts, joints, configurable internal layout, true combined product. |
 | Manufacturing | Genuine XML available historically; uncoated dimensions present; drawing flags and positions observed. | Actual numbered export, stock allowance, material DB binding, finish placement, procurement, drawings and approved shop rules. |
@@ -89,7 +89,7 @@ The earlier experimental profile-envelope exception at 701d9d8 is **superseded**
 
 `EngineeringApproved=false`, `ManufacturingBlankSizesVerified=false`. Material database binding, procurement, finish placement, motion/clearance/load, production documentation and factory sign-off are not complete. A verified B3D is a checked draft, not a machine-ready manufacturing release.
 
-See [testing](testing.md) for exact gates, [native acceptance](native-acceptance.md) for required fresh evidence, and [roadmap](native-first-roadmap.md) for all remaining scope.
+See [testing](testing.md) for exact gates, [native acceptance](archive/native-acceptance.md) for required fresh evidence, and [roadmap](native-first-roadmap.md) for all remaining scope.
 
 CI #108 passed (119/119 tests) for bounded version-2 row layouts; CI #109 passed (121/121 tests) with local library discovery and operator artifact regressions. Both detect 19/19 targeted mutations on each runtime. Library discovery uses the same eligibility checks as registration, reports nominal dimensions and distinguishes durable worker status from historical native reload evidence. No new native or production acceptance.
 
@@ -115,11 +115,11 @@ Native coarse accuracy probe 83d1367 / CI #123: ProbeCompleted, restored true. I
 
 Fine probe 784ed0e / CI #124 passed: baseline before/import/post-adjust/restore triangles 44/24/44/24. At original ModelAccuracy/3 (~0.0090375462), before/import/restore 76/44/24, ExactImport=true (full original mesh fingerprint). Other tested finer values did not match exactly. Original private source reopened and setting restored. The post-adjust 44 count alone does not establish exact hash (operator compact report did not include it). No safe setting-only solution demonstrated: restoring original accuracy within the imported model changes the mesh again. Next diagnostic --full compares complete native snapshots for both families under root vs direct-owner imports and accuracy changes before/after; only saves a strictly matched private candidate, checks numbering/reload/restored accuracy and never publishes an accepted artifact. No change to production validator or permission to waive any mesh mismatch.
 
-Current checkpoint: CI #125 passed on 20b4cca; no native full-model probe report received. The resident host from 018d714 is stopped, not reusable. See [active investigation](active-mesh-investigation.md) and [NEXT_SESSION](../NEXT_SESSION.md). Earlier dated paragraphs above preserve observations at their original revisions, not current instructions.
+Current checkpoint: CI #125 passed on 20b4cca; no native full-model probe report received. The resident host from 018d714 is stopped, not reusable. See [active investigation](archive/active-mesh-investigation.md) and [NEXT_SESSION](../NEXT_SESSION.md). Earlier dated paragraphs above preserve observations at their original revisions, not current instructions.
 
 Independent composition source gate: registered local assets now carry the accepted plan and native reload inspection inside the private grant. Before any import, the native snapshot must match semantic identities, expected panel material/contours/axes/edge/veneer placement, rigid fittings, original calculated bore associations, root/elastic evidence and (MOVENTO) accepted runner geometry. This is additive to strict full snapshot comparisons and publication gates; it does not certify mesh equivalence or resolve the pending mixed probe. Synthetic regression cases cover both families and a consistent initial-source corruption; mutation gate adds bypass-source-oracle. No B3D changes or fresh native acceptance yet.
 
-Full 20b4cca probe now completed: three exact whole-component matches through private native save/reopen at 0.00903754619260629. All three differ on restored accuracy 0.02711263857781887 (first mismatch MOVENTO shaft mesh 44 -> 24). Original sources and original setting restored. See [active investigation](active-mesh-investigation.md). Mixed production worker acceptance still pending; CI #129 (1e7f060) passed 144 tests and 20/20 mutations on each runtime. Earlier 'full probe pending' statements are historical.
+Full 20b4cca probe now completed: three exact whole-component matches through private native save/reopen at 0.00903754619260629. All three differ on restored accuracy 0.02711263857781887 (first mismatch MOVENTO shaft mesh 44 -> 24). Original sources and original setting restored. See [active investigation](archive/active-mesh-investigation.md). Mixed production worker acceptance still pending; CI #129 (1e7f060) passed 144 tests and 20/20 mutations on each runtime. Earlier 'full probe pending' statements are historical.
 
 ### Calibrated mixed composition implementation (native acceptance pending)
 

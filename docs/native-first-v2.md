@@ -1,6 +1,6 @@
 # Native First V2 — furniture engineering architecture
 
-Adopted by the project owner on 2026-12-14. This is the required target architecture and implementation scope, not a description of features already delivered. It supersedes the old linear stage-15–20 roadmap and family-per-builder design. Preserve accepted native behavior and local safety boundaries. See [current status](status.md), [roadmap](native-first-roadmap.md), [handoff](../NEXT_SESSION.md), [capability audit](capability-audit.md), [native transfer evidence](cabinet-native-transfer.md), and [specification evidence](native-specification.md).
+Adopted by the project owner on 2026-12-14. This is the required target architecture and implementation scope, not a description of features already delivered. It supersedes the old linear stage-15–20 roadmap and family-per-builder design. Preserve accepted native behavior and local safety boundaries. See [current status](status.md), [roadmap](native-first-roadmap.md), [handoff](../NEXT_SESSION.md), [capability audit](capability-audit.md), [native transfer evidence](archive/cabinet-native-transfer.md), and [specification evidence](native-specification.md).
 
 ## Owner decision — hybrid execution, 2026-12-18
 

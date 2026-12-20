@@ -1,7 +1,7 @@
 # Mutation design and authorization scopes
 
 > Current safety model plus preserved legacy laboratory protocol. The older synthetic-only scope below is not the scope of the dedicated worker. See [status](status.md) for actual accepted revisions and [testing](testing.md) for current evidence.
-Status: positive native MCP creation, separately authorized save, publication and independent reopen passed at d9d030f. Remaining negative native checks pending. Native evidence: [native-results.md](native-results.md).
+Status: positive native MCP creation, separately authorized save, publication and independent reopen passed at d9d030f. Remaining negative native checks pending. Native evidence: [native-results.md](archive/native-results.md).
 
 ## Legacy single-panel laboratory scope
 
@@ -31,4 +31,4 @@ Current worker gate: shared scratch-job lifecycle and source identity checks; in
 
 Native history rollback must not cross document loads/imports. The hardened worker tries recovery from a separate verified source copy; for clean seeds/templates semantic checks are repeated, for historical hinged originals recovery evidence is limited to verified bytes, tree inventory and matching historical source assembly. Composition recovery attempts full strict snapshot comparison. Recovery can fail, and an unverified output may remain if cleanup fails or a later adapter/queue evidence operation fails; report explicitly and do not accept it. Completion reports and queue records are not one atomic filesystem transaction. Retain diagnostic candidates. No automatic retry of consumed/uncertain operations, no overwrite and no claim that a native candidate is production-ready.
 
-These new publication/recovery implementations pass synthetic CI, not fresh native acceptance. See [native acceptance](native-acceptance.md). The local grant is an interlock for trusted same-user operation, not a defense against arbitrary code running with that user's access.
+These new publication/recovery implementations pass synthetic CI, not fresh native acceptance. See [native acceptance](archive/native-acceptance.md). The local grant is an interlock for trusted same-user operation, not a defense against arbitrary code running with that user's access.

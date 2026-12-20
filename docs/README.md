@@ -42,9 +42,9 @@ Start with [NEXT_SESSION.md](../NEXT_SESSION.md) for the active handoff and [sta
 
 | Document | Purpose |
 | --- | --- |
-| [native-results.md](native-results.md) | Early bridge and laboratory probe results |
-| [cabinet-native-transfer.md](cabinet-native-transfer.md) | Chronological MOVENTO and hinged native transfer history |
-| [resident-acceptance-2026-12-15.md](resident-acceptance-2026-12-15.md) | Resident host and calibrated mixed/shared-carcass acceptance records |
-| [active-mesh-investigation.md](active-mesh-investigation.md) | Historical `ModelAccuracy` tessellation investigation and calibrated resolution |
-| [native-acceptance.md](native-acceptance.md) | Operator acceptance checklist and evidence rules |
-| [legacy-workflows.md](legacy-workflows.md) | Preserved legacy single-family laboratory workflows |
+| [native-results.md](archive/native-results.md) | Early bridge and laboratory probe results |
+| [cabinet-native-transfer.md](archive/cabinet-native-transfer.md) | Chronological MOVENTO and hinged native transfer history |
+| [resident-acceptance-2026-12-15.md](archive/resident-acceptance-2026-12-15.md) | Resident host and calibrated mixed/shared-carcass acceptance records |
+| [active-mesh-investigation.md](archive/active-mesh-investigation.md) | Historical `ModelAccuracy` tessellation investigation and calibrated resolution |
+| [native-acceptance.md](archive/native-acceptance.md) | Operator acceptance checklist and evidence rules |
+| [legacy-workflows.md](archive/legacy-workflows.md) | Preserved legacy single-family laboratory workflows |

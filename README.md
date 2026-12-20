@@ -4,7 +4,7 @@ Local MCP integration and deterministic engineering toolkit for **BAZIS-Mebelshc
 
 The goal is an AI-assisted furniture engineering workflow: move from measurements, sketches and customer requirements to editable native `.b3d` models, independent geometry/standards checks and verified production outputs — with final engineering release always approved by the human furniture engineer.
 
-**Active branch:** `validation/hybrid-carcasses` (`main` held at `81de390`) · **Architecture:** [Native First V2](docs/native-first-v2.md) · **Authoritative status:** [docs/status.md](docs/status.md) · **Current handoff:** [NEXT_SESSION.md](NEXT_SESSION.md) · **Docs index:** [docs/README.md](docs/README.md).
+**Active branch:** `main` · **Architecture:** [Native First V2](docs/native-first-v2.md) · **Authoritative status:** [docs/status.md](docs/status.md) · **Current handoff:** [NEXT_SESSION.md](NEXT_SESSION.md) · **Docs index:** [docs/README.md](docs/README.md).
 
 > Development software, not a certified production release. `engineeringApproved` and `manufacturingBlankSizesVerified` remain `false` until shop material-DB binding, blank allowances, physical hardware procurement and human engineering sign-off are complete.
 
@@ -14,14 +14,14 @@ The goal is an AI-assisted furniture engineering workflow: move from measurement
 | --- | --- |
 | Read-only native inspection (MCP stdio -> loopback bridge) | Native accepted (Protocol v3, single script-owning saved document) |
 | Offline planning (`bazis_plan_cabinet`, `bazis_plan_drawer`, `bazis_plan_furniture`) | Automated tests; geometry/intent drafts only |
-| Measured elevation & fractional carcass layout (`scripts/measured-design.mjs`) | Offline CI verified (`validation/hybrid-carcasses`); micrometre chains, datum checks and placement review |
+| Measured elevation & fractional carcass layout (`scripts/measured-design.mjs`) | CI verified (`edd0e4b`, CI #204/#205); micrometre chains, datum checks, placement review and automatic `compliance-report.json` |
 | Native MOVENTO (width) & hinged (width/depth) from clean seeds | Historical native acceptance; fixed reference topologies |
 | Resident host multi-session native reuse | Historical native acceptance (`018d714`: 4 sessions / 8 jobs); manual anchor startup required |
 | Calibrated two-section mixed composition (hinged + MOVENTO) | Historical native acceptance (`74d2b60`, CI #136) under explicit calibrated fine accuracy; original-setting equivalence and 3–4 mixed sections open |
 | Shared carcass (open sections v3, calibrated dowel joints v4, outer hinged fronts v5, private rear16) | Historical native acceptance (`1cfab6e`, `1f49c68`, `d8659f6`, `d953d36`) on synthetic bare MDF16 stock |
 | Native XML specification comparison & audit | Real export grouping reconciled (`2fd01d2` / `81de390`); offline XML audit flags zero-width profiles and cross-category duplicates (`scripts/xml-audit.mjs`) |
 | Pure API 9 offline verifiers (mesh/bore collisions, `.f3d` collar/datum seating, 45° mitre-veneer mesh, mirrored `ArtPos`) | CI verified (`f464aea`, CI #202) with seeded properties and source-only mutation gates |
-| GOST & shop `ProductionProfile` checks (`ГОСТ 16371-2014`, `ГОСТ 13025.1-85`, `ГОСТ 2.302-68`) | Offline deterministic verifier (`scripts/gost-rules.mjs`), wired into `Inspect-Measured.mjs` (`compliance-report.json`) and offline MCP tool `bazis_check_production_rules`; engineering sign-off remains manual |
+| GOST & shop `ProductionProfile` checks (`ГОСТ 16371-2014`, `ГОСТ 13025.1-85`, `ГОСТ 2.302-68`) | CI verified (`edd0e4b`, CI #204/#205: 398 tests, 85 mutations); wired into `Inspect-Measured.mjs` (`compliance-report.json`) and offline MCP tool `bazis_check_production_rules`; engineering sign-off remains manual |
 
 See [docs/status.md](docs/status.md) for exact commit SHAs, CI runs, tested scopes and open native/shop blockers.
 
@@ -46,8 +46,8 @@ The ordinary bridge is strictly read-only. Native writes require a locally prepa
 | `src/` | TypeScript MCP server (`mcp-server.ts`), loopback bridge client, strict response contracts and offline cabinet/drawer/furniture planners |
 | `bridge/` | Self-contained JS runtimes executed inside BAZIS Script API 9 (`bazis-bridge.js`, `product-worker.js`, `resident-host.js`, `cabinet-runtime.js`, `project-composition.js`, probes) |
 | `scripts/` | Deterministic offline verifiers (`mesh-collisions.mjs`, `catalog-fitting-check.mjs`, `panel-finish-geometry.mjs`, `gost-rules.mjs`, `xml-audit.mjs`, `measured-design.mjs`), mutation runner (`MutationIntegrity.mjs`), local preparation & Windows operator helpers |
-| `tests/`, `test/` | Automated unit tests, seeded property suites (`fixtures/property.mjs`) and synthetic runtime/transport regressions |
-| `docs/` | Architecture, acceptance evidence, API 9 observations, GOST coverage and historical archives ([full index](docs/README.md)) |
+| `tests/` | Automated unit tests, seeded property suites (`fixtures/property.mjs`) and synthetic runtime/transport regressions |
+| `docs/` | Architecture, acceptance evidence, API 9 observations, GOST coverage and `docs/archive/` for historical logs ([full index](docs/README.md)) |
 
 ## Setup and verification on Windows
 

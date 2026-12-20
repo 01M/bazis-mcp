@@ -141,11 +141,11 @@ The worker job directory contains queued/running/verified/failed JSON and a loca
 
 ## 6. Production and legacy workflows
 
-Use [native specification](native-specification.md) for the actual XML command and comparator. Drawing flags do not create drawings. See [legacy workflows](legacy-workflows.md) for retained synthetic lab, reference extraction, one-shot and batch instructions; use those only for specific regression/diagnostic work, not as the primary current worker path.
+Use [native specification](native-specification.md) for the actual XML command and comparator. Drawing flags do not create drawings. See [legacy workflows](archive/legacy-workflows.md) for retained synthetic lab, reference extraction, one-shot and batch instructions; use those only for specific regression/diagnostic work, not as the primary current worker path.
 
 ## Resume without rebuilding
 
-Run `node scripts/SessionBrief.mjs` from the checkout to inspect local revision, most recent host/worker records and probe summaries. It does not initialize tokens, run npm, launch BAZIS, write files or reverify models. Ready markers alone are not liveness. Keep an existing prepared probe on its original revision; a newer docs/tooling commit does not require rerunning it. See [active mesh investigation](active-mesh-investigation.md) for the pending experiment.
+Run `node scripts/SessionBrief.mjs` from the checkout to inspect local revision, most recent host/worker records and probe summaries. It does not initialize tokens, run npm, launch BAZIS, write files or reverify models. Ready markers alone are not liveness. Keep an existing prepared probe on its original revision; a newer docs/tooling commit does not require rerunning it. See [active mesh investigation](archive/active-mesh-investigation.md) for the pending experiment.
 
 
 ## Explicit section route guard (2026-12-15)

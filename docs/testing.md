@@ -66,7 +66,7 @@ The earlier experimental analytic profile-envelope acceptance at 701d9d8 was exp
 
 Authorization and immutable input → independent plan → live native inspection → numbering/check → history commit → private candidate save → candidate native reopen and semantic checks → exclusive publication → final native reopen and checks → completion reports → adapter output/source/context checks → durable verified state. Operator acceptance independently reads actual model bytes and matching local plan/reports; verifies prepared script hash, revision and implementation fingerprint. Reports are not a cryptographic attestation and cannot independently prove unobserved native geometry. A missing report, failed publication, mismatched source, unverified recovery or unknown outcome cannot become accepted just because a file exists. All worker families use the same publication gate; report failure inside it triggers attempted recovery and hash-checked output cleanup. Later adapter or durable queue-record failures can leave a file, but cannot produce an accepted job. No claim of atomic multi-file publication or guaranteed recovery.
 
-Provenance is from a trusted local operator, not remote authentication of the script. Legacy standalone lab saves have separate manual reopen semantics; see [mutation design](mutation-design.md). The latest native tests are not performed by CI; [native acceptance](native-acceptance.md) describes the next grouped gate.
+Provenance is from a trusted local operator, not remote authentication of the script. Legacy standalone lab saves have separate manual reopen semantics; see [mutation design](mutation-design.md). The latest native tests are not performed by CI; [native acceptance](archive/native-acceptance.md) describes the next grouped gate.
 
 ## Remaining integrity work
 
@@ -98,7 +98,7 @@ CI #134 on 4e37053 passed 177 tests (Node 22.14 log), both Windows runtimes and 
 
 The generated startup and prepared cabinet route tests exercise the real local gates with simulated processes/fixtures only. They do not establish native direct startup compatibility.
 
-CI #136 on 74d2b60: 190/190 tests and 24/24 targeted mutations on both Windows runtimes, no skipped tests. The operator selection property now compares cardinality before content and reports the failing fixture/seed. Actual native calibrated mixed acceptance on the same revision passed two layouts; see [native record](resident-acceptance-2026-12-15.md). This is separate evidence, not CI execution of BAZIS.
+CI #136 on 74d2b60: 190/190 tests and 24/24 targeted mutations on both Windows runtimes, no skipped tests. The operator selection property now compares cardinality before content and reports the failing fixture/seed. Actual native calibrated mixed acceptance on the same revision passed two layouts; see [native record](archive/resident-acceptance-2026-12-15.md). This is separate evidence, not CI execution of BAZIS.
 
 Shared-carcass section increment adds fixed exact 1000 mm example, generated non-overlap/contact/section geometry properties, real MCP stdio planning and independent native placement admission property. Native cabinet path not freshly accepted; verify exact CI before local handoff.
 
@@ -109,7 +109,7 @@ CI #140 on e2d2b91 passed 193/193 and 24/24. Clean draft worker changes add expl
 
 Stateful clean-section runtime double creates real adapter objects and bands, removes pinned fixture projection, runs numbering, native calculation, commit, save, candidate and published reload with distinct mock wrappers; fault matrix checks fail-closed recovery. Two new targeted mutations disable numbering and unexpected-drilling checks. Independent artifact property uses real compiled plan and actual adapter readback from the double. These are not real BAZIS runs.
 
-CI #143 on 1cfab6e: 200/200 tests, 26/26 targeted mutations, zero skipped on both Windows runtimes. Validation branch passed before main integration. Native clean section geometry accepted on the same revision: two layouts, 8 and 12 panels, 2 and 4 sections, no fixtures or calculated holes, numbering and independent publication/reload passed, anchor restored. See [native record](resident-acceptance-2026-12-15.md). This is separate native evidence, not CI execution of BAZIS. Actual joint schemes and engineering approval remain open.
+CI #143 on 1cfab6e: 200/200 tests, 26/26 targeted mutations, zero skipped on both Windows runtimes. Validation branch passed before main integration. Native clean section geometry accepted on the same revision: two layouts, 8 and 12 panels, 2 and 4 sections, no fixtures or calculated holes, numbering and independent publication/reload passed, anchor restored. See [native record](archive/resident-acceptance-2026-12-15.md). This is separate native evidence, not CI execution of BAZIS. Actual joint schemes and engineering approval remain open.
 
 Reference joint evidence tests: synthetic accepted MOVENTO report with actual-style fitting pose, two body bores, opposite-side/partition rotation, corrupted report rejection, generated thickness/contact/clearance/identity invariants and targeted mutation checks. Candidate CI pending; synthetic data do not establish which donor fittings exist locally or native mounting.
 
