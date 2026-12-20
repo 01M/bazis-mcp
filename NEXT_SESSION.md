@@ -1,7 +1,12 @@
 # Development handoff — 2026-12-20
 
-Active branch: `main` (fast-forwarded to `edd0e4b`, [CI #204](https://github.com/01M/bazis-mcp/actions/runs/50664896527) / [CI #205](https://github.com/01M/bazis-mcp/actions/runs/50665308106): **398/398 tests, 85/85 mutations** on Windows Node 22.14.0 and 26). Repository hygiene follow-up cleaned 23 obsolete `validation/*` branches, consolidated `test/` into `tests/`, archived historical logs into `docs/archive/` and updated [AGENTS.md](AGENTS.md) so temporary validation branches are deleted right after fast-forward.
+Active branch: `main` (universal measured-carcass native draft generator implemented on top of `1f492e4` — check exact latest green CI run on `main` before operator launch).
 
-Use `node scripts/Inspect-Measured.mjs INPUT NEW_PRIVATE_DIR [SHOP_PROFILE_JSON]` after `npm run build` for offline measured layouts + `compliance-report.json`, or call offline MCP tool `bazis_check_production_rules` for GOST 16371-2014 / 13025.1-85 / 2.302-68 + shop `ProductionProfile` checks. Keep all private shop profiles, customer PDFs, B3D outputs and tokens outside Git.
+Available offline & draft preparation workflows (after `npm run build`):
+- Offline layout + compliance review: `node scripts/Inspect-Measured.mjs INPUT.json NEW_PRIVATE_DIR [SHOP_PROFILE.json]`
+- Universal native BAZIS draft generator: `node scripts/Prepare-MeasuredDraft.mjs --input INPUT.json --out NEW_PRIVATE_DIR [--shop-profile SHOP_PROFILE.json] [--veneer 0.5] [--shelf-gap 1.25]`
+- Offline MCP standards check: `bazis_check_production_rules` (GOST 16371-2014 / 13025.1-85 / 2.302-68 + shop `ProductionProfile`)
 
-Next concrete steps: (1) optionally run the prepared private BAZIS V9 check and inspect its private receipt/XML; (2) run a second real order item through the measured + GOST/shop compliance pipeline using a private `SHOP_PROFILE_JSON` and validate native BAZIS draft output. See [status](docs/status.md) and [docs index](docs/README.md).
+Keep all private shop profiles, customer PDFs, B3D outputs and tokens strictly outside Git.
+
+Next concrete steps: (1) prepare one real non-trivial order item outside Git with a private `SHOP_PROFILE.json` via `Prepare-MeasuredDraft.mjs` and run the generated `Start-MeasuredDraft.b3d` + `Build-MeasuredDraft.js` once in live BAZIS 2026.12.3 to validate `receipt.json` and reopened `.b3d`; (2) or run the already-prepared private BAZIS V9 check and inspect its receipt/XML. See [status](docs/status.md), [measured design](docs/measured-design.md) and [docs index](docs/README.md).

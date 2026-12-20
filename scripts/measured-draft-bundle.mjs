@@ -1,0 +1,206 @@
+// Pure zero-dependency bundler and local directory preparer for universal
+// measured-carcass native BAZIS draft scripts (LF/CRLF safe, syntax verified).
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import {
+  MEASURED_IDENTITY_KEY,
+  PINNED_SYNTHETIC_FIXTURE,
+  validateMeasuredDraftRecipe
+} from './measured-draft-plan.mjs';
+
+const GRANT_MARKER = 'const measuredDraftGrant = null; // BAZIS_MEASURED_DRAFT_GRANT';
+
+function toLf(text) {
+  if (typeof text !== 'string') throw new TypeError('Expected string source');
+  return text.replace(/\r\n?/g, '\n');
+}
+
+function sha256(data) {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+function stripEsmSyntax(source) {
+  return toLf(source)
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\n?/gm, '')
+    .replace(/^export\s+(?=(?:const|let|var|function|class)\b)/gm, '');
+}
+
+export function loadMeasuredDraftSources() {
+  const read = rel => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
+  return {
+    gostSource: read('./gost-rules.mjs'),
+    finishSource: read('./panel-finish-geometry.mjs'),
+    complianceSource: read('./measured-compliance.mjs'),
+    planSource: read('./measured-draft-plan.mjs'),
+    runtimeSource: read('../bridge/measured-draft-runtime.js')
+  };
+}
+
+export function bundleMeasuredDraftScript({
+  gostSource,
+  finishSource,
+  complianceSource,
+  planSource,
+  runtimeSource,
+  grant
+}) {
+  const normalizedRuntime = toLf(runtimeSource);
+  if (normalizedRuntime.split(GRANT_MARKER).length !== 2) {
+    throw new Error('Missing or ambiguous measured draft grant marker.');
+  }
+
+  const implementationSha256 = sha256(JSON.stringify([
+    ['gost', toLf(gostSource)],
+    ['finish', toLf(finishSource)],
+    ['compliance', toLf(complianceSource)],
+    ['plan', toLf(planSource)],
+    ['runtime', normalizedRuntime]
+  ]));
+
+  const planBundle = [
+    'const measuredDraftPlan = (() => {',
+    '  const __finish = (() => {',
+    stripEsmSyntax(finishSource),
+    '    return { resolveVeneeredThickness };',
+    '  })();',
+    '  const __gost = (() => {',
+    '    const { resolveVeneeredThickness } = __finish;',
+    stripEsmSyntax(gostSource),
+    '    return { evaluateProductionCompliance };',
+    '  })();',
+    '  const __compliance = (() => {',
+    '    const { evaluateProductionCompliance } = __gost;',
+    stripEsmSyntax(complianceSource),
+    '    return { evaluateMeasuredCompliance };',
+    '  })();',
+    '  const { resolveVeneeredThickness } = __finish;',
+    '  const { evaluateMeasuredCompliance } = __compliance;',
+    stripEsmSyntax(planSource),
+    '  return { MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
+    '})();'
+  ].join('\n');
+
+  const injectedRuntime = normalizedRuntime.replace(
+    GRANT_MARKER,
+    () => `const measuredDraftGrant = ${JSON.stringify(grant)}; // BAZIS_MEASURED_DRAFT_GRANT`
+  );
+
+  const script = `${planBundle}\n${injectedRuntime}\n`;
+  // Fail closed on any syntax error before writing a single byte to disk.
+  new vm.Script(script, { filename: 'Build-MeasuredDraft.js' });
+
+  return {
+    script,
+    scriptSha256: sha256(script),
+    implementationSha256
+  };
+}
+
+function assertCanonical(target) {
+  const resolved = path.resolve(target);
+  if (!path.isAbsolute(target) || resolved.toLowerCase() !== target.toLowerCase()) {
+    throw new Error('Noncanonical path: ' + target);
+  }
+  for (let cursor = target; ; cursor = path.dirname(cursor)) {
+    if (fs.lstatSync(cursor).isSymbolicLink()) {
+      throw new Error('Symlink or junction in path: ' + cursor);
+    }
+    if (path.dirname(cursor) === cursor) break;
+  }
+  if (fs.realpathSync(target).toLowerCase() !== target.toLowerCase()) {
+    throw new Error('Noncanonical realpath: ' + target);
+  }
+}
+
+export function prepareMeasuredDraftDirectory({
+  outDir,
+  plan,
+  recipe,
+  compliance,
+  fixtureBytes,
+  expectedFixture = PINNED_SYNTHETIC_FIXTURE,
+  expiresMinutes = 60,
+  complianceOverride = false,
+  sources = loadMeasuredDraftSources()
+}) {
+  validateMeasuredDraftRecipe(recipe);
+  if (!Buffer.isBuffer(fixtureBytes) || fixtureBytes.length === 0) {
+    throw new Error('Expected non-empty synthetic fixture buffer.');
+  }
+  const actualFixture = { bytes: fixtureBytes.length, sha256: sha256(fixtureBytes) };
+  if (actualFixture.bytes !== expectedFixture.bytes || actualFixture.sha256 !== expectedFixture.sha256) {
+    throw new Error(
+      `Fixture digest mismatch (expected ${expectedFixture.bytes} bytes / ${expectedFixture.sha256}; got ${actualFixture.bytes} bytes / ${actualFixture.sha256}). Never substitute a customer B3D.`
+    );
+  }
+  if (!Number.isInteger(expiresMinutes) || expiresMinutes < 1 || expiresMinutes > 60) {
+    throw new Error('expiresMinutes must be an integer between 1 and 60.');
+  }
+  if (!compliance || typeof compliance !== 'object') {
+    throw new Error('Missing compliance report.');
+  }
+  if (!compliance.ok && complianceOverride !== true) {
+    throw new Error(
+      `Compliance failed (${compliance.gostIssues?.length ?? 0} GOST issues, ${compliance.shopIssues?.length ?? 0} shop issues). Fix issues or explicitly pass --allow-compliance-warnings.`
+    );
+  }
+
+  const resolvedOut = path.resolve(outDir);
+  const parent = path.dirname(resolvedOut);
+  assertCanonical(parent);
+  fs.mkdirSync(resolvedOut);
+  assertCanonical(resolvedOut);
+
+  const startModelPath = path.join(resolvedOut, 'Start-MeasuredDraft.b3d');
+  const scriptPath = path.join(resolvedOut, 'Build-MeasuredDraft.js');
+  const outputPath = path.join(resolvedOut, 'export', `${recipe.projectId}.b3d`);
+  const expiresAt = Date.now() + expiresMinutes * 60 * 1000;
+
+  const grant = {
+    schemaVersion: 1,
+    mode: 'measured-carcass-draft',
+    identityKey: MEASURED_IDENTITY_KEY,
+    runDirectory: resolvedOut,
+    startModelPath,
+    outputPath,
+    fixture: actualFixture,
+    expiresAt,
+    recipe
+  };
+
+  const bundled = bundleMeasuredDraftScript({ ...sources, grant });
+
+  fs.writeFileSync(startModelPath, fixtureBytes, { flag: 'wx' });
+  fs.writeFileSync(scriptPath, bundled.script, { flag: 'wx' });
+  fs.writeFileSync(path.join(resolvedOut, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
+  fs.writeFileSync(path.join(resolvedOut, 'compliance-report.json'), JSON.stringify(compliance, null, 2), { flag: 'wx' });
+  fs.writeFileSync(path.join(resolvedOut, 'recipe.json'), JSON.stringify(recipe, null, 2), { flag: 'wx' });
+
+  const manifest = {
+    schemaVersion: 1,
+    projectId: recipe.projectId,
+    runDirectory: resolvedOut,
+    startModelPath,
+    scriptPath,
+    outputPath,
+    fixture: actualFixture,
+    scriptSha256: bundled.scriptSha256,
+    implementationSha256: bundled.implementationSha256,
+    expiresAt,
+    complianceOk: compliance.ok,
+    complianceOverride: complianceOverride === true,
+    gostIssueCount: compliance.gostIssues?.length ?? 0,
+    shopIssueCount: compliance.shopIssues?.length ?? 0,
+    totals: recipe.totals,
+    unresolved: recipe.unresolved,
+    engineeringApproved: false,
+    productionApproved: false,
+    manufacturingBlankSizesVerified: false,
+    attachmentVerified: false
+  };
+  fs.writeFileSync(path.join(resolvedOut, 'manifest.json'), JSON.stringify(manifest, null, 2), { flag: 'wx' });
+
+  return manifest;
+}

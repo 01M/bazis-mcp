@@ -1,0 +1,646 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import vm from 'node:vm';
+import { property } from '../fixtures/property.mjs';
+import {
+  MEASURED_IDENTITY_KEY,
+  compileMeasuredDraftRecipe
+} from '../scripts/measured-draft-plan.mjs';
+import {
+  bundleMeasuredDraftScript,
+  loadMeasuredDraftSources
+} from '../scripts/measured-draft-bundle.mjs';
+
+const winPath = path.win32;
+const vec = (x, y, z) => ({ x, y, z });
+const arr = v => [v.x, v.y, v.z];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const cross = (a, b) => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0]
+];
+
+function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelThicknessMm, clearHeights }) {
+  const t = panelThicknessMm;
+  const [bx, by, bz] = originMm;
+  const placements = [];
+  const addPanel = (panelId, x, y, z, dx, dy, dz, side) => {
+    placements.push({
+      panelId,
+      faceSizeMm: side ? [dz, dy, dx] : [dx, dz, dy],
+      ownerOriginMm: side ? [x + dx, y, z] : [x, y, z + dz],
+      localX: side ? [0, 0, 1] : [1, 0, 0],
+      localY: side ? [0, 1, 0] : [0, 0, -1],
+      localZ: side ? [-1, 0, 0] : [0, 1, 0],
+      worldMinMm: [bx + x, by + y, bz + z],
+      worldMaxMm: [bx + x + dx, by + y + dy, bz + z + dz],
+      frontPlaneZ: bz + z
+    });
+  };
+  addPanel('side-left', 0, 0, 0, t, heightMm, depthMm, true);
+  addPanel('side-right', widthMm - t, 0, 0, t, heightMm, depthMm, true);
+  addPanel('bottom', t, 0, 0, widthMm - 2 * t, t, depthMm, false);
+  addPanel('top', t, heightMm - t, 0, widthMm - 2 * t, t, depthMm, false);
+  let y = t;
+  for (let i = 0; i < clearHeights.length - 1; i++) {
+    y = Math.round((y + clearHeights[i]) * 1000) / 1000;
+    addPanel('shelf-' + (i + 1), t, y, 0, widthMm - 2 * t, t, depthMm, false);
+    y = Math.round((y + t) * 1000) / 1000;
+  }
+  return {
+    id,
+    spec: { widthMm, heightMm, depthMm, panelThicknessMm, shelfCount: clearHeights.length - 1 },
+    layout: { blockOriginMm: [bx, by, bz], placements }
+  };
+}
+
+function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnArrange = true }) {
+  const sources = loadMeasuredDraftSources();
+  const runDirectory = 'C:\\Lab\\BazisMcpLab\\measured-' + 'b'.repeat(32);
+  const startModelPath = winPath.join(runDirectory, 'Start-MeasuredDraft.b3d');
+  const outputPath = winPath.join(runDirectory, 'export', recipe.projectId + '.b3d');
+  const candidatePath = winPath.join(runDirectory, 'candidate.b3d');
+
+  const files = new Map();
+  const folders = new Set([runDirectory]);
+  const reports = new Map();
+  const events = [];
+  const fixtureBytes = Buffer.from('BZ85 synthetic pinned measured-draft fixture');
+  const fixtureDigest = {
+    bytes: fixtureBytes.length,
+    sha256: crypto.createHash('sha256').update(fixtureBytes).digest('hex')
+  };
+  files.set(startModelPath, fixtureBytes);
+
+  let nextUid = 300;
+  let activeMaterial = { name: 'МДФ тестовый 16 мм\rLAB-MDF16', t: 16 };
+
+  function makeList(kind, Name, UID, parent) {
+    return {
+      kind,
+      Name,
+      UID,
+      Owner: parent,
+      List: true,
+      Objects: [],
+      Position: vec(0, 0, 0),
+      properties: new Map(),
+      get Count() { return this.Objects.length; },
+      ToGlobal(v) {
+        const local = vec(...add(arr(this.Position), arr(v)));
+        return this.Owner ? this.Owner.ToGlobal(local) : local;
+      }
+    };
+  }
+
+  function attach(parent, obj) {
+    parent.Objects.push(obj);
+    return obj;
+  }
+
+  function makePanel(w, h, coreT, parent, uid = nextUid++) {
+    const o = {
+      kind: 'panel',
+      Name: '',
+      UID: uid,
+      Owner: parent,
+      List: false,
+      Position: vec(0, 0, 0),
+      properties: new Map(),
+      Designation: '',
+      ArtPos: '',
+      MaterialName: activeMaterial.name,
+      Thickness: coreT,
+      TextureOrientation: 0,
+      FrontFace: 0,
+      Bent: false,
+      Cuts: { Count: 0 },
+      Butts: {
+        Butts: [],
+        get Count() { return this.Butts.length; }
+      },
+      Plastics: {
+        Plastics: [],
+        get Count() { return this.Plastics.length; }
+      },
+      axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+      Orient(zVec, yVec) {
+        this.axes = [cross(arr(yVec), arr(zVec)), arr(yVec), arr(zVec)];
+      },
+      Build() {},
+      ToGlobal(v) {
+        const c = arr(v);
+        const p = arr(this.Position);
+        const world = p.map((coord, axis) =>
+          coord + c[0] * this.axes[0][axis] + c[1] * this.axes[1][axis] + c[2] * this.axes[2][axis]
+        );
+        return this.Owner.ToGlobal(vec(...world));
+      },
+      frontVeneerMm() {
+        return this.Plastics.Plastics.filter(pl => pl.Side === 0).reduce((s, pl) => s + pl.Thickness, 0);
+      },
+      backVeneerMm() {
+        return this.Plastics.Plastics.filter(pl => pl.Side === 1).reduce((s, pl) => s + pl.Thickness, 0);
+      },
+      get GSize() {
+        return vec(w, h, this.Thickness + this.frontVeneerMm() + this.backVeneerMm());
+      },
+      corners() {
+        const zLo = -this.backVeneerMm();
+        const zHi = this.Thickness + this.frontVeneerMm();
+        return [0, w].flatMap(x => [0, h].flatMap(y => [zLo, zHi].map(z => arr(this.ToGlobal(vec(x, y, z))))));
+      },
+      get GabMin() {
+        const pts = this.corners();
+        return vec(...[0, 1, 2].map(i => Math.min(...pts.map(pt => pt[i]))));
+      },
+      get GabMax() {
+        const pts = this.corners();
+        return vec(...[0, 1, 2].map(i => Math.max(...pts.map(pt => pt[i]))));
+      }
+    };
+    const pts = [[0, 0], [w, 0], [w, h], [0, h]];
+    o.Contour = {
+      Count: 4,
+      Objects: pts.map((pt, i) => ({
+        IsLine: () => true,
+        AsLine: () => ({
+          Pos1: { x: pt[0], y: pt[1] },
+          Pos2: { x: pts[(i + 1) % 4][0], y: pts[(i + 1) % 4][1] }
+        })
+      }))
+    };
+    return attach(parent, o);
+  }
+
+  function makePinnedFixtureModel() {
+    const root = makeList('model', 'model', 0, null);
+    attach(root, { kind: 'frame', Name: 'Габаритная рамка', UID: 105, List: false, Owner: root });
+    const block = attach(root, makeList('block', 'BAZIS Lab', 106, root));
+    activeMaterial = { name: 'МДФ тестовый 16 мм\rLAB-MDF16', t: 16 };
+    const panel = makePanel(600, 400, 16, block, 107);
+    panel.Name = 'Тестовая панель';
+    panel.Designation = 'LAB.01.001';
+    panel.Plastics.Plastics.push({ Material: 'Fixture Veneer', Thickness: 0.5, Side: 0, TextureOrientation: 0 });
+    return root;
+  }
+
+  function serializeModel(model) {
+    return JSON.stringify({
+      assemblies: model.Objects.map(b => ({
+        name: b.Name,
+        position: arr(b.Position),
+        properties: [...b.properties],
+        panels: b.Objects.map(o => ({
+          name: o.Name,
+          designation: o.Designation,
+          artPos: o.ArtPos,
+          material: o.MaterialName,
+          coreThickness: o.Thickness,
+          w: arr(o.GSize)[0],
+          h: arr(o.GSize)[1],
+          position: arr(o.Position),
+          axes: o.axes,
+          textureOrientation: o.TextureOrientation,
+          frontFace: o.FrontFace,
+          properties: [...o.properties],
+          bands: o.Butts.Butts,
+          plastics: o.Plastics.Plastics
+        }))
+      }))
+    });
+  }
+
+  function deserializeModel(json, corrupt = false) {
+    const data = JSON.parse(json);
+    const root = makeList('model', 'model', 0, null);
+    for (const asm of data.assemblies) {
+      const block = attach(root, makeList('block', asm.name, nextUid++, root));
+      block.Position = vec(...asm.position);
+      block.properties = new Map(asm.properties);
+      for (const p of asm.panels) {
+        activeMaterial = { name: p.material, t: p.coreThickness };
+        const o = makePanel(p.w, p.h, p.coreThickness, block);
+        o.Name = p.name;
+        o.Designation = p.designation;
+        o.ArtPos = p.artPos;
+        o.Position = vec(...p.position);
+        o.axes = p.axes;
+        o.TextureOrientation = p.textureOrientation;
+        o.FrontFace = p.frontFace;
+        o.properties = new Map(p.properties);
+        o.Butts.Butts = structuredClone(p.bands);
+        o.Plastics.Plastics = structuredClone(p.plastics);
+      }
+    }
+    if (corrupt && root.Objects[0]?.Objects[0]) {
+      root.Objects[0].Objects[0].Position.x += 2;
+    }
+    return root;
+  }
+
+  const nativeDoc = {
+    filename: fault === 'wrong-active-doc' ? 'C:\\Customer\\order.b3d' : startModelPath,
+    model: fault === 'customer-model'
+      ? (() => {
+          const m = makeList('model', 'model', 0, null);
+          attach(m, makeList('block', 'Customer Closet', 999, m));
+          return m;
+        })()
+      : makePinnedFixtureModel()
+  };
+
+  const mockFs = {
+    lstatSync: () => ({ isSymbolicLink: () => false }),
+    realpathSync: f => f,
+    statSync: f => ({ isFile: () => files.has(f), size: files.get(f)?.length ?? 0, nlink: 1 }),
+    existsSync: f => files.has(f) || folders.has(f),
+    readFileSync: f => {
+      assert.ok(files.has(f), 'Missing mock file: ' + f);
+      return files.get(f);
+    },
+    writeFileSync(f, data, opts) {
+      if (opts?.flag === 'wx') assert.ok(!files.has(f), 'File already exists: ' + f);
+      const buf = Buffer.isBuffer(data) ? Buffer.from(data) : Buffer.from(String(data), 'utf8');
+      files.set(f, buf);
+      if (f.endsWith('.json')) reports.set(winPath.basename(f), JSON.parse(buf.toString('utf8')));
+    },
+    mkdirSync(f) {
+      folders.add(f);
+    },
+    linkSync(src, dst) {
+      assert.ok(files.has(src) && !files.has(dst));
+      files.set(dst, Buffer.from(files.get(src)));
+    },
+    unlinkSync(f) {
+      files.delete(f);
+    }
+  };
+
+  if (fault === 'preexisting-attempt') {
+    files.set(winPath.join(runDirectory, 'draft-attempted'), Buffer.from('1'));
+  }
+
+  const grant = {
+    schemaVersion: 1,
+    mode: 'measured-carcass-draft',
+    identityKey: MEASURED_IDENTITY_KEY,
+    runDirectory,
+    startModelPath,
+    outputPath,
+    fixture: fault === 'fixture-digest-mismatch'
+      ? { bytes: fixtureDigest.bytes, sha256: 'f'.repeat(64) }
+      : fixtureDigest,
+    expiresAt: fault === 'expired' ? Date.now() - 1000 : Date.now() + 30 * 60 * 1000,
+    recipe
+  };
+
+  const bundled = bundleMeasuredDraftScript({ ...sources, grant: null });
+  const ctx = {
+    require: name => name === 'fs' ? mockFs : name === 'path' ? path : name === 'crypto' ? crypto : null,
+    process: { platform: 'win32', env: { LOCALAPPDATA: 'C:\\Lab' } },
+    console,
+    Date,
+    currentFileData: nativeDoc,
+    apiVersion: { GetRealScriptApiVersion: () => 9 },
+    geometry3d: { VectorMake: vec },
+    objectTypeChecker: {
+      ObjectIsPanel: o => o.kind === 'panel',
+      ObjectIsBlock: o => o.kind === 'block',
+      ObjectIsLimits: o => o.kind === 'frame'
+    },
+    objects3d: {
+      PanelOrientation: { front: 1 },
+      DeleteObject(o) {
+        events.push('delete:' + o.UID);
+        o.Owner.Objects.splice(o.Owner.Objects.indexOf(o), 1);
+      },
+      NewBlock(name, parent) {
+        events.push('block:' + name);
+        return attach(parent, makeList('block', name, nextUid++, parent));
+      },
+      NewPanel(w, h, _orient, parent) {
+        events.push('panel');
+        return makePanel(w, h, activeMaterial.t, parent);
+      }
+    },
+    materialData: {
+      SetupActiveMaterial(name, t) {
+        activeMaterial = { name, t };
+      },
+      CreateButtMaterialData(Material, Thickness, Width, _a, Sign, Overhung, ClipPanel, Allowance) {
+        return { Material, Thickness, Width, Sign, Overhung, ClipPanel, Allowance };
+      },
+      CreateMaterialData(Material, Thickness, MaterialWidth = 0) {
+        return { Material, Thickness, MaterialWidth };
+      }
+    },
+    panelOperations: {
+      faceType: { front: 0, back: 1 },
+      AddButt(panel, ElemIndex, data) {
+        events.push('butt');
+        panel.Butts.Butts.push({ ...data, ElemIndex, CutIndex: -1 });
+      },
+      AddPlastic(panel, isFront, data) {
+        events.push('plastic:' + (isFront ? 'front' : 'back'));
+        const entry = {
+          Material: data.Material,
+          Thickness: data.Thickness,
+          MaterialWidth: data.MaterialWidth ?? 0,
+          Side: isFront ? 0 : 1,
+          TextureOrientation: 0
+        };
+        panel.Plastics.Plastics.push(entry);
+        return entry;
+      }
+    },
+    objectData: {
+      GetObjectUserProperties: o => o.properties,
+      AddObjectUserProperties(o, map) {
+        for (const [k, v] of map) o.properties.set(k, v);
+      }
+    },
+    fastenerOperations: {
+      NewHoleDrilling() {
+        const bodies = [];
+        let drilled = false;
+        return {
+          AddBody: o => bodies.push(o),
+          DrillHoles() { events.push('drill-check'); drilled = true; },
+          Bodies: {
+            FindBodyInfo(o) {
+              assert.equal(drilled, true);
+              assert.ok(bodies.includes(o));
+              return { Holes: { Count: fault === 'unexpected-hole' && o === bodies[0] ? 1 : 0 } };
+            }
+          }
+        };
+      }
+    },
+    arrangePositions: {
+      ArrangeMode: { allObjects: 1, check: 2 },
+      ArrangeAccuarcy: { thousandth: 3 },
+      NewArranger() {
+        const parameters = { options: { LoadFromSettings() {} } };
+        return {
+          parameters,
+          errors: [],
+          ArrangeObjects() {
+            events.push(parameters.arrangeMode === 1 ? 'arrange:all' : 'arrange:check');
+            if (fault === 'numbering-fail') return false;
+            if (parameters.arrangeMode === 1) {
+              let pos = 1;
+              for (const blk of nativeDoc.model.Objects) {
+                if (!blk.List) continue;
+                for (const o of blk.Objects) {
+                  if (o.kind !== 'panel') continue;
+                  o.ArtPos = String(pos++);
+                  if (clearDesignationsOnArrange) o.Designation = '';
+                }
+              }
+            }
+            return true;
+          }
+        };
+      }
+    },
+    historyOperations: {
+      CommitCurrentChanges(label) {
+        events.push('commit:' + label);
+        if (fault === 'commit-corrupt' && nativeDoc.model.Objects[0]?.Objects[0]) {
+          nativeDoc.model.Objects[0].Objects[0].Position.y += 1;
+        }
+      }
+    },
+    modelIOOperations: {
+      SaveModelToFile(filepath) {
+        events.push('save:' + winPath.basename(filepath));
+        const serialized = serializeModel(nativeDoc.model);
+        files.set(filepath, Buffer.from(serialized, 'utf8'));
+      },
+      LoadModelFromFile(filepath) {
+        const base = winPath.basename(filepath);
+        events.push('load:' + base);
+        if (!files.has(filepath)) return false;
+        nativeDoc.filename = filepath;
+        if (filepath === startModelPath) {
+          nativeDoc.model = makePinnedFixtureModel();
+          return true;
+        }
+        const corrupt =
+          (fault === 'candidate-reload-corrupt' && filepath === candidatePath) ||
+          (fault === 'published-reload-corrupt' && filepath === outputPath);
+        nativeDoc.model = deserializeModel(files.get(filepath).toString('utf8'), corrupt);
+        return true;
+      }
+    }
+  };
+
+  vm.runInNewContext(bundled.script, ctx, { filename: 'Build-MeasuredDraft.js' });
+  return {
+    run: () => ctx.runMeasuredDraftBuild(grant),
+    files,
+    reports,
+    events,
+    nativeDoc,
+    startModelPath,
+    candidatePath,
+    outputPath
+  };
+}
+
+test('bundler normalizes LF/CRLF identically and rejects tampered marker', () => {
+  const sources = loadMeasuredDraftSources();
+  const lf = bundleMeasuredDraftScript({ ...sources, grant: null });
+  const crlf = bundleMeasuredDraftScript({
+    gostSource: sources.gostSource.replace(/\n/g, '\r\n'),
+    finishSource: sources.finishSource.replace(/\n/g, '\r\n'),
+    complianceSource: sources.complianceSource.replace(/\n/g, '\r\n'),
+    planSource: sources.planSource.replace(/\n/g, '\r\n'),
+    runtimeSource: sources.runtimeSource.replace(/\n/g, '\r\n'),
+    grant: null
+  });
+  assert.equal(lf.scriptSha256, crlf.scriptSha256);
+  assert.equal(lf.implementationSha256, crlf.implementationSha256);
+  assert.throws(() => bundleMeasuredDraftScript({ ...sources, runtimeSource: 'function x() {}', grant: null }));
+});
+
+test('bundled native runtime builds multi-assembly veneered carcass, restores designations after ArrangeObjects, reloads candidate and published B3D, and restores anchor', () => {
+  const plan = {
+    source: 'synthetic native multi-assembly build',
+    width: 1200,
+    height: 900,
+    depth: 400,
+    transfer: [
+      makeAssemblyTransfer({
+        id: 'left/low',
+        originMm: [0, 0, 26],
+        widthMm: 600,
+        heightMm: 900,
+        depthMm: 374,
+        panelThicknessMm: 17,
+        clearHeights: [424.5, 424.5]
+      }),
+      makeAssemblyTransfer({
+        id: 'right/low',
+        originMm: [600, 0, 26],
+        widthMm: 600,
+        heightMm: 900,
+        depthMm: 374,
+        panelThicknessMm: 17,
+        clearHeights: [866]
+      })
+    ]
+  };
+  const { recipe } = compileMeasuredDraftRecipe(plan, {
+    projectId: 'measured-' + 'c'.repeat(32),
+    veneer: { frontMm: 0.5, backMm: 0.5 },
+    removableShelfSideGapMm: 1.25
+  });
+
+  const harness = createSyntheticBazisHarness({ recipe, clearDesignationsOnArrange: true });
+  const receipt = harness.run();
+
+  assert.equal(receipt.status, 'MeasuredDraftReopened');
+  assert.equal(receipt.anchorRestored, true);
+  assert.equal(receipt.designationsRestoredCount, 9);
+  assert.equal(receipt.totals.panels, 9);
+  assert.equal(receipt.totals.veneers, 18);
+  assert.equal(receipt.engineeringApproved, false);
+  assert.equal(receipt.productionApproved, false);
+  assert.equal(receipt.manufacturingBlankSizesVerified, false);
+  assert.equal(receipt.attachmentVerified, false);
+
+  // Anchor fixture must be cleanly restored as the active model after completion.
+  assert.equal(harness.nativeDoc.filename, harness.startModelPath);
+  assert.equal(harness.nativeDoc.model.Count, 2);
+  assert.equal(harness.files.has(harness.candidatePath), true);
+  assert.equal(harness.files.has(harness.outputPath), true);
+  assert.equal(harness.reports.get('receipt.json').status, 'MeasuredDraftReopened');
+  assert.deepEqual(harness.events.filter(e => e.startsWith('delete:')), ['delete:106', 'delete:105']);
+  assert.deepEqual(
+    harness.events.filter(e => e.startsWith('load:')),
+    ['load:candidate.b3d', 'load:' + recipe.projectId + '.b3d', 'load:Start-MeasuredDraft.b3d']
+  );
+});
+
+test('native runtime rejects unauthorized document, customer model, digest mismatch, expiry and replay before any mutation', () => {
+  const plan = {
+    source: 'synthetic guard test',
+    width: 600,
+    height: 800,
+    depth: 380,
+    transfer: [
+      makeAssemblyTransfer({
+        id: 'a/low',
+        originMm: [0, 0, 0],
+        widthMm: 600,
+        heightMm: 800,
+        depthMm: 380,
+        panelThicknessMm: 16,
+        clearHeights: [768]
+      })
+    ]
+  };
+  const { recipe } = compileMeasuredDraftRecipe(plan);
+
+  for (const fault of ['wrong-active-doc', 'customer-model', 'fixture-digest-mismatch', 'expired', 'preexisting-attempt']) {
+    const harness = createSyntheticBazisHarness({ recipe, fault });
+    assert.throws(() => harness.run(), undefined, fault);
+    assert.equal(harness.events.length, 0, `No native mutation allowed before preflight rejection: ${fault}`);
+    assert.equal(harness.files.has(harness.outputPath), false, fault);
+  }
+});
+
+test('native runtime faults restore anchor fixture, write failure receipt with retryAllowed=false and never leave unverified published B3D', () => {
+  const plan = {
+    source: 'synthetic fault recovery test',
+    width: 600,
+    height: 800,
+    depth: 380,
+    transfer: [
+      makeAssemblyTransfer({
+        id: 'a/low',
+        originMm: [0, 0, 0],
+        widthMm: 600,
+        heightMm: 800,
+        depthMm: 380,
+        panelThicknessMm: 16,
+        clearHeights: [376, 376]
+      })
+    ]
+  };
+  const { recipe } = compileMeasuredDraftRecipe(plan);
+
+  for (const fault of ['unexpected-hole', 'numbering-fail', 'commit-corrupt', 'candidate-reload-corrupt', 'published-reload-corrupt']) {
+    const harness = createSyntheticBazisHarness({ recipe, fault });
+    assert.throws(() => harness.run(), undefined, fault);
+    assert.equal(harness.files.has(harness.outputPath), false, `Published output must not survive fault: ${fault}`);
+    assert.equal(harness.nativeDoc.filename, harness.startModelPath, `Anchor filename must be restored: ${fault}`);
+    assert.equal(harness.nativeDoc.model.Count, 2, `Anchor fixture must be restored: ${fault}`);
+    const failure = harness.reports.get('failure.json');
+    assert.equal(failure.status, 'MeasuredDraftFailed', fault);
+    assert.equal(failure.retryAllowed, false, fault);
+    assert.equal(failure.recovery.status, 'reopened-anchor-verified', fault);
+    if (fault === 'published-reload-corrupt') {
+      assert.equal(failure.publication, 'unverified-output-removed');
+    }
+  }
+});
+
+test('property: bundled measured-draft native runtime preserves generated multi-assembly models and fails closed on faults', () => {
+  property('measured-draft-native', 24, r => {
+    const asmCount = r.int(1, 2);
+    const heightMm = r.int(600, 1200);
+    const depthMm = r.int(320, 480);
+    const veneerMm = r.pick([0, 0.5]);
+    const coreMm = r.pick([16, 18]);
+    const finishedMm = coreMm + 2 * veneerMm;
+    const shelfGapMm = r.pick([0, 1.25]);
+
+    const transfer = [];
+    let x = 0;
+    for (let i = 0; i < asmCount; i++) {
+      const widthMm = r.int(400, 700);
+      const shelfCount = r.int(0, 2);
+      const clearTotal = Math.round((heightMm - (shelfCount + 2) * finishedMm) * 1000);
+      const n = shelfCount + 1;
+      const each = Math.floor(clearTotal / n);
+      const clearHeights = Array.from({ length: n }, (_, k) =>
+        (each + (k === n - 1 ? clearTotal - each * n : 0)) / 1000
+      );
+      transfer.push(makeAssemblyTransfer({
+        id: `m${i + 1}/low`,
+        originMm: [x, 0, 0],
+        widthMm,
+        heightMm,
+        depthMm,
+        panelThicknessMm: finishedMm,
+        clearHeights
+      }));
+      x += widthMm;
+    }
+
+    const { recipe } = compileMeasuredDraftRecipe(
+      { source: 'seeded native runtime test', width: x, height: heightMm, depth: depthMm, transfer },
+      { veneer: veneerMm > 0 ? { frontMm: veneerMm, backMm: veneerMm } : null, removableShelfSideGapMm: shelfGapMm }
+    );
+
+    const okHarness = createSyntheticBazisHarness({ recipe, clearDesignationsOnArrange: r.pick([true, false]) });
+    const receipt = okHarness.run();
+    assert.equal(receipt.status, 'MeasuredDraftReopened');
+    assert.equal(receipt.anchorRestored, true);
+    assert.equal(receipt.totals.panels, recipe.totals.panels);
+
+    const faultHarness = createSyntheticBazisHarness({
+      recipe,
+      fault: r.pick(['unexpected-hole', 'candidate-reload-corrupt', 'published-reload-corrupt'])
+    });
+    assert.throws(() => faultHarness.run());
+    assert.equal(faultHarness.files.has(faultHarness.outputPath), false);
+    assert.equal(faultHarness.nativeDoc.filename, faultHarness.startModelPath);
+  });
+});

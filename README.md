@@ -14,7 +14,7 @@ The goal is an AI-assisted furniture engineering workflow: move from measurement
 | --- | --- |
 | Read-only native inspection (MCP stdio -> loopback bridge) | Native accepted (Protocol v3, single script-owning saved document) |
 | Offline planning (`bazis_plan_cabinet`, `bazis_plan_drawer`, `bazis_plan_furniture`) | Automated tests; geometry/intent drafts only |
-| Measured elevation & fractional carcass layout (`scripts/measured-design.mjs`) | CI verified (`edd0e4b`, CI #204/#205); micrometre chains, datum checks, placement review and automatic `compliance-report.json` |
+| Measured elevation, compliance & native draft generator (`Inspect-Measured.mjs`, `Prepare-MeasuredDraft.mjs`) | Implemented / offline synthetic API 9 verified; micrometre chains, fractional shelves, removable shelf gap, veneers, GOST/shop compliance gate, bundled self-contained BAZIS API 9 runtime (`bridge/measured-draft-runtime.js`) with candidate/published reload and anchor restore; live native BAZIS run pending |
 | Native MOVENTO (width) & hinged (width/depth) from clean seeds | Historical native acceptance; fixed reference topologies |
 | Resident host multi-session native reuse | Historical native acceptance (`018d714`: 4 sessions / 8 jobs); manual anchor startup required |
 | Calibrated two-section mixed composition (hinged + MOVENTO) | Historical native acceptance (`74d2b60`, CI #136) under explicit calibrated fine accuracy; original-setting equivalence and 3–4 mixed sections open |
@@ -44,8 +44,8 @@ The ordinary bridge is strictly read-only. Native writes require a locally prepa
 | Directory | Responsibility |
 | --- | --- |
 | `src/` | TypeScript MCP server (`mcp-server.ts`), loopback bridge client, strict response contracts and offline cabinet/drawer/furniture planners |
-| `bridge/` | Self-contained JS runtimes executed inside BAZIS Script API 9 (`bazis-bridge.js`, `product-worker.js`, `resident-host.js`, `cabinet-runtime.js`, `project-composition.js`, probes) |
-| `scripts/` | Deterministic offline verifiers (`mesh-collisions.mjs`, `catalog-fitting-check.mjs`, `panel-finish-geometry.mjs`, `gost-rules.mjs`, `xml-audit.mjs`, `measured-design.mjs`), mutation runner (`MutationIntegrity.mjs`), local preparation & Windows operator helpers |
+| `bridge/` | Self-contained JS runtimes executed inside BAZIS Script API 9 (`bazis-bridge.js`, `product-worker.js`, `resident-host.js`, `cabinet-runtime.js`, `measured-draft-runtime.js`, `project-composition.js`, probes) |
+| `scripts/` | Deterministic offline verifiers (`mesh-collisions.mjs`, `catalog-fitting-check.mjs`, `panel-finish-geometry.mjs`, `gost-rules.mjs`, `xml-audit.mjs`, `measured-design.mjs`, `measured-draft-plan.mjs`), draft/worker preparers (`Prepare-MeasuredDraft.mjs`), mutation runner (`MutationIntegrity.mjs`) and Windows operator helpers |
 | `tests/` | Automated unit tests, seeded property suites (`fixtures/property.mjs`) and synthetic runtime/transport regressions |
 | `docs/` | Architecture, acceptance evidence, API 9 observations, GOST coverage and `docs/archive/` for historical logs ([full index](docs/README.md)) |
 

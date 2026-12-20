@@ -1,0 +1,179 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { planMeasured } from '../scripts/measured-design.mjs';
+import { compileMeasuredDraftRecipe } from '../scripts/measured-draft-plan.mjs';
+import { prepareMeasuredDraftDirectory } from '../scripts/measured-draft-bundle.mjs';
+
+const cliPath = fileURLToPath(new URL('../scripts/Prepare-MeasuredDraft.mjs', import.meta.url));
+
+function makeTempDir() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bazis-mdraft-')));
+  return { dir, close: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('planMeasured integrates with compileMeasuredDraftRecipe and prepareMeasuredDraftDirectory on disk', () => {
+  const tmp = makeTempDir();
+  try {
+    const input = {
+      source: 'synthetic integrated elevation',
+      width: 1200,
+      height: 800,
+      depth: 400,
+      runs: [
+        {
+          id: 'left',
+          width: 600,
+          levels: [
+            {
+              id: 'low',
+              height: 800,
+              cabinet: {
+                panelThicknessMm: 16,
+                depthMm: 374,
+                shelfCount: 2,
+                clearHeights: [240.5, 240.5, 255],
+                front: { thickness: 24, gap: 2, source: 'synthetic front allowance' }
+              }
+            }
+          ]
+        },
+        {
+          id: 'right',
+          width: 600,
+          levels: [
+            {
+              id: 'low',
+              height: 800,
+              cabinet: {
+                panelThicknessMm: 16,
+                depthMm: 374,
+                shelfCount: 1,
+                clearHeights: [376, 376],
+                front: { thickness: 24, gap: 2, source: 'synthetic front allowance' }
+              }
+            }
+          ]
+        }
+      ]
+    };
+
+    const plan = planMeasured(input);
+    const shopProfile = {
+      name: 'Synthetic shop',
+      allowedCoreThicknessesMm: [16, 18, 22, 24],
+      minRemovableShelfSideGapMm: 1.0,
+      maxSheetLengthMm: 2750,
+      maxSheetWidthMm: 2050
+    };
+
+    const { recipe, compliance } = compileMeasuredDraftRecipe(plan, {
+      projectId: 'measured-' + 'd'.repeat(32),
+      removableShelfSideGapMm: 1.25,
+      shopProfile
+    });
+    assert.equal(compliance.ok, true);
+    assert.equal(recipe.totals.assemblies, 2);
+    assert.equal(recipe.totals.panels, 11);
+
+    const fixtureBytes = Buffer.from('BZ85 synthetic test fixture bytes');
+    const expectedFixture = {
+      bytes: fixtureBytes.length,
+      sha256: crypto.createHash('sha256').update(fixtureBytes).digest('hex')
+    };
+
+    const outDir = path.join(tmp.dir, 'run-ok');
+    const manifest = prepareMeasuredDraftDirectory({
+      outDir,
+      plan,
+      recipe,
+      compliance,
+      fixtureBytes,
+      expectedFixture
+    });
+
+    assert.equal(manifest.projectId, recipe.projectId);
+    assert.equal(manifest.complianceOk, true);
+    assert.equal(manifest.engineeringApproved, false);
+    assert.equal(manifest.productionApproved, false);
+    for (const file of ['Start-MeasuredDraft.b3d', 'Build-MeasuredDraft.js', 'plan.json', 'compliance-report.json', 'recipe.json', 'manifest.json']) {
+      assert.equal(fs.existsSync(path.join(outDir, file)), true, `Missing prepared file ${file}`);
+    }
+    const scriptText = fs.readFileSync(manifest.scriptPath, 'utf8');
+    assert.equal(crypto.createHash('sha256').update(scriptText).digest('hex'), manifest.scriptSha256);
+
+    // Compliance failure blocks preparation unless explicitly overridden.
+    const badProfile = { ...shopProfile, minRemovableShelfSideGapMm: 2.0 };
+    const failed = compileMeasuredDraftRecipe(plan, {
+      projectId: 'measured-' + 'e'.repeat(32),
+      removableShelfSideGapMm: 1.25,
+      shopProfile: badProfile
+    });
+    assert.equal(failed.compliance.ok, false);
+    assert.throws(() => prepareMeasuredDraftDirectory({
+      outDir: path.join(tmp.dir, 'run-blocked'),
+      plan,
+      recipe: failed.recipe,
+      compliance: failed.compliance,
+      fixtureBytes,
+      expectedFixture
+    }), /Compliance failed/);
+
+    const overridden = prepareMeasuredDraftDirectory({
+      outDir: path.join(tmp.dir, 'run-override'),
+      plan,
+      recipe: failed.recipe,
+      compliance: failed.compliance,
+      fixtureBytes,
+      expectedFixture,
+      complianceOverride: true
+    });
+    assert.equal(overridden.complianceOk, false);
+    assert.equal(overridden.complianceOverride, true);
+    assert.ok(overridden.shopIssueCount > 0);
+  } finally {
+    tmp.close();
+  }
+});
+
+test('Prepare-MeasuredDraft.mjs CLI strictly rejects non-pinned or customer B3D fixtures', () => {
+  const tmp = makeTempDir();
+  try {
+    const inputPath = path.join(tmp.dir, 'measured.json');
+    const fakeFixturePath = path.join(tmp.dir, 'customer.b3d');
+    const outDir = path.join(tmp.dir, 'out');
+    fs.writeFileSync(inputPath, JSON.stringify({
+      source: 'synthetic cli test',
+      width: 600,
+      height: 800,
+      depth: 400,
+      runs: [
+        {
+          id: 'r1',
+          width: 600,
+          levels: [
+            { id: 'low', height: 800, cabinet: { panelThicknessMm: 16, depthMm: 380, shelfCount: 1 } }
+          ]
+        }
+      ]
+    }));
+    fs.writeFileSync(fakeFixturePath, Buffer.from('BZ85 customer model must be refused'));
+
+    assert.throws(() => {
+      execFileSync(process.execPath, [
+        cliPath,
+        '--input', inputPath,
+        '--out', outDir,
+        '--fixture', fakeFixturePath
+      ], { encoding: 'utf8', stdio: 'pipe' });
+    });
+    assert.equal(fs.existsSync(outDir), false);
+  } finally {
+    tmp.close();
+  }
+});

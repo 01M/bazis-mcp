@@ -36,3 +36,22 @@ The CLI also emits private transfer-review.json. Only plain cabinet panels appea
 ## Measured placements
 
 Each transfer entry retains nominal probe deltas and includes layout with blockOriginMm and placements in the project frame (positive Z inward from the front envelope). Owner origins are local. Bounds and front planes are global. Explicit openings drive shelves from above, checked against the elevation from below. The lab fixture translation is removed. Native build readiness stays false until a separately authorized operation verifies the actual model.
+
+## Universal native carcass draft (`Prepare-MeasuredDraft.mjs`)
+
+After `npm run build`, generate a standalone, syntax-checked BAZIS Script API 9 draft from any measured JSON and optional private shop `ProductionProfile`:
+
+```powershell
+node scripts/Prepare-MeasuredDraft.mjs --input INPUT.json --out NEW_PRIVATE_DIR `
+  [--shop-profile SHOP_PROFILE.json] [--fixture PINNED_FIXTURE.b3d] `
+  [--material NAME] [--veneer 0.5] [--band 1 | --no-band] [--shelf-gap 1.25] `
+  [--expires-minutes 60] [--allow-compliance-warnings]
+```
+
+What this enforces:
+- Uses ONLY the exact pinned synthetic cabinet fixture (`31158` bytes, SHA-256 `fb3415e8...`) as an isolated starting document — refuses any customer `.b3d`.
+- Compiles all assemblies in `plan.transfer` via pure zero-dependency `scripts/measured-draft-plan.mjs`: supports fractional `clearHeights`, optional symmetric side-gap deduction (`--shelf-gap`) on `shelf-*` panels, optional two-sided face veneers (`--veneer`, with core substrate validation via `resolveVeneeredThickness` and core Z offset), front edge banding (`AddButt`), global inter-assembly AABB collision rejection and automatic GOST + shop `ProductionProfile` checks.
+- Refuses to prepare a native script on compliance failure unless `--allow-compliance-warnings` is explicitly passed (always recorded in `manifest.json` and `compliance-report.json`).
+- Bundles self-contained `bridge/measured-draft-runtime.js` + embedded validators into `Build-MeasuredDraft.js` (syntax-checked via `vm.Script`) alongside `Start-MeasuredDraft.b3d`, `plan.json`, `recipe.json`, `compliance-report.json` and `manifest.json`.
+- When executed in BAZIS Script API 9 on `Start-MeasuredDraft.b3d`, the runtime verifies the pinned fixture, deletes it by UID, constructs every assembly block and panel, checks zero unexpected calculated drilling, runs native `ArrangeObjects` while preserving `UID -> Designation`, commits, saves `candidate.b3d`, independently reloads `candidate.b3d`, publishes `export/<projectId>.b3d` exclusively, reloads the published file, restores the pinned anchor and writes `receipt.json` (`MeasuredDraftReopened`).
+- Always keeps `engineeringApproved: false`, `productionApproved: false`, `manufacturingBlankSizesVerified: false` and `attachmentVerified: false`. Hardware mounting, mitre cuts, shop blank allowances and real native BAZIS verification on a live order remain separate gates.

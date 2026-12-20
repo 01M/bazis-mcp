@@ -1,0 +1,787 @@
+// Pure zero-dependency compiler and independent readback validator for
+// universal measured-carcass native BAZIS drafts (suitable for source-only
+// mutation sandboxes). Never approves manufacturing blanks, hardware or site fit.
+import { resolveVeneeredThickness } from './panel-finish-geometry.mjs';
+import { evaluateMeasuredCompliance } from './measured-compliance.mjs';
+
+export const MEASURED_DRAFT_SCHEMA_VERSION = 1;
+export const MEASURED_IDENTITY_KEY = 'bazis-mcp.measured.identity';
+export const PINNED_SYNTHETIC_FIXTURE = Object.freeze({
+  bytes: 31158,
+  sha256: 'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b'
+});
+
+const COORD_EPS = 0.001;
+const OVERLAP_EPS = 0.001;
+const MAX_ASSEMBLIES = 64;
+const MAX_TOTAL_PANELS = 512;
+
+function check(ok, message) {
+  if (!ok) throw new Error(message);
+}
+
+function toUm(n, { allowZero = false, allowNegative = false } = {}) {
+  if (typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 100000) {
+    throw new RangeError('Expected finite mm coordinate');
+  }
+  if (!allowNegative && (allowZero ? n < 0 : n <= 0)) {
+    throw new RangeError('Expected positive mm dimension');
+  }
+  const u = Math.round(n * 1000);
+  if (Math.abs(n * 1000 - u) > 1e-6) {
+    throw new RangeError('Expected at most three decimal places in mm');
+  }
+  return u;
+}
+
+function toVecUm(v) {
+  if (!Array.isArray(v) || v.length !== 3) {
+    throw new TypeError('Expected 3D vector');
+  }
+  return [
+    toUm(v[0], { allowZero: true, allowNegative: true }),
+    toUm(v[1], { allowZero: true, allowNegative: true }),
+    toUm(v[2], { allowZero: true, allowNegative: true })
+  ];
+}
+
+function fromVecUm(v) {
+  return [v[0] / 1000, v[1] / 1000, v[2] / 1000];
+}
+
+function near(a, b, eps = COORD_EPS) {
+  return typeof a === 'number' && typeof b === 'number' &&
+    Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= eps;
+}
+
+function equalVec(a, b, eps = COORD_EPS) {
+  return Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
+    a.every((x, i) => near(x, b[i], eps));
+}
+
+function isCardinalUnit(v) {
+  if (!Array.isArray(v) || v.length !== 3) return false;
+  let nonZero = 0;
+  for (const c of v) {
+    if (c === 1 || c === -1) nonZero++;
+    else if (c !== 0) return false;
+  }
+  return nonZero === 1;
+}
+
+function cross(a, b) {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0]
+  ];
+}
+
+function dot(a, b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function validateOrthonormalRightHanded(localX, localY, localZ) {
+  if (!isCardinalUnit(localX) || !isCardinalUnit(localY) || !isCardinalUnit(localZ)) {
+    return false;
+  }
+  const expectedX = cross(localY, localZ);
+  return dot(localX, localY) === 0 &&
+    dot(localY, localZ) === 0 &&
+    dot(localZ, localX) === 0 &&
+    expectedX[0] === localX[0] &&
+    expectedX[1] === localX[1] &&
+    expectedX[2] === localX[2];
+}
+
+function projectPanelBoundsUm({
+  blockOriginUm,
+  panelOriginUm,
+  localX,
+  localY,
+  localZ,
+  widthUm,
+  heightUm,
+  coreUm,
+  frontVeneerUm,
+  backVeneerUm
+}) {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const lx of [0, widthUm]) {
+    for (const ly of [0, heightUm]) {
+      for (const lz of [-backVeneerUm, coreUm + frontVeneerUm]) {
+        for (let axis = 0; axis < 3; axis++) {
+          const coord = blockOriginUm[axis] + panelOriginUm[axis] +
+            lx * localX[axis] + ly * localY[axis] + lz * localZ[axis];
+          if (coord < min[axis]) min[axis] = coord;
+          if (coord > max[axis]) max[axis] = coord;
+        }
+      }
+    }
+  }
+  return { min, max };
+}
+
+function boxesOverlapStrictly(aMin, aMax, bMin, bMax) {
+  const overlap = [0, 0, 0];
+  for (let k = 0; k < 3; k++) {
+    const lo = Math.max(aMin[k], bMin[k]);
+    const hi = Math.min(aMax[k], bMax[k]);
+    overlap[k] = hi - lo;
+    if (overlap[k] <= OVERLAP_EPS) return null;
+  }
+  return overlap;
+}
+
+function normalizeBandConfig(frontEdgeBand) {
+  if (frontEdgeBand === null || frontEdgeBand === false) return null;
+  const cfg = frontEdgeBand === undefined ? {} : frontEdgeBand;
+  check(cfg && typeof cfg === 'object' && !Array.isArray(cfg), 'Invalid frontEdgeBand option');
+  const thicknessUm = toUm(cfg.thicknessMm ?? 1, { allowZero: false });
+  const material = typeof cfg.material === 'string' && cfg.material.trim().length > 0
+    ? cfg.material : 'LAB PVC 1';
+  const sign = typeof cfg.sign === 'string' && cfg.sign.trim().length > 0
+    ? cfg.sign : 'E1';
+  const clipPanel = cfg.clipPanel !== undefined ? Boolean(cfg.clipPanel) : true;
+  return {
+    thicknessMm: thicknessUm / 1000,
+    material,
+    sign,
+    clipPanel
+  };
+}
+
+function normalizeVeneerConfig(veneer) {
+  if (veneer === null || veneer === undefined || veneer === false) return null;
+  check(veneer && typeof veneer === 'object' && !Array.isArray(veneer), 'Invalid veneer option');
+  const frontUm = toUm(veneer.frontMm ?? 0, { allowZero: true });
+  const backUm = toUm(veneer.backMm ?? 0, { allowZero: true });
+  check(frontUm > 0 || backUm > 0, 'Veneer option requires at least one positive face thickness');
+  const material = typeof veneer.material === 'string' && veneer.material.trim().length > 0
+    ? veneer.material : 'Шпон тестовый 0,5 мм\rLAB-VENEER05';
+  const materialWidthUm = toUm(veneer.materialWidthMm ?? 0, { allowZero: true });
+  const textureOrientation = veneer.textureOrientation ?? 0;
+  check(Number.isInteger(textureOrientation) && textureOrientation >= 0 && textureOrientation <= 2,
+    'Invalid veneer textureOrientation');
+  return {
+    frontUm,
+    backUm,
+    frontMm: frontUm / 1000,
+    backMm: backUm / 1000,
+    material,
+    materialWidthMm: materialWidthUm / 1000,
+    textureOrientation
+  };
+}
+
+function defaultMaterialName(coreMm) {
+  if (coreMm === 16) return 'МДФ тестовый 16 мм\rLAB-MDF16';
+  return `МДФ ${coreMm} мм\rDRAFT-MDF${String(coreMm).replace('.', '_')}`;
+}
+
+export function compileMeasuredDraftRecipe(plan, options = {}) {
+  check(plan && typeof plan === 'object', 'Expected planMeasured output');
+  check(typeof plan.source === 'string' && plan.source.trim().length > 0, 'Missing measured plan source');
+  check(Number.isFinite(plan.width) && plan.width > 0 &&
+    Number.isFinite(plan.height) && plan.height > 0 &&
+    Number.isFinite(plan.depth) && plan.depth > 0, 'Invalid project overall dimensions');
+  check(Array.isArray(plan.transfer) && plan.transfer.length > 0 && plan.transfer.length <= MAX_ASSEMBLIES,
+    'Measured plan must contain at least one cabinet assembly in transfer');
+
+  const projectId = options.projectId ?? ('measured-' + '0'.repeat(32));
+  check(typeof projectId === 'string' && /^measured-[a-f0-9]{32}$/.test(projectId),
+    'projectId must match measured-<32 hex chars>');
+
+  const designationPrefix = options.designationPrefix ?? 'MD';
+  check(typeof designationPrefix === 'string' && /^[A-Z][A-Z0-9_-]{0,15}$/.test(designationPrefix),
+    'Invalid designationPrefix');
+
+  const shelfGapUm = toUm(options.removableShelfSideGapMm ?? 0, { allowZero: true });
+  const bandCfg = normalizeBandConfig(options.frontEdgeBand);
+  const veneerCfg = normalizeVeneerConfig(options.veneer);
+  const shopProfile = options.shopProfile ?? null;
+  const allowedCores = Array.isArray(shopProfile?.allowedCoreThicknessesMm)
+    ? shopProfile.allowedCoreThicknessesMm : null;
+
+  const assemblies = [];
+  const seenAssemblyIds = new Set();
+  const seenIdentities = new Set();
+  const seenDesignations = new Set();
+  const allWorldBoxes = [];
+  const extraPanelsForShop = [];
+  const extraShelvesForShop = [];
+  const extraRemovableShelvesForShop = [];
+
+  let totalPanels = 0;
+  let totalBands = 0;
+  let totalBandLengthUm = 0;
+  let totalVeneers = 0;
+
+  for (const [asmIndex, entry] of plan.transfer.entries()) {
+    check(entry && typeof entry.id === 'string' && entry.id.trim().length > 0, 'Invalid assembly transfer entry');
+    check(!seenAssemblyIds.has(entry.id), `Duplicate assembly id: ${entry.id}`);
+    seenAssemblyIds.add(entry.id);
+
+    const layout = entry.layout;
+    check(layout && Array.isArray(layout.placements) && layout.placements.length > 0,
+      `Assembly ${entry.id} has no panel placements`);
+    const blockOriginUm = toVecUm(layout.blockOriginMm);
+    const blockOriginMm = fromVecUm(blockOriginUm);
+    const blockName = `Measured ${entry.id}`;
+
+    const panels = [];
+    const seenPanelIds = new Set();
+
+    for (const raw of layout.placements) {
+      check(raw && typeof raw.panelId === 'string' && raw.panelId.trim().length > 0,
+        `Invalid panelId in assembly ${entry.id}`);
+      check(!seenPanelIds.has(raw.panelId), `Duplicate panelId ${raw.panelId} in ${entry.id}`);
+      seenPanelIds.add(raw.panelId);
+      check(validateOrthonormalRightHanded(raw.localX, raw.localY, raw.localZ),
+        `Invalid panel local basis on ${entry.id}/${raw.panelId}`);
+
+      let faceSizeUm = toVecUm(raw.faceSizeMm);
+      check(faceSizeUm[0] > 0 && faceSizeUm[1] > 0 && faceSizeUm[2] > 0,
+        `Non-positive panel size on ${entry.id}/${raw.panelId}`);
+      let ownerOriginUm = toVecUm(raw.ownerOriginMm);
+      let worldMinUm = toVecUm(raw.worldMinMm);
+      let worldMaxUm = toVecUm(raw.worldMaxMm);
+      const frontPlaneUm = toUm(raw.frontPlaneZ, { allowZero: true, allowNegative: true });
+
+      const isRemovableShelf = raw.panelId.startsWith('shelf-');
+      let appliedSideGapMm = 0;
+      if (isRemovableShelf && shelfGapUm > 0) {
+        check(raw.localX[0] === 1 && raw.localX[1] === 0 && raw.localX[2] === 0,
+          `Removable shelf ${entry.id}/${raw.panelId} must span along +X`);
+        const trimmedWidthUm = faceSizeUm[0] - 2 * shelfGapUm;
+        check(trimmedWidthUm > 0,
+          `removableShelfSideGapMm leaves non-positive width on ${entry.id}/${raw.panelId}`);
+        faceSizeUm = [trimmedWidthUm, faceSizeUm[1], faceSizeUm[2]];
+        ownerOriginUm = [ownerOriginUm[0] + shelfGapUm, ownerOriginUm[1], ownerOriginUm[2]];
+        worldMinUm = [worldMinUm[0] + shelfGapUm, worldMinUm[1], worldMinUm[2]];
+        worldMaxUm = [worldMaxUm[0] - shelfGapUm, worldMaxUm[1], worldMaxUm[2]];
+        appliedSideGapMm = shelfGapUm / 1000;
+      }
+
+      const finishedUm = faceSizeUm[2];
+      const frontVeneerUm = veneerCfg ? veneerCfg.frontUm : 0;
+      const backVeneerUm = veneerCfg ? veneerCfg.backUm : 0;
+      const coreUm = finishedUm - frontVeneerUm - backVeneerUm;
+      check(coreUm > 0,
+        `Veneer thickness exceeds finished thickness on ${entry.id}/${raw.panelId}`);
+
+      const thicknessInfo = resolveVeneeredThickness({
+        coreMm: coreUm / 1000,
+        frontVeneerMm: frontVeneerUm / 1000,
+        backVeneerMm: backVeneerUm / 1000,
+        allowedCoreThicknessesMm: allowedCores
+      });
+      check(toUm(thicknessInfo.finishedMm) === finishedUm, 'Veneered finished thickness mismatch');
+
+      // Shift core origin along +localZ by backVeneerUm so that adding back veneer
+      // along -localZ and front veneer along +localZ preserves the exact finished envelope.
+      const panelOriginUm = [
+        ownerOriginUm[0] + backVeneerUm * raw.localZ[0],
+        ownerOriginUm[1] + backVeneerUm * raw.localZ[1],
+        ownerOriginUm[2] + backVeneerUm * raw.localZ[2]
+      ];
+
+      const projected = projectPanelBoundsUm({
+        blockOriginUm,
+        panelOriginUm,
+        localX: raw.localX,
+        localY: raw.localY,
+        localZ: raw.localZ,
+        widthUm: faceSizeUm[0],
+        heightUm: faceSizeUm[1],
+        coreUm,
+        frontVeneerUm,
+        backVeneerUm
+      });
+
+      check(
+        projected.min[0] === worldMinUm[0] && projected.min[1] === worldMinUm[1] && projected.min[2] === worldMinUm[2] &&
+        projected.max[0] === worldMaxUm[0] && projected.max[1] === worldMaxUm[1] && projected.max[2] === worldMaxUm[2],
+        `Projected finished bounds mismatch on ${entry.id}/${raw.panelId}`
+      );
+
+      const isSide = raw.localZ[0] !== 0;
+      const isVerticalFront = raw.localZ[2] !== 0;
+      const bands = [];
+      if (bandCfg && !isVerticalFront) {
+        const bandLengthUm = isSide ? faceSizeUm[1] : faceSizeUm[0];
+        bands.push({
+          edge: 'front',
+          material: bandCfg.material,
+          thicknessMm: bandCfg.thicknessMm,
+          widthMm: thicknessInfo.finishedMm,
+          lengthMm: bandLengthUm / 1000,
+          clipPanel: bandCfg.clipPanel,
+          sign: bandCfg.sign
+        });
+        totalBands++;
+        totalBandLengthUm += bandLengthUm;
+      }
+
+      const plastics = [];
+      if (veneerCfg && veneerCfg.frontUm > 0) {
+        plastics.push({
+          side: 0,
+          isFront: true,
+          material: veneerCfg.material,
+          thicknessMm: veneerCfg.frontMm,
+          materialWidthMm: veneerCfg.materialWidthMm,
+          textureOrientation: veneerCfg.textureOrientation
+        });
+        totalVeneers++;
+      }
+      if (veneerCfg && veneerCfg.backUm > 0) {
+        plastics.push({
+          side: 1,
+          isFront: false,
+          material: veneerCfg.material,
+          thicknessMm: veneerCfg.backMm,
+          materialWidthMm: veneerCfg.materialWidthMm,
+          textureOrientation: veneerCfg.textureOrientation
+        });
+        totalVeneers++;
+      }
+
+      const identity = `${entry.id}/${raw.panelId}`;
+      const designation = `${designationPrefix}.${String(asmIndex + 1).padStart(2, '0')}.${raw.panelId}`;
+      check(!seenIdentities.has(identity), `Duplicate semantic panel identity: ${identity}`);
+      check(!seenDesignations.has(designation), `Duplicate panel designation: ${designation}`);
+      seenIdentities.add(identity);
+      seenDesignations.add(designation);
+
+      const material = typeof options.materialName === 'string' && options.materialName.trim().length > 0
+        ? options.materialName : defaultMaterialName(thicknessInfo.coreMm);
+
+      const worldMinMm = fromVecUm(worldMinUm);
+      const worldMaxMm = fromVecUm(worldMaxUm);
+
+      const panelSpec = {
+        panelId: raw.panelId,
+        identity,
+        name: raw.panelId,
+        designation,
+        material,
+        coreThicknessMm: thicknessInfo.coreMm,
+        finishedThicknessMm: thicknessInfo.finishedMm,
+        coreOffsetZMm: thicknessInfo.coreOffsetZMm,
+        standardCore: thicknessInfo.standardCore,
+        faceSizeMm: [faceSizeUm[0] / 1000, faceSizeUm[1] / 1000, thicknessInfo.finishedMm],
+        panelOriginMm: fromVecUm(panelOriginUm),
+        localX: [...raw.localX],
+        localY: [...raw.localY],
+        localZ: [...raw.localZ],
+        worldMinMm,
+        worldMaxMm,
+        frontPlaneZ: frontPlaneUm / 1000,
+        textureOrientation: 0,
+        frontFace: 0,
+        appliedSideGapMm,
+        bands,
+        plastics
+      };
+
+      panels.push(panelSpec);
+      allWorldBoxes.push({ identity, min: worldMinMm, max: worldMaxMm });
+      totalPanels++;
+      check(totalPanels <= MAX_TOTAL_PANELS, `Recipe exceeds maximum panel limit (${MAX_TOTAL_PANELS})`);
+
+      extraPanelsForShop.push({
+        id: identity,
+        lengthMm: Math.max(faceSizeUm[0], faceSizeUm[1]) / 1000,
+        widthMm: Math.min(faceSizeUm[0], faceSizeUm[1]) / 1000,
+        coreMm: thicknessInfo.coreMm,
+        frontVeneerMm: thicknessInfo.frontVeneerMm,
+        backVeneerMm: thicknessInfo.backVeneerMm,
+        edgeBanded: bands.length > 0
+      });
+      if (isRemovableShelf) {
+        extraShelvesForShop.push({
+          id: identity,
+          spanMm: faceSizeUm[0] / 1000,
+          coreMm: thicknessInfo.coreMm
+        });
+        extraRemovableShelvesForShop.push({
+          id: identity,
+          sideGapMm: appliedSideGapMm
+        });
+      }
+    }
+
+    assemblies.push({
+      id: entry.id,
+      blockName,
+      blockOriginMm,
+      spec: entry.spec,
+      panels
+    });
+  }
+
+  // Global collision gate across ALL panels in ALL assemblies.
+  for (let i = 0; i < allWorldBoxes.length; i++) {
+    for (let j = i + 1; j < allWorldBoxes.length; j++) {
+      const a = allWorldBoxes[i];
+      const b = allWorldBoxes[j];
+      const overlap = boxesOverlapStrictly(a.min, a.max, b.min, b.max);
+      if (overlap) {
+        throw new Error(
+          `Panel overlap between ${a.identity} and ${b.identity} (${overlap.map(v => v.toFixed(3)).join('x')} mm)`
+        );
+      }
+    }
+  }
+
+  // Evaluate GOST + optional shop ProductionProfile using actual compiled core/veneer/shelf gaps.
+  const extra = options.complianceExtras ?? {};
+  const compliance = evaluateMeasuredCompliance(
+    {
+      ...plan,
+      transfer: [] // avoid double-counting raw unveneered/untrimmed panels
+    },
+    {
+      shopProfile,
+      extras: {
+        ...extra,
+        panels: [...extraPanelsForShop, ...(extra.panels ?? [])],
+        shelves: [...extraShelvesForShop, ...(extra.shelves ?? [])],
+        removableShelves: [...extraRemovableShelvesForShop, ...(extra.removableShelves ?? [])]
+      }
+    }
+  );
+
+  const recipe = {
+    schemaVersion: MEASURED_DRAFT_SCHEMA_VERSION,
+    purpose: 'measured-carcass-draft',
+    projectId,
+    source: plan.source,
+    projectBoundsMm: {
+      width: plan.width,
+      height: plan.height,
+      depth: plan.depth
+    },
+    unresolved: Array.isArray(plan.unresolved) ? [...plan.unresolved] : [],
+    assemblies,
+    totals: {
+      assemblies: assemblies.length,
+      panels: totalPanels,
+      bands: totalBands,
+      totalBandLengthMm: totalBandLengthUm / 1000,
+      veneers: totalVeneers,
+      calculatedHoles: 0
+    },
+    engineeringApproved: false,
+    productionApproved: false,
+    manufacturingBlankSizesVerified: false,
+    attachmentVerified: false,
+    nativeVerified: false
+  };
+
+  validateMeasuredDraftRecipe(recipe);
+  return { recipe, compliance };
+}
+
+export function validateMeasuredDraftRecipe(recipe) {
+  check(recipe && typeof recipe === 'object', 'Missing measured draft recipe');
+  check(recipe.schemaVersion === MEASURED_DRAFT_SCHEMA_VERSION, 'Unsupported measured draft schemaVersion');
+  check(recipe.purpose === 'measured-carcass-draft', 'Unexpected measured draft purpose');
+  check(typeof recipe.projectId === 'string' && /^measured-[a-f0-9]{32}$/.test(recipe.projectId),
+    'Invalid measured draft projectId');
+  check(typeof recipe.source === 'string' && recipe.source.trim().length > 0, 'Missing recipe source');
+  check(recipe.engineeringApproved === false &&
+    recipe.productionApproved === false &&
+    recipe.manufacturingBlankSizesVerified === false &&
+    recipe.attachmentVerified === false &&
+    recipe.nativeVerified === false,
+    'Measured draft recipe cannot pre-claim approval or verification');
+  check(Array.isArray(recipe.assemblies) && recipe.assemblies.length > 0 &&
+    recipe.assemblies.length <= MAX_ASSEMBLIES, 'Invalid recipe assemblies');
+
+  const seenAssemblyIds = new Set();
+  const seenIdentities = new Set();
+  const seenDesignations = new Set();
+  const boxes = [];
+  let panelsCount = 0;
+  let bandsCount = 0;
+  let bandLengthUm = 0;
+  let veneersCount = 0;
+
+  for (const asm of recipe.assemblies) {
+    check(asm && typeof asm.id === 'string' && asm.id.trim().length > 0 && !seenAssemblyIds.has(asm.id),
+      'Invalid or duplicate assembly in recipe');
+    seenAssemblyIds.add(asm.id);
+    check(typeof asm.blockName === 'string' && asm.blockName.trim().length > 0, 'Missing assembly blockName');
+    const blockOriginUm = toVecUm(asm.blockOriginMm);
+    check(Array.isArray(asm.panels) && asm.panels.length > 0, `Empty panels in assembly ${asm.id}`);
+
+    for (const p of asm.panels) {
+      check(p && typeof p.identity === 'string' && p.identity.length > 0 && !seenIdentities.has(p.identity),
+        'Invalid or duplicate panel identity');
+      check(typeof p.name === 'string' && p.name.length > 0, 'Invalid panel name');
+      check(typeof p.designation === 'string' && p.designation.length > 0 && !seenDesignations.has(p.designation),
+        'Invalid or duplicate panel designation');
+      seenIdentities.add(p.identity);
+      seenDesignations.add(p.designation);
+      check(typeof p.material === 'string' && p.material.trim().length > 0, 'Invalid panel material');
+      check(validateOrthonormalRightHanded(p.localX, p.localY, p.localZ), 'Invalid panel basis in recipe');
+
+      const widthUm = toUm(p.faceSizeMm?.[0], { allowZero: false });
+      const heightUm = toUm(p.faceSizeMm?.[1], { allowZero: false });
+      const finishedUm = toUm(p.faceSizeMm?.[2], { allowZero: false });
+      const coreUm = toUm(p.coreThicknessMm, { allowZero: false });
+      check(toUm(p.finishedThicknessMm, { allowZero: false }) === finishedUm, 'Panel finishedThicknessMm mismatch');
+      const panelOriginUm = toVecUm(p.panelOriginMm);
+      const worldMinUm = toVecUm(p.worldMinMm);
+      const worldMaxUm = toVecUm(p.worldMaxMm);
+      toUm(p.frontPlaneZ, { allowZero: true, allowNegative: true });
+
+      check(Array.isArray(p.bands) && Array.isArray(p.plastics), 'Missing bands/plastics arrays');
+      let frontVeneerUm = 0;
+      let backVeneerUm = 0;
+      for (const pl of p.plastics) {
+        check(pl && typeof pl.material === 'string' && pl.material.trim().length > 0, 'Invalid veneer material');
+        const tUm = toUm(pl.thicknessMm, { allowZero: false });
+        if (pl.isFront === true && pl.side === 0) frontVeneerUm += tUm;
+        else if (pl.isFront === false && pl.side === 1) backVeneerUm += tUm;
+        else throw new Error('Invalid veneer side');
+        veneersCount++;
+      }
+      check(coreUm + frontVeneerUm + backVeneerUm === finishedUm, 'Core + veneers does not equal finished thickness');
+      check(toUm(p.coreOffsetZMm, { allowZero: true }) === backVeneerUm, 'coreOffsetZMm mismatch');
+
+      const projected = projectPanelBoundsUm({
+        blockOriginUm,
+        panelOriginUm,
+        localX: p.localX,
+        localY: p.localY,
+        localZ: p.localZ,
+        widthUm,
+        heightUm,
+        coreUm,
+        frontVeneerUm,
+        backVeneerUm
+      });
+      check(
+        projected.min[0] === worldMinUm[0] && projected.min[1] === worldMinUm[1] && projected.min[2] === worldMinUm[2] &&
+        projected.max[0] === worldMaxUm[0] && projected.max[1] === worldMaxUm[1] && projected.max[2] === worldMaxUm[2],
+        `Recipe bounds inconsistent on ${p.identity}`
+      );
+
+      for (const b of p.bands) {
+        check(b && b.edge === 'front' && typeof b.material === 'string' && b.material.length > 0,
+          'Invalid front band in recipe');
+        toUm(b.thicknessMm, { allowZero: false });
+        check(toUm(b.widthMm, { allowZero: false }) === finishedUm, 'Band width does not match finished thickness');
+        bandLengthUm += toUm(b.lengthMm, { allowZero: false });
+        bandsCount++;
+      }
+
+      boxes.push({ identity: p.identity, min: p.worldMinMm, max: p.worldMaxMm });
+      panelsCount++;
+    }
+  }
+
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const overlap = boxesOverlapStrictly(boxes[i].min, boxes[i].max, boxes[j].min, boxes[j].max);
+      check(!overlap, `Recipe overlap between ${boxes[i].identity} and ${boxes[j].identity}`);
+    }
+  }
+
+  check(recipe.totals &&
+    recipe.totals.assemblies === recipe.assemblies.length &&
+    recipe.totals.panels === panelsCount &&
+    recipe.totals.bands === bandsCount &&
+    near(recipe.totals.totalBandLengthMm, bandLengthUm / 1000) &&
+    recipe.totals.veneers === veneersCount &&
+    recipe.totals.calculatedHoles === 0,
+    'Recipe totals mismatch');
+
+  return true;
+}
+
+export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions = true } = {}) {
+  validateMeasuredDraftRecipe(recipe);
+  const issues = [];
+  const fail = (code, detail) => issues.push({ code, ...detail });
+
+  if (!snapshot || typeof snapshot !== 'object') {
+    fail('MISSING_SNAPSHOT', { message: 'Snapshot is null or invalid' });
+    return { ok: false, checkedAssemblies: 0, checkedPanels: 0, checkedBands: 0, checkedVeneers: 0, issues };
+  }
+
+  if (snapshot.fixtureFree !== true) {
+    fail('FIXTURE_NOT_REMOVED', { fixtureFree: snapshot.fixtureFree ?? null });
+  }
+  if (snapshot.rootCount !== recipe.assemblies.length) {
+    fail('ROOT_COUNT_MISMATCH', { expected: recipe.assemblies.length, actual: snapshot.rootCount ?? null });
+  }
+  if (snapshot.calculatedHoles !== 0) {
+    fail('UNEXPECTED_DRILLING', { expected: 0, actual: snapshot.calculatedHoles ?? null });
+  }
+
+  const actualAssemblies = Array.isArray(snapshot.assemblies) ? snapshot.assemblies : [];
+  if (actualAssemblies.length !== recipe.assemblies.length) {
+    fail('ASSEMBLY_COUNT_MISMATCH', { expected: recipe.assemblies.length, actual: actualAssemblies.length });
+  }
+
+  const asmById = new Map();
+  for (const actualAsm of actualAssemblies) {
+    if (!actualAsm || typeof actualAsm.id !== 'string' || asmById.has(actualAsm.id)) {
+      fail('DUPLICATE_OR_INVALID_ASSEMBLY', { id: actualAsm?.id ?? null });
+      continue;
+    }
+    asmById.set(actualAsm.id, actualAsm);
+  }
+
+  let checkedAssemblies = 0;
+  let checkedPanels = 0;
+  let checkedBands = 0;
+  let checkedVeneers = 0;
+
+  for (const expectedAsm of recipe.assemblies) {
+    const actualAsm = asmById.get(expectedAsm.id);
+    if (!actualAsm) {
+      fail('MISSING_ASSEMBLY', { assemblyId: expectedAsm.id });
+      continue;
+    }
+    checkedAssemblies++;
+    if (actualAsm.blockName !== expectedAsm.blockName) {
+      fail('BLOCK_NAME_MISMATCH', { assemblyId: expectedAsm.id, expected: expectedAsm.blockName, actual: actualAsm.blockName });
+    }
+    if (!equalVec(actualAsm.originMm, expectedAsm.blockOriginMm)) {
+      fail('BLOCK_ORIGIN_MISMATCH', { assemblyId: expectedAsm.id, expected: expectedAsm.blockOriginMm, actual: actualAsm.originMm });
+    }
+
+    const actualPanels = Array.isArray(actualAsm.panels) ? actualAsm.panels : [];
+    if (actualPanels.length !== expectedAsm.panels.length) {
+      fail('PANEL_COUNT_MISMATCH', {
+        assemblyId: expectedAsm.id,
+        expected: expectedAsm.panels.length,
+        actual: actualPanels.length
+      });
+    }
+
+    const panelByIdentity = new Map();
+    for (const p of actualPanels) {
+      if (!p || typeof p.identity !== 'string' || panelByIdentity.has(p.identity)) {
+        fail('DUPLICATE_OR_INVALID_PANEL', { assemblyId: expectedAsm.id, identity: p?.identity ?? null });
+        continue;
+      }
+      panelByIdentity.set(p.identity, p);
+    }
+
+    for (const exp of expectedAsm.panels) {
+      const act = panelByIdentity.get(exp.identity);
+      if (!act) {
+        fail('MISSING_PANEL', { assemblyId: expectedAsm.id, identity: exp.identity });
+        continue;
+      }
+      checkedPanels++;
+
+      if (act.name !== exp.name) {
+        fail('PANEL_NAME_MISMATCH', { identity: exp.identity, expected: exp.name, actual: act.name });
+      }
+      if (act.designation !== exp.designation) {
+        fail('PANEL_DESIGNATION_MISMATCH', {
+          identity: exp.identity,
+          expected: exp.designation,
+          actual: act.designation
+        });
+      }
+      if (act.material !== exp.material) {
+        fail('PANEL_MATERIAL_MISMATCH', { identity: exp.identity, expected: exp.material, actual: act.material });
+      }
+      if (!near(act.coreThicknessMm, exp.coreThicknessMm)) {
+        fail('PANEL_CORE_THICKNESS_MISMATCH', {
+          identity: exp.identity,
+          expected: exp.coreThicknessMm,
+          actual: act.coreThicknessMm
+        });
+      }
+      if (!equalVec(act.finishedSizeMm, exp.faceSizeMm)) {
+        fail('PANEL_SIZE_MISMATCH', { identity: exp.identity, expected: exp.faceSizeMm, actual: act.finishedSizeMm });
+      }
+      if (!equalVec(act.positionMm, exp.panelOriginMm)) {
+        fail('PANEL_POSITION_MISMATCH', { identity: exp.identity, expected: exp.panelOriginMm, actual: act.positionMm });
+      }
+      if (!equalVec(act.boundsMinMm, exp.worldMinMm) || !equalVec(act.boundsMaxMm, exp.worldMaxMm)) {
+        fail('PANEL_BOUNDS_MISMATCH', {
+          identity: exp.identity,
+          expectedMin: exp.worldMinMm,
+          actualMin: act.boundsMinMm,
+          expectedMax: exp.worldMaxMm,
+          actualMax: act.boundsMaxMm
+        });
+      }
+      if (act.bent !== false || act.cuts !== 0 || act.contourSegments !== 4) {
+        fail('PANEL_TOPOLOGY_MISMATCH', {
+          identity: exp.identity,
+          bent: act.bent,
+          cuts: act.cuts,
+          contourSegments: act.contourSegments
+        });
+      }
+      if (requirePositions && (typeof act.articlePosition !== 'string' || act.articlePosition.trim().length === 0)) {
+        fail('MISSING_ARTICLE_POSITION', { identity: exp.identity, actual: act.articlePosition ?? null });
+      }
+
+      const actualBands = Array.isArray(act.bands) ? act.bands : [];
+      if (actualBands.length !== exp.bands.length) {
+        fail('BAND_COUNT_MISMATCH', { identity: exp.identity, expected: exp.bands.length, actual: actualBands.length });
+      } else {
+        for (let i = 0; i < exp.bands.length; i++) {
+          const eb = exp.bands[i];
+          const ab = actualBands[i];
+          checkedBands++;
+          if (!ab ||
+              ab.material !== eb.material ||
+              !near(ab.thicknessMm, eb.thicknessMm) ||
+              !near(ab.widthMm, eb.widthMm) ||
+              !near(ab.lengthMm, eb.lengthMm) ||
+              ab.clipPanel !== eb.clipPanel ||
+              ab.sign !== eb.sign ||
+              ab.cutIndex !== -1) {
+            fail('BAND_DATA_MISMATCH', { identity: exp.identity, expected: eb, actual: ab });
+          }
+        }
+      }
+
+      const actualVeneers = Array.isArray(act.veneers) ? act.veneers : [];
+      if (actualVeneers.length !== exp.plastics.length) {
+        fail('VENEER_COUNT_MISMATCH', {
+          identity: exp.identity,
+          expected: exp.plastics.length,
+          actual: actualVeneers.length
+        });
+      } else {
+        for (const ev of exp.plastics) {
+          checkedVeneers++;
+          const matches = actualVeneers.filter(av =>
+            av &&
+            av.material === ev.material &&
+            near(av.thicknessMm, ev.thicknessMm) &&
+            av.side === ev.side &&
+            av.textureOrientation === ev.textureOrientation
+          );
+          if (matches.length !== 1) {
+            fail('VENEER_DATA_MISMATCH', { identity: exp.identity, expected: ev, actual: actualVeneers });
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    ok: issues.length === 0,
+    checkedAssemblies,
+    checkedPanels,
+    checkedBands,
+    checkedVeneers,
+    issues
+  };
+}
