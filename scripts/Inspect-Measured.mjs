@@ -1,16 +1,34 @@
-import {readFileSync, mkdirSync, writeFileSync} from 'node:fs';
-import {join} from 'node:path';
-import {planMeasured} from './measured-design.mjs';
-import {renderMeasured} from './render-measured.mjs';
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { planMeasured } from './measured-design.mjs';
+import { evaluateMeasuredCompliance } from './measured-compliance.mjs';
+import { renderMeasured } from './render-measured.mjs';
 
-const [input,out]=process.argv.slice(2);
-if(!input||!out)throw Error('Provide input JSON and a new private output directory');
-const plan=planMeasured(JSON.parse(readFileSync(input,'utf8').replace(/^\uFEFF/,'')));
-const html=renderMeasured(plan);
+const [input, out, shopProfilePath] = process.argv.slice(2);
+if (!input || !out) throw Error('Provide input JSON and a new private output directory');
+const readJson = file => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+const plan = planMeasured(readJson(input));
+const shopProfile = shopProfilePath ? readJson(shopProfilePath) : null;
+const compliance = evaluateMeasuredCompliance(plan, { shopProfile });
+const html = renderMeasured(plan);
 mkdirSync(out);
-writeFileSync(join(out,'plan.json'),JSON.stringify(plan,null,2),{flag:'wx'});
-writeFileSync(join(out,'transfer-review.json'),JSON.stringify({source:plan.source,
-  unresolved:plan.unresolved,constraints:plan.constraints,assemblies:plan.transfer,
-  nativeBuildReady:false,productionApproved:false},null,2),{flag:'wx'});
-writeFileSync(join(out,'review.html'),html,{flag:'wx'});
-console.log({boxes:plan.boxes.length,openings:plan.openings.length,unresolved:plan.unresolved.length,productionApproved:false});
+writeFileSync(join(out, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
+writeFileSync(join(out, 'transfer-review.json'), JSON.stringify({
+  source: plan.source,
+  unresolved: plan.unresolved,
+  constraints: plan.constraints,
+  assemblies: plan.transfer,
+  nativeBuildReady: false,
+  productionApproved: false
+}, null, 2), { flag: 'wx' });
+writeFileSync(join(out, 'compliance-report.json'), JSON.stringify(compliance, null, 2), { flag: 'wx' });
+writeFileSync(join(out, 'review.html'), html, { flag: 'wx' });
+console.log({
+  boxes: plan.boxes.length,
+  openings: plan.openings.length,
+  unresolved: plan.unresolved.length,
+  complianceOk: compliance.ok,
+  gostIssues: compliance.gostIssues.length,
+  shopIssues: compliance.shopIssues.length,
+  productionApproved: false
+});

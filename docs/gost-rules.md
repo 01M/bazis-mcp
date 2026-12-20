@@ -2,6 +2,11 @@
 
 Pure deterministic offline checks implemented in [gost-rules.mjs](../scripts/gost-rules.mjs) with unit tests, seeded properties and targeted mutations in [gost-rules.test.mjs](../tests/gost-rules.test.mjs).
 
+They are also wired into two consumer entrypoints without duplicating rule logic:
+
+- `node scripts/Inspect-Measured.mjs INPUT NEW_PRIVATE_DIR [SHOP_PROFILE_JSON]` via [measured-compliance.mjs](../scripts/measured-compliance.mjs), writing `compliance-report.json` alongside the measured plan and transfer review.
+- Offline MCP tool `bazis_check_production_rules` ([production-rules.ts](../src/production-rules.ts), [mcp-server.ts](../src/mcp-server.ts)), which also optionally checks mirrored 45-degree bevel `ArtPos` pairs via [panel-finish-geometry.mjs](../scripts/panel-finish-geometry.mjs).
+
 National standard rules are strictly separated from workshop-specific `ProductionProfile` rules. Unknown shop rules remain explicitly unverified (`SHOP_PROFILE_NOT_CONFIGURED`) rather than silently passing with guessed defaults. Offline rule checks never certify physical lab tests, native BAZIS geometry or manufacturing approval (`productionApproved: false`, `engineeringApproved: false`).
 
 ## Covered standards and verified clauses

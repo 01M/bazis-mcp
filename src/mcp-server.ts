@@ -5,6 +5,7 @@ import { CabinetGeometryError, cabinetSpecSchema, planCabinet } from './cabinet-
 
 import { DrawerGeometryError, drawerSpecSchema, planDrawer } from './drawer-plan.js';
 import { FurnitureIntentError, furnitureIntentSchema, planFurnitureIntent } from './furniture-plan.js';
+import { ProductionRulesError, productionRulesInputSchema, checkProductionRules } from './production-rules.js';
 
 const empty = z.strictObject({});
 const modelContext = z.string().regex(/^[0-9a-f]{64}$/);
@@ -117,6 +118,19 @@ export function createServer(callBridge = createBridgeClient()) {
     catch(error){
       if(!(error instanceof FurnitureIntentError)&&!(error instanceof DrawerGeometryError))throw error;
       return {isError:true,content:[{type:'text',text:JSON.stringify({code:'INVALID_FURNITURE_INTENT',message:error.message})}]};
+    }
+  });
+  server.registerTool('bazis_check_production_rules', {
+    description: 'Offline deterministic compliance check against Russian furniture standards (GOST 16371-2014, GOST 13025.1-85, ESKD GOST 2.302-68), optional caller-supplied shop ProductionProfile rules and optional mirrored 45-degree bevel ArtPos pairs. Never reads local files, writes B3D or grants engineering/production approval.',
+    inputSchema: productionRulesInputSchema,
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+  }, async (args): Promise<CallToolResult> => {
+    try {
+      return { content: [{ type: 'text', text: JSON.stringify(await checkProductionRules(args)) }] };
+    } catch (error) {
+      if (!(error instanceof ProductionRulesError)) throw error;
+      return { isError: true, content: [{ type: 'text',
+        text: JSON.stringify({ code: 'INVALID_PRODUCTION_RULES_INPUT', message: error.message }) }] };
     }
   });
   return server;

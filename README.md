@@ -21,7 +21,7 @@ The goal is an AI-assisted furniture engineering workflow: move from measurement
 | Shared carcass (open sections v3, calibrated dowel joints v4, outer hinged fronts v5, private rear16) | Historical native acceptance (`1cfab6e`, `1f49c68`, `d8659f6`, `d953d36`) on synthetic bare MDF16 stock |
 | Native XML specification comparison & audit | Real export grouping reconciled (`2fd01d2` / `81de390`); offline XML audit flags zero-width profiles and cross-category duplicates (`scripts/xml-audit.mjs`) |
 | Pure API 9 offline verifiers (mesh/bore collisions, `.f3d` collar/datum seating, 45° mitre-veneer mesh, mirrored `ArtPos`) | CI verified (`f464aea`, CI #202) with seeded properties and source-only mutation gates |
-| GOST & shop `ProductionProfile` checks (`ГОСТ 16371-2014`, `ГОСТ 13025.1-85`, `ГОСТ 2.302-68`) | Offline deterministic verifier (`scripts/gost-rules.mjs`) with explicit clause citations and separate caller-supplied shop profile; engineering sign-off remains manual |
+| GOST & shop `ProductionProfile` checks (`ГОСТ 16371-2014`, `ГОСТ 13025.1-85`, `ГОСТ 2.302-68`) | Offline deterministic verifier (`scripts/gost-rules.mjs`), wired into `Inspect-Measured.mjs` (`compliance-report.json`) and offline MCP tool `bazis_check_production_rules`; engineering sign-off remains manual |
 
 See [docs/status.md](docs/status.md) for exact commit SHAs, CI runs, tested scopes and open native/shop blockers.
 
@@ -66,7 +66,7 @@ The bridge token is stored in the Windows user profile (`~/.bazis-mcp-token`), n
 
 | Group | Tools |
 | --- | --- |
-| Offline planning | `bazis_plan_cabinet`, `bazis_plan_drawer`, `bazis_plan_furniture` |
+| Offline planning & checks | `bazis_plan_cabinet`, `bazis_plan_drawer`, `bazis_plan_furniture`, `bazis_check_production_rules` |
 | Read-only inspection | `bazis_ping`, `bazis_get_environment`, `bazis_get_model_info`, `bazis_get_model_tree`, `bazis_get_object`, `bazis_list_panels` |
 | Scoped laboratory (legacy) | `bazis_create_panel_in_block`, `bazis_save_lab_model`, `bazis_build_prepared_cabinet`, `bazis_save_prepared_cabinet` |
 | Product worker | `bazis_product_worker`, `bazis_plan_product`, `bazis_submit_product`, `bazis_product_job`, `bazis_shutdown_product_worker` |

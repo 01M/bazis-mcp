@@ -339,7 +339,7 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
       child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
       const list = (await call('tools/list')).result.tools;
       assert.deepEqual(list.map(tool => tool.name).sort(), [
-        'bazis_build_prepared_cabinet', 'bazis_build_project', 'bazis_create_panel_in_block', 'bazis_get_environment', 'bazis_get_job', 'bazis_get_model_info', 'bazis_get_model_tree',
+        'bazis_build_prepared_cabinet', 'bazis_build_project', 'bazis_check_production_rules', 'bazis_create_panel_in_block', 'bazis_get_environment', 'bazis_get_job', 'bazis_get_model_info', 'bazis_get_model_tree',
         'bazis_get_object', 'bazis_list_panels', 'bazis_ping', 'bazis_plan_cabinet', 'bazis_plan_drawer', 'bazis_plan_furniture', 'bazis_plan_product', 'bazis_plan_project', 'bazis_product_job', 'bazis_product_worker', 'bazis_save_lab_model', 'bazis_save_prepared_cabinet', 'bazis_shutdown_product_worker', 'bazis_submit_product'
       ]);
       const ping = await call('tools/call', { name: 'bazis_ping', arguments: {} });
@@ -365,6 +365,33 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
       assert.equal(intent.fronts[0].hinges.length,2);
       assert.equal(intent.drawers[0].sourceBindingVerified,false);
       assert.equal(intent.nativeBuildReady,false);
+      const rules = await call('tools/call', {
+        name: 'bazis_check_production_rules',
+        arguments: {
+          project: {
+            overallDimensions: [{ id: 'W', nominalMm: 2400, actualMm: 2403 }],
+            openingGaps: [{ id: 'door-1', kind: 'door', gapMm: 2.0 }],
+            drawingScales: ['1:20']
+          },
+          shopProfile: { allowedCoreThicknessesMm: [16, 18] }
+        }
+      });
+      assert.equal(rules.result.isError ?? false, false);
+      const compliance = JSON.parse(rules.result.content[0].text);
+      assert.equal(compliance.ok, true);
+      assert.equal(compliance.productionApproved, false);
+      const badRules = await call('tools/call', {
+        name: 'bazis_check_production_rules',
+        arguments: {
+          project: {},
+          mirroredBevels: [{
+            first: { id: 'a', artPos: '1', frontFace: 0, bevelHigh: true },
+            second: { id: 'b', artPos: '2', frontFace: 1, bevelHigh: true }
+          }]
+        }
+      });
+      assert.equal(badRules.result.isError, true);
+      assert.equal(JSON.parse(badRules.result.content[0].text).code, 'INVALID_PRODUCTION_RULES_INPUT');
       const invalidResult = await call('tools/call', { name: 'bazis_get_model_info', arguments: {} });
       assert.equal(invalidResult.result.isError, true);
       assert.equal(JSON.parse(invalidResult.result.content[0].text).code, 'INVALID_RESPONSE');

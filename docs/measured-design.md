@@ -1,6 +1,6 @@
 # Measured elevation to review geometry
 
-Run npm run build, then node scripts/Inspect-Measured.mjs INPUT NEW_PRIVATE_DIR. Keep both plan.json and offline review.html outside Git. No native writes.
+Run npm run build, then node scripts/Inspect-Measured.mjs INPUT NEW_PRIVATE_DIR [SHOP_PROFILE_JSON]. Keep plan.json, transfer-review.json, compliance-report.json and offline review.html outside Git. No native writes. Omitting SHOP_PROFILE_JSON runs national GOST overall checks and records SHOP_PROFILE_NOT_CONFIGURED.
 
 Synthetic input in mm with up to three decimals
 
