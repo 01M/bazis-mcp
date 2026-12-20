@@ -2,7 +2,7 @@
 
 ## Hybrid execution
 
-Owner decision recorded in [Native First V2](native-first-v2.md). Lower assembly da6fd6e passed CI #200 on both Windows runtimes (361 tests, 71 mutations). Follow-up measured placements have an independent vertical chain check. No new native or production acceptance inferred.
+Owner decision recorded in [Native First V2](native-first-v2.md). Lower assembly da6fd6e passed CI #200 on both Windows runtimes (361 tests, 71 mutations), and measured placement follow-up a832156 passed CI #201 (362 tests, 71 mutations). Subsequent `validation/hybrid-carcasses` increments added sanitized [API 9 observations](native-api9-observations.md), split pure mesh/fitting/mitre-veneer verifiers from the `saxes` XML audit, and added seeded properties plus six source-only targeted mutations (77 total; exact dual-runtime Windows CI pending push). `main` remains held at 81de390. No new native or production acceptance inferred.
 
 ## Lower assembly review
 

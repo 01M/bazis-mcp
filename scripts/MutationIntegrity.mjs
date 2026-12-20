@@ -16,6 +16,12 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ['mesh-waive-interior-clip','scripts/mesh-collisions.mjs','tests/mesh-collisions.test.mjs','clips triangles crossing panel stock before evaluating cylindrical bores',[['poly = clip(poly, k, max[k], -1);','/* disabled upper clip */']]],
+ ['mesh-waive-single-bore','scripts/mesh-collisions.mjs','tests/mesh-collisions.test.mjs','requires every clipped polygon vertex to fit inside one single bore',[['!contains.some(inside => poly.every(inside))','!poly.every(pt => contains.some(inside => inside(pt)))']]],
+ ['fitting-waive-collar-clearance','scripts/catalog-fitting-check.mjs','tests/catalog-fitting-check.test.mjs','rejects insufficient collar clearance on zero-gap shelf and accepts explicit gap',[['metrics.collarThicknessMm >= collarClearanceMm - AXIS_EPS','false']]],
+ ['fitting-waive-foreign-mesh','scripts/catalog-fitting-check.mjs','tests/catalog-fitting-check.test.mjs','rejects mesh intrusion into foreign panels while permitting declared bore clearance',[['const hits = meshPanelCollisions(vertices, panel);','const hits = [];']]],
+ ['mitre-waive-uncut-corner','scripts/panel-finish-geometry.mjs','tests/panel-finish-geometry.test.mjs','catches an uncut back-veneer corner even when projected 45-degree bevel area matches',[['if (minDist < t - toleranceMm)','if (false)']]],
+ ['mirror-waive-artpos-split','scripts/panel-finish-geometry.mjs','tests/panel-finish-geometry.test.mjs','requires distinct frontFace and distinct ArtPos for opposite-bevel mirrored panels',[['if (a.artPos.trim() && a.artPos.trim() === b.artPos.trim())','if (false)']]],
  ['measured-ignore-upper','scripts/measured-transfer.mjs','tests/measured-transfer.test.mjs','seeded extent changes preserve both bounds and reversed depth',[['lower!==0||upper!==0','lower!==0']]],
  ['overlay-contact-as-collision','scripts/drawer-overlay.mjs','tests/drawer-overlay.test.mjs','seeded push threshold is invariant under Z translation and body setback',[['high > f.min[2]','high >= f.min[2]']]],
  ['drawer-waive-cup-end','scripts/drawer-joints.mjs','tests/drawer-joints.test.mjs','drawer rejects detached cup even with intact axial pair',[['h.p[1]===end[1]','true']]],

@@ -101,3 +101,12 @@ Two equal half-millimetre clear heights can become unequal when an integer alloc
 The synthetic split-level regression combines a fractional run offset with an odd shelf remainder. A source-only seeded property changes one extent at a time and requires both extrema, with reversed Z. The upper-bound mutation must fail that named property. Missing and duplicate panel identities fail closed.
 
 Measured placement regression checks 80 seeded fractional shelf heights with nonzero offsets in all axes. It checks global extrema, local origin, panel face and front plane while keeping the legacy nominal deltas. Native verification remains separate.
+
+## API 9 offline verifiers (mesh, catalog fittings, veneer/mitre)
+
+Pure zero-dependency verifiers are isolated from the external `saxes` XML parser so their tests and six new targeted mutations execute in the source-only sandbox (`bridge/scripts/tests/fixtures`, no `node_modules`).
+
+- `mesh-collisions-invariance` (48 seeded translations and axis permutations): verifies triangle-vs-panel clipping before single-bore convex cylinder checks; mutations `mesh-waive-interior-clip` and `mesh-waive-single-bore`.
+- `catalog-fitting-datum` (48 seeded cardinal orientations, offsets and collar thicknesses): measures shank, projection and collar from the native hole datum rather than `GabMin/GabMax`, rejects zero-gap collar interference and foreign panel mesh intrusion; mutations `fitting-waive-collar-clearance` and `fitting-waive-foreign-mesh`.
+- `mitre-bevel-mesh` (48 seeded panel sizes, four bevel orientations and veneer offsets): catches residual uncut back-veneer corners even when projected bevel area matches, checks micrometre substrate thickness flags and requires distinct `frontFace` and `ArtPos` on opposite-bevel mirrored pairs; mutations `mitre-waive-uncut-corner` and `mirror-waive-artpos-split`.
+- XML specification audit adds UTF-8 BOM and empty-width regressions without relaxing invalid-width failures. Native BAZIS API 9 cutting, numbering and export behavior remain separately verified.

@@ -70,5 +70,11 @@ test('different articles require explicit mapping, repeated rows and different p
 
 test('malformed XML, missing and invalid widths are not zero', () => {
   for (const input of ['<Проект>', xml(item('Профиль', 'B')), xml(profile.replace('0,0', 'NaN')),
+    xml(item('Профиль', 'B', '<Ширина_готовой_детали></Ширина_готовой_детали><Ширина>20</Ширина>')),
     '<!DOCTYPE Проект>' + xml(profile)]) assert.throws(() => auditSpecificationXml(input));
+});
+
+test('accepts UTF-8 BOM from Windows XML exports without losing zero-width detection', () => {
+  const report = auditSpecificationXml('\uFEFF' + xml(profile));
+  assert.equal(report.zeroWidth.length, 1);
 });

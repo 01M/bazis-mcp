@@ -1,0 +1,185 @@
+// Pure offline checks for veneered panel substrate thicknesses, 45-degree mitre bevel
+// triangle meshes and mirrored bevel ArtPos separation (zero external dependencies).
+
+function toUm(n, allowZero = false) {
+  if (!Number.isFinite(n) || (allowZero ? n < 0 : n <= 0) || n > 100000) {
+    throw new RangeError('Expected finite mm dimension');
+  }
+  const u = Math.round(n * 1000);
+  if (Math.abs(n * 1000 - u) > 1e-6) {
+    throw new RangeError('Expected at most three decimal places in mm');
+  }
+  return u;
+}
+
+function vector(v) {
+  if (!Array.isArray(v) || v.length !== 3 || ![0, 1, 2].every(i => Number.isFinite(v[i]))) {
+    throw new TypeError('Expected three finite coordinates');
+  }
+  return v;
+}
+
+// Compute exact finished thickness from core + face veneers in integer micrometres.
+// When allowedCoreThicknessesMm is provided, non-standard core substrates (such as
+// 15 mm or 23 mm calibrated cores) are explicitly flagged rather than silently accepted.
+export function resolveVeneeredThickness({
+  coreMm,
+  frontVeneerMm = 0,
+  backVeneerMm = 0,
+  allowedCoreThicknessesMm = null
+}) {
+  const coreUm = toUm(coreMm, false);
+  const frontUm = toUm(frontVeneerMm, true);
+  const backUm = toUm(backVeneerMm, true);
+
+  let standardCore = null;
+  if (allowedCoreThicknessesMm !== null) {
+    if (!Array.isArray(allowedCoreThicknessesMm) || !allowedCoreThicknessesMm.length) {
+      throw new RangeError('Expected nonempty allowed core thickness list');
+    }
+    const allowed = new Set(allowedCoreThicknessesMm.map(n => toUm(n, false)));
+    standardCore = allowed.has(coreUm);
+  }
+
+  return {
+    coreMm: coreUm / 1000,
+    frontVeneerMm: frontUm / 1000,
+    backVeneerMm: backUm / 1000,
+    finishedMm: (coreUm + frontUm + backUm) / 1000,
+    coreOffsetZMm: backUm / 1000,
+    standardCore
+  };
+}
+
+// Verify 45-degree mitre bevel geometry on a panel's local triangle mesh.
+// Checks projected bevel area, all four bevel endpoints, AND every mesh vertex
+// against the cut plane so uncut back-veneer corners cannot hide behind valid area.
+export function verifyMitreBevelMesh(vertices, {
+  sizeMm,
+  cuts,
+  coreOffsetZMm = 0,
+  toleranceMm = 0.001
+}) {
+  if (!Array.isArray(vertices) || !vertices.length || vertices.length % 3) {
+    throw new RangeError('Expected nonempty triangle vertex list');
+  }
+  const size = vector(sizeMm);
+  if (size.some(x => x <= 0)) throw new RangeError('Expected positive panel dimensions');
+  if (!Array.isArray(cuts) || !cuts.length) throw new RangeError('Expected nonempty bevel cut list');
+  if (!Number.isFinite(coreOffsetZMm) || coreOffsetZMm < 0) {
+    throw new RangeError('Expected non-negative core Z offset');
+  }
+  if (!Number.isFinite(toleranceMm) || toleranceMm <= 0) {
+    throw new RangeError('Expected positive tolerance');
+  }
+
+  const pts = vertices.map(raw => {
+    const p = vector(raw);
+    return [p[0], p[1], p[2] + coreOffsetZMm];
+  });
+  const t = size[2];
+  const issues = [];
+  const checks = [];
+
+  for (const [cutIndex, cut] of cuts.entries()) {
+    if (!cut || (cut.axis !== 0 && cut.axis !== 1) ||
+        typeof cut.max !== 'boolean' || typeof cut.high !== 'boolean') {
+      throw new TypeError('Invalid bevel cut specification');
+    }
+    const { axis, max, high } = cut;
+    const spanAxis = 1 - axis;
+    const span = size[spanAxis];
+    const dist = pt => (max ? size[axis] - pt[axis] : pt[axis]) + (high ? t - pt[2] : pt[2]);
+
+    let minDist = Infinity;
+    const onPlane = [];
+    for (const pt of pts) {
+      const d = dist(pt);
+      if (d < minDist) minDist = d;
+      if (Math.abs(d - t) <= toleranceMm) onPlane.push(pt);
+    }
+
+    if (minDist < t - toleranceMm) {
+      issues.push({
+        code: 'UNCUT_BEVEL_CORNER',
+        cutIndex,
+        minDistMm: minDist,
+        expectedMinMm: t
+      });
+    }
+
+    let projectedAreaMm2 = 0;
+    for (let i = 0; i < pts.length; i += 3) {
+      const a = pts[i], b = pts[i + 1], c = pts[i + 2];
+      if ([a, b, c].every(pt => Math.abs(dist(pt) - t) <= toleranceMm)) {
+        projectedAreaMm2 += Math.abs(
+          (b[spanAxis] - a[spanAxis]) * (c[2] - a[2]) -
+          (c[spanAxis] - a[spanAxis]) * (b[2] - a[2])
+        ) / 2;
+      }
+    }
+    const expectedAreaMm2 = span * t;
+    const areaTol = Math.max(toleranceMm * span, 0.05);
+    if (Math.abs(projectedAreaMm2 - expectedAreaMm2) > areaTol) {
+      issues.push({
+        code: 'INCOMPLETE_BEVEL_AREA',
+        cutIndex,
+        projectedAreaMm2,
+        expectedAreaMm2
+      });
+    }
+
+    let missingEndpoint = false;
+    for (const z of [0, t]) {
+      for (const s of [0, span]) {
+        const found = onPlane.some(pt =>
+          Math.abs(pt[2] - z) <= toleranceMm && Math.abs(pt[spanAxis] - s) <= toleranceMm
+        );
+        if (!found) missingEndpoint = true;
+      }
+    }
+    if (missingEndpoint) {
+      issues.push({ code: 'MISSING_BEVEL_ENDPOINT', cutIndex });
+    }
+
+    checks.push({ cutIndex, minDistMm: minDist, projectedAreaMm2, expectedAreaMm2 });
+  }
+
+  return { ok: issues.length === 0, checks, issues };
+}
+
+function panelRecord(p) {
+  if (!p || typeof p.id !== 'string' || !p.id ||
+      typeof p.artPos !== 'string' || !Number.isInteger(p.frontFace) ||
+      typeof p.bevelHigh !== 'boolean') {
+    throw new TypeError('Invalid mirrored bevel panel record');
+  }
+  return p;
+}
+
+// Opposite-bevel mirrored panels (for example upper and lower 45-degree trims)
+// must retain distinct front faces and distinct ArtPos values after native numbering.
+export function verifyMirroredBevelSeparation(pairs) {
+  if (!Array.isArray(pairs) || !pairs.length) {
+    throw new RangeError('Expected nonempty mirrored pair list');
+  }
+  const issues = [];
+  for (const [pairIndex, pair] of pairs.entries()) {
+    if (!pair || typeof pair !== 'object') throw new TypeError('Invalid mirror pair');
+    const a = panelRecord(pair.first);
+    const b = panelRecord(pair.second);
+    if (a.id === b.id || a.bevelHigh === b.bevelHigh) {
+      throw new RangeError('Mirror pair requires two distinct panels with opposite bevel sides');
+    }
+    if (!a.artPos.trim() || !b.artPos.trim()) {
+      issues.push({ code: 'MISSING_ART_POS', pairIndex, firstId: a.id, secondId: b.id });
+    }
+    if (a.frontFace === b.frontFace) {
+      issues.push({ code: 'IDENTICAL_FRONT_FACE', pairIndex, firstId: a.id, secondId: b.id });
+    }
+    if (a.artPos.trim() && a.artPos.trim() === b.artPos.trim()) {
+      issues.push({ code: 'COLLAPSED_ART_POS', pairIndex, firstId: a.id, secondId: b.id, artPos: a.artPos.trim() });
+    }
+  }
+  return { ok: issues.length === 0, issues };
+}
