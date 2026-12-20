@@ -110,3 +110,11 @@ Pure zero-dependency verifiers are isolated from the external `saxes` XML parser
 - `catalog-fitting-datum` (48 seeded cardinal orientations, offsets and collar thicknesses): measures shank, projection and collar from the native hole datum rather than `GabMin/GabMax`, rejects zero-gap collar interference and foreign panel mesh intrusion; mutations `fitting-waive-collar-clearance` and `fitting-waive-foreign-mesh`.
 - `mitre-bevel-mesh` (48 seeded panel sizes, four bevel orientations and veneer offsets): catches residual uncut back-veneer corners even when projected bevel area matches, checks micrometre substrate thickness flags and requires distinct `frontFace` and `ArtPos` on opposite-bevel mirrored pairs; mutations `mitre-waive-uncut-corner` and `mirror-waive-artpos-split`.
 - XML specification audit adds UTF-8 BOM and empty-width regressions without relaxing invalid-width failures. Native BAZIS API 9 cutting, numbering and export behavior remain separately verified.
+
+## GOST standards and shop ProductionProfile checks
+
+Pure zero-dependency module `scripts/gost-rules.mjs` separates national standard tables (`ГОСТ 16371-2014`, `ГОСТ 13025.1-85`, `ГОСТ 2.302-68`) from explicit caller-supplied workshop rules.
+
+- `gost-16371-boundaries` (48 seeded cases): verifies exact Table 1 dimension tolerance tiers up to 8000 mm, clause 5.2.2 door/drawer opening gaps and 5 mm/m shelf deflection bounds; mutations `gost-waive-dim-tier`, `gost-waive-door-gap` and `gost-waive-glass-thickness`.
+- `gost-13025-compartments` (48 seeded cases): verifies functional minimum clear depths and heights for hanging-rail and dish storage compartments; mutation `gost-waive-wardrobe-depth`.
+- Fixed regressions cover warpage tiers, ESKD drawing scales (`gost-waive-eskd-scale`) and explicit shop `ProductionProfile` checks including unconfigured profile reporting (`shop-waive-sheet-limit`). Offline checks never certify physical lab testing or production approval.

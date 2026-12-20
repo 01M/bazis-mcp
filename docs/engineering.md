@@ -56,4 +56,4 @@ Locally prepared grants include implementation fingerprint and clean tracked Git
 
 ## Roadmap
 
-Use [Native First V2](native-first-v2.md) and the [A–E roadmap](native-first-roadmap.md) for required work. Earlier synthetic creation and save experiments are historical baseline; the worker, clean reference-derived products, bounded dimensions and native numbering have historical acceptance. Current mixed composition is native blocked. Do not infer direct automatic export, generic revision tracking, arbitrary mutation or production approval from this protocol.
+Use [Native First V2](native-first-v2.md) and the [A–E roadmap](native-first-roadmap.md) for required work. Earlier synthetic creation and save experiments are historical baseline; the worker, clean reference-derived products, bounded dimensions, calibrated two-section mixed composition, shared-carcass v3–v5 and native numbering have scoped historical acceptance recorded in [status.md](status.md). Original-setting mixed equivalence, broader layouts, automatic export, generic revision tracking, arbitrary mutation and production approval remain open.

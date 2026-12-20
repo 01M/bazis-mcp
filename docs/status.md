@@ -2,7 +2,7 @@
 
 ## Hybrid execution
 
-Owner decision recorded in [Native First V2](native-first-v2.md). Lower assembly da6fd6e passed CI #200 on both Windows runtimes (361 tests, 71 mutations), and measured placement follow-up a832156 passed CI #201 (362 tests, 71 mutations). Subsequent `validation/hybrid-carcasses` increments added sanitized [API 9 observations](native-api9-observations.md), split pure mesh/fitting/mitre-veneer verifiers from the `saxes` XML audit, and added seeded properties plus six source-only targeted mutations (77 total; exact dual-runtime Windows CI pending push). `main` remains held at 81de390. No new native or production acceptance inferred.
+Owner decision recorded in [Native First V2](native-first-v2.md). Lower assembly da6fd6e passed CI #200 (361 tests, 71 mutations), measured placement a832156 passed CI #201 (362 tests, 71 mutations), and isolated pure API 9 verifiers `f464aea` passed [CI #202](https://github.com/01M/bazis-mcp/actions/runs/50657116530) on both Windows Node 22.14.0 and 26 (**384/384 tests, 0 skipped, 77/77 mutations**). Follow-up adds deterministic [GOST and shop ProductionProfile checks](gost-rules.md) (`ГОСТ 16371-2014`, `ГОСТ 13025.1-85`, `ГОСТ 2.302-68`), six additional source-only mutations (83 total) and repository documentation cleanup ([docs index](README.md), refreshed [README](../README.md)); exact dual-runtime CI pending push. `main` remains held at 81de390. No new native or production acceptance inferred.
 
 ## Lower assembly review
 
