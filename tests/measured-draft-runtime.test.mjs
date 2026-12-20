@@ -454,16 +454,15 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
 
 test('bundler normalizes LF/CRLF identically and rejects tampered marker', () => {
   const sources = loadMeasuredDraftSources();
-  const lf = bundleMeasuredDraftScript({ ...sources, grant: null });
-  const crlf = bundleMeasuredDraftScript({
-    gostSource: sources.gostSource.replace(/\n/g, '\r\n'),
-    finishSource: sources.finishSource.replace(/\n/g, '\r\n'),
-    complianceSource: sources.complianceSource.replace(/\n/g, '\r\n'),
-    planSource: sources.planSource.replace(/\n/g, '\r\n'),
-    runtimeSource: sources.runtimeSource.replace(/\n/g, '\r\n'),
-    grant: null
-  });
+  const toLf = text => text.replace(/\r\n?/g, '\n');
+  const lfSources = Object.fromEntries(Object.entries(sources).map(([k, v]) => [k, toLf(v)]));
+  const crlfSources = Object.fromEntries(Object.entries(lfSources).map(([k, v]) => [k, v.replace(/\n/g, '\r\n')]));
+  const raw = bundleMeasuredDraftScript({ ...sources, grant: null });
+  const lf = bundleMeasuredDraftScript({ ...lfSources, grant: null });
+  const crlf = bundleMeasuredDraftScript({ ...crlfSources, grant: null });
+  assert.equal(raw.scriptSha256, lf.scriptSha256);
   assert.equal(lf.scriptSha256, crlf.scriptSha256);
+  assert.equal(raw.implementationSha256, lf.implementationSha256);
   assert.equal(lf.implementationSha256, crlf.implementationSha256);
   assert.throws(() => bundleMeasuredDraftScript({ ...sources, runtimeSource: 'function x() {}', grant: null }));
 });
