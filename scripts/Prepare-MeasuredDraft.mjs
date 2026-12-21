@@ -29,6 +29,7 @@ function parseArgs(argv) {
     expiresMinutes: 60,
     groupByGeometry: false,
     animate: false,
+    frontFacing: '+Z',
     allowComplianceWarnings: false
   };
 
@@ -54,6 +55,8 @@ function parseArgs(argv) {
       case '--expires-minutes': args.expiresMinutes = Number(next()); break;
       case '--group-by-geometry': args.groupByGeometry = true; break;
       case '--animate': args.animate = true; break;
+      case '--front-plus-z': args.frontFacing = '+Z'; break;
+      case '--front-minus-z': args.frontFacing = '-Z'; break;
       case '--allow-compliance-warnings': args.allowComplianceWarnings = true; break;
       default:
         throw new Error('Unknown argument: ' + flag);
@@ -64,7 +67,7 @@ function parseArgs(argv) {
       'Usage: node scripts/Prepare-MeasuredDraft.mjs --input <MEASURED_JSON> --out <NEW_PRIVATE_DIR> ' +
       '[--shop-profile <SHOP_JSON>] [--catalog-manifest <CATALOG_JSON>] [--fixture <PINNED_FIXTURE_B3D>] [--material <NAME>] ' +
       '[--veneer <MM>] [--veneer-material <NAME>] [--band <MM>|--no-band] [--shelf-gap <MM>] ' +
-      '[--group-by-geometry] [--animate] [--expires-minutes <1..480>] [--allow-compliance-warnings]'
+      '[--group-by-geometry] [--animate] [--front-plus-z|--front-minus-z] [--expires-minutes <1..480>] [--allow-compliance-warnings]'
     );
   }
   return args;
@@ -144,6 +147,7 @@ const { recipe, compliance, kinematics } = compileMeasuredDraftRecipe(plan, {
   removableShelfSideGapMm: args.shelfGap,
   ...(args.groupByGeometry ? { comparePanelNames: false } : {}),
   ...(args.animate ? { animateOpenings: true } : {}),
+  frontFacing: args.frontFacing,
   shopProfile
 });
 

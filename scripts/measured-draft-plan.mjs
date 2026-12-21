@@ -224,14 +224,38 @@ function normalizeMitreCutsInput(rawCuts) {
   return byPanel;
 }
 
-function cutHitsFrontEdge(raw, cut) {
+function cutHitsFrontEdge(raw, cut, frontPlusZ = false) {
   // Check whether the edge defined by (cut.axis, cut.max) lies on raw.frontPlaneZ.
   const zAxis = cut.axis === 0 ? raw.localX[2] : raw.localY[2];
   if (zAxis === 0) return false;
   const spanZ = cut.axis === 0 ? raw.localY[2] : raw.localX[2];
   if (spanZ !== 0) return false;
-  // Front edge is at smaller world Z (frontPlaneZ).
-  return zAxis > 0 ? !cut.max : cut.max;
+  // Front edge is at smaller world Z when frontFacing='-Z', larger world Z when frontFacing='+Z'.
+  return frontPlusZ ? (zAxis > 0 ? cut.max : !cut.max) : (zAxis > 0 ? !cut.max : cut.max);
+}
+
+function ownerOriginFromWorldBoundsUm(blockOriginUm, worldMinUm, worldMaxUm, localX, localY, localZ) {
+  const axes = [localX, localY, localZ];
+  return [0, 1, 2].map(k => {
+    const vec = axes.find(a => a[k] !== 0);
+    return (vec[k] > 0 ? worldMinUm[k] : worldMaxUm[k]) - blockOriginUm[k];
+  });
+}
+
+function mirrorFittingToFrontPlusZ(f, depthMm) {
+  const flipZ = z => Math.round((depthMm - z) * 1000) / 1000;
+  return {
+    ...f,
+    position: [f.position[0], f.position[1], flipZ(f.position[2])],
+    ...(f.kind === 'runner' && f.datumMode === 'box'
+      ? { rotate180Y: f.rotate180Y !== true }
+      : {}),
+    bores: f.bores.map(b => ({
+      ...b,
+      at: [b.at[0], b.at[1], flipZ(b.at[2])],
+      axis: [b.axis[0], b.axis[1], b.axis[2] === 0 ? 0 : -b.axis[2]]
+    }))
+  };
 }
 
 function buildMirroredBevelPairs(assemblies) {
@@ -294,6 +318,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const kCfg = options.kinematics ?? plan.kinematics ?? null;
   const comparePanelNames = options.comparePanelNames !== undefined ? Boolean(options.comparePanelNames) : true;
   const animateOpenings = options.animateOpenings === true || kCfg?.nativeAnimation === true;
+  const frontFacing = options.frontFacing ?? '-Z';
+  check(frontFacing === '-Z' || frontFacing === '+Z', 'frontFacing must be "-Z" or "+Z"');
+  const frontPlusZ = frontFacing === '+Z';
+  const projectDepthUm = toUm(plan.depth, { allowZero: false });
 
   const assemblies = [];
   const seenAssemblyIds = new Set();
@@ -323,7 +351,14 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     const layout = entry.layout;
     check(layout && Array.isArray(layout.placements) && layout.placements.length > 0,
       `Assembly ${entry.id} has no panel placements`);
-    const blockOriginUm = toVecUm(layout.blockOriginMm);
+    const rawBlockOriginUm = toVecUm(layout.blockOriginMm);
+    const blockOriginUm = frontPlusZ
+      ? [
+          rawBlockOriginUm[0],
+          rawBlockOriginUm[1],
+          projectDepthUm - rawBlockOriginUm[2] - toUm(entry.spec.depthMm, { allowZero: false })
+        ]
+      : rawBlockOriginUm;
     const blockOriginMm = fromVecUm(blockOriginUm);
     const blockName = `Measured ${entry.id}`;
 
@@ -344,7 +379,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       let ownerOriginUm = toVecUm(raw.ownerOriginMm);
       let worldMinUm = toVecUm(raw.worldMinMm);
       let worldMaxUm = toVecUm(raw.worldMaxMm);
-      const frontPlaneUm = toUm(raw.frontPlaneZ, { allowZero: true, allowNegative: true });
+      let frontPlaneUm = toUm(raw.frontPlaneZ, { allowZero: true, allowNegative: true });
 
       const isRemovableShelf = raw.panelId.startsWith('shelf-');
       let appliedSideGapMm = 0;
@@ -359,6 +394,17 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         worldMinUm = [worldMinUm[0] + shelfGapUm, worldMinUm[1], worldMinUm[2]];
         worldMaxUm = [worldMaxUm[0] - shelfGapUm, worldMaxUm[1], worldMaxUm[2]];
         appliedSideGapMm = shelfGapUm / 1000;
+      }
+
+      if (frontPlusZ) {
+        const minZB = projectDepthUm - worldMaxUm[2];
+        const maxZB = projectDepthUm - worldMinUm[2];
+        worldMinUm = [worldMinUm[0], worldMinUm[1], minZB];
+        worldMaxUm = [worldMaxUm[0], worldMaxUm[1], maxZB];
+        frontPlaneUm = projectDepthUm - frontPlaneUm;
+        ownerOriginUm = ownerOriginFromWorldBoundsUm(
+          blockOriginUm, worldMinUm, worldMaxUm, raw.localX, raw.localY, raw.localZ
+        );
       }
 
       const finishedUm = faceSizeUm[2];
@@ -416,7 +462,13 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       );
 
       const identity = `${entry.id}/${raw.panelId}`;
-      const panelMitreCuts = mitreCutsByPanel.get(identity) ?? [];
+      const rawPanelMitreCuts = mitreCutsByPanel.get(identity) ?? [];
+      const panelMitreCuts = frontPlusZ
+        ? rawPanelMitreCuts.map(c => {
+            const zAxis = c.axis === 0 ? raw.localX[2] : raw.localY[2];
+            return zAxis !== 0 ? { ...c, max: !c.max } : c;
+          })
+        : rawPanelMitreCuts;
       if (panelMitreCuts.length > 0) {
         check(raw.panelId !== 'back', `Mitre cut forbidden on rear panel: ${identity}`);
         consumedMitrePanels.add(identity);
@@ -432,7 +484,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
       const isSide = raw.localZ[0] !== 0;
       const isVerticalFront = raw.localZ[2] !== 0;
-      const frontBevelled = panelMitreCuts.some(c => cutHitsFrontEdge(raw, c));
+      const frontBevelled = panelMitreCuts.some(c => cutHitsFrontEdge(raw, c, frontPlusZ));
       const bands = [];
       if (bandCfg && (isDoor || isDrawerFacade)) {
         check(panelMitreCuts.length === 0, `Mitre cut on 4-side banded front requires unbanded edge config: ${identity}`);
@@ -602,7 +654,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
               animation: {
                 kind: 'slide',
                 axisStartMm: [0, 0, 0],
-                axisEndMm: [0, 0, -dr.nominalLengthMm],
+                axisEndMm: [0, 0, frontPlusZ ? dr.nominalLengthMm : -dr.nominalLengthMm],
                 durationSec: 1
               }
             });
@@ -677,12 +729,14 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     }
   );
 
-  const fittings = plan.fittings === undefined ? [] : plan.fittings;
-  const calculatedHoles = validateFittingLayout(fittings,assemblies);
+  const rawFittings = plan.fittings === undefined ? [] : plan.fittings;
+  const fittings = frontPlusZ ? rawFittings.map(f => mirrorFittingToFrontPlusZ(f, plan.depth)) : rawFittings;
+  const calculatedHoles = validateFittingLayout(fittings, assemblies, { frontFacing });
   const recipe = {
     ...(fittings.length ? {fittings} : {}),
     ...(mirroredBevelPairs.length ? { mirroredBevelPairs } : {}),
     ...(comparePanelNames === false ? { numbering: { comparePanelNames: false } } : {}),
+    ...(frontPlusZ ? { frontFacing: '+Z' } : {}),
     schemaVersion: MEASURED_DRAFT_SCHEMA_VERSION,
     purpose: 'measured-carcass-draft',
     projectId,
@@ -716,6 +770,12 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
   let kinematics = null;
   if (kCfg) {
+    const toKinBounds = (min, max) => frontPlusZ
+      ? {
+          minMm: [min[0], min[1], Math.round((plan.depth - max[2]) * 1000) / 1000],
+          maxMm: [max[0], max[1], Math.round((plan.depth - min[2]) * 1000) / 1000]
+        }
+      : { minMm: min, maxMm: max };
     const derivedDoors = [];
     const derivedDrawers = [];
     for (const asm of assemblies) {
@@ -725,8 +785,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         const limiterAngleDeg = kCfg.doorLimiters?.[p.identity] ?? null;
         derivedDoors.push({
           id: p.identity,
-          minMm: p.worldMinMm,
-          maxMm: p.worldMaxMm,
+          ...toKinBounds(p.worldMinMm, p.worldMaxMm),
           hingeSide,
           maxAngleDeg: kCfg.doorMaxAngleDeg ?? 110,
           limiterAngleDeg
@@ -738,17 +797,17 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           if (facade) {
             derivedDrawers.push({
               id: facade.identity,
-              minMm: facade.worldMinMm,
-              maxMm: facade.worldMaxMm,
+              ...toKinBounds(facade.worldMinMm, facade.worldMaxMm),
               travelMm: dr.nominalLengthMm
             });
           } else {
             const boxParts = asm.panels.filter(p => p.panelId.startsWith(`${dr.id}-`));
             if (boxParts.length) {
+              const rawMin = [0, 1, 2].map(i => Math.min(...boxParts.map(p => p.worldMinMm[i])));
+              const rawMax = [0, 1, 2].map(i => Math.max(...boxParts.map(p => p.worldMaxMm[i])));
               derivedDrawers.push({
                 id: `${asm.id}/${dr.id}`,
-                minMm: [0, 1, 2].map(i => Math.min(...boxParts.map(p => p.worldMinMm[i]))),
-                maxMm: [0, 1, 2].map(i => Math.max(...boxParts.map(p => p.worldMaxMm[i]))),
+                ...toKinBounds(rawMin, rawMax),
                 travelMm: dr.nominalLengthMm
               });
             }
@@ -798,7 +857,7 @@ function normalizeDoorSpec(doors) {
   };
 }
 
-function verifyCarcassOptions(asm) {
+function verifyCarcassOptions(asm, frontPlusZ = false) {
   const s = asm.spec;
   if (!s || (s.back === undefined && s.shelfThicknessMm === undefined && s.doors === undefined)) return;
   const rear = s.back === 'overlay6' ? { mode: 'overlay', thicknessMm: 6 } : s.back;
@@ -814,7 +873,8 @@ function verifyCarcassOptions(asm) {
     check((inset || rear.mode === 'overlay') && Number.isSafeInteger(rear.thicknessMm) &&
       rear.thicknessMm > 0 && (!inset || rear.thicknessMm < s.depthMm), 'Invalid rear specification');
     const t = inset ? s.panelThicknessMm : 0;
-    const min = [t, t, s.depthMm - (inset ? rear.thicknessMm : 0)];
+    const rearZ = frontPlusZ ? (inset ? 0 : -rear.thicknessMm) : s.depthMm - (inset ? rear.thicknessMm : 0);
+    const min = [t, t, rearZ];
     const size = [s.widthMm - 2*t, s.heightMm - 2*t, rear.thicknessMm];
     const expected = min.map((v, i) => v + asm.blockOriginMm[i]);
     check(equalVec(backs[0].faceSizeMm, size) && equalVec(backs[0].worldMinMm, expected) &&
@@ -832,7 +892,7 @@ function verifyCarcassOptions(asm) {
     const widthUm = toUm(s.widthMm, { allowZero: false });
     const heightUm = toUm(s.heightMm, { allowZero: false });
     const doorHeightUm = heightUm - 2 * perimUm;
-    const frontZUm = -(standOffUm + thicknessUm);
+    const frontZUm = frontPlusZ ? toUm(s.depthMm, { allowZero: false }) + standOffUm : -(standOffUm + thicknessUm);
     const expectedDoors = [];
     if (doorCfg.mode === 'overlay-double') {
       const spanUm = widthUm - 2 * perimUm - centerUm;
@@ -885,6 +945,10 @@ export function validateMeasuredDraftRecipe(recipe) {
       typeof recipe.numbering.comparePanelNames === 'boolean',
       'Invalid recipe numbering options');
   }
+  if (recipe.frontFacing !== undefined) {
+    check(recipe.frontFacing === '-Z' || recipe.frontFacing === '+Z', 'Invalid recipe frontFacing');
+  }
+  const frontPlusZ = recipe.frontFacing === '+Z';
 
   const seenAssemblyIds = new Set();
   const seenIdentities = new Set();
@@ -906,7 +970,7 @@ export function validateMeasuredDraftRecipe(recipe) {
     const blockOriginUm = toVecUm(asm.blockOriginMm);
     check(Array.isArray(asm.panels) && asm.panels.length > 0, `Empty panels in assembly ${asm.id}`);
 
-    verifyCarcassOptions(asm);
+    verifyCarcassOptions(asm, frontPlusZ);
     for (const p of asm.panels) {
       check(p && typeof p.identity === 'string' && p.identity.length > 0 && !seenIdentities.has(p.identity),
         'Invalid or duplicate panel identity');
@@ -1071,7 +1135,7 @@ export function validateMeasuredDraftRecipe(recipe) {
     'Recipe mirroredBevelPairs mismatch');
 
   const fittings = recipe.fittings === undefined ? [] : recipe.fittings;
-  const holeCount = validateFittingLayout(fittings,recipe.assemblies);
+  const holeCount = validateFittingLayout(fittings, recipe.assemblies, { frontFacing: recipe.frontFacing });
   check(recipe.totals &&
     (recipe.totals.fittings ?? 0) === fittings.length &&
     (recipe.totals.mitreCuts ?? 0) === mitreCutsCount &&

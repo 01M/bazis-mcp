@@ -175,7 +175,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
         TriListsCount:0,TriCount:()=>0,TriLists:[]});
     }
     const yShift=fault==='composite-foreign-clash'?292:0;
-    const meshVerts=compositeHingeLocalVertices.map(v=>[v[0],v[1]+yShift,v[2]]);
+    const zSign=recipe.frontFacing==='+Z'?-1:1;
+    const meshVerts=compositeHingeLocalVertices.map(v=>[v[0],v[1]+yShift,v[2]*zSign]);
     const worldVerts=meshVerts.map(v=>add(v,pos));
     const meshTris=[];
     for(let i=0;i<meshVerts.length;i+=3) meshTris.push({
@@ -212,9 +213,11 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       });
     }
     const runnerAsm = attach(asm, makeList('furnAsm', 'Направляющие 760H3500S 40 кг', nextUid++, asm));
-    // When rotated 180 deg around Y, native catalog local coords have front at Z=0 and depth along -Z.
-    const toLocal = pt => rotated ? [site.boxSize[0] - pt[0], pt[1], -pt[2]] : pt;
-    const toDir = d => rotated ? [-d[0], d[1], -d[2]] : d;
+    // Inward carcass direction is +Z for frontFacing='-Z' and -Z for native BAZIS frontFacing='+Z'.
+    const inwardZ = recipe.frontFacing === '+Z' ? -1 : 1;
+    const zSign = rotated ? -inwardZ : inwardZ;
+    const toLocal = pt => [rotated ? site.boxSize[0] - pt[0] : pt[0], pt[1], pt[2] * zSign];
+    const toDir = d => [rotated ? -d[0] : d[0], d[1], d[2] * zSign];
     const meshVerts = moventoRunnerLocalVertices.map(toLocal);
     const meshTris = [];
     for (let i = 0; i < meshVerts.length; i += 3) {
@@ -234,11 +237,11 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       GabMin: vec(...pos), GabMax: vec(...pos), TriListsCount: 0, TriCount: () => 0, TriLists: []
     });
     for (const [k, b] of site.bores.entries()) {
-      const rel = toLocal(b.at.map((v, i) => v - pos[i]));
+      const rel = toLocal(b.at.map((v, i) => i === 2 ? (v - pos[2]) * inwardZ : v - pos[i]));
       attach(runnerAsm, {
         kind: 'fastener', UID: nextUid++, Owner: runnerAsm, List: false, Name: 'Runner Carrier ' + (k + 1),
         targetPanelId: b.panelId, properties: new Map(),
-        Holes: { Count: 1, Items: [{ Position: vec(...rel), Direction: vec(...toDir(b.axis)), Diameter: b.d, Depth: b.t, DrillMode: b.drillMode }] },
+        Holes: { Count: 1, Items: [{ Position: vec(...rel), Direction: vec(...toDir([b.axis[0], b.axis[1], b.axis[2] * inwardZ])), Diameter: b.d, Depth: b.t, DrillMode: b.drillMode }] },
         ToGlobal: p => runnerAsm.ToGlobal(p), GabMin: vec(...b.at), GabMax: vec(...b.at),
         TriListsCount: 0, TriCount: () => 0, TriLists: []
       });
@@ -1398,7 +1401,7 @@ test('MOVENTO box-mode composite runner with elastic frame survives ArrangeObjec
   }
 });
 
-function animatedComboRecipe({ nominalLengthMm = 350, doorMaxAngleDeg = 110, doorRightLimiter = 86, comparePanelNames = false } = {}) {
+function animatedComboRecipe({ nominalLengthMm = 350, doorMaxAngleDeg = 110, doorRightLimiter = 86, comparePanelNames = false, frontFacing = '-Z' } = {}) {
   const left = makeAssemblyTransfer({
     id: 'left', originMm: [0, 0, 20], widthMm: 600, heightMm: 800, depthMm: 380,
     panelThicknessMm: 16, clearHeights: [768],
@@ -1418,7 +1421,7 @@ function animatedComboRecipe({ nominalLengthMm = 350, doorMaxAngleDeg = 110, doo
 
   const fittings = [
     compositeHingeSite({ id: 'hinge-l1', assemblyId: 'left', side: 'left', y: 100, sideInnerX: 16, doorRearZ: 18 }),
-    moventoRunnerSite({ id: 'movento-1', assemblyId: 'right', drawerId: 'd1', leftX: 642, openingWidth: 568, yBottom: 30, zFront: 20 })
+    { ...moventoRunnerSite({ id: 'movento-1', assemblyId: 'right', drawerId: 'd1', leftX: 642, openingWidth: 568, yBottom: 30, zFront: 20 }), rotate180Y: true }
   ];
   return compileMeasuredDraftRecipe(
     {
@@ -1433,7 +1436,7 @@ function animatedComboRecipe({ nominalLengthMm = 350, doorMaxAngleDeg = 110, doo
         doorLimiters: { 'left/door-right': doorRightLimiter }
       }
     },
-    { comparePanelNames }
+    { comparePanelNames, frontFacing }
   ).recipe;
 }
 
@@ -1504,4 +1507,36 @@ test('property: animated opening blocks preserve slide vectors, limiter angles a
     assert.equal(bad.files.has(bad.outputPath), false);
     assert.equal(bad.reports.get('failure.json').recovery.status, 'reopened-anchor-verified');
   });
+});
+
+test('native BAZIS +Z face-forward orientation places fronts at +Z, unrotates MOVENTO, slides drawers +Z, and survives both reloads', () => {
+  const recipe = animatedComboRecipe({
+    nominalLengthMm: 350, doorMaxAngleDeg: 110, doorRightLimiter: 86,
+    comparePanelNames: false, frontFacing: '+Z'
+  });
+  assert.equal(recipe.frontFacing, '+Z');
+  assert.deepEqual(recipe.assemblies[0].blockOriginMm, [0, 0, 0]);
+  const doorLeft = recipe.assemblies[0].panels.find(p => p.panelId === 'door-left');
+  assert.deepEqual(doorLeft.worldMinMm, [2, 2, 382]);
+  assert.deepEqual(doorLeft.worldMaxMm, [299, 798, 400]);
+  const sideLeft = recipe.assemblies[0].panels.find(p => p.panelId === 'side-left');
+  assert.deepEqual(sideLeft.worldMinMm, [0, 0, 0]);
+  assert.deepEqual(sideLeft.worldMaxMm, [16, 800, 380]);
+  assert.equal(sideLeft.frontPlaneZ, 380);
+  const movento = recipe.fittings.find(f => f.id === 'movento-1');
+  assert.equal(movento.rotate180Y, false);
+  assert.deepEqual(movento.position, [642, 30, 380]);
+  const hinge = recipe.fittings.find(f => f.id === 'hinge-l1');
+  assert.deepEqual(hinge.position, [16, 100, 382]);
+  assert.deepEqual(hinge.bores[0].axis, [0, 0, 1]);
+
+  const h = createSyntheticBazisHarness({ recipe, clearOnCheck: true, expiresMinutes: 480 });
+  const receipt = h.run();
+  assert.equal(receipt.status, 'MeasuredDraftReopened');
+  assert.equal(receipt.anchorRestored, true);
+  const drawerAnim = receipt.inspection.assemblies[1].animatedBlocks[0];
+  assert.deepEqual(Array.from(drawerAnim.animation.axisEndMm), [0, 0, 350]);
+  const sideSnap = receipt.inspection.assemblies[0].panels.find(p => p.identity === 'left/side-left');
+  assert.equal(sideSnap.bands.length, 1);
+  assert.equal(sideSnap.bands[0].edge, 'front');
 });

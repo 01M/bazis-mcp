@@ -13,12 +13,12 @@ Active branch `main` includes all five live-verified stages (`cff4c89`, [CI #240
 See [status](docs/status.md) and [native results](docs/archive/native-results.md#measured-draft-grouped-run-2026-12-21).
 
 Next concrete actions (all four approval flags remain `false`):
-1. **Stage 6 live native check (`F2-animated-combo`):** run the animated multi-module credenza (`--animate --group-by-geometry --expires-minutes 480`) in BAZIS 2026.12.3 to verify `TAnimBlock3D`/`TFurnAnimation` slide + door swing direction (`animationDefaults` in `receipt.json`), geometry-grouped numbering without XML export warnings, and 100% `Verify-MeasuredXml` pass.
+1. **Stage 6 live native acceptance (`F2b-front-z-animated`):** run the native `+Z` face-forward animated credenza (`--front-plus-z --animate --group-by-geometry --expires-minutes 480`) in BAZIS 2026.12.3 to confirm face-forward default view, outward `110°`/`86°` door swing, outward `+350 mm` drawer pull, unrotated native `MOVENTO` mounting, and 100% `Verify-MeasuredXml` pass on closed-door `F2b.xml`.
 2. **Stage 7 — Real workshop material DB binding, confirmed `ProductionProfile` & real customer order trial:** bind real BAZIS material database names/codes, confirm shop blank allowances & sheet limits with the furniture engineer, build one representative real customer order end-to-end from measurements → `.b3d` → `.xml` → `Verify-MeasuredXml`, and measure elapsed time/rework.
 
 Available offline & draft preparation workflows (after `npm run build`):
 - Offline layout + compliance review: `node scripts/Inspect-Measured.mjs INPUT.json NEW_PRIVATE_DIR [SHOP_PROFILE.json]`
-- Universal native BAZIS draft generator: `node scripts/Prepare-MeasuredDraft.mjs --input INPUT.json --out NEW_PRIVATE_DIR [--shop-profile SHOP_PROFILE.json] [--catalog-manifest CATALOG.json] [--veneer 0.5] [--shelf-gap 1.25] [--group-by-geometry] [--animate] [--expires-minutes 480]`
+- Universal native BAZIS draft generator: `node scripts/Prepare-MeasuredDraft.mjs --input INPUT.json --out NEW_PRIVATE_DIR [--shop-profile SHOP_PROFILE.json] [--catalog-manifest CATALOG.json] [--veneer 0.5] [--shelf-gap 1.25] [--group-by-geometry] [--animate] [--front-plus-z|--front-minus-z] [--expires-minutes 480]`
 - Production XML verifier: `node scripts/Verify-MeasuredXml.mjs --recipe RECIPE.json --xml EXPORT.xml [--receipt RECEIPT.json] [--strict-zero-width]`
 - Offline MCP standards check: `bazis_check_production_rules` (GOST 16371-2014 / 13025.1-85 / 2.302-68 + shop `ProductionProfile`)
 

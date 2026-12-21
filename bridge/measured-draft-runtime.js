@@ -152,7 +152,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     return matches[0].index;
   }
 
-  function classifyBandEdge(seg, segments, faceW, faceH) {
+  function classifyBandEdge(seg, segments, faceW, faceH, frontPlusZ) {
     if (!seg) return 'unknown';
     const zs = segments.flatMap(s => [s.globalA[2], s.globalB[2]]);
     const minZ = Math.min(...zs);
@@ -164,7 +164,8 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       if (near(seg.a[1], faceH) && near(seg.b[1], faceH)) return 'top';
       return 'unknown';
     }
-    return near(seg.globalA[2], minZ) && near(seg.globalB[2], minZ) ? 'front' : 'other';
+    const frontZ = frontPlusZ ? maxZ : minZ;
+    return near(seg.globalA[2], frontZ) && near(seg.globalB[2], frontZ) ? 'front' : 'other';
   }
 
   function arrangeMeasuredModel(model, mode) {
@@ -586,7 +587,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           const seg = segments[butt.ElemIndex];
           const lengthMm = seg ? Math.hypot(seg.b[0] - seg.a[0], seg.b[1] - seg.a[1]) : 0;
           bands.push({
-            edge: classifyBandEdge(seg, segments, faceSize[0], faceSize[1]),
+            edge: classifyBandEdge(seg, segments, faceSize[0], faceSize[1], grant.recipe.frontFacing === '+Z'),
             material: butt.Material,
             thicknessMm: butt.Thickness,
             widthMm: butt.Width,

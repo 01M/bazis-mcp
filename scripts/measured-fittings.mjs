@@ -92,21 +92,26 @@ function supportGap(f, panels) {
 function validateHingePair(f, panels) {
   const [side, door] = f.panelIds.map(id => panels.get(id));
   requireFit(door.panelId.startsWith('door-') && !side.panelId.startsWith('door-'), 'invalid hinge panels');
-  const standOff = side.worldMinMm[2] - door.worldMaxMm[2];
+  const doorOnPlusZ = door.worldMinMm[2] >= side.worldMaxMm[2] - eps;
+  const standOff = doorOnPlusZ
+    ? door.worldMinMm[2] - side.worldMaxMm[2]
+    : side.worldMinMm[2] - door.worldMaxMm[2];
   requireFit(standOff >= -eps && standOff <= 10 + eps, 'invalid hinge front clearance');
   const yOverlap = Math.min(side.worldMaxMm[1], door.worldMaxMm[1]) - Math.max(side.worldMinMm[1], door.worldMinMm[1]);
   requireFit(yOverlap > eps, 'hinge panels do not overlap vertically');
   const xGap = Math.max(side.worldMinMm[0] - door.worldMaxMm[0], door.worldMinMm[0] - side.worldMaxMm[0]);
   requireFit(xGap <= 10 + eps, 'hinge panels horizontally separated');
+  const zLo = doorOnPlusZ ? side.worldMaxMm[2] : door.worldMaxMm[2];
+  const zHi = doorOnPlusZ ? door.worldMinMm[2] : side.worldMinMm[2];
   requireFit(
-    f.position[2] >= door.worldMaxMm[2] - eps && f.position[2] <= side.worldMinMm[2] + eps &&
+    f.position[2] >= zLo - eps && f.position[2] <= zHi + eps &&
     f.position[1] >= Math.max(side.worldMinMm[1], door.worldMinMm[1]) - eps &&
     f.position[1] <= Math.min(side.worldMaxMm[1], door.worldMaxMm[1]) + eps,
     'invalid hinge mount position'
   );
 }
 
-function validateRunnerBox(f, panels) {
+function validateRunnerBox(f, panels, frontPlusZ = false) {
   const leftSide = panels.get(f.panelIds[0]);
   const rightSide = panels.get(f.panelIds[1]);
   const clearW = rightSide.worldMinMm[0] - leftSide.worldMaxMm[0];
@@ -114,16 +119,19 @@ function validateRunnerBox(f, panels) {
   requireFit(near(f.position[0], leftSide.worldMaxMm[0]), 'runner X position does not align with left side');
   const sideMinZ = Math.max(leftSide.worldMinMm[2], rightSide.worldMinMm[2]);
   const sideMaxZ = Math.min(leftSide.worldMaxMm[2], rightSide.worldMaxMm[2]);
-  requireFit(f.position[2] >= sideMinZ - eps && f.position[2] + f.boxSize[2] <= sideMaxZ + eps,
-    'runner box exceeds side depth');
+  const zOk = frontPlusZ
+    ? f.position[2] <= sideMaxZ + eps && f.position[2] - f.boxSize[2] >= sideMinZ - eps
+    : f.position[2] >= sideMinZ - eps && f.position[2] + f.boxSize[2] <= sideMaxZ + eps;
+  requireFit(zOk, 'runner box exceeds side depth');
   const sideMinY = Math.max(leftSide.worldMinMm[1], rightSide.worldMinMm[1]);
   const sideMaxY = Math.min(leftSide.worldMaxMm[1], rightSide.worldMaxMm[1]);
   requireFit(f.position[1] >= sideMinY - eps && f.position[1] + f.boxSize[1] <= sideMaxY + eps,
     'runner box exceeds side height');
 }
 
-export function validateFittingLayout(fittings, assemblies) {
+export function validateFittingLayout(fittings, assemblies, options = {}) {
   validateFittingIntent(fittings);
+  const frontPlusZ = options.frontFacing === '+Z';
   const panels = new Map(assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
   const occupied = new Map();
   let count = 0;
@@ -131,7 +139,7 @@ export function validateFittingLayout(fittings, assemblies) {
     requireFit(f.panelIds.every(id=>panels.has(id)), 'unknown panel');
     if (f.kind === 'shelfSupport') supportGap(f,panels);
     else if (f.kind === 'hinge') validateHingePair(f,panels);
-    else if (f.kind === 'runner') validateRunnerBox(f,panels);
+    else if (f.kind === 'runner') validateRunnerBox(f,panels,frontPlusZ);
     else {
       const [a,b] = f.panelIds.map(id=>panels.get(id));
       const overlap = a.worldMinMm.map((v,i)=>Math.min(a.worldMaxMm[i],b.worldMaxMm[i])-Math.max(v,b.worldMinMm[i]));

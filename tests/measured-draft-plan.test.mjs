@@ -735,4 +735,23 @@ test('plan.kinematics enforces multi-module door-vs-drawer limiter without separ
   const lostAnim = structuredClone(snap);
   lostAnim.assemblies[0].animatedBlocks[0].hasAnimation = false;
   assert.equal(verifyMeasuredDraftReadback(anim.recipe, lostAnim).ok, false);
+
+  // Native +Z face-forward orientation mirrors Z into [0..depth] with rear at Z=0, front at Z=depth,
+  // +Z drawer slide, and enforces the exact same 86-degree kinematics limiter.
+  assert.throws(() => compileMeasuredDraftRecipe({
+    source: 'plus-z kinematics clash', width: 1226, height: 800, depth: 400,
+    transfer: [left, right],
+    kinematics: { enforce: true, doorMaxAngleDeg: 110 }
+  }, { frontFacing: '+Z' }), /Opening kinematics conflict/);
+
+  const plusZ = compileMeasuredDraftRecipe({
+    source: 'plus-z animated', width: 1226, height: 800, depth: 400,
+    transfer: [left, right],
+    kinematics: { enforce: true, nativeAnimation: true, doorMaxAngleDeg: 110, doorLimiters: { 'left/cab/door-right': 86 } }
+  }, { frontFacing: '+Z', comparePanelNames: false });
+  assert.equal(plusZ.kinematics.ok, true);
+  assert.equal(plusZ.recipe.frontFacing, '+Z');
+  assert.deepEqual(plusZ.recipe.assemblies[0].blockOriginMm, [0, 0, 0]);
+  assert.deepEqual(plusZ.recipe.assemblies[0].panels.find(p => p.panelId === 'door-left').worldMaxMm, [299, 798, 400]);
+  assert.deepEqual(plusZ.recipe.assemblies[1].animatedBlocks[0].animation.axisEndMm, [0, 0, 350]);
 });
