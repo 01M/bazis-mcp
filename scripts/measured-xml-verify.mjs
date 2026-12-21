@@ -1,0 +1,347 @@
+// Pure zero-dependency verifier cross-checking a compiled measured-draft recipe
+// (and optional live BAZIS receipt) against parsed native BAZIS specification XML.
+// Runs inside the source-only mutation sandbox (no external packages).
+
+const EPS = 0.001;
+const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= EPS;
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+function num(value) {
+  const n = typeof value === 'number' ? value : Number(String(value ?? '').trim().replace(',', '.'));
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function baseMaterial(name) {
+  return String(name ?? '').split(/[\r\n]/)[0].trim();
+}
+
+function expectedCutSizeMm(panel) {
+  let cutLen = panel.faceSizeMm[0];
+  let cutWid = panel.faceSizeMm[1];
+  const isSide = panel.localZ[0] !== 0;
+  for (const band of panel.bands ?? []) {
+    if (!band.clipPanel) continue;
+    if (band.edge === 'left' || band.edge === 'right') cutLen -= band.thicknessMm;
+    else if (band.edge === 'bottom' || band.edge === 'top') cutWid -= band.thicknessMm;
+    else if (band.edge === 'front') {
+      if (isSide) cutLen -= band.thicknessMm;
+      else cutWid -= band.thicknessMm;
+    }
+  }
+  return [Math.round(cutLen * 1000) / 1000, Math.round(cutWid * 1000) / 1000];
+}
+
+function projectPanelBores(panel, blockOriginMm, fittings) {
+  const origin = panel.panelOriginMm.map((v, i) => v + blockOriginMm[i]);
+  const out = [];
+  for (const f of fittings ?? []) {
+    for (const b of f.bores ?? []) {
+      if (b.panelId !== panel.identity) continue;
+      const rel = b.at.map((v, i) => v - origin[i]);
+      out.push({
+        x: dot(rel, panel.localX),
+        y: dot(rel, panel.localY),
+        z: dot(rel, panel.localZ),
+        d: b.d,
+        t: b.t,
+        type: b.drillMode === 1 ? 'Сквозное' : 'Глухое',
+        dx: dot(b.axis, panel.localX),
+        dy: dot(b.axis, panel.localY),
+        dz: dot(b.axis, panel.localZ)
+      });
+    }
+  }
+  return out;
+}
+
+function holeMatches(expected, actual) {
+  const samePos = near(expected.x, actual.x) && near(expected.y, actual.y) && near(expected.z, actual.z);
+  const sameDir = near(expected.dx, actual.dx) && near(expected.dy, actual.dy) && near(expected.dz, actual.dz);
+  const sameSize = near(expected.d, actual.d) && near(expected.t, actual.t);
+  const sameType = String(actual.type ?? '').trim() === expected.type;
+  return samePos && sameDir && sameSize && sameType;
+}
+
+function matchBores(expectedBores, actualBores) {
+  if (expectedBores.length !== actualBores.length) {
+    return { ok: false, reason: `bore count ${actualBores.length} !== ${expectedBores.length}` };
+  }
+  const used = new Array(actualBores.length).fill(false);
+  for (const exp of expectedBores) {
+    const idx = actualBores.findIndex((act, i) => !used[i] && holeMatches(exp, act));
+    if (idx < 0) {
+      return { ok: false, reason: `missing expected bore at [${exp.x},${exp.y},${exp.z}] d=${exp.d} t=${exp.t} ${exp.type}` };
+    }
+    used[idx] = true;
+  }
+  return { ok: true };
+}
+
+function matchBands(expectedBands, actualBands) {
+  if (expectedBands.length !== actualBands.length) {
+    return { ok: false, reason: `band count ${actualBands.length} !== ${expectedBands.length}` };
+  }
+  const used = new Array(actualBands.length).fill(false);
+  for (const exp of expectedBands) {
+    const idx = actualBands.findIndex((act, i) =>
+      !used[i] &&
+      near(exp.thicknessMm, num(act.thicknessMm)) &&
+      near(exp.lengthMm, num(act.lengthMm)) &&
+      near(exp.widthMm, num(act.widthMm)) &&
+      Boolean(exp.clipPanel) === Boolean(act.clipPanel) &&
+      baseMaterial(exp.material) === baseMaterial(act.material)
+    );
+    if (idx < 0) {
+      return { ok: false, reason: `missing expected band ${exp.edge} len=${exp.lengthMm} t=${exp.thicknessMm}` };
+    }
+    used[idx] = true;
+  }
+  return { ok: true };
+}
+
+function matchVeneers(expectedPlastics, actualPlastics) {
+  if (expectedPlastics.length !== actualPlastics.length) {
+    return { ok: false, reason: `veneer count ${actualPlastics.length} !== ${expectedPlastics.length}` };
+  }
+  const used = new Array(actualPlastics.length).fill(false);
+  for (const exp of expectedPlastics) {
+    const idx = actualPlastics.findIndex((act, i) =>
+      !used[i] && near(exp.thicknessMm, num(act.thicknessMm))
+    );
+    if (idx < 0) {
+      return { ok: false, reason: `missing expected veneer t=${exp.thicknessMm}` };
+    }
+    used[idx] = true;
+  }
+  return { ok: true };
+}
+
+function comparePanel(expected, xmlPanel, expectedArtPos) {
+  const mismatches = [];
+  if (expected.name !== xmlPanel.name) {
+    mismatches.push(`name ${xmlPanel.name} !== ${expected.name}`);
+  }
+  if (expected.materialBase !== baseMaterial(xmlPanel.material)) {
+    mismatches.push(`material ${baseMaterial(xmlPanel.material)} !== ${expected.materialBase}`);
+  }
+  if (!near(expected.finishedLengthMm, num(xmlPanel.finishedLengthMm)) ||
+      !near(expected.finishedWidthMm, num(xmlPanel.finishedWidthMm))) {
+    mismatches.push(`finished size [${xmlPanel.finishedLengthMm},${xmlPanel.finishedWidthMm}] !== [${expected.finishedLengthMm},${expected.finishedWidthMm}]`);
+  }
+  if (!near(expected.cutLengthMm, num(xmlPanel.cutLengthMm)) ||
+      !near(expected.cutWidthMm, num(xmlPanel.cutWidthMm))) {
+    mismatches.push(`cut size [${xmlPanel.cutLengthMm},${xmlPanel.cutWidthMm}] !== [${expected.cutLengthMm},${expected.cutWidthMm}]`);
+  }
+  if (!near(expected.finishedThicknessMm, num(xmlPanel.thicknessMm))) {
+    mismatches.push(`thickness ${xmlPanel.thicknessMm} !== ${expected.finishedThicknessMm}`);
+  }
+  if (expectedArtPos !== undefined && String(xmlPanel.position ?? '').trim() !== String(expectedArtPos).trim()) {
+    mismatches.push(`position ${xmlPanel.position} !== ${expectedArtPos}`);
+  }
+  const bandCheck = matchBands(expected.bands, xmlPanel.bands ?? []);
+  if (!bandCheck.ok) mismatches.push(bandCheck.reason);
+  const veneerCheck = matchVeneers(expected.plastics, xmlPanel.plastics ?? []);
+  if (!veneerCheck.ok) mismatches.push(veneerCheck.reason);
+  const boreCheck = matchBores(expected.bores, xmlPanel.holes ?? []);
+  if (!boreCheck.ok) mismatches.push(boreCheck.reason);
+  return mismatches;
+}
+
+export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) {
+  if (!recipe || !Array.isArray(recipe.assemblies)) {
+    throw new TypeError('Expected compiled measured-draft recipe');
+  }
+  if (!parsedXml || !Array.isArray(parsedXml.panels) || !Array.isArray(parsedXml.hardware)) {
+    throw new TypeError('Expected parsed BAZIS XML object with panels and hardware arrays');
+  }
+
+  const receiptArtPos = new Map();
+  if (options.receipt?.inspection?.assemblies) {
+    for (const asm of options.receipt.inspection.assemblies) {
+      for (const p of asm.panels ?? []) {
+        if (typeof p.identity === 'string' && typeof p.articlePosition === 'string') {
+          receiptArtPos.set(p.identity, p.articlePosition);
+        }
+      }
+    }
+  }
+
+  const expectedPanels = [];
+  for (const asm of recipe.assemblies) {
+    for (const p of asm.panels) {
+      const [cutLengthMm, cutWidthMm] = expectedCutSizeMm(p);
+      expectedPanels.push({
+        identity: p.identity,
+        name: p.name,
+        materialBase: baseMaterial(p.material),
+        finishedLengthMm: p.faceSizeMm[0],
+        finishedWidthMm: p.faceSizeMm[1],
+        finishedThicknessMm: p.finishedThicknessMm,
+        cutLengthMm,
+        cutWidthMm,
+        bands: p.bands ?? [],
+        plastics: p.plastics ?? [],
+        bores: projectPanelBores(p, asm.blockOriginMm, recipe.fittings)
+      });
+    }
+  }
+
+  // Expand grouped XML panel rows by integer quantity.
+  const issues = [];
+  const expandedXmlPanels = [];
+  for (const row of parsedXml.panels) {
+    const qty = Number(row.quantity);
+    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 10000) {
+      issues.push({ code: 'INVALID_XML_PANEL_QUANTITY', name: row.name, quantity: row.quantity });
+      continue;
+    }
+    for (let k = 0; k < qty; k++) {
+      expandedXmlPanels.push(row);
+    }
+  }
+
+  if (expandedXmlPanels.length !== expectedPanels.length) {
+    issues.push({
+      code: 'PANEL_COUNT_MISMATCH',
+      expected: expectedPanels.length,
+      actual: expandedXmlPanels.length
+    });
+  }
+
+  // Exact 1-to-1 panel bijection via greedy-then-augmenting matching so duplicate
+  // part names across assemblies never alias mismatched geometry/bores.
+  const adj = expectedPanels.map(exp => {
+    const expArtPos = receiptArtPos.has(exp.identity) ? receiptArtPos.get(exp.identity) : undefined;
+    const matches = [];
+    for (let j = 0; j < expandedXmlPanels.length; j++) {
+      if (comparePanel(exp, expandedXmlPanels[j], expArtPos).length === 0) matches.push(j);
+    }
+    return matches;
+  });
+
+  const matchXmlToExp = new Array(expandedXmlPanels.length).fill(-1);
+  const matchExpToXml = new Array(expectedPanels.length).fill(-1);
+  function augment(i, seen) {
+    for (const j of adj[i]) {
+      if (seen[j]) continue;
+      seen[j] = true;
+      if (matchXmlToExp[j] === -1 || augment(matchXmlToExp[j], seen)) {
+        matchXmlToExp[j] = i;
+        matchExpToXml[i] = j;
+        return true;
+      }
+    }
+    return false;
+  }
+  for (let i = 0; i < expectedPanels.length; i++) {
+    augment(i, new Array(expandedXmlPanels.length).fill(false));
+  }
+
+  for (let i = 0; i < expectedPanels.length; i++) {
+    if (matchExpToXml[i] !== -1) continue;
+    const exp = expectedPanels[i];
+    const expArtPos = receiptArtPos.has(exp.identity) ? receiptArtPos.get(exp.identity) : undefined;
+    const candidate = expandedXmlPanels.find((r, j) => matchXmlToExp[j] === -1 && r.name === exp.name)
+      ?? expandedXmlPanels.find((_, j) => matchXmlToExp[j] === -1);
+    issues.push({
+      code: 'PANEL_MISMATCH',
+      identity: exp.identity,
+      details: candidate ? comparePanel(exp, candidate, expArtPos) : ['missing XML panel']
+    });
+  }
+
+  // Verify composite requiredMemberPatterns totals and rigid fitting totals against XML hardware.
+  const expectedPatternTotals = new Map();
+  let expectedRigidCount = 0;
+  for (const f of recipe.fittings ?? []) {
+    if (f.assembly === 'composite' && Array.isArray(f.requiredMemberPatterns)) {
+      for (const entry of f.requiredMemberPatterns) {
+        const pattern = typeof entry === 'string' ? entry : entry.pattern;
+        const count = typeof entry === 'string' ? 1 : entry.count;
+        expectedPatternTotals.set(pattern, (expectedPatternTotals.get(pattern) ?? 0) + count);
+      }
+    } else if (f.assembly !== 'composite') {
+      expectedRigidCount++;
+    }
+  }
+
+  const hardwareSummary = [];
+  for (const [pattern, expectedCount] of expectedPatternTotals) {
+    const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp('\\b' + escaped + '\\b');
+    let observedCount = 0;
+    for (const item of parsedXml.hardware) {
+      const haystack = `${item.code ?? ''} ${item.name ?? ''}`;
+      if (re.test(haystack)) {
+        const q = Number(item.quantity);
+        if (Number.isSafeInteger(q) && q > 0) observedCount += q;
+      }
+    }
+    hardwareSummary.push({ pattern, expectedCount, observedCount });
+    if (observedCount !== expectedCount) {
+      issues.push({ code: 'HARDWARE_PATTERN_COUNT_MISMATCH', pattern, expectedCount, observedCount });
+    }
+  }
+
+  let observedRigidFasteners = 0;
+  for (const item of parsedXml.hardware) {
+    if (item.type === 'Фурнитура') {
+      const q = Number(item.quantity);
+      if (Number.isSafeInteger(q) && q > 0) observedRigidFasteners += q;
+    }
+  }
+  if (expectedRigidCount > 0 && observedRigidFasteners < expectedRigidCount) {
+    issues.push({
+      code: 'RIGID_HARDWARE_COUNT_MISMATCH',
+      expectedMinimum: expectedRigidCount,
+      observed: observedRigidFasteners
+    });
+  }
+
+  // Integrate auditSpecificationXml findings (fail closed on double-counting!).
+  const audit = parsedXml.audit ?? { zeroWidth: [], possibleDuplicates: [] };
+  const possibleDuplicates = Array.isArray(audit.possibleDuplicates) ? audit.possibleDuplicates : [];
+  const zeroWidthProfiles = Array.isArray(audit.zeroWidth) ? audit.zeroWidth : [];
+  if (possibleDuplicates.length > 0) {
+    issues.push({
+      code: 'POSSIBLE_DOUBLE_COUNTING',
+      count: possibleDuplicates.length,
+      entries: possibleDuplicates
+    });
+  }
+  if (options.failOnZeroWidthProfiles === true && zeroWidthProfiles.length > 0) {
+    issues.push({
+      code: 'ZERO_WIDTH_PROFILE',
+      count: zeroWidthProfiles.length,
+      entries: zeroWidthProfiles
+    });
+  }
+
+  const totalExpectedBores = expectedPanels.reduce((s, p) => s + p.bores.length, 0);
+  const totalXmlBores = expandedXmlPanels.reduce((s, p) => s + (p.holes?.length ?? 0), 0);
+  const totalExpectedBands = expectedPanels.reduce((s, p) => s + p.bands.length, 0);
+  const totalXmlBands = expandedXmlPanels.reduce((s, p) => s + (p.bands?.length ?? 0), 0);
+
+  return {
+    ok: issues.length === 0,
+    totals: {
+      expectedPanels: expectedPanels.length,
+      xmlPanels: expandedXmlPanels.length,
+      matchedPanels: matchExpToXml.filter(j => j !== -1).length,
+      expectedBands: totalExpectedBands,
+      xmlBands: totalXmlBands,
+      expectedBores: totalExpectedBores,
+      xmlBores: totalXmlBores,
+      rigidHardware: observedRigidFasteners,
+      zeroWidthProfiles: zeroWidthProfiles.length,
+      possibleDuplicates: possibleDuplicates.length
+    },
+    hardwarePatterns: hardwareSummary,
+    zeroWidthProfiles,
+    issues,
+    engineeringApproved: false,
+    productionApproved: false,
+    manufacturingBlankSizesVerified: false,
+    attachmentVerified: false
+  };
+}

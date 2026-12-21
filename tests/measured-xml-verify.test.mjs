@@ -1,0 +1,233 @@
+// Pure zero-dependency unit and seeded property tests for scripts/measured-xml-verify.mjs.
+// Executes inside the source-only mutation sandbox (no external packages or dist/).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { verifyMeasuredXmlAgainstRecipe } from '../scripts/measured-xml-verify.mjs';
+import { property } from '../fixtures/property.mjs';
+
+function makeSyntheticRecipeAndXml({
+  width = 600,
+  height = 800,
+  depth = 380,
+  bandThickness = 1,
+  withSupport = true,
+  withHinges = true
+} = {}) {
+  const t = 16;
+  const innerW = width - 2 * t;
+  const doorW = (width - 6) / 2;
+  const doorH = height - 4;
+  const recipe = {
+    assemblies: [{
+      id: 'r1/cab',
+      blockOriginMm: [0, 0, 0],
+      panels: [
+        {
+          identity: 'r1/cab/side-left', name: 'side-left', material: 'МДФ тестовый 16 мм\rLAB-MDF16',
+          faceSizeMm: [depth, height, t], finishedThicknessMm: t,
+          panelOriginMm: [t, 0, 20], localX: [0, 0, 1], localY: [0, 1, 0], localZ: [-1, 0, 0],
+          bands: [{ edge: 'front', material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: t, lengthMm: height, clipPanel: true, sign: 'E1' }],
+          plastics: []
+        },
+        {
+          identity: 'r1/cab/side-right', name: 'side-right', material: 'МДФ тестовый 16 мм\rLAB-MDF16',
+          faceSizeMm: [depth, height, t], finishedThicknessMm: t,
+          panelOriginMm: [width, 0, 20], localX: [0, 0, 1], localY: [0, 1, 0], localZ: [-1, 0, 0],
+          bands: [{ edge: 'front', material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: t, lengthMm: height, clipPanel: true, sign: 'E1' }],
+          plastics: []
+        },
+        {
+          identity: 'r1/cab/door-left', name: 'door-left', material: 'МДФ 18 мм\rDRAFT-MDF18',
+          faceSizeMm: [doorW, doorH, 18], finishedThicknessMm: 18,
+          panelOriginMm: [2, 2, 0], localX: [1, 0, 0], localY: [0, 1, 0], localZ: [0, 0, 1],
+          bands: [
+            { edge: 'left', material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: 18, lengthMm: doorH, clipPanel: true, sign: 'E1' },
+            { edge: 'right', material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: 18, lengthMm: doorH, clipPanel: true, sign: 'E1' },
+            { edge: 'bottom', material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: 18, lengthMm: doorW, clipPanel: true, sign: 'E1' },
+            { edge: 'top', material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: 18, lengthMm: doorW, clipPanel: true, sign: 'E1' }
+          ],
+          plastics: []
+        },
+        {
+          identity: 'r1/cab/back', name: 'back', material: 'МДФ 10 мм\rDRAFT-MDF10',
+          faceSizeMm: [innerW, height - 2 * t, 10], finishedThicknessMm: 10,
+          panelOriginMm: [t, t, depth + 10], localX: [1, 0, 0], localY: [0, 1, 0], localZ: [0, 0, 1],
+          bands: [], plastics: []
+        }
+      ]
+    }],
+    fittings: [
+      ...(withHinges ? [{
+        id: 'hinge-1', assembly: 'composite', kind: 'hinge',
+        requiredMemberPatterns: ['71B3550', '173L6100'],
+        bores: [
+          { panelId: 'r1/cab/side-left', at: [16, 100, 55], axis: [-1, 0, 0], d: 2, t: 10, drillMode: 2 },
+          { panelId: 'r1/cab/door-left', at: [22.5, 100, 18], axis: [0, 0, -1], d: 35, t: 13, drillMode: 2 }
+        ]
+      }] : []),
+      ...(withSupport ? [{
+        id: 'sup-1', assembly: 'rigid', kind: 'shelfSupport',
+        bores: [
+          { panelId: 'r1/cab/side-left', at: [16, 400, 70], axis: [-1, 0, 0], d: 5, t: 9, drillMode: 2 },
+          { panelId: 'r1/cab/side-right', at: [width - t, 400, 70], axis: [1, 0, 0], d: 5, t: 9, drillMode: 2 }
+        ]
+      }] : [])
+    ]
+  };
+
+  const xml = {
+    panels: [
+      {
+        name: 'side-left', position: '1', quantity: 1, material: 'МДФ тестовый 16 мм',
+        finishedLengthMm: depth, finishedWidthMm: height,
+        cutLengthMm: depth - bandThickness, cutWidthMm: height, thicknessMm: t,
+        bands: [{ material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: t, lengthMm: height, clipPanel: true }],
+        plastics: [],
+        holes: [
+          ...(withHinges ? [{ x: 35, y: 100, z: 0, d: 2, t: 10, type: 'Глухое', dx: 0, dy: 0, dz: 1 }] : []),
+          ...(withSupport ? [{ x: 50, y: 400, z: 0, d: 5, t: 9, type: 'Глухое', dx: 0, dy: 0, dz: 1 }] : [])
+        ]
+      },
+      {
+        name: 'side-right', position: '2', quantity: 1, material: 'МДФ тестовый 16 мм',
+        finishedLengthMm: depth, finishedWidthMm: height,
+        cutLengthMm: depth - bandThickness, cutWidthMm: height, thicknessMm: t,
+        bands: [{ material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: t, lengthMm: height, clipPanel: true }],
+        plastics: [],
+        holes: withSupport ? [{ x: 50, y: 400, z: t, d: 5, t: 9, type: 'Глухое', dx: 0, dy: 0, dz: -1 }] : []
+      },
+      {
+        name: 'door-left', position: '3', quantity: 1, material: 'МДФ 18 мм',
+        finishedLengthMm: doorW, finishedWidthMm: doorH,
+        cutLengthMm: doorW - 2 * bandThickness, cutWidthMm: doorH - 2 * bandThickness, thicknessMm: 18,
+        bands: [
+          { material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: 18, lengthMm: doorH, clipPanel: true },
+          { material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: 18, lengthMm: doorH, clipPanel: true },
+          { material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: 18, lengthMm: doorW, clipPanel: true },
+          { material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: 18, lengthMm: doorW, clipPanel: true }
+        ],
+        plastics: [],
+        holes: withHinges ? [{ x: 20.5, y: 98, z: 18, d: 35, t: 13, type: 'Глухое', dx: 0, dy: 0, dz: -1 }] : []
+      },
+      {
+        name: 'back', position: '4', quantity: 1, material: 'МДФ 10 мм',
+        finishedLengthMm: innerW, finishedWidthMm: height - 2 * t,
+        cutLengthMm: innerW, cutWidthMm: height - 2 * t, thicknessMm: 10,
+        bands: [], plastics: [], holes: []
+      }
+    ],
+    hardware: [
+      ...(withHinges ? [
+        { type: 'Сборка', code: '71B3550\u00A0MB\u00A0V250\u00A0NI', name: 'CLIP top BLUMOTION', quantity: 1 },
+        { type: 'Сборка', code: '173L6100\u00A0MPL\u00A0V500\u00A0NI', name: 'CLIP ответная планка', quantity: 1 }
+      ] : []),
+      ...(withSupport ? [{ type: 'Фурнитура', code: '16', name: 'Полкодержатель D5 никель', quantity: 1 }] : [])
+    ],
+    audit: { zeroWidth: [], possibleDuplicates: [] }
+  };
+
+  const receipt = {
+    inspection: {
+      assemblies: [{
+        panels: [
+          { identity: 'r1/cab/side-left', articlePosition: '1' },
+          { identity: 'r1/cab/side-right', articlePosition: '2' },
+          { identity: 'r1/cab/door-left', articlePosition: '3' },
+          { identity: 'r1/cab/back', articlePosition: '4' }
+        ]
+      }]
+    }
+  };
+
+  return { recipe, xml, receipt };
+}
+
+test('verifies panels, clipped cut sizes, 4-edge bands, local bores, hardware counts and catches production defects', () => {
+  const { recipe, xml, receipt } = makeSyntheticRecipeAndXml();
+  const ok = verifyMeasuredXmlAgainstRecipe(recipe, xml, { receipt });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.totals.matchedPanels, 4);
+  assert.equal(ok.totals.xmlBores, 4);
+  assert.equal(ok.totals.xmlBands, 6);
+  assert.equal(ok.engineeringApproved, false);
+  assert.equal(ok.productionApproved, false);
+  assert.equal(ok.manufacturingBlankSizesVerified, false);
+
+  // Wrong unbanded cut dimension fails closed.
+  const badCut = structuredClone(xml);
+  badCut.panels[2].cutLengthMm = badCut.panels[2].finishedLengthMm;
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, badCut).ok, false);
+
+  // Wrong band length fails closed.
+  const badBand = structuredClone(xml);
+  badBand.panels[0].bands[0].lengthMm -= 2;
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, badBand).ok, false);
+
+  // Displaced bore fails closed.
+  const badBorePos = structuredClone(xml);
+  badBorePos.panels[2].holes[0].x += 0.5;
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, badBorePos).ok, false);
+
+  // Through-hole instead of blind fails closed.
+  const badBoreType = structuredClone(xml);
+  badBoreType.panels[2].holes[0].type = 'Сквозное';
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, badBoreType).ok, false);
+
+  // Missing hardware pattern count fails closed.
+  const badHw = structuredClone(xml);
+  badHw.hardware = badHw.hardware.filter(h => !h.code.includes('173L6100'));
+  const badHwRes = verifyMeasuredXmlAgainstRecipe(recipe, badHw);
+  assert.equal(badHwRes.ok, false);
+  assert.ok(badHwRes.issues.some(i => i.code === 'HARDWARE_PATTERN_COUNT_MISMATCH'));
+
+  // Double-counted fitting (V8 D5 profile + hardware bug) fails closed!
+  const dupXml = structuredClone(xml);
+  dupXml.audit.possibleDuplicates.push({ key: '16', categories: ['Профиль', 'Фурнитура'] });
+  const dupRes = verifyMeasuredXmlAgainstRecipe(recipe, dupXml);
+  assert.equal(dupRes.ok, false);
+  assert.ok(dupRes.issues.some(i => i.code === 'POSSIBLE_DOUBLE_COUNTING'));
+
+  // Zero-width profile (e.g. MOVENTO TIP-ON shaft) is surfaced transparently and fails under strict flag.
+  const shaftXml = structuredClone(xml);
+  shaftXml.audit.zeroWidth.push({ type: 'Профиль', name: 'Профиль1', width: 0 });
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, shaftXml).ok, true);
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, shaftXml).zeroWidthProfiles.length, 1);
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, shaftXml, { failOnZeroWidthProfiles: true }).ok, false);
+
+  // Receipt ArtPos mismatch fails closed.
+  const badPos = structuredClone(xml);
+  badPos.panels[0].position = '99';
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, badPos, { receipt }).ok, false);
+});
+
+test('supports grouped XML panel rows with quantity > 1 for identical parts', () => {
+  const { recipe, xml } = makeSyntheticRecipeAndXml({ withHinges: false, withSupport: false });
+  // Merge identical unbored side-left and side-right into one grouped row with qty=2.
+  const grouped = structuredClone(xml);
+  grouped.panels[0].quantity = 2;
+  grouped.panels.splice(1, 1);
+  recipe.assemblies[0].panels[1].name = 'side-left';
+  const res = verifyMeasuredXmlAgainstRecipe(recipe, grouped);
+  assert.equal(res.ok, true);
+  assert.equal(res.totals.matchedPanels, 4);
+});
+
+test('property: measured XML production bijection holds across generated sizes and rejects single-field drift', () => {
+  property('measured-xml-production-bijection', 32, r => {
+    const width = r.int(400, 1000);
+    const height = r.int(600, 1200);
+    const depth = r.int(300, 500);
+    const bandThickness = r.pick([0.4, 1, 2]);
+    const { recipe, xml, receipt } = makeSyntheticRecipeAndXml({ width, height, depth, bandThickness });
+    assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, xml, { receipt }).ok, true);
+
+    const drift = structuredClone(xml);
+    const kind = r.pick(['cut', 'boreX', 'boreType', 'band', 'hw']);
+    if (kind === 'cut') drift.panels[0].cutLengthMm += 0.5;
+    else if (kind === 'boreX') drift.panels[0].holes[0].x += 0.25;
+    else if (kind === 'boreType') drift.panels[0].holes[0].type = 'Сквозное';
+    else if (kind === 'band') drift.panels[2].bands[0].thicknessMm += 0.5;
+    else drift.hardware[0].quantity = 2;
+    assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, drift, { receipt }).ok, false);
+  });
+});
