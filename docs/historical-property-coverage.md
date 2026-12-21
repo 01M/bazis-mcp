@@ -141,3 +141,7 @@ measured-fitting-placement varies world translations and tests both possible ver
 ## Sparse API 9 drilling results
 
 The measured runtime regression reproduces a null FindBodyInfo on the undrilled shelf of a face-mounted support. Restoring the previous conditional fails this case (measured-require-empty-body). A null drilled side fails independent bore matching and a present malformed shelf record fails body validation. The measured-fitting-reload seed varies null shelf and undefined empty results across mount types and reloads. Native reproducer pending: compare the support side bore against the plan with no shelf or rear drilling after each reload.
+
+## Round supports and mesh precision
+
+bounded-mesh-noise varies the tolerance and checks both sides of radial, axial and face boundaries. measured-round-contact varies polygon resolution and phase at a fixed axis, then rejects displaced, resized and misplaced supports. Regressions retain exact defaults, float32 source gating, the tolerance ceiling, incomplete rims and numeric native datum matching. Reproduce in API 9 with the four zero-rotation supports under one shelf, checking both reloads. No native acceptance yet.

@@ -26,7 +26,12 @@ function clip(poly, axis, plane, sign) {
 // Clip each triangle to the rectangular panel volume before testing cylindrical bores.
 // Because a finite cylinder is convex, every vertex of a clipped polygon must fit inside
 // the SAME bore to be considered clear of panel material.
-export function meshPanelCollisions(vertices, { min, max, holes = [] }) {
+export function meshPanelCollisions(vertices, { min, max, holes = [], toleranceMm = 0 }) {
+  // Clip to the actual stock first. Allow only bounded face contact noise
+  // and radial/axial deviations within one finite cylinder.
+  if (!Number.isFinite(toleranceMm) || toleranceMm < 0 || toleranceMm > 0.001) {
+    throw new RangeError('Invalid mesh tolerance');
+  }
   vector(min);
   vector(max);
   if (min.some((x, i) => x >= max[i]) || !Array.isArray(vertices) ||
@@ -44,8 +49,8 @@ export function meshPanelCollisions(vertices, { min, max, holes = [] }) {
     return point => {
       const offset = point.map((x, i) => x - entry[i]);
       const depth = offset.reduce((sum, x, i) => sum + x * unit[i], 0);
-      return depth >= 0 && depth <= t &&
-        Math.hypot(...offset.map((x, i) => x - depth * unit[i])) <= d / 2;
+      return depth >= -toleranceMm && depth <= t + toleranceMm &&
+        Math.hypot(...offset.map((x, i) => x - depth * unit[i])) <= d / 2 + toleranceMm;
     };
   });
 
@@ -58,7 +63,8 @@ export function meshPanelCollisions(vertices, { min, max, holes = [] }) {
     }
     // A polygon confined to a boundary plane only touches the panel surface.
     if (!poly.length || min.some((x, k) =>
-      poly.every(p => p[k] === x) || poly.every(p => p[k] === max[k]))) continue;
+      poly.every(p => Math.abs(p[k] - x) <= toleranceMm) ||
+      poly.every(p => Math.abs(p[k] - max[k]) <= toleranceMm))) continue;
     if (!contains.some(inside => poly.every(inside))) hits.push(i / 3);
   }
   return hits;

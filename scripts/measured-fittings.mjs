@@ -30,8 +30,11 @@ export function validateFittingIntent(fittings) {
     pins.set(f.catalogId,f.sha256);
     requireFit(['shelfSupport','connector','dowel'].includes(f.kind), 'unsupported kind');
     requireFit(f.meshPolicy === 'required' || (f.kind === 'dowel' && f.meshPolicy === 'drilling-only'), 'invalid mesh policy');
-    requireFit(['faceButt','face','box'].includes(f.datumMode) && triple(f.position), 'unsupported datum');
-    requireFit(f.datumMode === 'face' ? Number.isFinite(f.rotationAngle) : f.rotationAngle === undefined, 'rotationAngle');
+    // Older support probes recorded FindDatumMode numerically, without the enum name.
+    const pinnedMode = f.kind==='shelfSupport' && Number.isSafeInteger(f.datumMode) && f.datumMode>=0;
+    requireFit((pinnedMode || ['faceButt','face','box'].includes(f.datumMode)) && triple(f.position), 'unsupported datum');
+    requireFit(pinnedMode ? f.rotationAngle===0 :
+      f.datumMode === 'face' ? Number.isFinite(f.rotationAngle) : f.rotationAngle === undefined, 'rotationAngle');
     requireFit(f.datumMode === 'box' ? triple(f.boxSize) && f.boxSize.every(v=>v>0) : f.boxSize === undefined, 'boxSize');
     requireFit(Array.isArray(f.panelIds) && f.panelIds.length === 2 && f.panelIds.every(p=>typeof p === 'string' && p.length) &&
       f.panelIds[0] !== f.panelIds[1], 'expected two distinct panel identities');
@@ -103,7 +106,38 @@ export function resolveFittingMesh(raw, transformed, min, max) {
   const global = raw.every(v=>inside(v,min,max));
   const local = transformed.every(v=>inside(v,min,max));
   requireFit(global !== local, 'ambiguous or inconsistent mesh frame');
-  return {frame:global?'global':'local', vertices:global?raw:transformed};
+  // Determine precision on native TriLists, before ToGlobal changes the mantissas.
+  const float32Source = raw.every(p=>p.every(x=>Math.fround(x)===x));
+  return {frame:global?'global':'local', vertices:global?raw:transformed, float32Source};
+}
+
+// The support axis is parallel to X. Only the portion under the shelf
+// contributes to the bearing radius. The collar is outside the footprint.
+function verifyShelfContact(vertices, hole, shelf) {
+  const [left, underside, front] = shelf.worldMinMm;
+  const [right, , rear] = shelf.worldMaxMm;
+  const [, axisY, axisZ] = hole.at;
+  requireFit(axisZ >= front && axisZ <= rear, 'support axis outside shelf');
+  let maxSupportRadius = 0;
+  let highest = -Infinity;
+  const bearing = [];
+  for (const [x,y,z] of vertices) {
+    if (x < left || x > right || z < front || z > rear) continue;
+    requireFit(y <= underside + eps, 'support penetrates shelf');
+    const radius = Math.hypot(y-axisY,z-axisZ);
+    highest = Math.max(highest,y);
+    maxSupportRadius = Math.max(maxSupportRadius,radius);
+    bearing.push({radius,angle:Math.atan2(z-axisZ,y-axisY)});
+  }
+  requireFit(maxSupportRadius > 0 && near(axisY + maxSupportRadius, underside), 'no contact under shelf');
+  // Do not infer a cylinder from a lone off-axis vertex. Where direct
+  // contact is absent, require a rim surrounding the axis at the same radius.
+  if (!near(highest,underside)) {
+    const angles = bearing.filter(p=>near(p.radius,maxSupportRadius)).map(p=>p.angle).sort((a,b)=>a-b);
+    requireFit(angles.length>=3 && angles.every((a,i)=>
+      (angles[i+1] ?? angles[0]+2*Math.PI)-a < Math.PI), 'incomplete support rim');
+  }
+  return maxSupportRadius;
 }
 
 function boreMatches(a,b) {
@@ -136,12 +170,14 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
       return {id:f.id,physicalMeshVerified:false};
     }
     requireFit(vertices.length>0 && ['global','local'].includes(frame), 'physical mesh required');
+    const toleranceMm = item.float32Source === true ? 1e-4 : 0;
     const foreignPanels = [];
     for (const [id,p] of panels) {
       const panel = {id,min:p.worldMinMm,max:p.worldMaxMm};
+      if (f.kind==='shelfSupport' && id===f.panelIds[1]) panel.toleranceMm = toleranceMm;
       const holes = f.bores.filter(b=>b.panelId===id).map(b=>({...b,entry:b.at}));
       if (!holes.length) foreignPanels.push(panel);
-      else requireFit(meshPanelCollisions(vertices,{...panel,holes}).length===0, 'mesh cuts panel outside bore');
+      else requireFit(meshPanelCollisions(vertices,{...panel,holes,toleranceMm}).length===0, 'mesh cuts panel outside bore');
     }
     const gap = f.kind==='shelfSupport' ? supportGap(f,panels) : null;
     const result = verifyCatalogFittingPlacement({vertices,nativeHole,expectedBore:f.bores[0],
@@ -149,10 +185,9 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
     requireFit(result.ok, 'placement ' + f.id + ' ' + result.issues.map(i=>i.code).join(','));
     if (gap!==null) {
       const shelf = panels.get(f.panelIds[1]);
-      requireFit(vertices.some(v=>near(v[1],shelf.worldMinMm[1]) && inside(v,shelf.worldMinMm,shelf.worldMaxMm)),
-        'no contact under shelf');
+      result.metrics.supportRadiusMm = verifyShelfContact(vertices,nativeHole,shelf);
     }
-    return {id:f.id,physicalMeshVerified:true,frame,metrics:result.metrics};
+    return {id:f.id,physicalMeshVerified:true,frame,toleranceMm,metrics:result.metrics};
   });
   requireFit(remaining.length===0,'extra calculated bore');
   return results;

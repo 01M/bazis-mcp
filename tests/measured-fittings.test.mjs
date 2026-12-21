@@ -101,3 +101,51 @@ test('support requires contact, collar clearance and solid clearance at the rece
   foreign.assemblies[0].panels.push({identity:'other/back',worldMinMm:[18,389,39],worldMaxMm:[21,394,43]});
   assert.throws(foreign.verify,/FOREIGN_PANEL_COLLISION/);
 });
+
+function roundSupport(n,phase,radius=2,shift=0) {
+  const f=setup();
+  const rim=Array.from({length:n},(_,i)=>{
+    const a=phase+2*Math.PI*i/n;
+    return [20,390+shift+radius*Math.cos(a),40+radius*Math.sin(a)];
+  });
+  // Triangulated end cap with a centre point and a separate embedded shank.
+  f.actual.vertices=f.actual.vertices.slice(0,3);
+  for(let i=0;i<n;i++) f.actual.vertices.push([20,390+shift,40],rim[i],rim[(i+1)%n]);
+  return f;
+}
+
+test('cylindrical shelf contact is invariant under rim tessellation and phase',()=>{
+  const off=roundSupport(11,Math.PI/22);
+  assert.ok(off.actual.vertices.filter(p=>p[0]>=17.25).every(p=>p[1]<392));
+  assert.ok(Math.abs(off.verify()[0].metrics.supportRadiusMm-2)<1e-10);
+  const sparse=setup();
+  sparse.actual.vertices[4]=[20,390,42];
+  assert.throws(sparse.verify,/incomplete support rim/);
+  property('measured-round-contact',48,r=>{
+    const n=r.int(5,32),phase=r.int(-180,180)*Math.PI/180;
+    assert.equal(roundSupport(n,phase).verify()[0].physicalMeshVerified,true);
+    for(const delta of [-0.01,0.01]){
+      assert.throws(roundSupport(n,phase,2+delta).verify);
+      assert.throws(roundSupport(n,phase,2,delta).verify);
+    }
+    const misplaced=roundSupport(n,phase);
+    misplaced.assemblies[0].panels[1].worldMinMm[0]=21;
+    assert.throws(misplaced.verify,/no contact/);
+  });
+});
+
+test('native float32 evidence alone enables receiver clearance',()=>{
+  const f=setup();
+  const raw=structuredClone(localVertices);
+  raw[0][1]=Math.fround(3.000002);
+  const project=()=>Object.assign(f.actual,resolveFittingMesh(raw,raw.map(v=>add(v,f.site.position)),
+    [8,385,35],[24,395,45]));
+  project();
+  assert.equal(f.verify()[0].toleranceMm,1e-4);
+  raw[0][1]=3.000002;
+  project();
+  assert.throws(f.verify,/outside bore/);
+  raw[0][1]=Math.fround(3.0002);
+  project();
+  assert.throws(f.verify,/outside bore/);
+});

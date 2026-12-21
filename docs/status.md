@@ -307,3 +307,7 @@ Geometry d6fffd7 passed [validation #214](https://github.com/01M/bazis-mcp/actio
 ## Sparse calculated body evidence
 
 Measured fittings a091868 passed [validation #216](https://github.com/01M/bazis-mcp/actions/runs/50768153221) and [main #217](https://github.com/01M/bazis-mcp/actions/runs/50768763689) with 423 tests, zero skips and 104/104 mutations on both Windows runtimes. The follow-up permits absent body entries while retaining strict hole inventory and association checks. Synthetic evidence only. Confirm the undrilled shelf and back alongside the drilled side in the grouped native run.
+
+## Round shelf support precision
+
+82eadf5 passed [validation #218](https://github.com/01M/bazis-mcp/actions/runs/50770576945) and [main #219](https://github.com/01M/bazis-mcp/actions/runs/50771040389) on Windows Node 22.14.0 and 26 with 424 tests, zero skips and 105/105 mutations. A private archived support mesh reproduced sub-micrometre bore noise and an inscribed polygon with no vertex on the upper generator. Offline projection at four planned sites passed after the bounded precision and cylindrical contact changes. Live scenarios A, B and C remain pending. D excluded pending native catalog evidence.

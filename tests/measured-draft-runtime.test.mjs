@@ -77,9 +77,9 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
   files.set(startModelPath, fixtureBytes);
   const filename=winPath.join(runDirectory,'demo.f3d');
   if (recipe.fittings) files.set(filename,fault==='changed-pin'?Buffer.from('changed catalog'):catalogBytes);
-  const datumMode={face:1,faceButt:3,box:5};
+  const datumMode={face:1,faceFace:7,faceButt:3,box:5};
   function fastener(parent,mode,properties=[]) {
-    const support=mode===datumMode.face;
+    const support=mode===datumMode.face || mode===datumMode.faceFace;
     const pos=[16,support?390:8,40];
     const holes=(support?[-1]:[-1,1]).map(x=>({
       Position:vec(0,0,0),Direction:vec(x,0,0),Diameter:6,Depth:8,DrillMode:2
@@ -392,7 +392,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       datumMode,
       CreateFurnitureInfo(file) {
         assert.equal(file,filename);
-        const mode=datumMode[recipe.fittings[0].datumMode];
+        const spec=recipe.fittings[0].datumMode;
+        const mode=typeof spec==='number'?spec:datumMode[spec];
         return {FileName:file,FindDatumMode:()=>fault==='bad-datum'?99:mode};
       },
       MountFurniture(info,params) {
@@ -401,7 +402,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
         const keys=mode===5?['boxSize']:mode===1?['panel1','rotationAngle']:['panel1','panel2'];
         assert.deepEqual(Object.keys(params).sort(),[...keys,'position','furnOwner'].sort());
         if (params.panel1) assert.equal(params.panel1.Name,'side-left');
-        if (params.panel2) assert.equal(params.panel2.Name,'bottom');
+        if (params.panel2) assert.equal(params.panel2.Name,mode===datumMode.faceFace?'shelf-1':'bottom');
         const result=fastener(params.furnOwner,mode);
         if (fault==='profile') attach(params.furnOwner,{kind:'profile',UID:nextUid++});
         return result;
@@ -419,7 +420,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
               assert.equal(drilled, true);
               assert.ok(bodies.includes(o));
               if (mounted.length) {
-                const f=mounted[0],support=f.DatumMode===1;
+                const f=mounted[0],support=f.DatumMode===1 || f.DatumMode===datumMode.faceFace;
                 const hits=[];
                 if (o.Name==='side-left' || (!support && o.Name==='bottom')) {
                   hits.push({Fastener:f,Body:o,Position:vec(16,support?390:8,40),
@@ -796,4 +797,16 @@ test('absent body info skips undrilled shelves but cannot hide required bores',(
     assert.equal(h.files.has(h.outputPath),false);
     assert.equal(h.reports.get('failure.json').recovery.status,'reopened-anchor-verified');
   }
+});
+
+test('numeric support datum pins resolve through native enums without guessing',()=>{
+  const recipe=withFitting('shelfSupport','face');
+  const site=recipe.fittings[0];
+  site.datumMode=7;
+  const h=createSyntheticBazisHarness({recipe});
+  assert.equal(h.run().inspection.fittings[0].resolvedDatumMode,'faceFace');
+  site.datumMode=98;
+  const invalid=createSyntheticBazisHarness({recipe});
+  assert.throws(()=>invalid.run(),/Unknown or ambiguous support datum/);
+  assert.equal(invalid.events.includes('mount'),false);
 });

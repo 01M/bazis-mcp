@@ -49,3 +49,27 @@ test('rejects non-finite, malformed and zero-length bore geometry', () => {
   assert.throws(() => meshPanelCollisions(triangle, { ...panel, holes: [{ ...bore, axis: [0, 0, 0] }] }));
   assert.throws(() => meshPanelCollisions(triangle, { ...panel, holes: [{ ...bore, d: 0 }] }));
 });
+
+test('bounded mesh tolerance covers radial, axial and face noise only on opt-in',()=>{
+  const stock={...panel,holes:[bore]};
+  const testMesh=(points,toleranceMm)=>meshPanelCollisions(points,{...stock,toleranceMm});
+  const radial=delta=>[[7+delta,5,1],[6,5,2],[5,6,2]];
+  const axial=delta=>[[6,5,5+delta],[6,5,2],[5,6,2]];
+  const face=delta=>[[1,1,delta],[2,1,0],[1,2,0]];
+  for(const [sample,noise] of [[radial,1.9e-6],[axial,2e-6],[face,4e-15]]) {
+    assert.deepEqual(meshPanelCollisions(sample(noise),stock),[0]);
+    assert.deepEqual(testMesh(sample(noise),0),[0]);
+    assert.deepEqual(testMesh(sample(noise),1e-4),[]);
+    assert.deepEqual(testMesh(sample(0.000101),1e-4),[0]);
+    assert.deepEqual(testMesh(sample(0.01),0.001),[0]);
+  }
+  for(const t of [-1e-10,0.00100001,Infinity,NaN,null,'0.0001',true])
+    assert.throws(()=>testMesh(radial(0),t),/tolerance/);
+  property('bounded-mesh-noise',40,r=>{
+    const tol=r.int(1,1000)/1e6;
+    for(const sample of [radial,axial,face]){
+      assert.deepEqual(testMesh(sample(tol*0.9),tol),[]);
+      assert.deepEqual(testMesh(sample(tol*1.1),tol),[0]);
+    }
+  });
+});

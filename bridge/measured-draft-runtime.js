@@ -226,10 +226,18 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     return file;
   }
 
+  function mountMode(f) {
+    if (typeof f.datumMode==='string') return f.datumMode;
+    const matches = ['face','faceButt','faceFace'].filter(k=>fastenerOperations.datumMode[k]===f.datumMode);
+    check(matches.length===1, 'Unknown or ambiguous support datum: '+f.id);
+    return matches[0];
+  }
+
   function mountFitting(f) {
     const file = catalogFile(f);
     const info = fastenerOperations.CreateFurnitureInfo(file.filename);
-    const mode = fastenerOperations.datumMode[f.datumMode];
+    const modeName = mountMode(f);
+    const mode = fastenerOperations.datumMode[modeName];
     check(info && same(info.FileName,file.filename) && Number.isInteger(mode) &&
       info.FindDatumMode()===mode, 'Catalog datum mismatch: '+f.id);
     verifyFileMatches(file.filename,file);
@@ -247,10 +255,10 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     const [panel1,panel2] = f.panelIds.map(id=>panels.get(id));
     check(panel1 && panel2, 'Mount panel missing.');
     const params = {position:vec(f.position),furnOwner:model};
-    if (f.datumMode==='box') params.boxSize = vec(f.boxSize);
+    if (modeName==='box') params.boxSize = vec(f.boxSize);
     else {
       params.panel1 = panel1;
-      if (f.datumMode==='face') params.rotationAngle = f.rotationAngle;
+      if (modeName==='face') params.rotationAngle = f.rotationAngle;
       else params.panel2 = panel2;
     }
     const count = model.Count;
@@ -275,7 +283,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
   function inspectFitting(o,budget) {
     const id = identityOf(o);
     const site = grant.recipe.fittings.find(f=>f.id===id);
-    check(site && o.DatumMode===fastenerOperations.datumMode[site.datumMode], 'Unexpected fitting or datum.');
+    check(site && o.DatumMode===fastenerOperations.datumMode[mountMode(site)], 'Unexpected fitting or datum.');
     const n = o.TriCount(), surfaces = o.TriListsCount;
     check(Number.isSafeInteger(n) && n>=0 && n<=budget.left &&
       Number.isSafeInteger(surfaces) && surfaces>=0 && surfaces<=10000, 'Invalid fitting mesh inventory.');
@@ -297,7 +305,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       : {vertices:[],frame:'none'};
     const pose = [[0,0,0],[1,0,0],[0,1,0],[0,0,1]].map(p=>arr(o.ToGlobal(vec(p))));
     check(pose.every(p=>p.every(Number.isFinite)), 'Invalid fitting pose.');
-    return {id,datumMode:site.datumMode,pose,name:o.Name,...mesh,
+    return {id,datumMode:site.datumMode,resolvedDatumMode:mountMode(site),pose,name:o.Name,...mesh,
       definitions:Array.from({length:o.Holes.Count},(_,i)=>readHole(o.Holes.Items[i],o))};
   }
 
