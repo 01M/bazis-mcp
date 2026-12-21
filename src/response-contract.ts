@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cabinetSpecSchema, planCabinet } from './cabinet-plan.js';
+import { legacyCabinetSpecSchema as cabinetSpecSchema, planCabinet } from './cabinet-plan.js';
 
 const modelContext = z.string().regex(/^[0-9a-f]{64}$/);
 const uid = z.string().regex(/^-?\d{1,20}$/);

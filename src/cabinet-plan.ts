@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 const exteriorDimension = z.number().int().min(1).max(3000);
-export const cabinetSpecSchema = z.strictObject({
+export const legacyCabinetSpecSchema = z.strictObject({
   widthMm: exteriorDimension,
   heightMm: exteriorDimension,
   depthMm: exteriorDimension,
@@ -19,6 +19,14 @@ export const cabinetSpecSchema = z.strictObject({
   carcassJoinery: z.literal('dowel8x30').optional(),
   back: z.literal('overlay6').optional(),
   doors: z.literal('overlay-double16').optional()
+});
+
+export const cabinetSpecSchema = legacyCabinetSpecSchema.extend({
+  shelfThicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm.optional(),
+  back: z.union([z.literal('overlay6'), z.strictObject({
+    mode: z.enum(['overlay', 'inset']),
+    thicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm
+  })]).optional()
 });
 
 type Millimetres = { x: number; y: number; z: number };
@@ -85,7 +93,7 @@ function carcassDowelJoints(width: number, height: number, depth: number, t: num
 /** Nominal rectangular parts only; never accesses or mutates a BAZIS model. */
 export function planCabinet(input: unknown) {
   const {
-    widthMm, heightMm, depthMm, panelThicknessMm: t, shelfCount: legacyShelfCount, sections,
+    widthMm, heightMm, depthMm, panelThicknessMm: t, shelfThicknessMm: shelfT = t, shelfCount: legacyShelfCount, sections,
     shelfFrontInsetMm: inset = 0, frontEdgeBandThicknessMm: band = 0, carcassJoinery, back, doors
   } = cabinetSpecSchema.parse(input);
   const invalid = (message: string): never => { throw new CabinetGeometryError(message); };
@@ -98,13 +106,17 @@ export function planCabinet(input: unknown) {
   const shelfCount = legacyShelfCount ?? 0;
   const innerWidth = widthMm - 2 * t;
   const innerHeight = heightMm - 2 * t;
-  const shelfDepth = depthMm - inset;
-  const totalClearHeight = innerHeight - shelfCount * t;
+  const backThickness = back === 'overlay6' ? 6 : back?.thicknessMm ?? 0;
+  const insetBack = typeof back === 'object' && back.mode === 'inset';
+  const extraDepth = insetBack ? 0 : backThickness;
+  const shelfDepth = depthMm - inset - (insetBack ? backThickness : 0);
+  const totalClearHeight = innerHeight - shelfCount * shelfT;
   const openingCount = shelfCount + 1;
   if (innerWidth <= 0) throw new CabinetGeometryError('Width must exceed twice the panel thickness.');
   if (totalClearHeight < openingCount) {
     throw new CabinetGeometryError('Height must leave at least 1 mm in every opening after all panels.');
   }
+  if (insetBack && shelfDepth <= 0) invalid('Inset back must leave positive depth.');
   if (inset >= depthMm) throw new CabinetGeometryError('Shelf front inset must be smaller than cabinet depth.');
   if (shelfCount === 0 && inset !== 0) throw new CabinetGeometryError('Shelf front inset requires at least one shelf.');
   if (band >= depthMm || (shelfCount > 0 && band >= shelfDepth)) {
@@ -114,7 +126,7 @@ export function planCabinet(input: unknown) {
     invalid('Section opening widths plus shared partitions must exactly equal the inner carcass width.');
   if (sections) for(const s of sections){
     const setback=s.shelfFrontInsetMm??0;
-    if(innerHeight-s.shelfCount*t<s.shelfCount+1)
+    if(innerHeight-s.shelfCount*shelfT<s.shelfCount+1)
       invalid('Section '+s.id+' has insufficient clear height for its shelves.');
     if(setback>=depthMm || (!s.shelfCount&&setback!==0) || (s.shelfCount>0&&band>=depthMm-setback))
       invalid('Section '+s.id+' has an invalid shelf inset or remaining core depth.');
@@ -133,7 +145,7 @@ export function planCabinet(input: unknown) {
   ];
   // Both legacy and new sections use the same integer gap allocation.
   const allocate = (count:number) => {
-    const clear=innerHeight-count*t, n=count+1, base=Math.floor(clear/n);
+    const clear=innerHeight-count*shelfT, n=count+1, base=Math.floor(clear/n);
     return Array.from({length:n},(_,i)=>base+Number(i<clear%n));
   };
   const openingHeightsMm = allocate(shelfCount);
@@ -184,10 +196,10 @@ export function planCabinet(input: unknown) {
         y+=gap;
         if(j<s.shelfCount){
           const id=upperPanelId,right=x+s.openingWidthMm;
-          panels.push(panel(id,'shelf',x,y,setback,s.openingWidthMm,t,depthMm-setback));
-          contact(id,leftPanelId,'x',x,{x,y,z:setback},{x,y:y+t,z:depthMm});
-          contact(id,rightPanelId,'x',right,{x:right,y,z:setback},{x:right,y:y+t,z:depthMm});
-          y+=t;
+          panels.push(panel(id,'shelf',x,y,setback,s.openingWidthMm,shelfT,depthMm-setback));
+          contact(id,leftPanelId,'x',x,{x,y,z:setback},{x,y:y+shelfT,z:depthMm});
+          contact(id,rightPanelId,'x',right,{x:right,y,z:setback},{x:right,y:y+shelfT,z:depthMm});
+          y+=shelfT;
         }
       }
       resolvedSections.push({id:s.id,openingWidthMm:s.openingWidthMm,leftPanelId,rightPanelId,shelfPanelIds,openings});
@@ -198,8 +210,8 @@ export function planCabinet(input: unknown) {
     for(const [i,gap] of openingHeightsMm.entries()){
       y+=gap;
       if(i<shelfCount){
-        panels.push(panel('shelf-'+(i+1),'shelf',t,y,inset,innerWidth,t,shelfDepth));
-        y+=t;
+        panels.push(panel('shelf-'+(i+1),'shelf',t,y,inset,innerWidth,shelfT,shelfDepth));
+        y+=shelfT;
       }
     }
   }
@@ -207,12 +219,15 @@ export function planCabinet(input: unknown) {
   // Optional external overlays. depthMm describes the carcass, not the
   // finished envelope. The door faces have 2 mm perimeter/centre gaps and
   // 2 mm clearance in front of the carcass; they are NOT hinged yet.
-  const doorGap = 2, doorThickness = 16, backThickness = 6;
+  const doorGap = 2, doorThickness = 16;
   if (doors && (widthMm < 12 || heightMm < 8 || band >= (heightMm-4)/2 ||
       Math.floor((widthMm-6)/2) <= 2*band)) {
     throw new CabinetGeometryError('Door dimensions too small for gaps and edge bands.');
   }
-  if (back) panels.push(panel('back','back',0,0,depthMm,widthMm,heightMm,backThickness));
+  const rearWidth = insetBack ? innerWidth : widthMm;
+  const rearHeight = insetBack ? innerHeight : heightMm;
+  if (back) panels.push(panel('back','back',insetBack ? t : 0,insetBack ? t : 0,
+    insetBack ? depthMm-backThickness : depthMm,rearWidth,rearHeight,backThickness));
   const doorLeftWidth = Math.floor((widthMm-3*doorGap)/2);
   const doorRightWidth = widthMm-3*doorGap-doorLeftWidth;
   if (doors) {
@@ -227,11 +242,11 @@ export function planCabinet(input: unknown) {
     ...(sections ? [
       {part:'partition',quantity:sections.length-1,faceLengthMm:innerHeight,faceDepthMm:depthMm,thicknessMm:t},
       ...sections.filter(s=>s.shelfCount>0).map(s=>({part:'section-'+s.id+'-shelf',quantity:s.shelfCount,
-        faceLengthMm:s.openingWidthMm,faceDepthMm:depthMm-(s.shelfFrontInsetMm??0),thicknessMm:t}))
+        faceLengthMm:s.openingWidthMm,faceDepthMm:depthMm-(s.shelfFrontInsetMm??0),thicknessMm:shelfT}))
     ] : shelfCount === 0 ? [] : [
-      { part: 'shelf', quantity: shelfCount, faceLengthMm: innerWidth, faceDepthMm: shelfDepth, thicknessMm: t }
+      { part: 'shelf', quantity: shelfCount, faceLengthMm: innerWidth, faceDepthMm: shelfDepth, thicknessMm: shelfT }
     ]),
-    ...(back ? [{part:'back',quantity:1,faceLengthMm:heightMm,faceDepthMm:widthMm,thicknessMm:backThickness}] : []),
+    ...(back ? [{part:'back',quantity:1,faceLengthMm:rearHeight,faceDepthMm:rearWidth,thicknessMm:backThickness}] : []),
     ...(doors ? [
       {part:'door-left',quantity:1,faceLengthMm:heightMm-2*doorGap,faceDepthMm:doorLeftWidth,thicknessMm:doorThickness},
       {part:'door-right',quantity:1,faceLengthMm:heightMm-2*doorGap,faceDepthMm:doorRightWidth,thicknessMm:doorThickness}
@@ -244,7 +259,7 @@ export function planCabinet(input: unknown) {
       panelId:p.id,edge,thicknessMm:band,widthMm:doorThickness,
       lengthMm:edge==='left'||edge==='right' ? p.sizeMm.y : p.sizeMm.x
     })));
-  const totalDepth = depthMm + (back ? backThickness : 0) + (doors ? doorGap+doorThickness : 0);
+  const totalDepth = depthMm + extraDepth + (doors ? doorGap+doorThickness : 0);
   return {
     schemaVersion: 1,
     purpose: 'geometry-draft-only',
@@ -254,7 +269,7 @@ export function planCabinet(input: unknown) {
     overallMm: { x: widthMm, y: heightMm, z: totalDepth },
     ...(back || doors ? {carcassMm:{x:widthMm,y:heightMm,z:depthMm},
       finishedEnvelopeMm:{min:{x:0,y:0,z:doors ? -doorGap-doorThickness : 0},
-        max:{x:widthMm,y:heightMm,z:depthMm+(back?backThickness:0)}},
+        max:{x:widthMm,y:heightMm,z:depthMm+extraDepth}},
       overlayDraft:{back:back??null,doors:doors??null,doorGapMm:doors?doorGap:null,
         doorStandOffMm:doors?doorGap:null,mounted:false}} : {}),
     ...(sections ? {sectionLayout:{schemaVersion:1,kind:'shared-carcass-open-sections',
@@ -278,7 +293,7 @@ export function planCabinet(input: unknown) {
       ...(doors ? {doorBands} : {}),
       frontBands: band === 0 ? [] : carcassPanels.map(p => ({
         panelId: p.id, edge: 'front' as const, thicknessMm: band,
-        lengthMm: p.role === 'side' || p.role==='partition' ? p.sizeMm.y : p.sizeMm.x, widthMm: t
+        lengthMm: p.role === 'side' || p.role==='partition' ? p.sizeMm.y : p.sizeMm.x, widthMm: p.role === 'shelf' ? shelfT : t
       })),
       dowelJoints
     } } : {}),

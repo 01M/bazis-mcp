@@ -1,6 +1,7 @@
 import {z} from 'zod';
+import {cabinetSpecSchema} from '../dist/cabinet-plan.js';
 import {cabinetProbeLayout} from './cabinet-probe-layout.mjs';
-import {comparePanelLayout,placeMeasuredCarcass} from './measured-transfer.mjs';
+import {comparePanelLayout,placeMeasuredCarcass,measuredFrontOffsetUm} from './measured-transfer.mjs';
 
 // Exact integer micrometres keep decimal measurement chains deterministic.
 const mm=z.number().min(0).max(100000).refine(n=>Math.round(n*1000)/1000===n)
@@ -17,7 +18,8 @@ const site=z.strictObject({height:length,source:evidence,commonDatum:z.boolean()
   minGap:mm,maxGap:mm}).refine(s=>s.minGap<=s.maxGap);
 const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
   checks:unique(chain).optional(),
-  cabinet:z.strictObject({panelThicknessMm:z.number().int().positive(),shelfCount:z.number().int().nonnegative(),
+  cabinet:z.strictObject({shelfThicknessMm:cabinetSpecSchema.shape.shelfThicknessMm,
+    back:cabinetSpecSchema.shape.back,panelThicknessMm:z.number().int().positive(),shelfCount:z.number().int().nonnegative(),
     clearHeights:z.array(length).min(1).max(33).optional(),
     depthMm:z.number().int().positive(),front:z.strictObject({thickness:length,gap:mm,source:evidence}).optional()}).optional()};
 const exclusive=l=>[l.bays,l.reserve,l.cabinet,l.modules].filter(Boolean).length<=1;
@@ -62,8 +64,7 @@ export function planMeasured(input){
       }else if(l.cabinet){
         check(l.cabinet.depthMm*1000<=depth,key+' exceeds available depth');
         const {front,clearHeights,...body}=l.cabinet;
-        const offset=depth-body.depthMm*1000;
-        if(front)check(offset===front.thickness+front.gap,key+' front depth mismatch');
+        const offset=measuredFrontOffsetUm(body,depth,front,key);
         constraints.push({id:key+'/front',offsetMm:offset/1000,
           ...(front?{source:front.source,thicknessMm:front.thickness/1000,gapMm:front.gap/1000}:{}),
           status:front?'frontEnvelope':'frontUnknown'});
@@ -80,7 +81,7 @@ export function planMeasured(input){
           for(const [i,shelf] of shelves.entries()){
             cursor+=clearHeights[i];
             shelfY.set(shelf.id,(y+cursor)/1000);
-            cursor+=t;
+            cursor+=(body.shelfThicknessMm??body.panelThicknessMm)*1000;
           }
           check(cursor+clearHeights.at(-1)+t===h,key+' opening height mismatch');
         }

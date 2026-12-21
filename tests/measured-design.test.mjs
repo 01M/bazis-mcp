@@ -141,3 +141,54 @@ test('placed cabinet uses measured shelf origin, back-to-front offset and world 
     assert.deepEqual(shelf.faceSizeMm,[566,310,17]);
   }
 });
+
+import {property} from '../fixtures/property.mjs';
+import {planCabinet} from '../dist/cabinet-plan.js';
+import {compileMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
+
+function mixedInput(mode, shelfThicknessMm, thicknessMm, low=300.25) {
+  const cabinet={panelThicknessMm:16,shelfThicknessMm,shelfCount:1,depthMm:360,
+    back:{mode,thicknessMm},front:{thickness:18,gap:2,source:'synthetic'},
+    clearHeights:[low,768-shelfThicknessMm-low]};
+  return {source:'synthetic',width:600,height:800,depth:380+(mode==='overlay'?thicknessMm:0),
+    runs:[{id:'one',width:600,levels:[{id:'body',height:800,cabinet}]}]};
+}
+test('mixed thickness and both backs preserve exact finished dimensions and shop rules',()=>{
+  property('measured-mixed-thickness',48,r=>{
+    const mode=r.pick(['overlay','inset']), rear=r.int(5,15), t=r.pick([25,32]);
+    const input=mixedInput(mode,t,rear,r.int(100,400)+0.25);
+    const plan=planMeasured(input);
+    const {recipe,compliance}=compileMeasuredDraftRecipe(plan,{veneer:{frontMm:0.5,backMm:0.5},
+      shopProfile:{allowedCoreThicknessesMm:[15,t-1,rear],maxUnsupportedShelfSpanMm:{[t-1]:600}},
+      removableShelfSideGapMm:1.25,frontEdgeBand:{thicknessMm:1}});
+    assert.equal(compliance.ok,true);
+    const panels=recipe.assemblies[0].panels;
+    const shelf=panels.find(p=>p.panelId==='shelf-1'),back=panels.find(p=>p.panelId==='back');
+    const inset=mode==='inset', margin=inset?16:0;
+    assert.deepEqual(back.worldMinMm,[margin,margin,input.depth-rear]);
+    assert.deepEqual(back.worldMaxMm,[600-margin,800-margin,input.depth]);
+    assert.deepEqual(shelf.faceSizeMm,[565.5,360-(inset?rear:0),t]);
+    assert.equal(shelf.worldMaxMm[2],back.worldMinMm[2]);
+    assert.equal(shelf.coreThicknessMm,t-1);
+    assert.equal(shelf.bands[0].widthMm,t);
+    assert.equal(back.bands.length+back.plastics.length,0);
+    assert.equal(back.coreThicknessMm,rear);
+    assert.equal(compileMeasuredDraftRecipe(plan,{shopProfile:{allowedCoreThicknessesMm:[16,rear]}}).compliance.ok,false);
+    input.depth+=0.001;
+    assert.throws(()=>planMeasured(input),/depth mismatch/);
+  });
+});
+test('overlay6 remains equivalent and inset cannot consume the cabinet',()=>{
+  const input=mixedInput('overlay',25,6);
+  const old=planMeasured(input);
+  input.runs[0].levels[0].cabinet.back='overlay6';
+  assert.deepEqual(planMeasured(input).boxes,old.boxes);
+  const spec={widthMm:600,heightMm:800,depthMm:80,panelThicknessMm:16,shelfThicknessMm:32,
+    shelfCount:2,frontEdgeBandThicknessMm:1,back:{mode:'inset',thicknessMm:8}};
+  const p=planCabinet(spec);
+  assert.deepEqual(p.openingHeightsMm,[235,235,234]);
+  assert.equal(p.fabricationDraft.frontBands.at(-1).widthMm,32);
+  assert.equal(p.fabricationDraft.coreCutList.find(c=>c.part==='shelf').faceDepthMm,71);
+  assert.throws(()=>planCabinet({...spec,shelfCount:0,depthMm:8}));
+  assert.throws(()=>planCabinet({...spec,back:{mode:'inset'}}));
+});

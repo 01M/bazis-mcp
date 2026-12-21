@@ -199,7 +199,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
   const shelfGapUm = toUm(options.removableShelfSideGapMm ?? 0, { allowZero: true });
   const bandCfg = normalizeBandConfig(options.frontEdgeBand);
-  const veneerCfg = normalizeVeneerConfig(options.veneer);
+  const bodyVeneer = normalizeVeneerConfig(options.veneer);
   const shopProfile = options.shopProfile ?? null;
   const allowedCores = Array.isArray(shopProfile?.allowedCoreThicknessesMm)
     ? shopProfile.allowedCoreThicknessesMm : null;
@@ -265,6 +265,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       }
 
       const finishedUm = faceSizeUm[2];
+      const veneerCfg = raw.panelId === 'back' ? null : bodyVeneer;
       const frontVeneerUm = veneerCfg ? veneerCfg.frontUm : 0;
       const backVeneerUm = veneerCfg ? veneerCfg.backUm : 0;
       const coreUm = finishedUm - frontVeneerUm - backVeneerUm;
@@ -309,7 +310,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       const isSide = raw.localZ[0] !== 0;
       const isVerticalFront = raw.localZ[2] !== 0;
       const bands = [];
-      if (bandCfg && !isVerticalFront) {
+      if (bandCfg && raw.panelId !== 'back' && !isVerticalFront) {
         const bandLengthUm = isSide ? faceSizeUm[1] : faceSizeUm[0];
         bands.push({
           edge: 'front',
@@ -485,6 +486,30 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   return { recipe, compliance };
 }
 
+function verifyCarcassOptions(asm) {
+  const s = asm.spec;
+  if (!s || (s.back === undefined && s.shelfThicknessMm === undefined)) return;
+  const rear = s.back === 'overlay6' ? { mode: 'overlay', thicknessMm: 6 } : s.back;
+  const inset = rear?.mode === 'inset';
+  const shelves = asm.panels.filter(p => p.panelId.startsWith('shelf-'));
+  const backs = asm.panels.filter(p => p.panelId === 'back');
+  check(backs.length === Number(!!rear) && shelves.length === s.shelfCount, 'Missing or duplicate rear/shelf');
+  if (rear) {
+    check((inset || rear.mode === 'overlay') && Number.isSafeInteger(rear.thicknessMm) &&
+      rear.thicknessMm > 0 && (!inset || rear.thicknessMm < s.depthMm), 'Invalid rear specification');
+    const t = inset ? s.panelThicknessMm : 0;
+    const min = [t, t, s.depthMm - (inset ? rear.thicknessMm : 0)];
+    const size = [s.widthMm - 2*t, s.heightMm - 2*t, rear.thicknessMm];
+    const expected = min.map((v, i) => v + asm.blockOriginMm[i]);
+    check(equalVec(backs[0].faceSizeMm, size) && equalVec(backs[0].worldMinMm, expected) &&
+      equalVec(backs[0].worldMaxMm, expected.map((v,i) => v + size[i])), 'Incorrect rear placement');
+  }
+  for (const p of shelves) {
+    check(p.finishedThicknessMm === (s.shelfThicknessMm ?? s.panelThicknessMm), 'Incorrect shelf thickness');
+    check(p.faceSizeMm[1] === s.depthMm - (inset ? rear.thicknessMm : 0), 'Incorrect shelf depth');
+  }
+}
+
 export function validateMeasuredDraftRecipe(recipe) {
   check(recipe && typeof recipe === 'object', 'Missing measured draft recipe');
   check(recipe.schemaVersion === MEASURED_DRAFT_SCHEMA_VERSION, 'Unsupported measured draft schemaVersion');
@@ -518,6 +543,7 @@ export function validateMeasuredDraftRecipe(recipe) {
     const blockOriginUm = toVecUm(asm.blockOriginMm);
     check(Array.isArray(asm.panels) && asm.panels.length > 0, `Empty panels in assembly ${asm.id}`);
 
+    verifyCarcassOptions(asm);
     for (const p of asm.panels) {
       check(p && typeof p.identity === 'string' && p.identity.length > 0 && !seenIdentities.has(p.identity),
         'Invalid or duplicate panel identity');
@@ -540,6 +566,7 @@ export function validateMeasuredDraftRecipe(recipe) {
       toUm(p.frontPlaneZ, { allowZero: true, allowNegative: true });
 
       check(Array.isArray(p.bands) && Array.isArray(p.plastics), 'Missing bands/plastics arrays');
+      if (p.panelId === 'back') check(!p.bands.length && !p.plastics.length, 'Unexpected rear finish');
       let frontVeneerUm = 0;
       let backVeneerUm = 0;
       for (const pl of p.plastics) {

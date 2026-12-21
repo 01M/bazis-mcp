@@ -57,3 +57,11 @@ What this enforces:
 - Bundles self-contained `bridge/measured-draft-runtime.js` + embedded validators into `Build-MeasuredDraft.js` (syntax-checked via `vm.Script`) alongside `Start-MeasuredDraft.b3d`, `plan.json`, `recipe.json`, `compliance-report.json` and `manifest.json`.
 - When executed in BAZIS Script API 9 on `Start-MeasuredDraft.b3d`, the runtime verifies the pinned fixture, deletes it by UID, constructs every assembly block and panel, checks zero unexpected calculated drilling, runs native `ArrangeObjects` while preserving `UID -> Designation`, commits, saves `candidate.b3d`, independently reloads `candidate.b3d`, publishes `export/<projectId>.b3d` exclusively, reloads the published file, restores the pinned anchor and writes `receipt.json` (`MeasuredDraftReopened`).
 - Always keeps `engineeringApproved: false`, `productionApproved: false`, `manufacturingBlankSizesVerified: false` and `attachmentVerified: false`. One diagnostic single-assembly run passed at c1e5df2 ([scope](archive/native-results.md#measured-draft-2026-12-21)). Multi-assembly native verification, hardware mounting, mitre cuts and shop blank allowances remain separate gates.
+
+## Independent shelf and rear dimensions
+
+The measured cabinet accepts optional integer finished shelfThicknessMm (defaults to panelThicknessMm) and back as {mode: "overlay" | "inset", thicknessMm: positive integer} or legacy "overlay6". Both thicknesses are limited to 100 mm. Front thickness plus gap plus depthMm plus overlay thickness must equal available depth. Without a front, an overlay must close the depth exactly. Inset fills the opening between rails and sides flush at the rear and reduces shelf depth by its exact thickness. No grooves or allowances. The rear gets neither automatic veneer nor a front band. The shop profile checks resulting cores, including bare backs.
+
+## Next catalog scope
+
+Bind each catalog ID to a private SHA-256 pin. Compare FindDatumMode before mounting and distinguish faceButt, face and box. Use a required physical mesh for supports and connectors. Only explicitly drilling-only dowels with zero triangles can report physicalMeshVerified false. Compare native bounds with both raw and ToGlobal vertex frames, rejecting ambiguity. Recheck all calculated bores and fitting identities after both native reloads. No live acceptance yet.

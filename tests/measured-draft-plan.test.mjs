@@ -327,3 +327,23 @@ test('property: compiled measured recipes preserve micrometre bounds, veneer off
     assert.equal(verifyMeasuredDraftReadback(recipe, bad).ok, false);
   });
 });
+
+test('uncoated rear and inset shelf depth are independently enforced',()=>{
+  const entry=makeAssemblyTransfer({id:'a',clearHeights:[376,376]});
+  entry.spec.back={mode:'inset',thicknessMm:8};
+  const shelf=entry.layout.placements.at(-1);
+  shelf.faceSizeMm[1]=shelf.ownerOriginMm[2]=shelf.worldMaxMm[2]=352;
+  entry.layout.placements.push({panelId:'back',faceSizeMm:[568,768,8],ownerOriginMm:[16,16,352],
+    localX:[1,0,0],localY:[0,1,0],localZ:[0,0,1],worldMinMm:[16,16,352],worldMaxMm:[584,784,360],frontPlaneZ:352});
+  const create=()=>compileMeasuredDraftRecipe({source:'synthetic',width:600,height:800,depth:360,transfer:[entry]},
+    {veneer:{frontMm:0.5,backMm:0.5},frontEdgeBand:{thicknessMm:1}}).recipe;
+  const recipe=create();
+  assert.equal(recipe.assemblies[0].panels.at(-1).plastics.length,0);
+  entry.spec.shelfThicknessMm=25;
+  assert.throws(create,/shelf thickness/);
+  entry.spec.shelfThicknessMm=16;
+  shelf.faceSizeMm[1]=shelf.ownerOriginMm[2]=shelf.worldMaxMm[2]=350;
+  assert.throws(create,/shelf depth/);
+  shelf.faceSizeMm[1]=shelf.ownerOriginMm[2]=shelf.worldMaxMm[2]=353;
+  assert.throws(create,/overlap/);
+});

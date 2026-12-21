@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cabinetSpecSchema, planCabinet, CabinetGeometryError } from './cabinet-plan.js';
+import { legacyCabinetSpecSchema as cabinetSpecSchema, planCabinet, CabinetGeometryError } from './cabinet-plan.js';
 import { drawerSpecSchema, planDrawer } from './drawer-plan.js';
 
 const sectionId=z.string().regex(/^[a-z][a-z0-9-]{0,15}$/);

@@ -2,7 +2,7 @@
 
 Active branch `main`. Measured draft c1e5df2 passed one live single-assembly API 9 run and [CI #212](https://github.com/01M/bazis-mcp/actions/runs/50763200635). Both attempts are consumed. See [status](docs/status.md). Do not rerun this case.
 
-Next proposed task: add offline receipt verification for the existing private bundle, including model digests, numbering evidence and explicit script byte drift reporting. Preserve strict SHA checks. Multi-assembly native acceptance, fittings, shop validation and engineering review remain open.
+Next task after geometry CI: implement measured catalog fittings per [design](docs/measured-design.md). Defer receipt tooling and script formatting. No BAZIS launch until both cycles are integrated. Group new native cases only. Shop and engineering approval remain open.
 
 Available offline & draft preparation workflows (after `npm run build`):
 - Offline layout + compliance review: `node scripts/Inspect-Measured.mjs INPUT.json NEW_PRIVATE_DIR [SHOP_PROFILE.json]`

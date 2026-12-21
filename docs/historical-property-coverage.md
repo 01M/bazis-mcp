@@ -129,3 +129,7 @@ Pure zero-dependency modules (`scripts/measured-draft-plan.mjs`, `scripts/measur
 ## Measured draft numbering — 2026-12-21
 
 Native reproducer at 27e0c7d: generate a double-veneered single carcass with three removable shelves, arrange allObjects, restore Designation, run check and read panels. Empty designations at post-numbering. Exact clearing point unknown. The measured-draft-native seed varies clearing on allObjects and check across generated assemblies and asserts restoration counts through both reloads. A minimal single-block regression forces clearing on every check. Negative cases cover changed ArtPos, foreign designation and duplicate UID. Native correction verified for one assembly at c1e5df2. See [observations](archive/native-results.md#measured-draft-2026-12-21).
+
+## Mixed shelves and backs
+
+measured-mixed-thickness checks fractional openings, independently projected rear and shelf extents, core limits and finishes. Pure regressions cover overlay depth closure, shelf thickness in the reverse chain, rear finish exclusion and independent shelf depth and thickness verification. Native evidence pending.

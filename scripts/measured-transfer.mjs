@@ -12,6 +12,16 @@ function vector(a){
 }
 const xyz=p=>axes.map(k=>um(p[k]));
 
+// Front dimensions and total depth have already been converted to integer micrometres.
+export function measuredFrontOffsetUm(body, depth, front, key) {
+  const rear = body.back === 'overlay6' ? 6 : body.back?.mode === 'overlay' ? body.back.thicknessMm : 0;
+  const offset = depth - um(body.depthMm) - um(rear);
+  if (offset < 0) throw Error(key+' exceeds available depth');
+  if ((front || rear) && offset !== (front ? front.thickness + front.gap : 0))
+    throw Error(key+' front depth mismatch');
+  return offset;
+}
+
 // Keep the lab probe's integer allocator intact. Resolve measured shelves from
 // the top face, independently of the bottom-up elevation calculation.
 export function placeMeasuredCarcass(nominal,originMm,openingsUm){
@@ -24,7 +34,7 @@ export function placeMeasuredCarcass(nominal,originMm,openingsUm){
       throw Error('Invalid clear opening sequence');
     let cursor=um(heightMm)-um(panelThicknessMm);
     for(let i=shelfCount;i>0;i--){
-      cursor-=openingsUm[i]+um(panelThicknessMm);
+      cursor-=openingsUm[i]+um(nominal.spec.shelfThicknessMm??panelThicknessMm);
       shelfY.set('shelf-'+i,cursor);
     }
     if(cursor!==openingsUm[0]+um(panelThicknessMm))throw Error('Shelf chain does not close');

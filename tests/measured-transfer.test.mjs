@@ -27,3 +27,17 @@ test('seeded extent changes preserve both bounds and reversed depth',()=>{
     assert.equal(f.run().nativeBuildReady,false);
   }
 });
+
+import {measuredFrontOffsetUm,placeMeasuredCarcass} from '../scripts/measured-transfer.mjs';
+test('rear depth closure and independent shelf thickness chain',()=>{
+  const body={depthMm:350,back:{mode:'overlay',thicknessMm:8}};
+  const front={thickness:20000,gap:1500};
+  assert.equal(measuredFrontOffsetUm(body,379500,front,'case'),21500);
+  assert.throws(()=>measuredFrontOffsetUm(body,379501,front,'case'));
+  assert.throws(()=>measuredFrontOffsetUm(body,359000,null,'case'));
+  const nominal={spec:{heightMm:800,panelThicknessMm:16,shelfThicknessMm:32,shelfCount:1},
+    blockOriginMm:[0,0,0],placements:[{panelId:'shelf-1',ownerOriginMm:[16,0,100],
+    worldMinMm:[16,0,0],worldMaxMm:[300,32,100],frontPlaneZ:0}]};
+  const p=placeMeasuredCarcass(nominal,[0,0,0],[360500,375500]).placements[0];
+  assert.equal(p.worldMinMm[1],376.5);
+});
