@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {applyMutationEdits,mutationTestEnvironment,assertMutationKilled,mutationSandboxDirectories} from './mutation-evidence.mjs';
+import {applyMutationEdits,mutationTestEnvironment,assertMutationBaseline,assertMutationKilled,exactTestPattern,mutationSandboxDirectories} from './mutation-evidence.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url)),temp=mkdtempSync(join(tmpdir(),'bazis-mutation-'));
 const project='tests/project-composition.test.mjs',queue='tests/product-worker.test.mjs',adapters='tests/native-worker-adapters.test.mjs',
   depth='tests/hinged-depth.test.mjs',hinge='tests/hinged-source.test.mjs',positions='tests/production-positions.test.mjs';
@@ -173,23 +173,26 @@ const mutations=[
  ['hinged-noop',nativeHinge,hinge,'native hinged runtime rejects unauthorized document before any native mutation',[["function runHingedProduct(g,io){","function runHingedProduct(g,io){return null;"]]],
  ['disable-position-comparisons',movento,positions,'native arranger loads installed settings, compares finish and drilling, rejects native errors',[["'compareMaterialAttendance'])o[k]=true;","'compareMaterialAttendance'])o[k]=(k==='comparePanelHoles');"]]]
 ];
-function run(file){
+function run(file,expected){
  const env=mutationTestEnvironment(process.env);
- const r=spawnSync(process.execPath,['--test','--test-reporter=tap',file],{cwd:temp,encoding:'utf8',timeout:30000,env});
+ const args=['--test','--test-reporter=tap'];
+ if(expected!==undefined)args.push('--test-name-pattern='+exactTestPattern(expected));
+ const r=spawnSync(process.execPath,[...args,file],{cwd:temp,encoding:'utf8',timeout:30000,env});
  if(r.error||r.signal)throw Error('Test execution failed: '+(r.error??r.signal));
  return {status:r.status,log:r.stdout+'\n'+r.stderr};
 }
 try{
  for(const d of mutationSandboxDirectories)cpSync(join(root,d),join(temp,d),{recursive:true});
  for(const target of new Set(mutations.map(m=>m[2]))){
-   const b=run(target);if(b.status!==0)throw Error('Mutation baseline failed '+target+'\n'+b.log);
+   const names=mutations.filter(m=>m[2]===target).map(m=>m[3]);
+   assertMutationBaseline(run(target),target,names);
  }
  let killed=0;
  for(const [name,file,target,expected,edits] of mutations){
    const filename=join(temp,file),original=readFileSync(filename,'utf8');
    try{
      writeFileSync(filename,applyMutationEdits(original,edits,name));
-     assertMutationKilled(run(target),expected,name);
+     assertMutationKilled(run(target,expected),expected,name);
      killed++;console.log('KILLED '+name);
    }finally{writeFileSync(filename,original);}
  }

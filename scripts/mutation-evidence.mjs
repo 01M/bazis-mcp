@@ -12,7 +12,19 @@ export function applyMutationEdits(source,edits,name){
   }
   return changed;
 }
+export function exactTestPattern(expected){
+  if(!expected || /[\r\n]/.test(expected))throw Error('Missing or multiline test name');
+  return '^'+expected.replace(/[.*+?^\$\{\}()|[\]\\]/g,'\\$&')+'$';
+}
+function namedResult(log,expected,verdict){
+  const lines=log.split(/\r?\n/).filter(line=>/^(?:not )?ok \d+ - /.test(line)&&
+    line.slice(line.indexOf(' - ')+3)===expected);
+  return lines.length===1 && lines[0].startsWith(verdict+' ');
+}
+export function assertMutationBaseline(result,target,expectedNames){
+  if(result.status!==0 || !expectedNames.every(expected=>namedResult(result.log,expected,'ok')))
+    throw Error('Mutation baseline failed '+target+'\n'+result.log);
+}
 export function assertMutationKilled(result,expected,name){
-  const namedFailure=result.log.split(/\r?\n/).some(line=>/^not ok \d+ - /.test(line)&&line.slice(line.indexOf(' - ')+3)===expected);
-  if(result.status!==1||!namedFailure)throw Error('Mutation survived or failed for wrong reason: '+name+'\n'+result.log);
+  if(result.status!==1||!namedResult(result.log,expected,'not ok'))throw Error('Mutation survived or failed for wrong reason: '+name+'\n'+result.log);
 }

@@ -9,6 +9,8 @@ npm run test:mutations
 
 The first command compiles strict TypeScript and runs Node test suites; the second runs `scripts/MutationIntegrity.mjs` against a temporary copy. CI uses Windows Node 22.14.0 and 26, with both commands mandatory in [.github/workflows/ci.yml](../.github/workflows/ci.yml). CI never launches licensed BAZIS. Synthetic tokens, temporary directories and OS-assigned test ports are used; no customer geometry or real local bridge access.
 
+Each Windows job starts the mutation runner alongside the full suite after dependency installation. The workflow waits for both exit codes and fails if either command fails. Only the full suite builds and uses `dist`. The mutation runner runs each complete target file once before editing and checks that every named regression passed exactly once in TAP. Each individual mutant runs its assigned test in a fresh process with an anchored, escaped name filter. A skipped, missing or ambiguous regression cannot establish the expected failure. To inspect CI, check both command exits, the full suite totals and the mutation summary in each job.
+
 Code baseline [9f2b825](https://github.com/01M/bazis-mcp/commit/9f2b825686003acff85d2b229acccdc03a62340f), [CI #115](https://github.com/01M/bazis-mcp/actions/runs/49383589086): 130/130 tests on each runtime, 19/19 targeted mutations killed. Both jobs succeeded. A later documentation revision does not constitute a native retest.
 
 ## Preparation regression

@@ -1,12 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
-import {applyMutationEdits,mutationTestEnvironment,assertMutationKilled,mutationSandboxDirectories} from '../scripts/mutation-evidence.mjs';
+import {applyMutationEdits,mutationTestEnvironment,assertMutationBaseline,assertMutationKilled,exactTestPattern,mutationSandboxDirectories} from '../scripts/mutation-evidence.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+test('property: mutation filters are literal and require a unique passing baseline',()=>{
+ property('mutation-filter',64,r=>{
+   const name='regression '+r.int(0,10000)+r.pick([' (+Z)',' [a-z]+',' {1,4}',' .*$',' ^x|y',' a\\b?']);
+   const pattern=new RegExp(exactTestPattern(name));
+   assert.ok(pattern.test(name));
+   assert.ok(!pattern.test('prefix '+name)&&!pattern.test(name+' suffix'));
+   const line='ok 1 - '+name;
+   assert.doesNotThrow(()=>assertMutationBaseline({status:0,log:line},'suite',[name]));
+   for(const log of ['',line+' # SKIP',line+' # TODO',line+'\r\n'+line,'not '+line])
+     assert.throws(()=>assertMutationBaseline({status:0,log},'suite',[name]),/baseline/);
+   assert.throws(()=>assertMutationKilled({status:1,log:'not '+line+'\nnot '+line},name,'case'),/wrong reason/);
+ });
+});
 test('property: mutation edits require one exact target, preserve unrelated source and do not silently survive',()=>{
  property('mutation-target',96,r=>{
    const target='unique-'+r.int(1,100000),replacement='changed-'+r.int(1,100000),nl=r.pick(['\n','\r\n']);
