@@ -57,7 +57,7 @@ function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelT
   };
 }
 
-function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnArrange = true }) {
+function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnArrange = true, clearOnCheck = false }) {
   const sources = loadMeasuredDraftSources();
   const runDirectory = 'C:\\Lab\\BazisMcpLab\\measured-' + 'b'.repeat(32);
   const startModelPath = winPath.join(runDirectory, 'Start-MeasuredDraft.b3d');
@@ -401,6 +401,12 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
                   if (clearDesignationsOnArrange) o.Designation = '';
                 }
               }
+            } else {
+              const panels = nativeDoc.model.Objects.flatMap(block => block.Objects);
+              if (clearOnCheck) for (const panel of panels) panel.Designation = '';
+              if (fault === 'check-artpos') panels[0].ArtPos = 'changed';
+              if (fault === 'check-replaced') panels[0].Designation = 'foreign';
+              if (fault === 'check-uid') panels[0].UID = panels[1].UID;
             }
             return true;
           }
@@ -574,7 +580,7 @@ test('native runtime faults restore anchor fixture, write failure receipt with r
   };
   const { recipe } = compileMeasuredDraftRecipe(plan);
 
-  for (const fault of ['unexpected-hole', 'numbering-fail', 'commit-corrupt', 'candidate-reload-corrupt', 'published-reload-corrupt']) {
+  for (const fault of ['check-artpos', 'check-replaced', 'check-uid', 'unexpected-hole', 'numbering-fail', 'commit-corrupt', 'candidate-reload-corrupt', 'published-reload-corrupt']) {
     const harness = createSyntheticBazisHarness({ recipe, fault });
     assert.throws(() => harness.run(), undefined, fault);
     assert.equal(harness.files.has(harness.outputPath), false, `Published output must not survive fault: ${fault}`);
@@ -588,6 +594,16 @@ test('native runtime faults restore anchor fixture, write failure receipt with r
       assert.equal(failure.publication, 'unverified-output-removed');
     }
   }
+});
+
+test('measured draft restores blank Designation after every check without changing ArtPos', () => {
+  const transfer = [makeAssemblyTransfer({ id: 'a/low', originMm: [0, 0, 0],
+    widthMm: 600, heightMm: 800, depthMm: 380, panelThicknessMm: 16, clearHeights: [768] })];
+  const { recipe } = compileMeasuredDraftRecipe({ source: 'check regression', width: 600,
+    height: 800, depth: 380, transfer });
+  const receipt = createSyntheticBazisHarness({ recipe, clearOnCheck: true }).run();
+  assert.deepEqual(Array.from(receipt.numberingEvidence, e => e.restored), [4, 4, 4, 4]);
+  assert.ok(receipt.numberingEvidence.every(e => e.verified));
 });
 
 test('property: bundled measured-draft native runtime preserves generated multi-assembly models and fails closed on faults', () => {
@@ -628,11 +644,14 @@ test('property: bundled measured-draft native runtime preserves generated multi-
       { veneer: veneerMm > 0 ? { frontMm: veneerMm, backMm: veneerMm } : null, removableShelfSideGapMm: shelfGapMm }
     );
 
-    const okHarness = createSyntheticBazisHarness({ recipe, clearDesignationsOnArrange: r.pick([true, false]) });
+    const clearOnCheck = r.pick([true, false]);
+    const okHarness = createSyntheticBazisHarness({ recipe, clearOnCheck, clearDesignationsOnArrange: r.pick([true, false]) });
     const receipt = okHarness.run();
     assert.equal(receipt.status, 'MeasuredDraftReopened');
     assert.equal(receipt.anchorRestored, true);
     assert.equal(receipt.totals.panels, recipe.totals.panels);
+    assert.deepEqual(Array.from(receipt.numberingEvidence.slice(1), e => e.restored),
+      Array(3).fill(clearOnCheck ? recipe.totals.panels : 0));
 
     const faultHarness = createSyntheticBazisHarness({
       recipe,

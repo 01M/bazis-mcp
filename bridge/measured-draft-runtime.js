@@ -162,6 +162,54 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     }
   }
 
+  // UID is local to this document. Never reuse wrappers or UID bindings across a load.
+  function numberingState() {
+    const model = currentFileData.model;
+    const state = new Map();
+    for (let i = 0; i < model.Count; i++) {
+      const block = model.Objects[i];
+      check(objectTypeChecker.ObjectIsBlock(block) && block.List, 'Unexpected numbering root.');
+      for (let j = 0; j < block.Count; j++) {
+        const panel = block.Objects[j];
+        check(objectTypeChecker.ObjectIsPanel(panel), 'Unexpected numbering child.');
+        const uid = String(panel.UID);
+        const identity = objectData.GetObjectUserProperties(panel).get(IDENTITY_KEY);
+        check(/^[1-9][0-9]*$/.test(uid) && !state.has(uid) && identity, 'Invalid numbering identity or UID.');
+        state.set(uid, { panel, identity, designation: panel.Designation, article: panel.ArtPos });
+      }
+    }
+    check(state.size === grant.recipe.totals.panels, 'Numbering panel count changed.');
+    return state;
+  }
+
+  const numberingEvidence = [];
+  function arrangeAndVerify(mode, phase) {
+    const before = numberingState();
+    arrangeMeasuredModel(currentFileData.model, mode);
+    const after = numberingState();
+    const evidence = { phase, mode, restored: 0, verified: false };
+    numberingEvidence.push(evidence);
+    for (const [uid, { panel, identity, article }] of after) {
+      const prior = before.get(uid);
+      check(prior && prior.identity === identity, 'Numbering UID binding changed: ' + identity);
+      check(typeof article === 'string' && article.trim() &&
+        (mode === 'allObjects' || article === prior.article), 'Invalid or changed ArtPos: ' + identity);
+      const expectedDesignation = prior.designation;
+      if (panel.Designation !== expectedDesignation) {
+        check(panel.Designation === '', 'Unexpected replacement Designation: ' + identity);
+        panel.Designation = expectedDesignation;
+        evidence.restored++;
+      }
+    }
+    for (const [uid, item] of numberingState()) {
+      const prior = before.get(uid);
+      check(prior && prior.identity === item.identity && prior.designation === item.designation &&
+        item.article === after.get(uid).article, 'Numbering readback changed: ' + item.identity);
+    }
+    evidence.verified = true;
+    return evidence.restored;
+  }
+
   function collectSnapshot(model) {
     const allPanels = [];
     const assemblies = [];
@@ -334,8 +382,6 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     check(model.Count === 0, 'Pinned fixture removal left stray root objects.');
 
     stage = 'construct-assemblies';
-    const designationByUid = new Map();
-    const createdPanels = [];
     let activeMaterialKey = null;
 
     for (const asm of grant.recipe.assemblies) {
@@ -379,8 +425,6 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           panel.Build();
         }
 
-        designationByUid.set(String(panel.UID), p.designation);
-        createdPanels.push(panel);
       }
     }
 
@@ -389,21 +433,11 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     assertReadback(grant.recipe, preSnapshot, false, 'Pre-numbering');
 
     stage = 'numbering';
-    arrangeMeasuredModel(model, 'allObjects');
-
-    // Preserve semantic Designation across BAZIS non-hierarchical numbering settings.
-    let designationsRestoredCount = 0;
-    for (const panel of createdPanels) {
-      const expectedDesignation = designationByUid.get(String(panel.UID));
-      if (expectedDesignation !== undefined && panel.Designation !== expectedDesignation) {
-        panel.Designation = expectedDesignation;
-        designationsRestoredCount++;
-      }
-    }
+    const designationsRestoredCount = arrangeAndVerify('allObjects', stage);
 
     stage = 'numbering-check';
-    arrangeMeasuredModel(model, 'check');
-    const numberedSnapshot = collectSnapshot(model);
+    arrangeAndVerify('check', stage);
+    const numberedSnapshot = collectSnapshot(currentFileData.model);
     assertReadback(grant.recipe, numberedSnapshot, true, 'Post-numbering');
     const expectedSnapshotJson = JSON.stringify(numberedSnapshot);
 
@@ -436,7 +470,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     assertReadback(grant.recipe, candidateSnapshot, true, 'Candidate reload');
     check(JSON.stringify(candidateSnapshot) === expectedSnapshotJson,
       'Candidate reopened semantics differ from committed snapshot.');
-    arrangeMeasuredModel(currentFileData.model, 'check');
+    arrangeAndVerify('check', stage);
     check(JSON.stringify(collectSnapshot(currentFileData.model)) === expectedSnapshotJson,
       'Candidate reopened numbering check altered snapshot.');
 
@@ -462,7 +496,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     assertReadback(grant.recipe, publishedSnapshot, true, 'Published reload');
     check(JSON.stringify(publishedSnapshot) === expectedSnapshotJson,
       'Published reopened semantics differ from committed snapshot.');
-    arrangeMeasuredModel(currentFileData.model, 'check');
+    arrangeAndVerify('check', stage);
     check(JSON.stringify(collectSnapshot(currentFileData.model)) === expectedSnapshotJson,
       'Published reopened numbering check altered snapshot.');
 
@@ -479,6 +513,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       file: candidateFile,
       totals: grant.recipe.totals,
       designationsRestoredCount,
+      numberingEvidence,
       anchorRestored: true,
       inspection: publishedSnapshot,
       engineeringApproved: false,
@@ -507,6 +542,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           schemaVersion: 1,
           status: 'MeasuredDraftFailed',
           stage,
+          numberingEvidence,
           message: String(error.message),
           committing,
           committed,

@@ -39,6 +39,8 @@ Each transfer entry retains nominal probe deltas and includes layout with blockO
 
 ## Universal native carcass draft (`Prepare-MeasuredDraft.mjs`)
 
+Each arrangement records phase, mode, restored count and verification in `numberingEvidence`. Bind UID to semantic identity within each document, restore only cleared panel designations and confirm ArtPos survives every check. Raw candidate and published snapshots must match the committed snapshot before any numbering operation on reload. The legacy designationsRestoredCount covers allObjects alone.
+
 After `npm run build`, generate a standalone, syntax-checked BAZIS Script API 9 draft from any measured JSON and optional private shop `ProductionProfile`:
 
 ```powershell

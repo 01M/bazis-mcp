@@ -1,4 +1,6 @@
-# Development handoff — 2026-12-20
+# Development handoff — 2026-12-21
+
+First live API 9 run at 27e0c7d stopped at numbering-check. Anchor verified, no commit or publication. Never replay the consumed attempt. After exact green CI and integration, prepare one fresh directory using the same private input and provisional profile, with `--veneer 0.5 --shelf-gap 1.25 --band 1`. Inspect numberingEvidence for all four calls, both raw reloads, publication and anchor recovery. Stop on failure or uncertainty. See [status](docs/status.md).
 
 Active branch: `main` (universal measured-carcass native draft generator implemented on top of `1f492e4` — check exact latest green CI run on `main` before operator launch).
 
@@ -9,4 +11,4 @@ Available offline & draft preparation workflows (after `npm run build`):
 
 Keep all private shop profiles, customer PDFs, B3D outputs and tokens strictly outside Git.
 
-Next concrete steps: (1) prepare one real non-trivial order item outside Git with a private `SHOP_PROFILE.json` via `Prepare-MeasuredDraft.mjs` and run the generated `Start-MeasuredDraft.b3d` + `Build-MeasuredDraft.js` once in live BAZIS 2026.12.3 to validate `receipt.json` and reopened `.b3d`; (2) or run the already-prepared private BAZIS V9 check and inspect its receipt/XML. See [status](docs/status.md), [measured design](docs/measured-design.md) and [docs index](docs/README.md).
+References: [measured design](docs/measured-design.md) and [docs index](docs/README.md).

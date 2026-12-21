@@ -1,5 +1,9 @@
 # Current implementation and evidence
 
+## Measured draft numbering — 2026-12-21
+
+27e0c7d ([CI #210](https://github.com/01M/bazis-mcp/actions/runs/50750426573), both Windows jobs 409 passed, zero skipped, 89/89 mutations). BAZIS 2026.12.3/API 9, one veneered assembly with removable shelves. Pre-numbering readback passed including finished bounds. Private failure.json at numbering-check reported five blank Designation mismatches (truncated list). The first run cannot isolate the clearing call. No commit, no publication, reopened-anchor-verified, retryAllowed false. ArtPos persistence, native reloads and publication remain unverified. Per-call restoration and evidence pending live acceptance. No shop or engineering approval.
+
 ## Hybrid execution
 
 Owner decision recorded in [Native First V2](native-first-v2.md). `main` reached `1f492e4` ([CI #206](https://github.com/01M/bazis-mcp/actions/runs/50669206539): **398/398 tests, 0 skipped, 85/85 targeted mutations** on both Windows Node 22.14.0 and 26). Included milestones: measured elevation/transfer (`da6fd6e`, `a832156`), sanitized [API 9 observations](native-api9-observations.md) (`b3468fa`), isolated pure mesh/fitting/mitre-veneer verifiers (`f464aea`), deterministic [GOST and shop ProductionProfile checks](gost-rules.md) (`74bcd83`), wiring into `Inspect-Measured.mjs` plus offline MCP tool `bazis_check_production_rules` (`edd0e4b`), and repository hygiene (`1f492e4`: removed 23 obsolete `validation/*` branches, consolidated `test/` into `tests/`, archived historical logs into `docs/archive/`).
