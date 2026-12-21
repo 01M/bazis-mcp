@@ -324,29 +324,40 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
           if (!traj || prof.length !== 3) continue;
           const axis = Math.abs(traj[1] - traj[3]) < 1e-6 ? 1 : 0;
           const base = axis === 1 ? traj[1] : traj[0];
-          const span = axis === 1 ? Math.abs(traj[2] - traj[0]) : Math.abs(traj[3] - traj[1]);
+          const panelSpan = axis === 1 ? w : h;
+          const tLo = axis === 1 ? Math.min(traj[0], traj[2]) : Math.min(traj[1], traj[3]);
+          const tHi = axis === 1 ? Math.max(traj[0], traj[2]) : Math.max(traj[1], traj[3]);
+          const clipLo = Math.max(0, tLo), clipHi = Math.min(panelSpan, tHi);
           const max = base > 0;
-          const ys = prof.flatMap(l => [l[1], l[3]]);
-          const minProfileZ = Math.min(...ys);
-          const maxProfileZ = Math.max(...ys);
-          // Respect actual contour Z span so dropping zOff in AddCut leaves an uncut back-veneer corner!
-          const xs = prof.flatMap(l => [l[0], l[2]]);
-          const high = prof.some(l => Math.abs(l[0]) > 1e-6 && Math.abs(l[1] - maxProfileZ) < 1e-6) ||
-            prof.some(l => Math.abs(l[2]) > 1e-6 && Math.abs(l[3] - maxProfileZ) < 1e-6);
+          const dir = (axis ? 1 : -1) * (max ? -1 : 1);
+          const verts = prof.map(l => [l[0] * dir, l[1]]);
+          const minX = Math.min(...verts.map(v => v[0]));
+          const maxX = Math.max(...verts.map(v => v[0]));
+          const minZ = Math.min(...verts.map(v => v[1]));
+          const maxZ = Math.max(...verts.map(v => v[1]));
+          const hyp = prof.find(l => Math.abs(l[0] - l[2]) > 1e-6 && Math.abs(l[1] - l[3]) > 1e-6);
+          if (!hyp) continue;
+          const ha = [hyp[0] * dir, hyp[1]], hb = [hyp[2] * dir, hyp[3]];
+          const slope = (hb[0] - ha[0]) / (hb[1] - ha[1]);
+          const high = slope > 0;
+          const xAtZ = z => ha[0] + slope * (z - ha[1]);
           const edge = max ? (axis === 0 ? w : h) : 0;
-          const inset = max ? edge - t : edge + t;
-          const zEdge = high ? minProfileZ : maxProfileZ;
-          const zInset = high ? maxProfileZ : minProfileZ;
+          const posAtZ = z => {
+            const xIn = Math.max(0, xAtZ(z));
+            return max ? edge - xIn : edge + xIn;
+          };
           const pt = (a, s, z) => (axis === 0 ? vec(a, s, z) : vec(s, a, z));
-          const p00 = pt(edge, 0, zEdge);
-          const p01 = pt(edge, span, zEdge);
-          const p11 = pt(inset, span, zInset);
-          const p10 = pt(inset, 0, zInset);
+          const p00 = pt(posAtZ(zLo), clipLo, zLo);
+          const p01 = pt(posAtZ(zLo), clipHi, zLo);
+          const p11 = pt(posAtZ(zHi), clipHi, zHi);
+          const p10 = pt(posAtZ(zHi), clipLo, zHi);
           triangles.push({ Vertex1: p00, Vertex2: p01, Vertex3: p11 });
           triangles.push({ Vertex1: p00, Vertex2: p11, Vertex3: p10 });
-          if (minProfileZ > zLo + 0.001 || maxProfileZ < zHi - 0.001 || fault === 'bevel-uncut-corner') {
-            const badZ = high ? zHi : zLo;
-            triangles.push({ Vertex1: pt(edge, 0, badZ), Vertex2: pt(edge, 1, badZ), Vertex3: pt(edge, 0, zEdge) });
+          const hasVeneer = this.frontVeneerMm() > 0 || this.backVeneerMm() > 0;
+          const coplanarGrazing = hasVeneer && (minX > -0.1 || tLo > -0.1 || tHi < panelSpan + 0.1 || minZ > zLo - 0.1 || maxZ < zHi + 0.1);
+          if (minZ > zLo + 0.001 || maxZ < zHi - 0.001 || coplanarGrazing || fault === 'bevel-uncut-corner') {
+            const badZ = high ? zLo + this.backVeneerMm() : zHi - this.frontVeneerMm();
+            triangles.push({ Vertex1: pt(edge, clipLo, badZ), Vertex2: pt(edge, clipLo + 1, badZ), Vertex3: pt(edge, clipLo, high ? zLo : zHi) });
           }
         }
         this.TriLists = triangles.length ? [{ Count: triangles.length, Triangles: triangles }] : [];

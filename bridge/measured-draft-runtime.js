@@ -766,13 +766,17 @@ function runMeasuredDraftBuild(grant, ioOverride) {
             check(c && c.Trajectory && c.Contour, 'Native AddCut failed on ' + p.identity);
             const base = cut.max ? p.faceSizeMm[cut.axis] : 0;
             const end = p.faceSizeMm[1 - cut.axis];
-            if (cut.axis === 1) c.Trajectory.AddLine(0, base, end, base);
-            else c.Trajectory.AddLine(base, 0, base, end);
+            const overrun = 1;
+            if (cut.axis === 1) c.Trajectory.AddLine(-overrun, base, end + overrun, base);
+            else c.Trajectory.AddLine(base, -overrun, base, end + overrun);
             const dir = (cut.axis ? 1 : -1) * (cut.max ? -1 : 1);
             const t = p.finishedThicknessMm;
             const zOff = p.coreOffsetZMm;
-            const profile = [[0, cut.high ? 0 : t], [t, cut.high ? t : 0], [0, cut.high ? t : 0]]
-              .map(([px, py]) => [px * dir, py - zOff]);
+            const profile = [
+              [-overrun, cut.high ? -overrun : t + overrun],
+              [t + overrun, cut.high ? t + overrun : -overrun],
+              [-overrun, cut.high ? t + overrun : -overrun]
+            ].map(([px, py]) => [px * dir, py - zOff]);
             if (dir * (cut.high ? 1 : -1) < 0) profile.reverse();
             for (let k = 0; k < 3; k++) {
               const a = profile[k], b = profile[(k + 1) % 3];
