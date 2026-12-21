@@ -206,6 +206,18 @@ test('supports grouped XML panel rows with quantity > 1 for identical parts', ()
   const grouped = structuredClone(xml);
   grouped.panels[0].quantity = 2;
   grouped.panels.splice(1, 1);
+  // With default comparePanelNames=true, differing recipe names ('side-left' vs 'side-right') fail closed.
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, grouped).ok, false);
+  // With comparePanelNames=false (--group-by-geometry), identical parts match by full geometry/finish/bores.
+  const geoRecipe = { ...recipe, numbering: { comparePanelNames: false } };
+  const geoOk = verifyMeasuredXmlAgainstRecipe(geoRecipe, grouped);
+  assert.equal(geoOk.ok, true);
+  assert.equal(geoOk.totals.matchedPanels, 4);
+  // Still rejects cut-size drift even when names are grouped!
+  const badCut = structuredClone(grouped);
+  badCut.panels[0].cutLengthMm += 0.5;
+  assert.equal(verifyMeasuredXmlAgainstRecipe(geoRecipe, badCut).ok, false);
+
   recipe.assemblies[0].panels[1].name = 'side-left';
   const res = verifyMeasuredXmlAgainstRecipe(recipe, grouped);
   assert.equal(res.ok, true);

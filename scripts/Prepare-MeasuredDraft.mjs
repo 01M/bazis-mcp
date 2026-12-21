@@ -27,6 +27,8 @@ function parseArgs(argv) {
     noBand: false,
     shelfGap: 0,
     expiresMinutes: 60,
+    groupByGeometry: false,
+    animate: false,
     allowComplianceWarnings: false
   };
 
@@ -50,6 +52,8 @@ function parseArgs(argv) {
       case '--no-band': args.noBand = true; break;
       case '--shelf-gap': args.shelfGap = Number(next()); break;
       case '--expires-minutes': args.expiresMinutes = Number(next()); break;
+      case '--group-by-geometry': args.groupByGeometry = true; break;
+      case '--animate': args.animate = true; break;
       case '--allow-compliance-warnings': args.allowComplianceWarnings = true; break;
       default:
         throw new Error('Unknown argument: ' + flag);
@@ -60,7 +64,7 @@ function parseArgs(argv) {
       'Usage: node scripts/Prepare-MeasuredDraft.mjs --input <MEASURED_JSON> --out <NEW_PRIVATE_DIR> ' +
       '[--shop-profile <SHOP_JSON>] [--catalog-manifest <CATALOG_JSON>] [--fixture <PINNED_FIXTURE_B3D>] [--material <NAME>] ' +
       '[--veneer <MM>] [--veneer-material <NAME>] [--band <MM>|--no-band] [--shelf-gap <MM>] ' +
-      '[--expires-minutes <1..60>] [--allow-compliance-warnings]'
+      '[--group-by-geometry] [--animate] [--expires-minutes <1..480>] [--allow-compliance-warnings]'
     );
   }
   return args;
@@ -138,6 +142,8 @@ const { recipe, compliance, kinematics } = compileMeasuredDraftRecipe(plan, {
   frontEdgeBand: frontEdgeBandOption,
   veneer: veneerOption,
   removableShelfSideGapMm: args.shelfGap,
+  ...(args.groupByGeometry ? { comparePanelNames: false } : {}),
+  ...(args.animate ? { animateOpenings: true } : {}),
   shopProfile
 });
 

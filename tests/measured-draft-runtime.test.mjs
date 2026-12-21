@@ -105,7 +105,7 @@ function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelT
   };
 }
 
-function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnArrange = true, clearOnCheck = false }) {
+function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnArrange = true, clearOnCheck = false, expiresMinutes = 30 }) {
   const sources = loadMeasuredDraftSources();
   const runDirectory = 'C:\\Lab\\BazisMcpLab\\measured-' + 'b'.repeat(32);
   const startModelPath = winPath.join(runDirectory, 'Start-MeasuredDraft.b3d');
@@ -116,6 +116,11 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
   const folders = new Set([runDirectory]);
   const reports = new Map();
   const events = [];
+  const arrangeOptions = [];
+  const salonTypeEnum = {
+    none: 0, box: 1, doorLeft: 2, doorRight: 3, doorFlap: 4, doorLift: 5,
+    doorSlideLeft: 6, doorSlideRight: 7, facade: 8, handle: 9, support: 10
+  };
   const fixtureBytes = Buffer.from('BZ85 synthetic pinned measured-draft fixture');
   const fixtureDigest = {
     bytes: fixtureBytes.length,
@@ -254,6 +259,32 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       Objects: [],
       Position: vec(0, 0, 0),
       axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+      _salonType: 0,
+      _animation: null,
+      get SalonType() { return this._salonType; },
+      set SalonType(v) {
+        this._salonType = v;
+        if (v === salonTypeEnum.box || v === salonTypeEnum.doorSlideLeft || v === salonTypeEnum.doorSlideRight) {
+          this._animation = { AxisStart: vec(0, 0, 0), AxisEnd: vec(0, 0, 300), DoorAngle: 0, DoorShift: 0, Duration: 1 };
+        } else if (v === salonTypeEnum.doorLeft || v === salonTypeEnum.doorRight ||
+                   v === salonTypeEnum.doorFlap || v === salonTypeEnum.doorLift) {
+          const isRight = v === salonTypeEnum.doorRight;
+          this._animation = {
+            AxisStart: vec(isRight ? 300 : 0, 0, 0),
+            AxisEnd: vec(isRight ? 300 : 0, 800, 0),
+            DoorAngle: isRight ? -90 : 90,
+            DoorShift: 0,
+            Duration: 1
+          };
+        }
+      },
+      HasAnimation() { return this._animation !== null; },
+      get Animation() {
+        if (!this._animation) {
+          this._animation = { AxisStart: vec(0, 0, 0), AxisEnd: vec(0, 0, 0), DoorAngle: 0, DoorShift: 0, Duration: 1 };
+        }
+        return this._animation;
+      },
       Orient(zVec, yVec) {
         this.axes = [cross(arr(yVec), arr(zVec)), arr(yVec), arr(zVec)];
       },
@@ -419,6 +450,32 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
     return root;
   }
 
+  function serializePanel(o) {
+    return {
+      name: o.Name,
+      designation: o.Designation,
+      artPos: o.ArtPos,
+      material: o.MaterialName,
+      coreThickness: o.Thickness,
+      w: arr(o.GSize)[0],
+      h: arr(o.GSize)[1],
+      position: arr(o.Position),
+      axes: o.axes,
+      textureOrientation: o.TextureOrientation,
+      frontFace: o.FrontFace,
+      properties: [...o.properties],
+      bands: o.Butts.Butts,
+      plastics: o.Plastics.Plastics,
+      cuts: o.Cuts.Cuts.map(c => ({
+        CutType: c.CutType,
+        Name: c.Name,
+        Sign: c.Sign,
+        traj: c.Trajectory.lines,
+        prof: c.Contour.lines
+      }))
+    };
+  }
+
   function serializeModel(model) {
     return JSON.stringify({
       fittings:model.Objects.filter(o=>o.kind==='fastener'||o.kind==='furnAsm').map(o=>o.kind==='furnAsm'
@@ -428,31 +485,47 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
         name: b.Name,
         position: arr(b.Position),
         properties: [...b.properties],
-        panels: b.Objects.map(o => ({
-          name: o.Name,
-          designation: o.Designation,
-          artPos: o.ArtPos,
-          material: o.MaterialName,
-          coreThickness: o.Thickness,
-          w: arr(o.GSize)[0],
-          h: arr(o.GSize)[1],
-          position: arr(o.Position),
-          axes: o.axes,
-          textureOrientation: o.TextureOrientation,
-          frontFace: o.FrontFace,
-          properties: [...o.properties],
-          bands: o.Butts.Butts,
-          plastics: o.Plastics.Plastics,
-          cuts: o.Cuts.Cuts.map(c => ({
-            CutType: c.CutType,
-            Name: c.Name,
-            Sign: c.Sign,
-            traj: c.Trajectory.lines,
-            prof: c.Contour.lines
-          }))
-        }))
+        subBlocks: b.Objects.filter(o => o.kind === 'block').map(sb => ({
+          name: sb.Name,
+          position: arr(sb.Position),
+          properties: [...sb.properties],
+          salonType: sb._salonType,
+          animation: sb._animation ? {
+            axisStart: arr(sb._animation.AxisStart),
+            axisEnd: arr(sb._animation.AxisEnd),
+            doorAngle: sb._animation.DoorAngle,
+            doorShift: sb._animation.DoorShift,
+            duration: sb._animation.Duration
+          } : null,
+          panels: sb.Objects.map(serializePanel)
+        })),
+        panels: b.Objects.filter(o => o.kind === 'panel').map(serializePanel)
       }))
     });
+  }
+
+  function deserializePanel(p, owner) {
+    activeMaterial = { name: p.material, t: p.coreThickness };
+    const o = makePanel(p.w, p.h, p.coreThickness, owner);
+    o.Name = p.name;
+    o.Designation = p.designation;
+    o.ArtPos = p.artPos;
+    o.Position = vec(...p.position);
+    o.axes = p.axes;
+    o.TextureOrientation = p.textureOrientation;
+    o.FrontFace = p.frontFace;
+    o.properties = new Map(p.properties);
+    o.Butts.Butts = structuredClone(p.bands);
+    o.Plastics.Plastics = structuredClone(p.plastics);
+    o.Cuts.Cuts = (p.cuts ?? []).map(c => ({
+      CutType: c.CutType,
+      Name: c.Name,
+      Sign: c.Sign,
+      Trajectory: { lines: structuredClone(c.traj), get Count() { return this.lines.length; } },
+      Contour: { lines: structuredClone(c.prof), get Count() { return this.lines.length; } }
+    }));
+    o.Build();
+    return o;
   }
 
   function deserializeModel(json, corrupt = false) {
@@ -462,28 +535,21 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       const block = attach(root, makeList('block', asm.name, nextUid++, root));
       block.Position = vec(...asm.position);
       block.properties = new Map(asm.properties);
-      for (const p of asm.panels) {
-        activeMaterial = { name: p.material, t: p.coreThickness };
-        const o = makePanel(p.w, p.h, p.coreThickness, block);
-        o.Name = p.name;
-        o.Designation = p.designation;
-        o.ArtPos = p.artPos;
-        o.Position = vec(...p.position);
-        o.axes = p.axes;
-        o.TextureOrientation = p.textureOrientation;
-        o.FrontFace = p.frontFace;
-        o.properties = new Map(p.properties);
-        o.Butts.Butts = structuredClone(p.bands);
-        o.Plastics.Plastics = structuredClone(p.plastics);
-        o.Cuts.Cuts = (p.cuts ?? []).map(c => ({
-          CutType: c.CutType,
-          Name: c.Name,
-          Sign: c.Sign,
-          Trajectory: { lines: structuredClone(c.traj), get Count() { return this.lines.length; } },
-          Contour: { lines: structuredClone(c.prof), get Count() { return this.lines.length; } }
-        }));
-        o.Build();
+      for (const sb of asm.subBlocks ?? []) {
+        const sub = attach(block, makeList('block', sb.name, nextUid++, block));
+        sub.Position = vec(...sb.position);
+        sub.properties = new Map(sb.properties);
+        sub._salonType = sb.salonType ?? 0;
+        sub._animation = sb.animation ? {
+          AxisStart: vec(...sb.animation.axisStart),
+          AxisEnd: vec(...sb.animation.axisEnd),
+          DoorAngle: sb.animation.doorAngle,
+          DoorShift: sb.animation.doorShift,
+          Duration: sb.animation.duration
+        } : null;
+        for (const p of sb.panels) deserializePanel(p, sub);
       }
+      for (const p of asm.panels) deserializePanel(p, block);
     }
     if (fault === 'bevel-lost-cut' && root.Objects[0]) {
       const cutPanel = root.Objects[0].Objects.find(p => p.Cuts?.Count > 0);
@@ -562,7 +628,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
     fixture: fault === 'fixture-digest-mismatch'
       ? { bytes: fixtureDigest.bytes, sha256: 'f'.repeat(64) }
       : fixtureDigest,
-    expiresAt: fault === 'expired' ? Date.now() - 1000 : Date.now() + 30 * 60 * 1000,
+    expiresAt: fault === 'expired' ? Date.now() - 1000 : Date.now() + expiresMinutes * 60 * 1000,
     recipe
   };
 
@@ -638,6 +704,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       }
     },
     objectData: {
+      salonType: salonTypeEnum,
       GetObjectUserProperties: o => o.properties,
       AddObjectUserProperties(o, map) {
         for (const [k, v] of map) o.properties.set(k, v);
@@ -747,23 +814,23 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
           errors: [],
           ArrangeObjects() {
             events.push(parameters.arrangeMode === 1 ? 'arrange:all' : 'arrange:check');
+            arrangeOptions.push({ ...parameters.options });
             if (fault === 'numbering-fail') return false;
+            const collectBlockPanels = block => block.Objects.flatMap(o =>
+              o.kind === 'panel' ? [o] : o.kind === 'block' ? o.Objects.filter(c => c.kind === 'panel') : []
+            );
+            const allPanels = nativeDoc.model.Objects.filter(b => b.kind === 'block').flatMap(collectBlockPanels);
             if (parameters.arrangeMode === 1) {
               let pos = 1;
-              for (const blk of nativeDoc.model.Objects) {
-                if (!blk.List) continue;
-                for (const o of blk.Objects) {
-                  if (o.kind !== 'panel') continue;
-                  o.ArtPos = fault === 'bevel-collapsed-artpos' && o.Cuts?.Count > 0 ? '99' : String(pos++);
-                  if (clearDesignationsOnArrange) o.Designation = '';
-                }
+              for (const o of allPanels) {
+                o.ArtPos = fault === 'bevel-collapsed-artpos' && o.Cuts?.Count > 0 ? '99' : String(pos++);
+                if (clearDesignationsOnArrange) o.Designation = '';
               }
             } else {
-              const panels = nativeDoc.model.Objects.filter(b => b.kind === 'block').flatMap(block => block.Objects ?? []);
-              if (clearOnCheck) for (const panel of panels) panel.Designation = '';
-              if (fault === 'check-artpos') panels[0].ArtPos = 'changed';
-              if (fault === 'check-replaced') panels[0].Designation = 'foreign';
-              if (fault === 'check-uid') panels[0].UID = panels[1].UID;
+              if (clearOnCheck) for (const panel of allPanels) panel.Designation = '';
+              if (fault === 'check-artpos') allPanels[0].ArtPos = 'changed';
+              if (fault === 'check-replaced') allPanels[0].Designation = 'foreign';
+              if (fault === 'check-uid') allPanels[0].UID = allPanels[1].UID;
             }
             return true;
           }
@@ -804,6 +871,20 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
         if(comp && fault==='composite-lost-carrier' && filepath===candidatePath) comp.Objects[1].Objects.pop();
         if(comp && fault==='composite-lost-member' && filepath===outputPath) comp.Objects[0].Objects.pop();
         if(comp && fault==='composite-lost-identity' && filepath===outputPath) comp.properties.clear();
+        const subBlocks = nativeDoc.model.Objects
+          .filter(o => o.kind === 'block')
+          .flatMap(b => b.Objects.filter(c => c.kind === 'block'));
+        if (subBlocks.length) {
+          if (fault === 'anim-lost-reload' && filepath === candidatePath) subBlocks[0]._animation = null;
+          if (fault === 'anim-wrong-angle' && filepath === outputPath) {
+            const doorSub = subBlocks.find(s => s._salonType === salonTypeEnum.doorRight || s._salonType === salonTypeEnum.doorLeft);
+            if (doorSub?._animation) doorSub._animation.DoorAngle += 5;
+          }
+          if (fault === 'anim-wrong-slide' && filepath === candidatePath) {
+            const boxSub = subBlocks.find(s => s._salonType === salonTypeEnum.box);
+            if (boxSub?._animation) boxSub._animation.AxisEnd.z -= 25;
+          }
+        }
         return true;
       }
     }
@@ -815,6 +896,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
     files,
     reports,
     events,
+    arrangeOptions,
     nativeDoc,
     startModelPath,
     candidatePath,
@@ -1314,4 +1396,112 @@ test('MOVENTO box-mode composite runner with elastic frame survives ArrangeObjec
     assert.equal(fh.files.has(fh.outputPath), false, fault);
     assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified', fault);
   }
+});
+
+function animatedComboRecipe({ nominalLengthMm = 350, doorMaxAngleDeg = 110, doorRightLimiter = 86, comparePanelNames = false } = {}) {
+  const left = makeAssemblyTransfer({
+    id: 'left', originMm: [0, 0, 20], widthMm: 600, heightMm: 800, depthMm: 380,
+    panelThicknessMm: 16, clearHeights: [768],
+    doors: { mode: 'overlay-double', thicknessMm: 18, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2 }
+  });
+  const right = makeAssemblyTransfer({
+    id: 'right', originMm: [626, 0, 20], widthMm: 600, heightMm: 800, depthMm: 380,
+    panelThicknessMm: 16, clearHeights: [768]
+  });
+  right.spec.drawers = [{ id: 'd1', runner: 'blum-movento-760h', nominalLengthMm }];
+  const addP = (panelId, faceSizeMm, ownerOriginMm, localX, localY, localZ, min, max) => {
+    right.layout.placements.push({ panelId, faceSizeMm, ownerOriginMm, localX, localY, localZ, worldMinMm: min, worldMaxMm: max, frontPlaneZ: min[2] });
+  };
+  addP('d1-bottom', [526, 308, 16], [37, 43, 324], [1, 0, 0], [0, 0, -1], [0, 1, 0], [663, 43, 36], [1189, 59, 344]);
+  addP('d1-back', [526, 140, 16], [37, 30, 324], [1, 0, 0], [0, 1, 0], [0, 0, 1], [663, 30, 344], [1189, 170, 360]);
+  addP('d1-facade', [596, 220, 18], [2, 2, -20], [1, 0, 0], [0, 1, 0], [0, 0, 1], [628, 2, 0], [1224, 222, 18]);
+
+  const fittings = [
+    compositeHingeSite({ id: 'hinge-l1', assemblyId: 'left', side: 'left', y: 100, sideInnerX: 16, doorRearZ: 18 }),
+    moventoRunnerSite({ id: 'movento-1', assemblyId: 'right', drawerId: 'd1', leftX: 642, openingWidth: 568, yBottom: 30, zFront: 20 })
+  ];
+  return compileMeasuredDraftRecipe(
+    {
+      source: 'synthetic stage6 animated combo',
+      width: 1226, height: 800, depth: 400,
+      transfer: [left, right],
+      fittings,
+      kinematics: {
+        enforce: true,
+        nativeAnimation: true,
+        doorMaxAngleDeg,
+        doorLimiters: { 'left/door-right': doorRightLimiter }
+      }
+    },
+    { comparePanelNames }
+  ).recipe;
+}
+
+test('animated drawers and doors with kinematics limiters and geometry-grouped numbering survive ArrangeObjects and both native reloads', () => {
+  const recipe = animatedComboRecipe({ nominalLengthMm: 350, doorMaxAngleDeg: 110, doorRightLimiter: 86, comparePanelNames: false });
+  assert.equal(recipe.totals.animatedBlocks, 3);
+  assert.equal(recipe.numbering.comparePanelNames, false);
+
+  // 8-hour workday TTL (480 min) is accepted; 481 min is rejected before any mutation.
+  const h = createSyntheticBazisHarness({ recipe, clearOnCheck: true, expiresMinutes: 480 });
+  const receipt = h.run();
+  assert.equal(receipt.status, 'MeasuredDraftReopened');
+  assert.equal(receipt.anchorRestored, true);
+  assert.equal(receipt.totals.animatedBlocks, 3);
+  assert.equal(h.arrangeOptions.length, 4);
+  assert.ok(h.arrangeOptions.every(o => o.comparePanelNames === false));
+  assert.ok(receipt.animationDefaults['left/door-left']);
+  assert.ok(receipt.animationDefaults['left/door-right']);
+  assert.ok(receipt.animationDefaults['right/d1']);
+
+  const leftAnim = receipt.inspection.assemblies[0].animatedBlocks;
+  const rightAnim = receipt.inspection.assemblies[1].animatedBlocks;
+  assert.equal(leftAnim.length, 2);
+  assert.equal(rightAnim.length, 1);
+  assert.equal(leftAnim.find(b => b.id === 'left/door-left').animation.doorAngleDeg, 110);
+  // Preserves BAZIS default sign (-90 -> -86) when axis is native default.
+  assert.equal(leftAnim.find(b => b.id === 'left/door-right').animation.doorAngleDeg, -86);
+  assert.deepEqual(Array.from(rightAnim[0].animation.axisStartMm), [0, 0, 0]);
+  assert.deepEqual(Array.from(rightAnim[0].animation.axisEndMm), [0, 0, -350]);
+
+  assert.throws(
+    () => createSyntheticBazisHarness({ recipe, expiresMinutes: 481 }).run(),
+    /TTL bound/
+  );
+
+  for (const [fault, expectedStage] of [
+    ['anim-lost-reload', 'reload-candidate'],
+    ['anim-wrong-angle', 'reload-published'],
+    ['anim-wrong-slide', 'reload-candidate']
+  ]) {
+    const fh = createSyntheticBazisHarness({ recipe, fault });
+    assert.throws(() => fh.run(), undefined, fault);
+    assert.equal(fh.files.has(fh.outputPath), false, fault);
+    assert.equal(fh.reports.get('failure.json').stage, expectedStage, fault);
+    assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified', fault);
+  }
+});
+
+test('property: animated opening blocks preserve slide vectors, limiter angles and reload identity', () => {
+  property('measured-animated-reload', 12, r => {
+    const nl = r.pick([300, 350, 400, 450, 500]);
+    const maxAngle = r.int(95, 115);
+    const limiter = r.int(75, 86);
+    const comparePanelNames = r.pick([true, false]);
+    const recipe = animatedComboRecipe({ nominalLengthMm: nl, doorMaxAngleDeg: maxAngle, doorRightLimiter: limiter, comparePanelNames });
+    const h = createSyntheticBazisHarness({ recipe, clearOnCheck: r.pick([true, false]) });
+    const ok = h.run();
+    assert.equal(ok.status, 'MeasuredDraftReopened');
+    assert.ok(h.arrangeOptions.every(o => o.comparePanelNames === comparePanelNames));
+    const drawerAnim = ok.inspection.assemblies[1].animatedBlocks[0];
+    assert.deepEqual(Array.from(drawerAnim.animation.axisEndMm), [0, 0, -nl]);
+    const rightDoor = ok.inspection.assemblies[0].animatedBlocks.find(b => b.id === 'left/door-right');
+    assert.equal(Math.abs(rightDoor.animation.doorAngleDeg), limiter);
+
+    const fault = r.pick(['anim-lost-reload', 'anim-wrong-angle', 'anim-wrong-slide']);
+    const bad = createSyntheticBazisHarness({ recipe, fault });
+    assert.throws(() => bad.run());
+    assert.equal(bad.files.has(bad.outputPath), false);
+    assert.equal(bad.reports.get('failure.json').recovery.status, 'reopened-anchor-verified');
+  });
 });

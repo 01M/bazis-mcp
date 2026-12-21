@@ -697,4 +697,42 @@ test('plan.kinematics enforces multi-module door-vs-drawer limiter without separ
   });
   assert.equal(safe.kinematics.ok, true);
   assert.equal(safe.kinematics.conflicts.length, 0);
+
+  // Native animation blocks sync door limiters & drawer travel and reject readback drift.
+  const anim = compileMeasuredDraftRecipe({
+    source: 'multi-module animated', width: 1226, height: 800, depth: 400,
+    transfer: [left, right],
+    kinematics: { enforce: true, nativeAnimation: true, doorMaxAngleDeg: 110, doorLimiters: { 'left/cab/door-right': 86 } }
+  }, { comparePanelNames: false });
+  assert.equal(anim.recipe.numbering.comparePanelNames, false);
+  assert.equal(anim.recipe.totals.animatedBlocks, 3);
+  const leftDoorAnim = anim.recipe.assemblies[0].animatedBlocks.find(b => b.id === 'left/cab/door-left');
+  const rightDoorAnim = anim.recipe.assemblies[0].animatedBlocks.find(b => b.id === 'left/cab/door-right');
+  const drawerAnim = anim.recipe.assemblies[1].animatedBlocks[0];
+  assert.equal(leftDoorAnim.animation.doorAngleDeg, 110);
+  assert.equal(rightDoorAnim.animation.doorAngleDeg, 86);
+  assert.deepEqual(drawerAnim.animation.axisEndMm, [0, 0, -350]);
+
+  const snap = exactSnapshotFromRecipe(anim.recipe);
+  snap.assemblies[0].animatedBlocks = anim.recipe.assemblies[0].animatedBlocks.map(ab => ({
+    id: ab.id, name: ab.name, salonType: ab.salonType, hasAnimation: true, panelIdentities: ab.panelIdentities,
+    animation: { axisStartMm: [0, 0, 0], axisEndMm: [0, 800, 0], doorAngleDeg: ab.animation.doorAngleDeg, doorShiftMm: 0, durationSec: 1 }
+  }));
+  snap.assemblies[1].animatedBlocks = anim.recipe.assemblies[1].animatedBlocks.map(ab => ({
+    id: ab.id, name: ab.name, salonType: ab.salonType, hasAnimation: true, panelIdentities: ab.panelIdentities,
+    animation: { axisStartMm: ab.animation.axisStartMm, axisEndMm: ab.animation.axisEndMm, doorAngleDeg: 0, doorShiftMm: 0, durationSec: 1 }
+  }));
+  assert.equal(verifyMeasuredDraftReadback(anim.recipe, snap).ok, true);
+
+  const badAngle = structuredClone(snap);
+  badAngle.assemblies[0].animatedBlocks[1].animation.doorAngleDeg = 110;
+  assert.equal(verifyMeasuredDraftReadback(anim.recipe, badAngle).ok, false);
+
+  const badSlide = structuredClone(snap);
+  badSlide.assemblies[1].animatedBlocks[0].animation.axisEndMm = [0, 0, -300];
+  assert.equal(verifyMeasuredDraftReadback(anim.recipe, badSlide).ok, false);
+
+  const lostAnim = structuredClone(snap);
+  lostAnim.assemblies[0].animatedBlocks[0].hasAnimation = false;
+  assert.equal(verifyMeasuredDraftReadback(anim.recipe, lostAnim).ok, false);
 });

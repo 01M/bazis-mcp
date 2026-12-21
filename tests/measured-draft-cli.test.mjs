@@ -248,21 +248,30 @@ test('multi-module door + MOVENTO drawer plan writes kinematics-report.json and 
 
     const plan = planMeasured(baseSpec({ 'left/cab/door-right': 86 }));
     const { recipe, compliance, kinematics } = compileMeasuredDraftRecipe(plan, {
-      removableShelfSideGapMm: 1.25, shopProfile
+      removableShelfSideGapMm: 1.25, shopProfile, animateOpenings: true, comparePanelNames: false
     });
     assert.equal(compliance.ok, true);
     assert.equal(kinematics.ok, true);
     assert.equal(recipe.totals.assemblies, 2);
     assert.equal(recipe.totals.panels, 26);
+    assert.equal(recipe.totals.animatedBlocks, 4);
+    assert.equal(recipe.numbering.comparePanelNames, false);
 
     const fixtureBytes = Buffer.from('synthetic stage5 pinned fixture');
+    const expectedFixture = { bytes: fixtureBytes.length, sha256: crypto.createHash('sha256').update(fixtureBytes).digest('hex') };
+    // 8-hour TTL (480 min) allowed; 481 min rejected.
+    assert.throws(() => prepareMeasuredDraftDirectory({
+      outDir: path.join(tmp.dir, 'combo-bad-ttl'),
+      plan, recipe, compliance, kinematics, fixtureBytes, expectedFixture, expiresMinutes: 481
+    }), /between 1 and 480/);
+
     const manifest = prepareMeasuredDraftDirectory({
       outDir: path.join(tmp.dir, 'combo'),
-      plan, recipe, compliance, kinematics, fixtureBytes,
-      expectedFixture: { bytes: fixtureBytes.length, sha256: crypto.createHash('sha256').update(fixtureBytes).digest('hex') }
+      plan, recipe, compliance, kinematics, fixtureBytes, expectedFixture, expiresMinutes: 480
     });
     assert.equal(manifest.kinematicsOk, true);
     assert.equal(manifest.kinematicsConflictCount, 0);
+    assert.equal(manifest.totals.animatedBlocks, 4);
     assert.equal(fs.existsSync(path.join(manifest.runDirectory, 'kinematics-report.json')), true);
   } finally {
     tmp.close();

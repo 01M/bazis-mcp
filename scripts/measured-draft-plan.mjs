@@ -21,6 +21,8 @@ const COORD_EPS = 0.001;
 const OVERLAP_EPS = 0.001;
 const MAX_ASSEMBLIES = 64;
 const MAX_TOTAL_PANELS = 512;
+const SLIDE_SALON_TYPES = new Set(['box', 'doorSlideLeft', 'doorSlideRight']);
+const ROTATE_SALON_TYPES = new Set(['doorLeft', 'doorRight', 'doorFlap', 'doorLift']);
 
 function check(ok, message) {
   if (!ok) throw new Error(message);
@@ -289,6 +291,9 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const shopProfile = options.shopProfile ?? null;
   const allowedCores = Array.isArray(shopProfile?.allowedCoreThicknessesMm)
     ? shopProfile.allowedCoreThicknessesMm : null;
+  const kCfg = options.kinematics ?? plan.kinematics ?? null;
+  const comparePanelNames = options.comparePanelNames !== undefined ? Boolean(options.comparePanelNames) : true;
+  const animateOpenings = options.animateOpenings === true || kCfg?.nativeAnimation === true;
 
   const assemblies = [];
   const seenAssemblyIds = new Set();
@@ -308,6 +313,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   let totalBandLengthUm = 0;
   let totalVeneers = 0;
   let totalMitreCuts = 0;
+  let totalAnimatedBlocks = 0;
 
   for (const [asmIndex, entry] of plan.transfer.entries()) {
     check(entry && typeof entry.id === 'string' && entry.id.trim().length > 0, 'Invalid assembly transfer entry');
@@ -580,12 +586,56 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       }
     }
 
+    const animatedBlocks = [];
+    if (animateOpenings) {
+      if (Array.isArray(entry.spec?.drawers)) {
+        for (const dr of entry.spec.drawers) {
+          const panelIdentities = panels
+            .filter(p => p.panelId.startsWith(`${dr.id}-`))
+            .map(p => p.identity);
+          if (panelIdentities.length > 0) {
+            animatedBlocks.push({
+              id: `${entry.id}/${dr.id}`,
+              name: `Ящик ${dr.id}`,
+              salonType: 'box',
+              panelIdentities,
+              animation: {
+                kind: 'slide',
+                axisStartMm: [0, 0, 0],
+                axisEndMm: [0, 0, -dr.nominalLengthMm],
+                durationSec: 1
+              }
+            });
+          }
+        }
+      }
+      for (const p of panels) {
+        if (p.panelId !== 'door-left' && p.panelId !== 'door-right') continue;
+        const isLeft = p.panelId === 'door-left';
+        const doorAngleDeg = kCfg?.doorLimiters?.[p.identity] ?? kCfg?.doorMaxAngleDeg ?? 110;
+        animatedBlocks.push({
+          id: p.identity,
+          name: isLeft ? 'Дверь левая' : 'Дверь правая',
+          salonType: isLeft ? 'doorLeft' : 'doorRight',
+          panelIdentities: [p.identity],
+          animation: {
+            kind: 'rotate',
+            doorAngleDeg,
+            doorShiftMm: 0,
+            durationSec: 1
+          }
+        });
+      }
+      totalAnimatedBlocks += animatedBlocks.length;
+    }
+
     assemblies.push({
       id: entry.id,
       blockName,
       blockOriginMm,
       spec: entry.spec,
-      panels
+      panels,
+      ...(animatedBlocks.length ? { animatedBlocks } : {})
     });
   }
 
@@ -632,6 +682,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const recipe = {
     ...(fittings.length ? {fittings} : {}),
     ...(mirroredBevelPairs.length ? { mirroredBevelPairs } : {}),
+    ...(comparePanelNames === false ? { numbering: { comparePanelNames: false } } : {}),
     schemaVersion: MEASURED_DRAFT_SCHEMA_VERSION,
     purpose: 'measured-carcass-draft',
     projectId,
@@ -650,6 +701,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       totalBandLengthMm: totalBandLengthUm / 1000,
       veneers: totalVeneers,
       ...(totalMitreCuts ? { mitreCuts: totalMitreCuts } : {}),
+      ...(totalAnimatedBlocks ? { animatedBlocks: totalAnimatedBlocks } : {}),
       ...(fittings.length ? {fittings:fittings.length} : {}),
       calculatedHoles
     },
@@ -663,7 +715,6 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   validateMeasuredDraftRecipe(recipe);
 
   let kinematics = null;
-  const kCfg = options.kinematics ?? plan.kinematics ?? null;
   if (kCfg) {
     const derivedDoors = [];
     const derivedDrawers = [];
@@ -828,16 +879,24 @@ export function validateMeasuredDraftRecipe(recipe) {
     'Measured draft recipe cannot pre-claim approval or verification');
   check(Array.isArray(recipe.assemblies) && recipe.assemblies.length > 0 &&
     recipe.assemblies.length <= MAX_ASSEMBLIES, 'Invalid recipe assemblies');
+  if (recipe.numbering !== undefined) {
+    check(recipe.numbering && typeof recipe.numbering === 'object' && !Array.isArray(recipe.numbering) &&
+      Object.keys(recipe.numbering).every(k => k === 'comparePanelNames') &&
+      typeof recipe.numbering.comparePanelNames === 'boolean',
+      'Invalid recipe numbering options');
+  }
 
   const seenAssemblyIds = new Set();
   const seenIdentities = new Set();
   const seenDesignations = new Set();
+  const seenAnimatedIds = new Set();
   const boxes = [];
   let panelsCount = 0;
   let bandsCount = 0;
   let bandLengthUm = 0;
   let veneersCount = 0;
   let mitreCutsCount = 0;
+  let animatedBlocksCount = 0;
 
   for (const asm of recipe.assemblies) {
     check(asm && typeof asm.id === 'string' && asm.id.trim().length > 0 && !seenAssemblyIds.has(asm.id),
@@ -950,6 +1009,53 @@ export function validateMeasuredDraftRecipe(recipe) {
       boxes.push({ identity: p.identity, min: p.worldMinMm, max: p.worldMaxMm });
       panelsCount++;
     }
+
+    if (asm.animatedBlocks !== undefined) {
+      check(Array.isArray(asm.animatedBlocks), `Invalid animatedBlocks in assembly ${asm.id}`);
+      const asmPanelIds = new Set(asm.panels.map(p => p.identity));
+      const assignedPanels = new Set();
+      for (const ab of asm.animatedBlocks) {
+        check(ab && typeof ab === 'object' && !Array.isArray(ab), 'Invalid animated block entry');
+        check(typeof ab.id === 'string' && ab.id.trim().length > 0 && !seenAnimatedIds.has(ab.id),
+          'Invalid or duplicate animated block id');
+        seenAnimatedIds.add(ab.id);
+        check(typeof ab.name === 'string' && ab.name.trim().length > 0, 'Invalid animated block name');
+        check(Array.isArray(ab.panelIdentities) && ab.panelIdentities.length > 0,
+          'Animated block requires at least one panel');
+        for (const pid of ab.panelIdentities) {
+          check(typeof pid === 'string' && asmPanelIds.has(pid) && !assignedPanels.has(pid),
+            'Animated block references unknown or duplicate panel: ' + pid);
+          assignedPanels.add(pid);
+        }
+        const a = ab.animation;
+        check(a && typeof a === 'object' && typeof a.durationSec === 'number' &&
+          Number.isFinite(a.durationSec) && a.durationSec > 0 && a.durationSec <= 60,
+          'Invalid animation duration on ' + ab.id);
+        if (a.kind === 'slide') {
+          check(SLIDE_SALON_TYPES.has(ab.salonType), 'Invalid slide salonType on ' + ab.id);
+          const sUm = toVecUm(a.axisStartMm);
+          const eUm = toVecUm(a.axisEndMm);
+          const len = Math.hypot(eUm[0] - sUm[0], eUm[1] - sUm[1], eUm[2] - sUm[2]);
+          check(len > 100, 'Zero slide vector on ' + ab.id);
+        } else if (a.kind === 'rotate') {
+          check(ROTATE_SALON_TYPES.has(ab.salonType), 'Invalid rotate salonType on ' + ab.id);
+          check(typeof a.doorAngleDeg === 'number' && Number.isFinite(a.doorAngleDeg) &&
+            Math.abs(a.doorAngleDeg) >= 1 && Math.abs(a.doorAngleDeg) <= 180,
+            'Invalid doorAngleDeg on ' + ab.id);
+          check(typeof a.doorShiftMm === 'number' && Number.isFinite(a.doorShiftMm) &&
+            Math.abs(a.doorShiftMm) <= 500, 'Invalid doorShiftMm on ' + ab.id);
+          if (a.axisStartMm !== undefined || a.axisEndMm !== undefined) {
+            const sUm = toVecUm(a.axisStartMm);
+            const eUm = toVecUm(a.axisEndMm);
+            const len = Math.hypot(eUm[0] - sUm[0], eUm[1] - sUm[1], eUm[2] - sUm[2]);
+            check(len > 100, 'Zero rotation axis on ' + ab.id);
+          }
+        } else {
+          throw new Error('Unsupported animation kind on ' + ab.id);
+        }
+        animatedBlocksCount++;
+      }
+    }
   }
 
   for (let i = 0; i < boxes.length; i++) {
@@ -969,6 +1075,7 @@ export function validateMeasuredDraftRecipe(recipe) {
   check(recipe.totals &&
     (recipe.totals.fittings ?? 0) === fittings.length &&
     (recipe.totals.mitreCuts ?? 0) === mitreCutsCount &&
+    (recipe.totals.animatedBlocks ?? 0) === animatedBlocksCount &&
     recipe.totals.assemblies === recipe.assemblies.length &&
     recipe.totals.panels === panelsCount &&
     recipe.totals.bands === bandsCount &&
@@ -1195,6 +1302,72 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
           );
           if (matches.length !== 1) {
             fail('VENEER_DATA_MISMATCH', { identity: exp.identity, expected: ev, actual: actualVeneers });
+          }
+        }
+      }
+    }
+
+    const expAnimated = expectedAsm.animatedBlocks ?? [];
+    const actAnimated = Array.isArray(actualAsm.animatedBlocks) ? actualAsm.animatedBlocks : [];
+    if (actAnimated.length !== expAnimated.length) {
+      fail('ANIMATED_BLOCK_COUNT_MISMATCH', {
+        assemblyId: expectedAsm.id,
+        expected: expAnimated.length,
+        actual: actAnimated.length
+      });
+    } else if (expAnimated.length > 0) {
+      const actById = new Map();
+      for (const ab of actAnimated) {
+        if (!ab || typeof ab.id !== 'string' || actById.has(ab.id)) {
+          fail('DUPLICATE_OR_INVALID_ANIMATED_BLOCK', { assemblyId: expectedAsm.id, id: ab?.id ?? null });
+          continue;
+        }
+        actById.set(ab.id, ab);
+      }
+      for (const expAb of expAnimated) {
+        const actAb = actById.get(expAb.id);
+        if (!actAb) {
+          fail('MISSING_ANIMATED_BLOCK', { assemblyId: expectedAsm.id, id: expAb.id });
+          continue;
+        }
+        const expPids = [...expAb.panelIdentities].sort();
+        const actPids = Array.isArray(actAb.panelIdentities) ? [...actAb.panelIdentities].sort() : [];
+        if (actAb.name !== expAb.name || actAb.salonType !== expAb.salonType ||
+            actAb.hasAnimation !== true || JSON.stringify(actPids) !== JSON.stringify(expPids)) {
+          fail('ANIMATED_BLOCK_META_MISMATCH', {
+            id: expAb.id,
+            expected: { name: expAb.name, salonType: expAb.salonType, panelIdentities: expPids },
+            actual: { name: actAb.name, salonType: actAb.salonType, hasAnimation: actAb.hasAnimation, panelIdentities: actPids }
+          });
+          continue;
+        }
+        const aa = actAb.animation;
+        const ea = expAb.animation;
+        if (!aa || typeof aa !== 'object' || !near(aa.durationSec, ea.durationSec)) {
+          fail('ANIMATION_DATA_MISMATCH', { id: expAb.id, expected: ea, actual: aa ?? null });
+          continue;
+        }
+        if (ea.kind === 'slide') {
+          if (!equalVec(aa.axisStartMm, ea.axisStartMm) || !equalVec(aa.axisEndMm, ea.axisEndMm)) {
+            fail('ANIMATION_SLIDE_MISMATCH', { id: expAb.id, expected: ea, actual: aa });
+          }
+        } else {
+          const explicitAxis = Boolean(ea.axisStartMm && ea.axisEndMm);
+          const axisLen = Array.isArray(aa.axisStartMm) && Array.isArray(aa.axisEndMm)
+            ? Math.hypot(
+                aa.axisEndMm[0] - aa.axisStartMm[0],
+                aa.axisEndMm[1] - aa.axisStartMm[1],
+                aa.axisEndMm[2] - aa.axisStartMm[2]
+              )
+            : 0;
+          const angleOk = explicitAxis
+            ? near(aa.doorAngleDeg, ea.doorAngleDeg)
+            : near(Math.abs(aa.doorAngleDeg), Math.abs(ea.doorAngleDeg));
+          const axisOk = explicitAxis
+            ? equalVec(aa.axisStartMm, ea.axisStartMm) && equalVec(aa.axisEndMm, ea.axisEndMm)
+            : Number.isFinite(axisLen) && axisLen > 0.1;
+          if (!angleOk || !axisOk || !near(aa.doorShiftMm, ea.doorShiftMm)) {
+            fail('ANIMATION_ROTATE_MISMATCH', { id: expAb.id, expected: ea, actual: aa });
           }
         }
       }

@@ -169,8 +169,8 @@ export function prepareMeasuredDraftDirectory({
       `Fixture digest mismatch (expected ${expectedFixture.bytes} bytes / ${expectedFixture.sha256}; got ${actualFixture.bytes} bytes / ${actualFixture.sha256}). Never substitute a customer B3D.`
     );
   }
-  if (!Number.isInteger(expiresMinutes) || expiresMinutes < 1 || expiresMinutes > 60) {
-    throw new Error('expiresMinutes must be an integer between 1 and 60.');
+  if (!Number.isInteger(expiresMinutes) || expiresMinutes < 1 || expiresMinutes > 480) {
+    throw new Error('expiresMinutes must be an integer between 1 and 480.');
   }
   if (!compliance || typeof compliance !== 'object') {
     throw new Error('Missing compliance report.');

@@ -16,7 +16,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
 
   const IDENTITY_KEY = measuredDraftPlan.MEASURED_IDENTITY_KEY;
   const FIXTURE_MATERIAL = 'МДФ тестовый 16 мм\rLAB-MDF16';
-  const MAX_TTL_MS = 60 * 60 * 1000;
+  const MAX_TTL_MS = 8 * 60 * 60 * 1000;
   const MAX_FILE_BYTES = 64 * 1024 * 1024;
   const COORD_EPS = 0.001;
 
@@ -176,12 +176,13 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     opts.LoadFromSettings();
     for (const key of [
       'arrangeAssemblies', 'arrangeFasteners', 'comparePanelButts', 'comparePanelButtOrder',
-      'comparePanelCuts', 'comparePanelFaceType', 'comparePanelHoles', 'comparePanelNames',
+      'comparePanelCuts', 'comparePanelFaceType', 'comparePanelHoles',
       'comparePanelPlastics', 'comparePanelTexture', 'comparePanelThickness',
       'compareThroughHolesDir', 'compareMaterialAttendance'
     ]) {
       opts[key] = true;
     }
+    opts.comparePanelNames = grant.recipe.numbering?.comparePanelNames !== false;
     opts.compareUserProperties = false;
     opts.comparisonAccuracyType = arrangePositions.ArrangeAccuarcy.thousandth;
     params.arrangeMode = arrangePositions.ArrangeMode[mode];
@@ -194,6 +195,46 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     }
   }
 
+  const SALON_TYPE_KEYS = [
+    'none', 'box', 'doorLeft', 'doorRight', 'doorFlap', 'doorLift',
+    'doorSlideLeft', 'doorSlideRight', 'facade', 'handle', 'support'
+  ];
+  const identityOf = o => objectData.GetObjectUserProperties(o).get(IDENTITY_KEY);
+  const rigid = o => !o.List && objectTypeChecker.ObjectIsFastener(o);
+  const isAssemblyBlock = o => Boolean(
+    o && o.List && objectTypeChecker.ObjectIsBlock(o) &&
+    typeof identityOf(o) === 'string' && identityOf(o).startsWith('assembly:')
+  );
+  const isAnimatedSubBlock = o => Boolean(
+    o && o.List && objectTypeChecker.ObjectIsBlock(o) &&
+    typeof identityOf(o) === 'string' && identityOf(o).startsWith('subblock:')
+  );
+  const isCompositeFittingRoot = o => Boolean(
+    o && o.List && !objectTypeChecker.ObjectIsPanel(o) && !objectTypeChecker.ObjectIsLimits(o) &&
+    !isAssemblyBlock(o) && typeof identityOf(o) === 'string' && !identityOf(o).startsWith('assembly:')
+  );
+  function salonTypeName(value) {
+    if (!objectData.salonType) return null;
+    const matches = SALON_TYPE_KEYS.filter(k => objectData.salonType[k] === value);
+    return matches.length === 1 ? matches[0] : null;
+  }
+  function walkAssemblyPanels(block, visitor) {
+    for (let j = 0; j < block.Count; j++) {
+      const child = block.Objects[j];
+      if (objectTypeChecker.ObjectIsPanel(child)) {
+        visitor(child, null);
+      } else if (isAnimatedSubBlock(child)) {
+        for (let k = 0; k < child.Count; k++) {
+          const leaf = child.Objects[k];
+          check(objectTypeChecker.ObjectIsPanel(leaf), 'Unexpected non-panel member inside animated sub-block.');
+          visitor(leaf, child);
+        }
+      } else {
+        throw new Error('Unexpected non-panel member.');
+      }
+    }
+  }
+
   // UID is local to this document. Never reuse wrappers or UID bindings across a load.
   function numberingState() {
     const model = currentFileData.model;
@@ -202,14 +243,12 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       const block = model.Objects[i];
       if (grant.recipe.fittings && (rigid(block) || isCompositeFittingRoot(block))) continue;
       check(objectTypeChecker.ObjectIsBlock(block) && block.List, 'Unexpected numbering root.');
-      for (let j = 0; j < block.Count; j++) {
-        const panel = block.Objects[j];
-        check(objectTypeChecker.ObjectIsPanel(panel), 'Unexpected numbering child.');
+      walkAssemblyPanels(block, panel => {
         const uid = String(panel.UID);
         const identity = objectData.GetObjectUserProperties(panel).get(IDENTITY_KEY);
         check(/^[1-9][0-9]*$/.test(uid) && !state.has(uid) && identity, 'Invalid numbering identity or UID.');
         state.set(uid, { panel, identity, designation: panel.Designation, article: panel.ArtPos });
-      }
+      });
     }
     check(state.size === grant.recipe.totals.panels, 'Numbering panel count changed.');
     return state;
@@ -242,17 +281,6 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     evidence.verified = true;
     return evidence.restored;
   }
-
-  const identityOf = o => objectData.GetObjectUserProperties(o).get(IDENTITY_KEY);
-  const rigid = o => !o.List && objectTypeChecker.ObjectIsFastener(o);
-  const isAssemblyBlock = o => Boolean(
-    o && o.List && objectTypeChecker.ObjectIsBlock(o) &&
-    typeof identityOf(o) === 'string' && identityOf(o).startsWith('assembly:')
-  );
-  const isCompositeFittingRoot = o => Boolean(
-    o && o.List && !objectTypeChecker.ObjectIsPanel(o) && !objectTypeChecker.ObjectIsLimits(o) &&
-    !isAssemblyBlock(o) && typeof identityOf(o) === 'string' && !identityOf(o).startsWith('assembly:')
-  );
   function catalogFile(f) {
     const file = grant.catalog.find(c=>c.catalogId===f.catalogId);
     check(file && file.sha256===f.sha256 && /\.(f3d|fr3d)$/i.test(file.filename) &&
@@ -281,11 +309,10 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     for (let i=0;i<model.Count;i++) {
       const block = model.Objects[i];
       if (!isAssemblyBlock(block)) continue;
-      for (let j=0;j<block.Count;j++) {
-        const panel = block.Objects[j];
-        check(objectTypeChecker.ObjectIsPanel(panel) && !panels.has(identityOf(panel)), 'Invalid mount panel inventory.');
+      walkAssemblyPanels(block, panel => {
+        check(!panels.has(identityOf(panel)), 'Invalid mount panel inventory.');
         panels.set(identityOf(panel),panel);
-      }
+      });
     }
     const targetPanels = f.panelIds.map(id=>panels.get(id));
     check(targetPanels.every(Boolean), 'Mount panel missing.');
@@ -491,10 +518,45 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       const asmId = typeof rawId === 'string' && rawId.startsWith('assembly:')
         ? rawId.slice('assembly:'.length) : null;
       const panels = [];
+      const animatedBlocks = [];
 
       for (let j = 0; j < root.Count; j++) {
-        const child = root.Objects[j];
-        check(objectTypeChecker.ObjectIsPanel(child), 'Unexpected non-panel member.');
+        const member = root.Objects[j];
+        if (!isAnimatedSubBlock(member)) continue;
+        const subUid = String(member.UID);
+        check(!seenUids.has(subUid), 'Duplicate animated sub-block UID.');
+        seenUids.add(subUid);
+        const subId = identityOf(member).slice('subblock:'.length);
+        const subPanelIds = [];
+        for (let k = 0; k < member.Count; k++) {
+          const leaf = member.Objects[k];
+          check(objectTypeChecker.ObjectIsPanel(leaf), 'Unexpected non-panel member inside animated sub-block.');
+          subPanelIds.push(identityOf(leaf) ?? null);
+        }
+        // Check HasAnimation() BEFORE reading member.Animation (API 9 creates an animation on first read).
+        const hasAnim = typeof member.HasAnimation === 'function' && member.HasAnimation() === true;
+        let animData = null;
+        if (hasAnim) {
+          const a = member.Animation;
+          animData = {
+            axisStartMm: arr(a.AxisStart),
+            axisEndMm: arr(a.AxisEnd),
+            doorAngleDeg: a.DoorAngle,
+            doorShiftMm: a.DoorShift,
+            durationSec: a.Duration
+          };
+        }
+        animatedBlocks.push({
+          id: subId,
+          name: member.Name,
+          salonType: salonTypeName(member.SalonType),
+          hasAnimation: hasAnim,
+          panelIdentities: subPanelIds,
+          animation: animData
+        });
+      }
+
+      walkAssemblyPanels(root, child => {
         const childUid = String(child.UID);
         check(!seenUids.has(childUid), 'Duplicate panel UID.');
         seenUids.add(childUid);
@@ -587,13 +649,14 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           bands,
           veneers
         });
-      }
+      });
 
       assemblies.push({
         id: asmId,
         blockName: root.Name,
         originMm: arr(root.ToGlobal(vec([0, 0, 0]))),
-        panels
+        panels,
+        ...(animatedBlocks.length ? { animatedBlocks } : {})
       });
     }
 
@@ -701,6 +764,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
   let published = false;
   let candidateFile = null;
   let lastFittingDiagnostic = null;
+  const animationDefaults = {};
 
   try {
     fs.writeFileSync(attemptMarker, '1', { flag: 'wx' });
@@ -724,13 +788,24 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       block.Position = vec(asm.blockOriginMm);
       objectData.AddObjectUserProperties(block, new Map([[IDENTITY_KEY, 'assembly:' + asm.id]]));
 
+      const subBlockByPanelId = new Map();
+      const createdSubBlocks = [];
+      for (const ab of asm.animatedBlocks ?? []) {
+        const sub = objects3d.NewBlock(ab.name, block);
+        sub.Position = vec([0, 0, 0]);
+        objectData.AddObjectUserProperties(sub, new Map([[IDENTITY_KEY, 'subblock:' + ab.id]]));
+        createdSubBlocks.push({ spec: ab, obj: sub });
+        for (const pid of ab.panelIdentities) subBlockByPanelId.set(pid, sub);
+      }
+
       for (const p of asm.panels) {
         const matKey = p.material + '::' + String(p.coreThicknessMm);
         if (activeMaterialKey !== matKey) {
           materialData.SetupActiveMaterial(p.material, p.coreThicknessMm, 0);
           activeMaterialKey = matKey;
         }
-        const panel = objects3d.NewPanel(p.faceSizeMm[0], p.faceSizeMm[1], objects3d.PanelOrientation.front, block);
+        const panelOwner = subBlockByPanelId.get(p.identity) ?? block;
+        const panel = objects3d.NewPanel(p.faceSizeMm[0], p.faceSizeMm[1], objects3d.PanelOrientation.front, panelOwner);
         panel.Name = p.name;
         panel.Designation = p.designation;
         panel.Orient(vec(p.localZ), vec(p.localY));
@@ -786,6 +861,48 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           panel.Build();
         }
 
+      }
+
+      for (const { spec: ab, obj: sub } of createdSubBlocks) {
+        check(objectData.salonType && objectData.salonType[ab.salonType] !== undefined,
+          'Missing native objectData.salonType.' + ab.salonType);
+        sub.SalonType = objectData.salonType[ab.salonType];
+        const hadDefaultAnim = typeof sub.HasAnimation === 'function' && sub.HasAnimation() === true;
+        let defaultAnim = null;
+        if (hadDefaultAnim) {
+          const da = sub.Animation;
+          defaultAnim = {
+            axisStartMm: arr(da.AxisStart),
+            axisEndMm: arr(da.AxisEnd),
+            doorAngleDeg: da.DoorAngle,
+            doorShiftMm: da.DoorShift,
+            durationSec: da.Duration
+          };
+        }
+        animationDefaults[ab.id] = {
+          salonType: ab.salonType,
+          hadDefaultAnimation: hadDefaultAnim,
+          defaultAnimation: defaultAnim
+        };
+        const anim = sub.Animation;
+        if (ab.animation.kind === 'slide') {
+          anim.AxisStart = vec(ab.animation.axisStartMm);
+          anim.AxisEnd = vec(ab.animation.axisEndMm);
+          anim.Duration = ab.animation.durationSec;
+        } else {
+          if (ab.animation.axisStartMm && ab.animation.axisEndMm) {
+            anim.AxisStart = vec(ab.animation.axisStartMm);
+            anim.AxisEnd = vec(ab.animation.axisEndMm);
+            anim.DoorAngle = ab.animation.doorAngleDeg;
+          } else {
+            const sign = defaultAnim && typeof defaultAnim.doorAngleDeg === 'number' && defaultAnim.doorAngleDeg < 0 ? -1 : 1;
+            anim.DoorAngle = sign * ab.animation.doorAngleDeg;
+          }
+          anim.DoorShift = ab.animation.doorShiftMm;
+          anim.Duration = ab.animation.durationSec;
+        }
+        check(typeof sub.HasAnimation === 'function' && sub.HasAnimation() === true,
+          'Native animation missing after configuration on ' + ab.id);
       }
     }
 
@@ -885,6 +1002,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       totals: grant.recipe.totals,
       designationsRestoredCount,
       numberingEvidence,
+      ...(Object.keys(animationDefaults).length ? { animationDefaults } : {}),
       anchorRestored: true,
       inspection: publishedSnapshot,
       engineeringApproved: false,
@@ -916,6 +1034,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           numberingEvidence,
           message: String(error.message),
           ...(lastFittingDiagnostic ? { diagnostic: lastFittingDiagnostic } : {}),
+          ...(Object.keys(animationDefaults).length ? { animationDefaults } : {}),
           committing,
           committed,
           recovery,

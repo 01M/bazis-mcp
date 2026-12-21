@@ -116,9 +116,9 @@ function matchVeneers(expectedPlastics, actualPlastics) {
   return { ok: true };
 }
 
-function comparePanel(expected, xmlPanel, expectedArtPos) {
+function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false) {
   const mismatches = [];
-  if (expected.name !== xmlPanel.name) {
+  if (!ignoreNames && expected.name !== xmlPanel.name) {
     mismatches.push(`name ${xmlPanel.name} !== ${expected.name}`);
   }
   if (expected.materialBase !== baseMaterial(xmlPanel.material)) {
@@ -208,13 +208,15 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     });
   }
 
+  const ignoreNames = options.ignoreNames === true || recipe.numbering?.comparePanelNames === false;
+
   // Exact 1-to-1 panel bijection via greedy-then-augmenting matching so duplicate
   // part names across assemblies never alias mismatched geometry/bores.
   const adj = expectedPanels.map(exp => {
     const expArtPos = receiptArtPos.has(exp.identity) ? receiptArtPos.get(exp.identity) : undefined;
     const matches = [];
     for (let j = 0; j < expandedXmlPanels.length; j++) {
-      if (comparePanel(exp, expandedXmlPanels[j], expArtPos).length === 0) matches.push(j);
+      if (comparePanel(exp, expandedXmlPanels[j], expArtPos, ignoreNames).length === 0) matches.push(j);
     }
     return matches;
   });
@@ -246,7 +248,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     issues.push({
       code: 'PANEL_MISMATCH',
       identity: exp.identity,
-      details: candidate ? comparePanel(exp, candidate, expArtPos) : ['missing XML panel']
+      details: candidate ? comparePanel(exp, candidate, expArtPos, ignoreNames) : ['missing XML panel']
     });
   }
 

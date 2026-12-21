@@ -33,6 +33,7 @@ const kinObstacle=z.strictObject({id:z.string().trim().min(1).max(64),
   maxMm:z.tuple([z.number().finite(),z.number().finite(),z.number().finite()])});
 const kinematicsSchema=z.strictObject({
   enforce:z.boolean().optional(),
+  nativeAnimation:z.boolean().optional(),
   doorMaxAngleDeg:z.number().finite().min(1).max(180).optional(),
   stepDeg:z.number().finite().positive().max(30).optional(),
   travelStepMm:z.number().finite().positive().max(200).optional(),
