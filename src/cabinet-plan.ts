@@ -50,6 +50,7 @@ export const cabinetSpecSchema = legacyCabinetSpecSchema.extend({
   shelfThicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm.optional(),
   back: z.union([z.literal('overlay6'), z.strictObject({
     mode: z.enum(['overlay', 'inset']),
+    perimeterInsetMm: doorGapDimension.optional(),
     thicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm
   })]).optional(),
   doors: z.union([z.literal('overlay-double16'), z.strictObject({
@@ -286,9 +287,13 @@ export function planCabinet(input: unknown) {
   )) {
     throw new CabinetGeometryError('Door dimensions too small for gaps and edge bands.');
   }
-  const rearWidth = insetBack ? innerWidth : widthMm;
-  const rearHeight = insetBack ? innerHeight : heightMm;
-  if (back) panels.push(panel('back','back',insetBack ? t : 0,insetBack ? t : 0,
+  const margin = typeof back === 'object' ? back.perimeterInsetMm : undefined;
+  if (margin !== undefined && (insetBack || margin >= t))
+    invalid('Overlay back perimeter inset must retain overlap on all four carcass edges.');
+  const rearOffset = insetBack ? t : margin ?? 0;
+  const rearWidth = (widthMm * 1000 - 2 * Math.round(rearOffset * 1000)) / 1000;
+  const rearHeight = (heightMm * 1000 - 2 * Math.round(rearOffset * 1000)) / 1000;
+  if (back) panels.push(panel('back','back',rearOffset,rearOffset,
     insetBack ? depthMm-backThickness : depthMm,rearWidth,rearHeight,backThickness));
   const doorFrontZUm = -(doorStandOffUm + doorThickness * 1000);
   if (doorSpec) {

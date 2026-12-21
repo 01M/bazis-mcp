@@ -1,5 +1,7 @@
 # Development handoff — 2026-12-21
 
+**Stage 7 in progress.** Reuse the three private reports and [reference audit](docs/measured-design.md#stage-7-reference-review). Resolve the magnetic actuator and sprung hinge pairing, finished drawer side width and eight unmatched definitions before transferring hardware. Preserve original evidence. Next native observation is the missing bend path and extrusion direction on copies with bends only. Use a disposable updated reference script after CI and check each report against its source. Stop on read issues or missing trajectories. No shop profile or production approval yet. Select an unseen order for independent timing.
+
 Active branch `main` includes the first five live-verified stages (`cff4c89`, [CI #240](https://github.com/01M/bazis-mcp/actions/runs/50819244775): **454/454 tests, 0 skipped, 146/146 source-only mutations** on Windows Node `22.14.0` and `26`): Stage 1 doors & composite BLUM hinges (`ce8a8eb`), Stage 2 solid-MDF 45° mitre bevels & simultaneous opening kinematics (`612fc25`), Stage 3 parametric `MOVENTO` drawers & `box`-mode runners (`1efb190`), Stage 4 production XML verifier (`e0d052f`), and Stage 5 multi-module composite furniture with `plan.kinematics` enforcement & `500k` triangle budget (`cff4c89`). The first seven live BAZIS 2026.12.3 / API 9 measured-draft packages are accepted for their tested scopes — do not rerun A, B, C3, D1, E1c, E2 or F1c:
 
 - **A (`c473d49`):** mixed `16/25 mm` veneered carcass + `10 mm` uncoated inset back (8 panels, 7 bands, 14 veneers).

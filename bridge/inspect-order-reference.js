@@ -79,6 +79,13 @@
         r.textureOrientation=get('textureOrientation',()=>o.TextureOrientation);
         r.frontFace=get('frontFace',()=>o.FrontFace);
         r.bent=get('bent',()=>o.Bent);
+        if(r.bent===true){
+          r.bend=get('bend',()=>{
+            const path=contour(o.BentContour),direction=o.BentDirection;
+            if(!path.length||!Number.isInteger(direction))throw Error('Missing native bend trajectory or direction.');
+            return {path,direction};
+          });
+        }
         r.contour=get('contour',()=>contour(o.Contour));
         r.bandCount=get('bandCount',()=>o.Butts.Count);
         r.bands=get('bands',()=>list(o.Butts.Count,i=>props(o.Butts.Butts[i],

@@ -1,5 +1,11 @@
 # Current implementation and evidence
 
+## Stage 7 — reference review and measured layout
+
+Offline support covers an overlay rear reveal, per-panel core material assignments and API 9 reference diagnostics. Three private source files matched existing read-only reports. Two new references exposed a spring/actuator conflict and eight unmatched bore definitions on a veneered drawer. No automatic drilling corrections. The original reports lack native bend trajectories. See [review procedure and limits](measured-design.md#stage-7-reference-review).
+
+Pending native and shop gates include actual catalog/DB identity, enamel processing, bending, layup, verified fitting mounts, closure and clearances, matched independent drilling, saves/reloads and closed XML. All four approvals remain false.
+
 ## Measured draft numbering — 2026-12-21
 
 c1e5df2 ([CI #211](https://github.com/01M/bazis-mcp/actions/runs/50762594699), [main #212](https://github.com/01M/bazis-mcp/actions/runs/50763200635), Windows Node 22.14.0 and 26 each 410 passed, zero skipped, 90/90 mutations). BAZIS 2026.12.3/API 9 verified one single-assembly draft with double-sided veneer and removable shelves. Finished bounds, numbering restoration, ArtPos persistence, candidate and published reloads and anchor recovery passed. The post-run script differed in formatting from the pinned bundle. See [evidence and limitations](archive/native-results.md#measured-draft-2026-12-21).

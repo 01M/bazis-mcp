@@ -304,6 +304,13 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     'projectId must match measured-<32 hex chars>');
 
   const designationPrefix = options.designationPrefix ?? 'MD';
+  const materials = options.materialByPanel;
+  const unusedMaterials = new Set();
+  if (materials !== undefined) {
+    check(materials && typeof materials === 'object' && !Array.isArray(materials) &&
+      options.materialName === undefined, 'Use either a complete panel material map or one material');
+    for (const key of Object.keys(materials)) unusedMaterials.add(key);
+  }
   check(typeof designationPrefix === 'string' && /^[A-Z][A-Z0-9_-]{0,15}$/.test(designationPrefix),
     'Invalid designationPrefix');
 
@@ -550,7 +557,14 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       const mirrorCut = panelMitreCuts.find(c => c.mirrorGroup !== undefined);
       const frontFace = mirrorCut ? (mirrorCut.high ? 1 : 0) : 0;
 
-      const material = typeof options.materialName === 'string' && options.materialName.trim().length > 0
+      if (materials) {
+        const binding = materials[identity];
+        check(unusedMaterials.delete(identity) && binding && binding.coreMm === thicknessInfo.coreMm &&
+          typeof binding.material === 'string' && binding.material.trim() && binding.material.length <= 512 &&
+          !/[\n\0]/.test(binding.material), 'Missing or invalid material binding for ' + identity);
+      }
+      const material = materials ? materials[identity].material :
+        typeof options.materialName === 'string' && options.materialName.trim().length > 0
         ? options.materialName : defaultMaterialName(thicknessInfo.coreMm);
 
       const worldMinMm = fromVecUm(worldMinUm);
@@ -710,6 +724,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
   // Evaluate GOST + optional shop ProductionProfile using actual compiled core/veneer/shelf gaps.
   const extra = options.complianceExtras ?? {};
+  check(!unusedMaterials.size, 'Unknown panel in material map');
   const compliance = evaluateMeasuredCompliance(
     {
       ...plan,
@@ -872,7 +887,11 @@ function verifyCarcassOptions(asm, frontPlusZ = false) {
   if (rear) {
     check((inset || rear.mode === 'overlay') && Number.isSafeInteger(rear.thicknessMm) &&
       rear.thicknessMm > 0 && (!inset || rear.thicknessMm < s.depthMm), 'Invalid rear specification');
-    const t = inset ? s.panelThicknessMm : 0;
+    const margin = rear.perimeterInsetMm;
+    check(margin === undefined || (!inset && Number.isFinite(margin) && margin >= 0 &&
+      margin <= 20 && margin < s.panelThicknessMm && Math.round(margin*1000)/1000 === margin),
+      'Invalid overlay back perimeter inset');
+    const t = inset ? s.panelThicknessMm : margin ?? 0;
     const rearZ = frontPlusZ ? (inset ? 0 : -rear.thicknessMm) : s.depthMm - (inset ? rear.thicknessMm : 0);
     const min = [t, t, rearZ];
     const size = [s.widthMm - 2*t, s.heightMm - 2*t, rear.thicknessMm];

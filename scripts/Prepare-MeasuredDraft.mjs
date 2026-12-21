@@ -46,6 +46,7 @@ function parseArgs(argv) {
       case '--shop-profile': args.shopProfile = next(); break;
       case '--fixture': args.fixture = next(); break;
       case '--material': args.material = next(); break;
+      case '--panel-materials': args.panelMaterials = next(); break;
       case '--veneer': args.veneer = Number(next()); break;
       case '--veneer-material': args.veneerMaterial = next(); break;
       case '--band': args.band = Number(next()); break;
@@ -66,7 +67,7 @@ function parseArgs(argv) {
     throw new Error(
       'Usage: node scripts/Prepare-MeasuredDraft.mjs --input <MEASURED_JSON> --out <NEW_PRIVATE_DIR> ' +
       '[--shop-profile <SHOP_JSON>] [--catalog-manifest <CATALOG_JSON>] [--fixture <PINNED_FIXTURE_B3D>] [--material <NAME>] ' +
-      '[--veneer <MM>] [--veneer-material <NAME>] [--band <MM>|--no-band] [--shelf-gap <MM>] ' +
+      '[--panel-materials <JSON>] [--veneer <MM>] [--veneer-material <NAME>] [--band <MM>|--no-band] [--shelf-gap <MM>] ' +
       '[--group-by-geometry] [--animate] [--front-plus-z|--front-minus-z] [--expires-minutes <1..480>] [--allow-compliance-warnings]'
     );
   }
@@ -142,6 +143,7 @@ const frontEdgeBandOption = args.noBand
 const { recipe, compliance, kinematics } = compileMeasuredDraftRecipe(plan, {
   projectId,
   ...(args.material ? { materialName: args.material } : {}),
+  ...(args.panelMaterials ? { materialByPanel: readJson(args.panelMaterials) } : {}),
   frontEdgeBand: frontEdgeBandOption,
   veneer: veneerOption,
   removableShelfSideGapMm: args.shelfGap,
