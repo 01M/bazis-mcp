@@ -32,7 +32,7 @@ export function validateFittingIntent(fittings) {
     requireFit(f.meshPolicy === 'required' || (f.kind === 'dowel' && f.meshPolicy === 'drilling-only'), 'invalid mesh policy');
     // Older support probes recorded FindDatumMode numerically, without the enum name.
     const pinnedMode = f.kind==='shelfSupport' && Number.isSafeInteger(f.datumMode) && f.datumMode>=0;
-    requireFit((pinnedMode || ['faceButt','face','box'].includes(f.datumMode)) && triple(f.position), 'unsupported datum');
+    requireFit((pinnedMode || ['faceButt','faceFace','face','box'].includes(f.datumMode)) && triple(f.position), 'unsupported datum');
     requireFit(pinnedMode ? f.rotationAngle===0 :
       f.datumMode === 'face' ? Number.isFinite(f.rotationAngle) : f.rotationAngle === undefined, 'rotationAngle');
     requireFit(f.datumMode === 'box' ? triple(f.boxSize) && f.boxSize.every(v=>v>0) : f.boxSize === undefined, 'boxSize');

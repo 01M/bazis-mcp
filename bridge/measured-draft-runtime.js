@@ -256,7 +256,12 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     check(panel1 && panel2, 'Mount panel missing.');
     const params = {position:vec(f.position),furnOwner:model};
     if (modeName==='box') params.boxSize = vec(f.boxSize);
-    else {
+    else if (modeName==='faceFace' && f.kind==='shelfSupport') {
+      // Live BAZIS API 9 faceFace shelf supports orient local +Y from panel1 (shelf underside)
+      // and drill along -localX into panel2 (receiving side panel).
+      params.panel1 = panel2;
+      params.panel2 = panel1;
+    } else {
       params.panel1 = panel1;
       if (modeName==='face') params.rotationAngle = f.rotationAngle;
       else params.panel2 = panel2;

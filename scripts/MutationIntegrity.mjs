@@ -16,6 +16,7 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ["fitting-faceface-panel-order","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","numeric support datum pins resolve through native enums without guessing",[["else if (modeName==='faceFace' && f.kind==='shelfSupport') {","else if (false) {"]]],
  ["measured-draft-drop-fitting-diagnostic","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","fitting verification failures record compact native bore and datum diagnostics without dumping mesh vertices",[["...(lastFittingDiagnostic ? { diagnostic: lastFittingDiagnostic } : {}),",""]]],
  ["rear-ignore-overlay","scripts/measured-transfer.mjs","tests/measured-transfer.test.mjs","rear depth closure and independent shelf thickness chain",[["depth - um(body.depthMm) - um(rear)","depth - um(body.depthMm)"]]],
  ["shelf-use-carcass-thickness","scripts/measured-transfer.mjs","tests/measured-transfer.test.mjs","rear depth closure and independent shelf thickness chain",[["nominal.spec.shelfThicknessMm??panelThicknessMm","panelThicknessMm"]]],

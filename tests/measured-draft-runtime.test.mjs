@@ -401,8 +401,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
         const mode=info.FindDatumMode();
         const keys=mode===5?['boxSize']:mode===1?['panel1','rotationAngle']:['panel1','panel2'];
         assert.deepEqual(Object.keys(params).sort(),[...keys,'position','furnOwner'].sort());
-        if (params.panel1) assert.equal(params.panel1.Name,'side-left');
-        if (params.panel2) assert.equal(params.panel2.Name,mode===datumMode.faceFace?'shelf-1':'bottom');
+        if (mode===datumMode.faceFace) { assert.equal(params.panel1.Name,'shelf-1'); assert.equal(params.panel2.Name,'side-left'); } else { if (params.panel1) assert.equal(params.panel1.Name,'side-left'); if (params.panel2) assert.equal(params.panel2.Name,'bottom'); }
+        // panel2 checked above according to live API 9 faceFace vs faceButt order.
         const result=fastener(params.furnOwner,mode);
         if (fault==='profile') attach(params.furnOwner,{kind:'profile',UID:nextUid++});
         return result;
@@ -801,6 +801,10 @@ test('absent body info skips undrilled shelves but cannot hide required bores',(
 
 test('numeric support datum pins resolve through native enums without guessing',()=>{
   const recipe=withFitting('shelfSupport','face');
+  const named=withFitting('shelfSupport','face');
+  delete named.fittings[0].rotationAngle;
+  named.fittings[0].datumMode='faceFace';
+  assert.equal(createSyntheticBazisHarness({recipe:named}).run().inspection.fittings[0].resolvedDatumMode,'faceFace');
   const site=recipe.fittings[0];
   site.datumMode=7;
   const h=createSyntheticBazisHarness({recipe});
