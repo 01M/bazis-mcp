@@ -310,4 +310,14 @@ Measured fittings a091868 passed [validation #216](https://github.com/01M/bazis-
 
 ## Round shelf support precision
 
-82eadf5 passed [validation #218](https://github.com/01M/bazis-mcp/actions/runs/50770576945) and [main #219](https://github.com/01M/bazis-mcp/actions/runs/50771040389) on Windows Node 22.14.0 and 26 with 424 tests, zero skips and 105/105 mutations. A private archived support mesh reproduced sub-micrometre bore noise and an inscribed polygon with no vertex on the upper generator. Offline projection at four planned sites passed after the bounded precision and cylindrical contact changes. Live scenarios A, B and C remain pending. D excluded pending native catalog evidence.
+82eadf5 passed [validation #218](https://github.com/01M/bazis-mcp/actions/runs/50770576945) and [main #219](https://github.com/01M/bazis-mcp/actions/runs/50771040389) on Windows Node 22.14.0 and 26 with 424 tests, zero skips and 105/105 mutations. Precision revision c473d49 passed [validation #220](https://github.com/01M/bazis-mcp/actions/runs/50773339424) and [main #221](https://github.com/01M/bazis-mcp/actions/runs/50773926364) with 428 tests, zero skips and 112/112 mutations.
+
+## Live grouped measured draft A/B acceptance and C diagnostic — 2026-12-21
+
+BAZIS 2026.12.3 / Script API 9 executed the three prepared `c473d49` packages (A, B, C) against the pinned synthetic fixture. See [native results](archive/native-results.md#measured-draft-grouped-run-2026-12-21):
+
+- **Package A (native accepted for tested scope):** single-assembly mixed-thickness veneered carcass (`16 mm` + `2×0.5 mm` body, three `25 mm` + `2×0.5 mm` removable shelves with `1.25 mm` side gap, `10 mm` uncoated inset back — 8 panels, 7 bands, 14 veneers, 0 calculated holes). Passed all 4 numbering phases, candidate and published reloads, disk SHA-256 verification and anchor restoration (`MeasuredDraftReopened`).
+- **Package B (native accepted for tested scope):** two adjacent `16/25 mm` modules with `10 mm` overlay backs and front-depth closure (`20 + 370 + 10 = 400 mm`, 12 panels, 10 bands, 0 calculated holes). Shared `ArtPos` across identical parts of both modules while preserving distinct `MD.01.*`/`MD.02.*` designations through both reloads and anchor restoration (`MeasuredDraftReopened`).
+- **Package C (diagnostic fail-closed):** all four pinned rigid catalog shelf supports mounted (`!List`, `FindDatumMode() === 2`), mesh triangles (128 each) and frame resolved, and sparse `FindBodyInfo` passed for undrilled shelf and back; stopped cleanly at `pre-numbering-readback` on `native hole mismatch` with `not-published` and `reopened-anchor-verified`. Follow-up adds compact native fitting/bore diagnostics to `failure.json` so one fresh diagnostic run captures exact observed hole parameters without guessing.
+
+Catalog fitting acceptance, two-panel connectors/dowels, shop blank allowances, material DB binding and engineering sign-off remain open (`engineeringApproved: false`, `productionApproved: false`, `manufacturingBlankSizesVerified: false`, `attachmentVerified: false`).

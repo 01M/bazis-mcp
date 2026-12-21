@@ -435,6 +435,35 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       }
     }
 
+    if (grant.recipe.fittings) {
+      const rawById = new Map();
+      for (const o of mounted.values()) {
+        rawById.set(identityOf(o), Array.from({ length: o.Holes.Count }, (_, i) => readHole(o.Holes.Items[i])));
+      }
+      lastFittingDiagnostic = {
+        stage,
+        datumModes: {
+          face: fastenerOperations.datumMode.face ?? null,
+          faceButt: fastenerOperations.datumMode.faceButt ?? null,
+          faceFace: fastenerOperations.datumMode.faceFace ?? null,
+          box: fastenerOperations.datumMode.box ?? null
+        },
+        observedFittings: fittings.map(({ vertices, ...meta }) => ({
+          ...meta,
+          triangleCount: Math.floor((vertices?.length ?? 0) / 3),
+          rawDefinitions: rawById.get(meta.id) ?? []
+        })),
+        calculatedBores: bores,
+        expectedFittings: grant.recipe.fittings.map(f => ({
+          id: f.id,
+          datumMode: f.datumMode,
+          position: f.position,
+          ...(f.rotationAngle !== undefined ? { rotationAngle: f.rotationAngle } : {}),
+          bores: f.bores
+        }))
+      };
+    }
+
     return {
       ...(grant.recipe.fittings ? {fittings,bores,placement:measuredDraftPlan.verifyFittingEvidence(
         grant.recipe.fittings,grant.recipe.assemblies,fittings,bores)} : {}),
@@ -487,6 +516,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
   let committed = false;
   let published = false;
   let candidateFile = null;
+  let lastFittingDiagnostic = null;
 
   try {
     fs.writeFileSync(attemptMarker, '1', { flag: 'wx' });
@@ -675,6 +705,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           stage,
           numberingEvidence,
           message: String(error.message),
+          ...(lastFittingDiagnostic ? { diagnostic: lastFittingDiagnostic } : {}),
           committing,
           committed,
           recovery,

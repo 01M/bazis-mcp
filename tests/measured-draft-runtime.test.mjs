@@ -810,3 +810,24 @@ test('numeric support datum pins resolve through native enums without guessing',
   assert.throws(()=>invalid.run(),/Unknown or ambiguous support datum/);
   assert.equal(invalid.events.includes('mount'),false);
 });
+
+test('fitting verification failures record compact native bore and datum diagnostics without dumping mesh vertices',()=>{
+  const recipe=withFitting('shelfSupport','face');
+  recipe.fittings[0].bores[0].drillMode=0;
+  const h=createSyntheticBazisHarness({recipe});
+  assert.throws(()=>h.run(),/native hole mismatch mount/);
+  assert.equal(h.files.has(h.outputPath),false);
+  const report=h.reports.get('failure.json');
+  assert.equal(report.status,'MeasuredDraftFailed');
+  assert.equal(report.stage,'pre-numbering-readback');
+  assert.equal(report.recovery.status,'reopened-anchor-verified');
+  assert.ok(report.diagnostic,'Expected compact fitting diagnostic in failure.json');
+  assert.equal(report.diagnostic.datumModes.face,1);
+  assert.equal(report.diagnostic.observedFittings.length,1);
+  assert.equal(report.diagnostic.observedFittings[0].vertices,undefined);
+  assert.ok(report.diagnostic.observedFittings[0].triangleCount>0);
+  assert.equal(report.diagnostic.observedFittings[0].definitions[0].drillMode,2);
+  assert.equal(report.diagnostic.observedFittings[0].rawDefinitions.length,1);
+  assert.equal(report.diagnostic.calculatedBores.length,1);
+  assert.equal(report.diagnostic.expectedFittings[0].bores[0].drillMode,0);
+});
