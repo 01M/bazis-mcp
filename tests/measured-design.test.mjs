@@ -276,12 +276,15 @@ test('parametric MOVENTO drawers generate five non-overlapping box panels, facad
   // 4 carcass + 1 inset back + 5 drawer box + 1 drawer facade = 11 panels.
   assert.equal(rightPanels.length,11);
   const dSideL=rightPanels.find(p=>p.panelId==='d1-side-left');
+  const dFront=rightPanels.find(p=>p.panelId==='d1-front');
   const dBottom=rightPanels.find(p=>p.panelId==='d1-bottom');
   const dFacade=rightPanels.find(p=>p.panelId==='d1-facade');
   // SKW = (600 - 32) - 42 = 526; SKL = 350 - 10 = 340; sideClearance = 5 mm (X = 16+5 = 21).
+  // Bottom spans full SKL at y = 30+13 = 43; front/back sit on top of bottom (y = 59) leaving open recess under bottom.
   assert.deepEqual(dSideL.faceSizeMm,[340,140,16]);
   assert.equal(dSideL.worldMinMm[0],600+21);
-  assert.deepEqual(dBottom.faceSizeMm,[526,308,16]);
+  assert.deepEqual(dBottom.faceSizeMm,[526,340,16]);
+  assert.equal(dFront.worldMinMm[1],59);
   assert.equal(dBottom.bands.length+dBottom.plastics.length,0);
   assert.equal(dFacade.bands.length,4);
   assert.equal(dFacade.plastics.length,2);

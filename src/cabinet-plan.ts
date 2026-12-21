@@ -332,12 +332,15 @@ export function planCabinet(input: unknown) {
       const x0 = roundMm(t + sideClear);
       const y0 = dr.boxBottomYmm;
       const z0 = boxFrontZ;
+      const frontBackBottomY = roundMm(y0 + dr.bottomRecessMm + dr.bottomThicknessMm);
+      const frontBackHeight = roundMm(dr.boxHeightMm - dr.bottomRecessMm - dr.bottomThicknessMm);
+      if (frontBackHeight <= 0) invalid(`Drawer ${dr.id} bottom exceeds box height.`);
       panels.push(
         panel(`${dr.id}-side-left`, 'drawer-side', x0, y0, z0, dr.sideThicknessMm, dr.boxHeightMm, skl),
         panel(`${dr.id}-side-right`, 'drawer-side', roundMm(x0 + outerW - dr.sideThicknessMm), y0, z0, dr.sideThicknessMm, dr.boxHeightMm, skl),
-        panel(`${dr.id}-front`, 'drawer-front', roundMm(x0 + dr.sideThicknessMm), y0, z0, skw, dr.boxHeightMm, dr.frontBackThicknessMm),
-        panel(`${dr.id}-back`, 'drawer-back', roundMm(x0 + dr.sideThicknessMm), y0, roundMm(z0 + skl - dr.frontBackThicknessMm), skw, dr.boxHeightMm, dr.frontBackThicknessMm),
-        panel(`${dr.id}-bottom`, 'drawer-bottom', roundMm(x0 + dr.sideThicknessMm), roundMm(y0 + dr.bottomRecessMm), roundMm(z0 + dr.frontBackThicknessMm), skw, dr.bottomThicknessMm, innerDepth)
+        panel(`${dr.id}-front`, 'drawer-front', roundMm(x0 + dr.sideThicknessMm), frontBackBottomY, z0, skw, frontBackHeight, dr.frontBackThicknessMm),
+        panel(`${dr.id}-back`, 'drawer-back', roundMm(x0 + dr.sideThicknessMm), frontBackBottomY, roundMm(z0 + skl - dr.frontBackThicknessMm), skw, frontBackHeight, dr.frontBackThicknessMm),
+        panel(`${dr.id}-bottom`, 'drawer-bottom', roundMm(x0 + dr.sideThicknessMm), roundMm(y0 + dr.bottomRecessMm), z0, skw, dr.bottomThicknessMm, skl)
       );
       if (dr.front) {
         if (dr.front.mode === 'overlay') {

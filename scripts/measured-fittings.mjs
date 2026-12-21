@@ -22,7 +22,7 @@ export function validateFittingIntent(fittings) {
   requireFit(Array.isArray(fittings) && fittings.length <= 256, 'invalid fitting list');
   const ids = new Set(), pins = new Map();
   for (const f of fittings) {
-    fields(f,['id','catalogId','sha256','kind','assembly','requiredMemberPatterns','meshPolicy','datumMode','panelIds','position','rotationAngle','boxSize','bores']);
+    fields(f,['id','catalogId','sha256','kind','assembly','requiredMemberPatterns','meshPolicy','datumMode','panelIds','position','rotationAngle','boxSize','rotate180Y','bores']);
     requireFit(validId(f.id) && !ids.has(f.id) && validId(f.catalogId), 'invalid or duplicate ID');
     ids.add(f.id);
     requireFit(typeof f.sha256 === 'string' && /^[0-9a-f]{64}$/.test(f.sha256) &&
@@ -56,6 +56,7 @@ export function validateFittingIntent(fittings) {
     requireFit(pinnedMode ? f.rotationAngle===0 :
       f.datumMode === 'face' ? Number.isFinite(f.rotationAngle) : f.rotationAngle === undefined, 'rotationAngle');
     requireFit(f.datumMode === 'box' ? triple(f.boxSize) && f.boxSize.every(v=>v>0) : f.boxSize === undefined, 'boxSize');
+    requireFit(f.rotate180Y === undefined || (f.kind === 'runner' && f.datumMode === 'box' && typeof f.rotate180Y === 'boolean'), 'rotate180Y');
     const maxPanels = f.kind === 'runner' ? 6 : 2;
     requireFit(Array.isArray(f.panelIds) && f.panelIds.length >= 2 && f.panelIds.length <= maxPanels &&
       f.panelIds.every(p=>typeof p === 'string' && p.length) &&

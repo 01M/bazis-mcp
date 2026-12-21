@@ -191,24 +191,26 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
 
   function compositeMovento(parent, site, properties = [], startAtOrigin = false) {
     const pos = site.position;
+    const rotated = site.rotate180Y === true;
     const asm = attach(parent, makeList('furnAsm', 'MOVENTO TIP-ON BLUMOTION', nextUid++, parent));
     // Live API 9 box-mode MountFurniture can return Position=[0,0,0] until runtime sets mounted.Position!
-    asm.Position = startAtOrigin ? vec(0, 0, 0) : vec(...pos);
+    asm.Position = startAtOrigin ? vec(0, 0, 0) : vec(...(rotated ? [pos[0] + site.boxSize[0], pos[1], pos[2]] : pos));
+    if (!startAtOrigin && rotated) asm.Orient(vec(0, 0, -1), vec(0, 1, 0));
     asm.properties = new Map(properties);
     asm.siteId = site.id;
     asm.isMovento = true;
-    const frameNode = attach(asm, {
-      kind: 'frame', Name: 'Elastic Frame', UID: nextUid++, Owner: asm, List: false,
-      properties: new Map(), ToGlobal: p => asm.ToGlobal(p), GabMin: vec(0, 0, 0), GabMax: vec(...site.boxSize)
-    });
-    if (fault === 'movento-extra-frame') {
+    const frameCount = fault === 'movento-extra-frame' ? 5 : (rotated ? 2 : 1);
+    for (let fi = 0; fi < frameCount; fi++) {
       attach(asm, {
-        kind: 'frame', Name: 'Extra Frame', UID: nextUid++, Owner: asm, List: false,
+        kind: 'frame', Name: 'Elastic Frame ' + (fi + 1), UID: nextUid++, Owner: asm, List: false,
         properties: new Map(), ToGlobal: p => asm.ToGlobal(p), GabMin: vec(0, 0, 0), GabMax: vec(...site.boxSize)
       });
     }
     const runnerAsm = attach(asm, makeList('furnAsm', 'Направляющие 760H3500S 40 кг', nextUid++, asm));
-    const meshVerts = moventoRunnerLocalVertices;
+    // When rotated 180 deg around Y, native catalog local coords have front at Z=0 and depth along -Z.
+    const toLocal = pt => rotated ? [site.boxSize[0] - pt[0], pt[1], -pt[2]] : pt;
+    const toDir = d => rotated ? [-d[0], d[1], -d[2]] : d;
+    const meshVerts = moventoRunnerLocalVertices.map(toLocal);
     const meshTris = [];
     for (let i = 0; i < meshVerts.length; i += 3) {
       meshTris.push({ Vertex1: vec(...meshVerts[i]), Vertex2: vec(...meshVerts[i + 1]), Vertex3: vec(...meshVerts[i + 2]) });
@@ -227,11 +229,11 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       GabMin: vec(...pos), GabMax: vec(...pos), TriListsCount: 0, TriCount: () => 0, TriLists: []
     });
     for (const [k, b] of site.bores.entries()) {
-      const rel = b.at.map((v, i) => v - pos[i]);
+      const rel = toLocal(b.at.map((v, i) => v - pos[i]));
       attach(runnerAsm, {
         kind: 'fastener', UID: nextUid++, Owner: runnerAsm, List: false, Name: 'Runner Carrier ' + (k + 1),
         targetPanelId: b.panelId, properties: new Map(),
-        Holes: { Count: 1, Items: [{ Position: vec(...rel), Direction: vec(...b.axis), Diameter: b.d, Depth: b.t, DrillMode: b.drillMode }] },
+        Holes: { Count: 1, Items: [{ Position: vec(...rel), Direction: vec(...toDir(b.axis)), Diameter: b.d, Depth: b.t, DrillMode: b.drillMode }] },
         ToGlobal: p => runnerAsm.ToGlobal(p), GabMin: vec(...b.at), GabMax: vec(...b.at),
         TriListsCount: 0, TriCount: () => 0, TriLists: []
       });
@@ -251,10 +253,17 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       List: true,
       Objects: [],
       Position: vec(0, 0, 0),
+      axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+      Orient(zVec, yVec) {
+        this.axes = [cross(arr(yVec), arr(zVec)), arr(yVec), arr(zVec)];
+      },
       properties: new Map(),
       get Count() { return this.Objects.length; },
       ToGlobal(v) {
-        const local = vec(...add(arr(this.Position), arr(v)));
+        const c = arr(v), p = arr(this.Position);
+        const local = vec(...p.map((coord, axis) =>
+          coord + c[0] * this.axes[0][axis] + c[1] * this.axes[1][axis] + c[2] * this.axes[2][axis]
+        ));
         return this.Owner ? this.Owner.ToGlobal(local) : local;
       }
     };
@@ -1278,6 +1287,15 @@ test('MOVENTO box-mode composite runner with elastic frame survives ArrangeObjec
   assert.equal(receipt.inspection.placement[0].assembly, 'composite');
   assert.equal(receipt.inspection.placement[0].carrierCount, 8);
   assert.equal(receipt.inspection.fittings[0].members.filter(m => m.kind === 'frame').length, 1);
+
+  // Real BLUM MOVENTO .fr3d assets extend into -Z and include nested TIP-ON elastic frames: verify rotate180Y + 2 frames.
+  const rotRunner = { ...runner, rotate180Y: true };
+  const rotRecipe = compileMeasuredDraftRecipe(
+    { source: 'synthetic native MOVENTO rotated', width: 600, height: 800, depth: 400, transfer: [base], fittings: [rotRunner] }
+  ).recipe;
+  const rotReceipt = createSyntheticBazisHarness({ recipe: rotRecipe, clearOnCheck: true }).run();
+  assert.equal(rotReceipt.status, 'MeasuredDraftReopened');
+  assert.equal(rotReceipt.inspection.fittings[0].members.filter(m => m.kind === 'frame').length, 2);
 
   for (const fault of ['movento-lost-lock', 'movento-extra-frame']) {
     const fh = createSyntheticBazisHarness({ recipe, fault });

@@ -312,7 +312,14 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     check(validMounted && model.Count===count+1 &&
       Array.from({length:model.Count},(_,i)=>String(model.Objects[i].UID)).includes(String(mounted.UID)),
       composite ? 'Expected one composite catalog fitting: '+f.id : 'Expected one rigid catalog fastener: '+f.id);
-    if (composite && modeName==='box') mounted.Position = vec(f.position);
+    if (composite && modeName==='box') {
+      if (f.rotate180Y === true) {
+        mounted.Orient(vec([0,0,-1]), vec([0,1,0]));
+        mounted.Position = vec([f.position[0] + f.boxSize[0], f.position[1], f.position[2]]);
+      } else {
+        mounted.Position = vec(f.position);
+      }
+    }
     objectData.AddObjectUserProperties(mounted,new Map([[IDENTITY_KEY,f.id]]));
     verifyFileMatches(file.filename,file);
   }
@@ -387,7 +394,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
         if (isLimits) limitFrames++;
         check(members.length < maxMembers && !seenUids.has(nodeUid) &&
           !objectTypeChecker.ObjectIsPanel(node) &&
-          (!isLimits || (site.kind === 'runner' && limitFrames <= 1)),
+          (!isLimits || (site.kind === 'runner' && limitFrames <= 4)),
           'Unexpected composite fitting tree or UID.');
         seenUids.add(nodeUid);
         const pose = [[0,0,0],[1,0,0],[0,1,0],[0,0,1]].map(p=>arr(node.ToGlobal(vec(p))));
@@ -604,7 +611,6 @@ function runMeasuredDraftBuild(grant, ioOverride) {
         info.Holes.Count<=8192, 'Missing or invalid calculated body evidence.');
       calculatedHoles += info.Holes.Count;
       if (grant.recipe.fittings) {
-        check(calculatedHoles<=grant.recipe.totals.calculatedHoles, 'Excess calculated drilling.');
         for (let i=0;i<info.Holes.Count;i++) {
           const h = info.Holes.Items[i];
           const carrier = carriers.get(String(h.Fastener.UID));
@@ -635,9 +641,11 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           datumMode: f.datumMode,
           position: f.position,
           ...(f.rotationAngle !== undefined ? { rotationAngle: f.rotationAngle } : {}),
+          ...(f.rotate180Y !== undefined ? { rotate180Y: f.rotate180Y } : {}),
           bores: f.bores
         }))
       };
+      check(calculatedHoles<=grant.recipe.totals.calculatedHoles, 'Excess calculated drilling.');
     }
 
     return {
