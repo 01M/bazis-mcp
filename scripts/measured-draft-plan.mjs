@@ -663,8 +663,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   validateMeasuredDraftRecipe(recipe);
 
   let kinematics = null;
-  if (options.kinematics) {
-    const kCfg = options.kinematics;
+  const kCfg = options.kinematics ?? plan.kinematics ?? null;
+  if (kCfg) {
     const derivedDoors = [];
     const derivedDrawers = [];
     for (const asm of assemblies) {

@@ -470,7 +470,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
 
   function collectSnapshot(model) {
     const seenUids = new Set(), carriers = new Map(), rawById = new Map(), fittings = [], bores = [];
-    const budget = {left:100000};
+    const budget = {left:500000};
     const allPanels = [];
     const assemblies = [];
     const rootCount = model.Count;

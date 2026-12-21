@@ -666,3 +666,35 @@ test('property: mitre bevel recipes preserve mirrored separation and reject uncu
     assert.equal(verifyMeasuredDraftReadback(recipe, bad).ok, false);
   });
 });
+
+test('plan.kinematics enforces multi-module door-vs-drawer limiter without separate compiler option', () => {
+  const left = makeAssemblyTransfer({
+    id: 'left/cab', originMm: [0, 0, 20], widthMm: 600, heightMm: 800, depthMm: 380,
+    panelThicknessMm: 16, clearHeights: [768],
+    doors: { mode: 'overlay-double', thicknessMm: 18, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2 }
+  });
+  const right = makeAssemblyTransfer({
+    id: 'right/cab', originMm: [626, 0, 20], widthMm: 600, heightMm: 800, depthMm: 380,
+    panelThicknessMm: 16, clearHeights: [768]
+  });
+  right.spec.drawers = [{ id: 'd1', runner: 'blum-movento-760h', nominalLengthMm: 350 }];
+  right.layout.placements.push({
+    panelId: 'd1-facade', faceSizeMm: [596, 220, 18], ownerOriginMm: [2, 2, -20],
+    localX: [1, 0, 0], localY: [0, 1, 0], localZ: [0, 0, 1],
+    worldMinMm: [628, 2, 0], worldMaxMm: [1224, 222, 18], frontPlaneZ: 0
+  });
+  // Without 86-degree limiter, 110-degree door clashes with adjacent 350 mm pulling drawer and enforce rejects.
+  assert.throws(() => compileMeasuredDraftRecipe({
+    source: 'multi-module kinematics clash', width: 1226, height: 800, depth: 400,
+    transfer: [left, right],
+    kinematics: { enforce: true, doorMaxAngleDeg: 110 }
+  }), /Opening kinematics conflict/);
+
+  const safe = compileMeasuredDraftRecipe({
+    source: 'multi-module kinematics safe', width: 1226, height: 800, depth: 400,
+    transfer: [left, right],
+    kinematics: { enforce: true, doorMaxAngleDeg: 110, doorLimiters: { 'left/cab/door-right': 86 } }
+  });
+  assert.equal(safe.kinematics.ok, true);
+  assert.equal(safe.kinematics.conflicts.length, 0);
+});

@@ -28,15 +28,27 @@ const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
 const exclusive=l=>[l.bays,l.reserve,l.cabinet,l.modules].filter(Boolean).length<=1;
 const unit=z.strictObject({id,width:length,...treatment}).refine(exclusive);
 const level=z.strictObject({id,height:length,...treatment,modules:unique(unit).optional()}).refine(exclusive);
+const kinObstacle=z.strictObject({id:z.string().trim().min(1).max(64),
+  minMm:z.tuple([z.number().finite(),z.number().finite(),z.number().finite()]),
+  maxMm:z.tuple([z.number().finite(),z.number().finite(),z.number().finite()])});
+const kinematicsSchema=z.strictObject({
+  enforce:z.boolean().optional(),
+  doorMaxAngleDeg:z.number().finite().min(1).max(180).optional(),
+  stepDeg:z.number().finite().positive().max(30).optional(),
+  travelStepMm:z.number().finite().positive().max(200).optional(),
+  doorLimiters:z.record(z.string().min(1),z.number().finite().min(1).max(180)).optional(),
+  obstacles:z.array(kinObstacle).max(64).optional()
+});
 const schema=z.strictObject({fittings:z.array(z.unknown()).max(256).optional(),
   mitreCuts:z.array(z.unknown()).max(256).optional(),
+  kinematics:kinematicsSchema.optional(),
   width:length,height:length,depth:length,source:z.string().trim().min(1).max(2048),
   site:site.optional(),runs:unique(z.strictObject({id,width:length,levels:unique(level)}))});
 const vec=(x,y,z)=>({x:x/1000,y:y/1000,z:z/1000});
 const check=(ok,message)=>{if(!ok)throw Error(message)};
 
 export function planMeasured(input){
-  const {width,height,depth,source,runs,site,fittings,mitreCuts}=schema.parse(input);
+  const {width,height,depth,source,runs,site,fittings,mitreCuts,kinematics}=schema.parse(input);
   if(fittings)validateFittingIntent(fittings);
   const boxes=[],openings=[],unresolved=[],constraints=[],transfer=[];
   if(site){
@@ -143,5 +155,5 @@ export function planMeasured(input){
   check(x===width,'width residual mm '+(width-x)/1000);
   return {source,width:width/1000,height:height/1000,depth:depth/1000,
     frame:'mm, lower left rear, +Z toward viewer',boxes,openings,unresolved,
-    constraints,transfer,...(fittings?.length?{fittings}:{}),...(mitreCuts?.length?{mitreCuts}:{}),nativeBuildReady:false,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false};
+    constraints,transfer,...(fittings?.length?{fittings}:{}),...(mitreCuts?.length?{mitreCuts}:{}),...(kinematics?{kinematics}:{}),nativeBuildReady:false,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false};
 }

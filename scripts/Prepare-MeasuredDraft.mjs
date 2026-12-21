@@ -132,7 +132,7 @@ const frontEdgeBandOption = args.noBand
       ...(args.bandMaterial ? { material: args.bandMaterial } : {})
     };
 
-const { recipe, compliance } = compileMeasuredDraftRecipe(plan, {
+const { recipe, compliance, kinematics } = compileMeasuredDraftRecipe(plan, {
   projectId,
   ...(args.material ? { materialName: args.material } : {}),
   frontEdgeBand: frontEdgeBandOption,
@@ -148,6 +148,7 @@ const manifest = prepareMeasuredDraftDirectory({
   plan,
   recipe,
   compliance,
+  kinematics: kinematics ?? null,
   fixtureBytes,
   expectedFixture: PINNED_SYNTHETIC_FIXTURE,
   expiresMinutes: args.expiresMinutes,

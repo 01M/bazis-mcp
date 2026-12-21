@@ -151,6 +151,7 @@ export function prepareMeasuredDraftDirectory({
   plan,
   recipe,
   compliance,
+  kinematics = null,
   fixtureBytes,
   catalogManifest = [],
   expectedFixture = PINNED_SYNTHETIC_FIXTURE,
@@ -211,6 +212,9 @@ export function prepareMeasuredDraftDirectory({
   fs.writeFileSync(scriptPath, bundled.script, { flag: 'wx' });
   fs.writeFileSync(path.join(resolvedOut, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
   fs.writeFileSync(path.join(resolvedOut, 'compliance-report.json'), JSON.stringify(compliance, null, 2), { flag: 'wx' });
+  if (kinematics) {
+    fs.writeFileSync(path.join(resolvedOut, 'kinematics-report.json'), JSON.stringify(kinematics, null, 2), { flag: 'wx' });
+  }
   fs.writeFileSync(path.join(resolvedOut, 'recipe.json'), JSON.stringify(recipe, null, 2), { flag: 'wx' });
 
   const manifest = {
@@ -228,6 +232,10 @@ export function prepareMeasuredDraftDirectory({
     complianceOverride: complianceOverride === true,
     gostIssueCount: compliance.gostIssues?.length ?? 0,
     shopIssueCount: compliance.shopIssues?.length ?? 0,
+    ...(kinematics ? {
+      kinematicsOk: kinematics.ok,
+      kinematicsConflictCount: kinematics.conflicts?.length ?? 0
+    } : {}),
     totals: recipe.totals,
     unresolved: recipe.unresolved,
     engineeringApproved: false,

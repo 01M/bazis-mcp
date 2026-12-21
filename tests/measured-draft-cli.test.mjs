@@ -205,3 +205,66 @@ test('measured input binds catalog grant privately with mixed shelves and inset 
     assert.ok(!JSON.stringify(recipe).includes('test.f3d'));
   } finally {tmp.close();}
 });
+
+test('multi-module door + MOVENTO drawer plan writes kinematics-report.json and enforces 86-degree limiter', () => {
+  const tmp = makeTempDir();
+  try {
+    const baseSpec = (doorLimiters) => ({
+      source: 'Stage 5 multi-module combo test',
+      width: 1226, height: 800, depth: 400,
+      kinematics: { enforce: true, doorMaxAngleDeg: 110, ...(doorLimiters ? { doorLimiters } : {}) },
+      runs: [
+        { id: 'left', width: 600, levels: [{ id: 'cab', height: 800, cabinet: {
+          panelThicknessMm: 16, shelfThicknessMm: 25, depthMm: 380, shelfCount: 1, clearHeights: [376, 367],
+          back: { mode: 'inset', thicknessMm: 10 },
+          doors: { mode: 'overlay-double', thicknessMm: 18, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2 }
+        } }] },
+        { id: 'div', width: 26, levels: [{ id: 'cab', height: 800, reserve: true }] },
+        { id: 'right', width: 600, levels: [{ id: 'cab', height: 800, cabinet: {
+          panelThicknessMm: 16, shelfThicknessMm: 25, depthMm: 380, shelfCount: 1, clearHeights: [500, 243],
+          back: { mode: 'inset', thicknessMm: 10 },
+          drawers: [
+            { id: 'd1', runner: 'blum-movento-760h', nominalLengthMm: 350, boxBottomYmm: 40, boxHeightMm: 150,
+              sideThicknessMm: 16, frontBackThicknessMm: 16, bottomThicknessMm: 16, bottomRecessMm: 12,
+              front: { mode: 'overlay', bottomYmm: 2, heightMm: 220, thicknessMm: 18, gapMm: 2, perimeterGapMm: 2 } },
+            { id: 'd2', runner: 'blum-movento-760h', nominalLengthMm: 350, boxBottomYmm: 262, boxHeightMm: 150,
+              sideThicknessMm: 16, frontBackThicknessMm: 16, bottomThicknessMm: 16, bottomRecessMm: 12,
+              front: { mode: 'overlay', bottomYmm: 224, heightMm: 220, thicknessMm: 18, gapMm: 2, perimeterGapMm: 2 } }
+          ]
+        } }] }
+      ]
+    });
+    const shopProfile = {
+      allowedCoreThicknessesMm: [10, 16, 18, 25],
+      maxSheetLengthMm: 2800, maxSheetWidthMm: 2070,
+      minEdgeBandablePartMm: 100, minRemovableShelfSideGapMm: 1,
+      maxUnsupportedShelfSpanMm: { 16: 600, 18: 700, 25: 1150 }
+    };
+
+    assert.throws(
+      () => compileMeasuredDraftRecipe(planMeasured(baseSpec(null)), { removableShelfSideGapMm: 1.25, shopProfile }),
+      /Opening kinematics conflict/
+    );
+
+    const plan = planMeasured(baseSpec({ 'left/cab/door-right': 86 }));
+    const { recipe, compliance, kinematics } = compileMeasuredDraftRecipe(plan, {
+      removableShelfSideGapMm: 1.25, shopProfile
+    });
+    assert.equal(compliance.ok, true);
+    assert.equal(kinematics.ok, true);
+    assert.equal(recipe.totals.assemblies, 2);
+    assert.equal(recipe.totals.panels, 26);
+
+    const fixtureBytes = Buffer.from('synthetic stage5 pinned fixture');
+    const manifest = prepareMeasuredDraftDirectory({
+      outDir: path.join(tmp.dir, 'combo'),
+      plan, recipe, compliance, kinematics, fixtureBytes,
+      expectedFixture: { bytes: fixtureBytes.length, sha256: crypto.createHash('sha256').update(fixtureBytes).digest('hex') }
+    });
+    assert.equal(manifest.kinematicsOk, true);
+    assert.equal(manifest.kinematicsConflictCount, 0);
+    assert.equal(fs.existsSync(path.join(manifest.runDirectory, 'kinematics-report.json')), true);
+  } finally {
+    tmp.close();
+  }
+});
