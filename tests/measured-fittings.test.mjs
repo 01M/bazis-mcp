@@ -10,7 +10,10 @@ import {
   compositeHingeLocalVertices,
   compositeHingeSite,
   fittingSite,
-  localVertices
+  localVertices,
+  moventoCatalogBytes,
+  moventoRunnerLocalVertices,
+  moventoRunnerSite
 } from '../fixtures/measured-fittings.mjs';
 import {resolveFittingMesh,validateFittingLayout,verifyFittingEvidence} from '../scripts/measured-fittings.mjs';
 import {pinMeasuredCatalog} from '../scripts/measured-draft-bundle.mjs';
@@ -272,4 +275,104 @@ test('composite hinge validates overlay pair, article word boundaries, multi-car
   const missingHole = compositeSetup();
   missingHole.holes.pop();
   assert.throws(missingHole.verify, /calculated bore/);
+});
+
+function moventoSetup(openingWidth = 568, nominalLength = 350) {
+  const site = moventoRunnerSite({ openingWidth, nominalLength });
+  const sideLeftX = 16;
+  const sideRightX = sideLeftX + openingWidth;
+  const skw = openingWidth - 42;
+  const skl = nominalLength - 10;
+  const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
+  const assemblies = [{
+    panels: [
+      panel('side-left', [0, 0, 20], [sideLeftX, 800, 400]),
+      panel('side-right', [sideRightX, 0, 20], [sideRightX + 16, 800, 400]),
+      panel('d1-bottom', [sideLeftX + 21, 43, 36], [sideLeftX + 21 + skw, 59, 20 + skl - 16]),
+      panel('d1-back', [sideLeftX + 21, 30, 20 + skl - 16], [sideLeftX + 21 + skw, 170, 20 + skl]),
+      panel('shelf-1', [sideLeftX + 1.25, 450, 20], [sideRightX - 1.25, 466, 400])
+    ]
+  }];
+  const members = [
+    { parentIndex: null, name: 'MOVENTO TIP-ON BLUMOTION', kind: 'assembly', carrier: false, boreCount: 0 },
+    { parentIndex: 0, name: 'Elastic Frame', kind: 'frame', carrier: false, boreCount: 0 },
+    { parentIndex: 0, name: `Направляющие 760H${nominalLength}0S 40 кг`, kind: 'assembly', carrier: false, boreCount: 0 },
+    { parentIndex: 0, name: 'Замок левый T51.7601 L', kind: 'other', carrier: false, boreCount: 0 },
+    { parentIndex: 0, name: 'Замок правый T51.7601 R', kind: 'other', carrier: false, boreCount: 0 },
+    ...site.bores.map((_, i) => ({
+      parentIndex: 2,
+      name: 'Runner Carrier ' + (i + 1),
+      kind: 'fastener',
+      carrier: true,
+      boreCount: 1
+    }))
+  ];
+  const actual = {
+    id: site.id,
+    assembly: 'composite',
+    datumMode: site.datumMode,
+    members,
+    carrierCount: site.bores.length,
+    definitions: structuredClone(site.bores),
+    frame: 'local',
+    float32Source: true,
+    vertices: moventoRunnerLocalVertices.map(v => add(v, site.position))
+  };
+  const holes = structuredClone(site.bores).map(b => ({ ...b, fittingId: site.id }));
+  return {
+    site,
+    assemblies,
+    actual,
+    holes,
+    validate: () => validateFittingLayout([site], assemblies),
+    verify: () => verifyFittingEvidence([site], assemblies, [actual], holes)
+  };
+}
+
+test('MOVENTO box-mode composite runner validates opening width, multi-count article patterns, multi-panel bores and blind residuals', () => {
+  const m = moventoSetup();
+  assert.equal(m.validate(), 8);
+  const res = m.verify();
+  assert.equal(res[0].assembly, 'composite');
+  assert.equal(res[0].physicalMeshVerified, true);
+  assert.equal(res[0].carrierCount, 8);
+
+  // Wrong opening width in boxSize must fail closed.
+  const badW = moventoSetup();
+  badW.site.boxSize[0] += 2;
+  assert.throws(badW.validate, /width does not match opening/);
+
+  // Only one T51.7601 lock instead of required count: 2 must fail closed.
+  const oneLock = moventoSetup();
+  oneLock.actual.members[4].name = 'Замок правый unknown';
+  assert.throws(oneLock.verify, /required member pattern/);
+
+  // Foreign shelf colliding with runner mesh must fail closed.
+  const clash = moventoSetup();
+  clash.assemblies[0].panels.push({
+    panelId: 'shelf-low',
+    identity: 'a/shelf-low',
+    worldMinMm: [17, 36, 20],
+    worldMaxMm: [580, 52, 400]
+  });
+  assert.throws(clash.verify, /composite mesh cuts foreign panel/);
+
+  // Blind bore (drillMode 2) equal to full 16 mm panel thickness must fail closed, while through-bore (drillMode 1) passes!
+  const conn = setup(fittingSite('connector', 'faceButt'));
+  conn.site.bores[0].t = 16;
+  assert.throws(conn.validate, /blind bore penetrates opposite face/);
+  conn.site.bores[0].drillMode = 1;
+  assert.equal(conn.validate(), 2);
+});
+
+test('property: MOVENTO box-mode runners validate variable opening widths and reject single-lock or residual faults', () => {
+  property('measured-movento-runner', 32, r => {
+    const openingWidth = r.int(350, 900);
+    const m = moventoSetup(openingWidth, 350);
+    assert.equal(m.validate(), 8);
+    assert.equal(m.verify()[0].physicalMeshVerified, true);
+    const badLock = moventoSetup(openingWidth, 350);
+    badLock.actual.members.splice(4, 1);
+    assert.throws(badLock.verify, /required member pattern/);
+  });
 });

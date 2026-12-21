@@ -287,8 +287,9 @@ function runMeasuredDraftBuild(grant, ioOverride) {
         panels.set(identityOf(panel),panel);
       }
     }
-    const [panel1,panel2] = f.panelIds.map(id=>panels.get(id));
-    check(panel1 && panel2, 'Mount panel missing.');
+    const targetPanels = f.panelIds.map(id=>panels.get(id));
+    check(targetPanels.every(Boolean), 'Mount panel missing.');
+    const [panel1,panel2] = targetPanels;
     const params = {position:vec(f.position),furnOwner:model};
     if (modeName==='box') params.boxSize = vec(f.boxSize);
     else if (modeName==='faceFace' && f.kind==='shelfSupport') {
@@ -311,6 +312,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     check(validMounted && model.Count===count+1 &&
       Array.from({length:model.Count},(_,i)=>String(model.Objects[i].UID)).includes(String(mounted.UID)),
       composite ? 'Expected one composite catalog fitting: '+f.id : 'Expected one rigid catalog fastener: '+f.id);
+    if (composite && modeName==='box') mounted.Position = vec(f.position);
     objectData.AddObjectUserProperties(mounted,new Map([[IDENTITY_KEY,f.id]]));
     verifyFileMatches(file.filename,file);
   }
@@ -377,11 +379,15 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     if (site.assembly === 'composite') {
       check(o.List && (o.DatumMode === undefined || o.DatumMode === expectedNativeMode), 'Unexpected composite fitting or datum.');
       const members = [], definitions = [], rawDefinitions = [], vertices = [], frames = new Set();
-      let carrierCount = 0, meshLeaves = 0, float32Leaves = 0;
+      let carrierCount = 0, meshLeaves = 0, float32Leaves = 0, limitFrames = 0;
+      const maxMembers = site.kind === 'runner' ? 128 : 64;
       function walk(node, parentIndex) {
         const nodeUid = String(node.UID);
-        check(members.length < 64 && !seenUids.has(nodeUid) &&
-          !objectTypeChecker.ObjectIsPanel(node) && !objectTypeChecker.ObjectIsLimits(node),
+        const isLimits = objectTypeChecker.ObjectIsLimits(node);
+        if (isLimits) limitFrames++;
+        check(members.length < maxMembers && !seenUids.has(nodeUid) &&
+          !objectTypeChecker.ObjectIsPanel(node) &&
+          (!isLimits || (site.kind === 'runner' && limitFrames <= 1)),
           'Unexpected composite fitting tree or UID.');
         seenUids.add(nodeUid);
         const pose = [[0,0,0],[1,0,0],[0,1,0],[0,0,1]].map(p=>arr(node.ToGlobal(vec(p))));
@@ -400,7 +406,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
             }
           }
         }
-        if (!node.List) {
+        if (!node.List && !isLimits) {
           const mesh = readMeshTriangles(node, budget);
           if (mesh.vertices.length) {
             for (const pt of mesh.vertices) vertices.push(pt);
@@ -413,7 +419,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
         members.push({
           parentIndex,
           name: String(node.Name ?? ''),
-          kind: isFastener ? 'fastener' : node.List ? 'assembly' : 'other',
+          kind: isLimits ? 'frame' : isFastener ? 'fastener' : node.List ? 'assembly' : 'other',
           carrier: holeCount > 0,
           boreCount: holeCount,
           pose

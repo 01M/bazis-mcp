@@ -30,14 +30,22 @@ export function validateFittingIntent(fittings) {
     pins.set(f.catalogId,f.sha256);
     const composite = f.assembly === 'composite';
     requireFit(f.assembly === undefined || f.assembly === 'rigid' || composite, 'unsupported assembly');
-    requireFit(['shelfSupport','connector','dowel','hinge'].includes(f.kind), 'unsupported kind');
+    requireFit(['shelfSupport','connector','dowel','hinge','runner'].includes(f.kind), 'unsupported kind');
     if (f.kind === 'hinge') requireFit(composite, 'hinge requires composite assembly');
-    if (composite) requireFit(f.kind === 'hinge' || f.kind === 'connector', 'composite supports hinge or connector only');
+    if (f.kind === 'runner') requireFit(composite && f.datumMode === 'box', 'runner requires composite box assembly');
+    if (composite) requireFit(['hinge','connector','runner'].includes(f.kind), 'composite supports hinge, connector or runner only');
     if (f.requiredMemberPatterns !== undefined) {
       requireFit(composite && Array.isArray(f.requiredMemberPatterns) &&
-        f.requiredMemberPatterns.length >= 1 && f.requiredMemberPatterns.length <= 16 &&
-        f.requiredMemberPatterns.every(p => typeof p === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$/.test(p)) &&
-        new Set(f.requiredMemberPatterns).size === f.requiredMemberPatterns.length, 'invalid requiredMemberPatterns');
+        f.requiredMemberPatterns.length >= 1 && f.requiredMemberPatterns.length <= 16, 'invalid requiredMemberPatterns');
+      const seenPat = new Set();
+      for (const entry of f.requiredMemberPatterns) {
+        const pat = typeof entry === 'string' ? entry : entry?.pattern;
+        const cnt = typeof entry === 'string' ? 1 : entry?.count;
+        if (typeof entry !== 'string') fields(entry, ['pattern', 'count']);
+        requireFit(typeof pat === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$/.test(pat) &&
+          Number.isSafeInteger(cnt) && cnt >= 1 && cnt <= 16 && !seenPat.has(pat), 'invalid requiredMemberPatterns');
+        seenPat.add(pat);
+      }
     }
     requireFit(f.meshPolicy === 'required' || (f.kind === 'dowel' && f.meshPolicy === 'drilling-only'), 'invalid mesh policy');
     // Older support probes recorded FindDatumMode numerically, without the enum name.
@@ -48,8 +56,10 @@ export function validateFittingIntent(fittings) {
     requireFit(pinnedMode ? f.rotationAngle===0 :
       f.datumMode === 'face' ? Number.isFinite(f.rotationAngle) : f.rotationAngle === undefined, 'rotationAngle');
     requireFit(f.datumMode === 'box' ? triple(f.boxSize) && f.boxSize.every(v=>v>0) : f.boxSize === undefined, 'boxSize');
-    requireFit(Array.isArray(f.panelIds) && f.panelIds.length === 2 && f.panelIds.every(p=>typeof p === 'string' && p.length) &&
-      f.panelIds[0] !== f.panelIds[1], 'expected two distinct panel identities');
+    const maxPanels = f.kind === 'runner' ? 6 : 2;
+    requireFit(Array.isArray(f.panelIds) && f.panelIds.length >= 2 && f.panelIds.length <= maxPanels &&
+      f.panelIds.every(p=>typeof p === 'string' && p.length) &&
+      new Set(f.panelIds).size === f.panelIds.length, 'expected distinct panel identities');
     requireFit(Array.isArray(f.bores) && f.bores.length > 0 && f.bores.length <= 32, 'missing bores');
     for (const b of f.bores) {
       fields(b,['panelId','at','axis','d','t','drillMode']);
@@ -95,6 +105,22 @@ function validateHingePair(f, panels) {
   );
 }
 
+function validateRunnerBox(f, panels) {
+  const leftSide = panels.get(f.panelIds[0]);
+  const rightSide = panels.get(f.panelIds[1]);
+  const clearW = rightSide.worldMinMm[0] - leftSide.worldMaxMm[0];
+  requireFit(clearW > eps && near(f.boxSize[0], clearW), 'runner box width does not match opening');
+  requireFit(near(f.position[0], leftSide.worldMaxMm[0]), 'runner X position does not align with left side');
+  const sideMinZ = Math.max(leftSide.worldMinMm[2], rightSide.worldMinMm[2]);
+  const sideMaxZ = Math.min(leftSide.worldMaxMm[2], rightSide.worldMaxMm[2]);
+  requireFit(f.position[2] >= sideMinZ - eps && f.position[2] + f.boxSize[2] <= sideMaxZ + eps,
+    'runner box exceeds side depth');
+  const sideMinY = Math.max(leftSide.worldMinMm[1], rightSide.worldMinMm[1]);
+  const sideMaxY = Math.min(leftSide.worldMaxMm[1], rightSide.worldMaxMm[1]);
+  requireFit(f.position[1] >= sideMinY - eps && f.position[1] + f.boxSize[1] <= sideMaxY + eps,
+    'runner box exceeds side height');
+}
+
 export function validateFittingLayout(fittings, assemblies) {
   validateFittingIntent(fittings);
   const panels = new Map(assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
@@ -104,6 +130,7 @@ export function validateFittingLayout(fittings, assemblies) {
     requireFit(f.panelIds.every(id=>panels.has(id)), 'unknown panel');
     if (f.kind === 'shelfSupport') supportGap(f,panels);
     else if (f.kind === 'hinge') validateHingePair(f,panels);
+    else if (f.kind === 'runner') validateRunnerBox(f,panels);
     else {
       const [a,b] = f.panelIds.map(id=>panels.get(id));
       const overlap = a.worldMinMm.map((v,i)=>Math.min(a.worldMaxMm[i],b.worldMaxMm[i])-Math.max(v,b.worldMinMm[i]));
@@ -122,6 +149,9 @@ export function validateFittingLayout(fittings, assemblies) {
       const lo = end.map((v,i)=>Math.min(v,b.at[i])-(i===axis?0:b.d/2));
       const hi = end.map((v,i)=>Math.max(v,b.at[i])+(i===axis?0:b.d/2));
       requireFit(inside(lo,min,max) && inside(hi,min,max), 'bore outside panel');
+      if (b.drillMode === 2) {
+        requireFit(b.t < max[axis] - min[axis] - eps, 'blind bore penetrates opposite face');
+      }
       // Conservative exclusion of intersecting bore envelopes.
       const prior = occupied.get(b.panelId) ?? [];
       requireFit(!prior.some(q=>lo.every((v,i)=>v<q.hi[i] && hi[i]>q.lo[i])), 'overlapping bores');
@@ -189,15 +219,18 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
     requireFit(item && item.datumMode===f.datumMode && Array.isArray(item.definitions) &&
       item.definitions.length===f.bores.length, 'missing fitting or native definitions');
     if (composite) {
+      const maxMembers = f.kind === 'runner' ? 128 : 64;
       requireFit(item.assembly === 'composite' && Array.isArray(item.members) &&
-        item.members.length >= 2 && item.members.length <= 64 &&
+        item.members.length >= 2 && item.members.length <= maxMembers &&
         item.members.every(m => m && m.kind !== 'panel' && typeof m.name === 'string') &&
         Number.isSafeInteger(item.carrierCount) && item.carrierCount > 0, 'invalid composite members ' + f.id);
       if (f.requiredMemberPatterns) {
-        for (const pattern of f.requiredMemberPatterns) {
+        for (const entry of f.requiredMemberPatterns) {
+          const pattern = typeof entry === 'string' ? entry : entry.pattern;
+          const expectedCount = typeof entry === 'string' ? 1 : entry.count;
           const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
           const re = new RegExp('\\b' + escaped + '\\b');
-          requireFit(item.members.filter(m => re.test(m.name)).length === 1,
+          requireFit(item.members.filter(m => re.test(m.name)).length === expectedCount,
             'required member pattern mismatch ' + f.id + ' ' + pattern);
         }
       }

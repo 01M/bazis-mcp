@@ -11,6 +11,10 @@ import {
   compositePin,
   fittingSite,
   localVertices,
+  moventoCatalogBytes,
+  moventoPin,
+  moventoRunnerLocalVertices,
+  moventoRunnerSite,
   pin
 } from '../fixtures/measured-fittings.mjs';
 import { property } from '../fixtures/property.mjs';
@@ -120,10 +124,13 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
   files.set(startModelPath, fixtureBytes);
   const filename=winPath.join(runDirectory,'demo.f3d');
   const hingeFilename=winPath.join(runDirectory,'hinge71b.fr3d');
+  const moventoFilename=winPath.join(runDirectory,'movento350.fr3d');
   const hasRigid=Boolean(recipe.fittings?.some(f=>f.catalogId==='demo'));
   const hasHinge=Boolean(recipe.fittings?.some(f=>f.catalogId==='hinge71b'));
+  const hasMovento=Boolean(recipe.fittings?.some(f=>f.catalogId==='movento350'));
   if (hasRigid) files.set(filename,fault==='changed-pin'?Buffer.from('changed catalog'):catalogBytes);
   if (hasHinge) files.set(hingeFilename,fault==='changed-pin'?Buffer.from('changed hinge'):compositeCatalogBytes);
+  if (hasMovento) files.set(moventoFilename,fault==='changed-pin'?Buffer.from('changed movento'):moventoCatalogBytes);
   const datumMode={face:1,faceFace:7,faceButt:3,box:5};
   function fastener(parent,mode,properties=[],sitePos=null) {
     const support=mode===datumMode.face || mode===datumMode.faceFace;
@@ -178,6 +185,56 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
         GabMin:vec(...gMin),GabMax:vec(...gMax),
         TriListsCount:tris.length?1:0,TriCount:()=>tris.length,
         TriLists:tris.length?[{Count:tris.length,Triangles:tris}]:[]});
+    }
+    return asm;
+  }
+
+  function compositeMovento(parent, site, properties = [], startAtOrigin = false) {
+    const pos = site.position;
+    const asm = attach(parent, makeList('furnAsm', 'MOVENTO TIP-ON BLUMOTION', nextUid++, parent));
+    // Live API 9 box-mode MountFurniture can return Position=[0,0,0] until runtime sets mounted.Position!
+    asm.Position = startAtOrigin ? vec(0, 0, 0) : vec(...pos);
+    asm.properties = new Map(properties);
+    asm.siteId = site.id;
+    asm.isMovento = true;
+    const frameNode = attach(asm, {
+      kind: 'frame', Name: 'Elastic Frame', UID: nextUid++, Owner: asm, List: false,
+      properties: new Map(), ToGlobal: p => asm.ToGlobal(p), GabMin: vec(0, 0, 0), GabMax: vec(...site.boxSize)
+    });
+    if (fault === 'movento-extra-frame') {
+      attach(asm, {
+        kind: 'frame', Name: 'Extra Frame', UID: nextUid++, Owner: asm, List: false,
+        properties: new Map(), ToGlobal: p => asm.ToGlobal(p), GabMin: vec(0, 0, 0), GabMax: vec(...site.boxSize)
+      });
+    }
+    const runnerAsm = attach(asm, makeList('furnAsm', 'Направляющие 760H3500S 40 кг', nextUid++, asm));
+    const meshVerts = moventoRunnerLocalVertices;
+    const meshTris = [];
+    for (let i = 0; i < meshVerts.length; i += 3) {
+      meshTris.push({ Vertex1: vec(...meshVerts[i]), Vertex2: vec(...meshVerts[i + 1]), Vertex3: vec(...meshVerts[i + 2]) });
+    }
+    const lockRightName = fault === 'movento-lost-lock' ? 'Замок правый unknown' : 'Замок правый T51.7601 R';
+    attach(asm, {
+      kind: 'other', Name: 'Замок левый T51.7601 L', UID: nextUid++, Owner: asm, List: false,
+      properties: new Map(), ToGlobal: p => asm.ToGlobal(p),
+      get GabMin() { const pts = meshVerts.map(v => arr(asm.ToGlobal(vec(...v)))); return vec(...[0, 1, 2].map(i => Math.min(...pts.map(x => x[i])))); },
+      get GabMax() { const pts = meshVerts.map(v => arr(asm.ToGlobal(vec(...v)))); return vec(...[0, 1, 2].map(i => Math.max(...pts.map(x => x[i])))); },
+      TriListsCount: 1, TriCount: () => meshTris.length, TriLists: [{ Count: meshTris.length, Triangles: meshTris }]
+    });
+    attach(asm, {
+      kind: 'other', Name: lockRightName, UID: nextUid++, Owner: asm, List: false,
+      properties: new Map(), ToGlobal: p => asm.ToGlobal(p),
+      GabMin: vec(...pos), GabMax: vec(...pos), TriListsCount: 0, TriCount: () => 0, TriLists: []
+    });
+    for (const [k, b] of site.bores.entries()) {
+      const rel = b.at.map((v, i) => v - pos[i]);
+      attach(runnerAsm, {
+        kind: 'fastener', UID: nextUid++, Owner: runnerAsm, List: false, Name: 'Runner Carrier ' + (k + 1),
+        targetPanelId: b.panelId, properties: new Map(),
+        Holes: { Count: 1, Items: [{ Position: vec(...rel), Direction: vec(...b.axis), Diameter: b.d, Depth: b.t, DrillMode: b.drillMode }] },
+        ToGlobal: p => runnerAsm.ToGlobal(p), GabMin: vec(...b.at), GabMax: vec(...b.at),
+        TriListsCount: 0, TriCount: () => 0, TriLists: []
+      });
     }
     return asm;
   }
@@ -415,7 +472,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
     for (const f of data.fittings) {
       if (f.kind === 'furnAsm') {
         const site = recipe.fittings.find(s => s.id === f.siteId);
-        compositeHinge(root, site, f.properties);
+        if (site.kind === 'runner') compositeMovento(root, site, f.properties, false);
+        else compositeHinge(root, site, f.properties);
       } else {
         fastener(root, f.mode, f.properties, f.sitePos);
       }
@@ -471,6 +529,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
   const catalogEntries=[];
   if (hasRigid) catalogEntries.push({catalogId:'demo',filename,bytes:catalogBytes.length,sha256:pin});
   if (hasHinge) catalogEntries.push({catalogId:'hinge71b',filename:hingeFilename,bytes:compositeCatalogBytes.length,sha256:compositePin});
+  if (hasMovento) catalogEntries.push({catalogId:'movento350',filename:moventoFilename,bytes:moventoCatalogBytes.length,sha256:moventoPin});
   if (!catalogEntries.length) catalogEntries.push({catalogId:'demo',filename,bytes:catalogBytes.length,sha256:pin});
   const grant = {
     schemaVersion: 1,
@@ -568,8 +627,10 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       datumMode,
       CreateFurnitureInfo(file) {
         const isHingeFile=file===hingeFilename;
-        assert.ok(file===filename || isHingeFile, 'Unexpected catalog file: ' + file);
-        const site=recipe.fittings.find(f=>f.catalogId===(isHingeFile?'hinge71b':'demo'));
+        const isMoventoFile=file===moventoFilename;
+        assert.ok(file===filename || isHingeFile || isMoventoFile, 'Unexpected catalog file: ' + file);
+        const catId = isHingeFile ? 'hinge71b' : isMoventoFile ? 'movento350' : 'demo';
+        const site=recipe.fittings.find(f=>f.catalogId===catId);
         const spec=site.datumMode;
         const mode=typeof spec==='number'?spec:datumMode[spec];
         return {FileName:file,FindDatumMode:()=>fault==='bad-datum'?99:mode};
@@ -578,6 +639,15 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
         events.push('mount');
         const mode=info.FindDatumMode();
         const isHingeFile=info.FileName===hingeFilename;
+        const isMoventoFile=info.FileName===moventoFilename;
+        if (isMoventoFile) {
+          assert.deepEqual(Object.keys(params).sort(),['boxSize','furnOwner','position']);
+          const pArr=arr(params.position);
+          const site=recipe.fittings.find(f=>f.catalogId==='movento350' &&
+            f.position.every((v,i)=>Math.abs(v-pArr[i])<0.001));
+          assert.ok(site, 'Matching MOVENTO runner site not found');
+          return compositeMovento(params.furnOwner, site, [], true);
+        }
         if (isHingeFile) {
           assert.deepEqual(Object.keys(params).sort(),['furnOwner','panel1','panel2','position']);
           assert.ok(params.panel1.Name.startsWith('side-'), 'Composite hinge panel1 must be side');
@@ -1176,6 +1246,43 @@ test('veneered panels with 45-degree mitre bevels and mirrored ArtPos separation
     assert.throws(() => fh.run(), undefined, fault);
     assert.equal(fh.files.has(fh.outputPath), false, fault);
     assert.equal(fh.reports.get('failure.json').stage, stage, fault);
+    assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified', fault);
+  }
+});
+
+test('MOVENTO box-mode composite runner with elastic frame survives ArrangeObjects and both native reloads', () => {
+  const base = makeAssemblyTransfer({
+    id: 'a',
+    originMm: [0, 0, 20],
+    widthMm: 600,
+    heightMm: 800,
+    depthMm: 380,
+    panelThicknessMm: 16,
+    clearHeights: [768]
+  });
+  // Add drawer box panels (SKW=526, SKL=340, sideClear=5 -> X=[21..579], Y=[30..170], Z=[20..360]).
+  const addP = (panelId, faceSizeMm, ownerOriginMm, localX, localY, localZ, min, max) => {
+    base.layout.placements.push({ panelId, faceSizeMm, ownerOriginMm, localX, localY, localZ, worldMinMm: min, worldMaxMm: max, frontPlaneZ: min[2] });
+  };
+  addP('d1-bottom', [526, 308, 16], [37, 43, 324], [1, 0, 0], [0, 0, -1], [0, 1, 0], [37, 43, 36], [563, 59, 344]);
+  addP('d1-back', [526, 140, 16], [37, 30, 324], [1, 0, 0], [0, 1, 0], [0, 0, 1], [37, 30, 344], [563, 170, 360]);
+  const runner = moventoRunnerSite({ id: 'movento-1', assemblyId: 'a', drawerId: 'd1', leftX: 16, openingWidth: 568, yBottom: 30, zFront: 20 });
+  const { recipe } = compileMeasuredDraftRecipe(
+    { source: 'synthetic native MOVENTO', width: 600, height: 800, depth: 400, transfer: [base], fittings: [runner] }
+  );
+  const h = createSyntheticBazisHarness({ recipe, clearOnCheck: true });
+  const receipt = h.run();
+  assert.equal(receipt.status, 'MeasuredDraftReopened');
+  assert.equal(receipt.anchorRestored, true);
+  assert.equal(receipt.totals.calculatedHoles, 8);
+  assert.equal(receipt.inspection.placement[0].assembly, 'composite');
+  assert.equal(receipt.inspection.placement[0].carrierCount, 8);
+  assert.equal(receipt.inspection.fittings[0].members.filter(m => m.kind === 'frame').length, 1);
+
+  for (const fault of ['movento-lost-lock', 'movento-extra-frame']) {
+    const fh = createSyntheticBazisHarness({ recipe, fault });
+    assert.throws(() => fh.run(), undefined, fault);
+    assert.equal(fh.files.has(fh.outputPath), false, fault);
     assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified', fault);
   }
 });

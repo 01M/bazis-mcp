@@ -10,8 +10,9 @@ export function cabinetProbeLayout(spec = defaultSpec) {
   const placements = plan.panels.map(part => {
     const { x, y, z } = part.originMm;
     const { x: dx, y: dy, z: dz } = part.sizeMm;
-    const side = part.role === 'side' || part.role === 'partition';
-    const vertical = part.role === 'door' || part.role === 'back';
+    const side = part.role === 'side' || part.role === 'partition' || part.role === 'drawer-side';
+    const vertical = part.role === 'door' || part.role === 'back' ||
+      part.role === 'drawer-front' || part.role === 'drawer-back' || part.role === 'drawer-facade';
     return {
       panelId: part.id,
       faceSizeMm: side ? [dz, dy, dx] : vertical ? [dx,dy,dz] : [dx, dz, dy],

@@ -59,3 +59,59 @@ export const compositeHingeLocalVertices = [
   [0, -10, 2], [22, -10, 2], [22, 10, 38],
   [0, -10, 2], [22, 10, 38], [0, 10, 38]
 ];
+
+export const moventoCatalogBytes = Buffer.from('synthetic composite movento runner fragment');
+export const moventoPin = createHash('sha256').update(moventoCatalogBytes).digest('hex');
+
+export function moventoRunnerSite({
+  id = 'movento-1',
+  assemblyId = 'a',
+  drawerId = 'd1',
+  leftX = 16,
+  openingWidth = 568,
+  yBottom = 30,
+  zFront = 20,
+  nominalLength = 350,
+  boxHeight = 140
+} = {}) {
+  const rightX = leftX + openingWidth;
+  const sideLeft = `${assemblyId}/side-left`;
+  const sideRight = `${assemblyId}/side-right`;
+  const drawerBottom = `${assemblyId}/${drawerId}-bottom`;
+  const drawerBack = `${assemblyId}/${drawerId}-back`;
+  const rearZ = zFront + nominalLength - 10;
+  const position = [leftX, yBottom, zFront];
+  const bores = [
+    { panelId: sideLeft, at: [leftX, yBottom + 37, zFront + 37], axis: [-1, 0, 0], d: 4, t: 10, drillMode: 2 },
+    { panelId: sideLeft, at: [leftX, yBottom + 37, zFront + 261], axis: [-1, 0, 0], d: 4, t: 10, drillMode: 2 },
+    { panelId: sideRight, at: [rightX, yBottom + 37, zFront + 37], axis: [1, 0, 0], d: 4, t: 10, drillMode: 2 },
+    { panelId: sideRight, at: [rightX, yBottom + 37, zFront + 261], axis: [1, 0, 0], d: 4, t: 10, drillMode: 2 },
+    { panelId: drawerBottom, at: [leftX + 35, yBottom + 13, zFront + 40], axis: [0, 1, 0], d: 3, t: 10, drillMode: 2 },
+    { panelId: drawerBottom, at: [rightX - 35, yBottom + 13, zFront + 40], axis: [0, 1, 0], d: 3, t: 10, drillMode: 2 },
+    { panelId: drawerBack, at: [leftX + 32, yBottom + 7, rearZ], axis: [0, 0, -1], d: 6, t: 10, drillMode: 2 },
+    { panelId: drawerBack, at: [rightX - 32, yBottom + 7, rearZ], axis: [0, 0, -1], d: 6, t: 10, drillMode: 2 }
+  ];
+  return {
+    id,
+    catalogId: 'movento350',
+    sha256: moventoPin,
+    kind: 'runner',
+    assembly: 'composite',
+    requiredMemberPatterns: [
+      `760H${nominalLength}0S`,
+      { pattern: 'T51.7601', count: 2 }
+    ],
+    meshPolicy: 'required',
+    datumMode: 'box',
+    boxSize: [openingWidth, boxHeight, nominalLength + 3],
+    panelIds: [sideLeft, sideRight, drawerBottom, drawerBack],
+    position,
+    bores
+  };
+}
+
+// Local runner rail triangles relative to [leftX, yBottom, zFront].
+export const moventoRunnerLocalVertices = [
+  [0, 4, 10], [4, 4, 10], [4, 24, 320],
+  [0, 4, 10], [4, 24, 320], [0, 24, 320]
+];

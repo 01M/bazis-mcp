@@ -19,15 +19,31 @@ function doorFrontUm(doors) {
   throw Error('Invalid doors specification');
 }
 
+function drawerOverlayFrontUm(drawers) {
+  if (!Array.isArray(drawers)) return null;
+  let found = null;
+  for (const dr of drawers) {
+    if (dr?.front?.mode !== 'overlay') continue;
+    const cur = { thickness: um(dr.front.thicknessMm), gap: um(dr.front.gapMm ?? 2) };
+    if (found && (found.thickness !== cur.thickness || found.gap !== cur.gap))
+      throw Error('Conflicting overlay drawer front envelopes');
+    found = cur;
+  }
+  return found;
+}
+
 // Front dimensions and total depth have already been converted to integer micrometres.
 export function measuredFrontOffsetUm(body, depth, front, key) {
   const rear = body.back === 'overlay6' ? 6 : body.back?.mode === 'overlay' ? body.back.thicknessMm : 0;
   const offset = depth - um(body.depthMm) - um(rear);
   if (offset < 0) throw Error(key+' exceeds available depth');
   const doorsFront = doorFrontUm(body.doors);
-  if (front && doorsFront && (front.thickness !== doorsFront.thickness || front.gap !== doorsFront.gap))
+  const drawerFront = drawerOverlayFrontUm(body.drawers);
+  if (doorsFront && drawerFront) throw Error(key+' cannot combine doors and overlay drawer fronts');
+  const panelFront = doorsFront ?? drawerFront;
+  if (front && panelFront && (front.thickness !== panelFront.thickness || front.gap !== panelFront.gap))
     throw Error(key+' front and doors depth mismatch');
-  const requiredFront = doorsFront ?? front;
+  const requiredFront = panelFront ?? front;
   if ((requiredFront || rear) && offset !== (requiredFront ? requiredFront.thickness + requiredFront.gap : 0))
     throw Error(key+' front depth mismatch');
   return offset;

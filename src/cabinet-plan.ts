@@ -22,6 +22,30 @@ export const legacyCabinetSpecSchema = z.strictObject({
 });
 
 const doorGapDimension = z.number().min(0).max(20).refine(n => Math.round(n * 1000) / 1000 === n);
+const exactMm = z.number().min(0).max(3000).refine(n => Math.round(n * 1000) / 1000 === n);
+const posExactMm = z.number().positive().max(3000).refine(n => Math.round(n * 1000) / 1000 === n);
+const drawerFrontSchema = z.strictObject({
+  mode: z.enum(['overlay', 'inset']),
+  bottomYmm: exactMm,
+  heightMm: posExactMm,
+  thicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm,
+  gapMm: doorGapDimension.optional(),
+  perimeterGapMm: doorGapDimension.optional()
+});
+const cabinetDrawerSchema = z.strictObject({
+  id: z.string().regex(/^[a-z][a-z0-9-]{0,15}$/),
+  runner: z.enum(['blum-movento-760h', 'blum-tandem-560h']),
+  nominalLengthMm: z.literal([250, 270, 300, 320, 350, 380, 400, 420, 450, 480, 500, 520, 550, 600]),
+  boxBottomYmm: exactMm,
+  boxHeightMm: z.number().int().min(40).max(600),
+  sideThicknessMm: z.number().int().min(11).max(16),
+  frontBackThicknessMm: z.number().int().min(8).max(32),
+  bottomThicknessMm: z.number().int().min(4).max(20),
+  bottomRecessMm: z.number().int().min(12).max(15),
+  boxFrontZmm: exactMm.optional(),
+  minDepthReserveMm: z.number().int().min(3).max(50).optional(),
+  front: drawerFrontSchema.optional()
+});
 export const cabinetSpecSchema = legacyCabinetSpecSchema.extend({
   shelfThicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm.optional(),
   back: z.union([z.literal('overlay6'), z.strictObject({
@@ -34,11 +58,13 @@ export const cabinetSpecSchema = legacyCabinetSpecSchema.extend({
     gapMm: doorGapDimension.optional(),
     perimeterGapMm: doorGapDimension.optional(),
     centerGapMm: doorGapDimension.optional()
-  })]).optional()
+  })]).optional(),
+  drawers: z.array(cabinetDrawerSchema).min(1).max(12).optional()
 });
 
 type Millimetres = { x: number; y: number; z: number };
-type Role = 'side' | 'top' | 'bottom' | 'partition' | 'shelf' | 'back' | 'door';
+type Role = 'side' | 'top' | 'bottom' | 'partition' | 'shelf' | 'back' | 'door'
+  | 'drawer-side' | 'drawer-front' | 'drawer-back' | 'drawer-bottom' | 'drawer-facade';
 type Panel = {
   id: string;
   role: Role;
@@ -102,12 +128,12 @@ function carcassDowelJoints(width: number, height: number, depth: number, t: num
 export function planCabinet(input: unknown) {
   const {
     widthMm, heightMm, depthMm, panelThicknessMm: t, shelfThicknessMm: shelfT = t, shelfCount: legacyShelfCount, sections,
-    shelfFrontInsetMm: inset = 0, frontEdgeBandThicknessMm: band = 0, carcassJoinery, back, doors
+    shelfFrontInsetMm: inset = 0, frontEdgeBandThicknessMm: band = 0, carcassJoinery, back, doors, drawers
   } = cabinetSpecSchema.parse(input);
   const invalid = (message: string): never => { throw new CabinetGeometryError(message); };
   if ((sections === undefined) === (legacyShelfCount === undefined))
     invalid('Specify either legacy shelfCount or explicit sections, not both.');
-  if (sections && (inset !== 0 || back || doors))
+  if (sections && (inset !== 0 || back || doors || drawers))
     invalid('Sectioned carcass uses per-section shelf insets and currently supports open fronts/back only.');
   if (sections && new Set(sections.map(s=>s.id)).size !== sections.length)
     invalid('Section identities must be unique.');
@@ -277,7 +303,76 @@ export function planCabinet(input: unknown) {
         singleDoorWidthUm / 1000, doorHeightUm / 1000, doorThickness));
     }
   }
+  const roundMm = (n: number) => Math.round(n * 1000) / 1000;
+  let overlayDrawerFrontZUm = 0;
+  if (drawers) {
+    if (new Set(drawers.map(d => d.id)).size !== drawers.length) {
+      invalid('Drawer identities must be unique.');
+    }
+    const availDepth = depthMm - (insetBack ? backThickness : 0);
+    let overlayEnvelope: { thicknessMm: number; gapMm: number } | null = null;
+    for (const dr of drawers) {
+      const skw = innerWidth - 42;
+      const skl = dr.nominalLengthMm - 10;
+      const outerW = skw + 2 * dr.sideThicknessMm;
+      const sideClear = (innerWidth - outerW) / 2;
+      const boxFrontZ = dr.boxFrontZmm ?? 0;
+      const depthReserve = dr.minDepthReserveMm ?? 3;
+      const innerDepth = skl - 2 * dr.frontBackThicknessMm;
+      if (skw <= 0 || innerDepth <= 0) invalid(`Drawer ${dr.id} opening too small.`);
+      if (availDepth < dr.nominalLengthMm + depthReserve + boxFrontZ) {
+        invalid(`Drawer ${dr.id} exceeds available cabinet depth.`);
+      }
+      if (dr.boxBottomYmm < t || dr.boxBottomYmm + dr.boxHeightMm > heightMm - t) {
+        invalid(`Drawer ${dr.id} box exceeds vertical carcass opening.`);
+      }
+      if (dr.bottomRecessMm + dr.bottomThicknessMm >= dr.boxHeightMm) {
+        invalid(`Drawer ${dr.id} bottom exceeds box height.`);
+      }
+      const x0 = roundMm(t + sideClear);
+      const y0 = dr.boxBottomYmm;
+      const z0 = boxFrontZ;
+      panels.push(
+        panel(`${dr.id}-side-left`, 'drawer-side', x0, y0, z0, dr.sideThicknessMm, dr.boxHeightMm, skl),
+        panel(`${dr.id}-side-right`, 'drawer-side', roundMm(x0 + outerW - dr.sideThicknessMm), y0, z0, dr.sideThicknessMm, dr.boxHeightMm, skl),
+        panel(`${dr.id}-front`, 'drawer-front', roundMm(x0 + dr.sideThicknessMm), y0, z0, skw, dr.boxHeightMm, dr.frontBackThicknessMm),
+        panel(`${dr.id}-back`, 'drawer-back', roundMm(x0 + dr.sideThicknessMm), y0, roundMm(z0 + skl - dr.frontBackThicknessMm), skw, dr.boxHeightMm, dr.frontBackThicknessMm),
+        panel(`${dr.id}-bottom`, 'drawer-bottom', roundMm(x0 + dr.sideThicknessMm), roundMm(y0 + dr.bottomRecessMm), roundMm(z0 + dr.frontBackThicknessMm), skw, dr.bottomThicknessMm, innerDepth)
+      );
+      if (dr.front) {
+        if (dr.front.mode === 'overlay') {
+          if (doorSpec) invalid('Cannot combine cabinet doors with overlay drawer fronts.');
+          const gap = dr.front.gapMm ?? 2;
+          const perim = dr.front.perimeterGapMm ?? 2;
+          const fw = roundMm(widthMm - 2 * perim);
+          if (fw <= 2 * band || dr.front.heightMm <= 2 * band || dr.front.bottomYmm + dr.front.heightMm > heightMm) {
+            invalid(`Drawer ${dr.id} overlay front dimensions invalid.`);
+          }
+          if (overlayEnvelope && (overlayEnvelope.thicknessMm !== dr.front.thicknessMm || overlayEnvelope.gapMm !== gap)) {
+            invalid('Overlay drawer fronts must share thickness and standoff gap.');
+          }
+          overlayEnvelope = { thicknessMm: dr.front.thicknessMm, gapMm: gap };
+          const fzUm = -(Math.round(gap * 1000) + dr.front.thicknessMm * 1000);
+          overlayDrawerFrontZUm = Math.min(overlayDrawerFrontZUm, fzUm);
+          panels.push(panel(`${dr.id}-facade`, 'drawer-facade', perim, dr.front.bottomYmm, fzUm / 1000, fw, dr.front.heightMm, dr.front.thicknessMm));
+        } else {
+          const gap = dr.front.gapMm ?? 2;
+          const perim = dr.front.perimeterGapMm ?? 1.5;
+          const fw = roundMm(innerWidth - 2 * perim);
+          if (fw <= 2 * band || dr.front.heightMm <= 2 * band ||
+              dr.front.bottomYmm < t + perim || dr.front.bottomYmm + dr.front.heightMm > heightMm - t - perim) {
+            invalid(`Drawer ${dr.id} inset front dimensions invalid.`);
+          }
+          if (boxFrontZ < dr.front.thicknessMm + gap) {
+            invalid(`Drawer ${dr.id} boxFrontZmm must clear inset front thickness and gap.`);
+          }
+          panels.push(panel(`${dr.id}-facade`, 'drawer-facade', roundMm(t + perim), dr.front.bottomYmm, 0, fw, dr.front.heightMm, dr.front.thicknessMm));
+        }
+      }
+    }
+  }
   const doorPanels = panels.filter(p => p.role === 'door');
+  const drawerFacadePanels = panels.filter(p => p.role === 'drawer-facade');
   const cutList = [
     { part: 'side', quantity: 2, faceLengthMm: heightMm, faceDepthMm: depthMm, thicknessMm: t },
     { part: 'top-bottom', quantity: 2, faceLengthMm: innerWidth, faceDepthMm: depthMm, thicknessMm: t },
@@ -291,16 +386,19 @@ export function planCabinet(input: unknown) {
     ...(back ? [{part:'back',quantity:1,faceLengthMm:rearHeight,faceDepthMm:rearWidth,thicknessMm:backThickness}] : []),
     ...doorPanels.map(p => ({
       part: p.id, quantity: 1, faceLengthMm: p.sizeMm.y, faceDepthMm: p.sizeMm.x, thicknessMm: doorThickness
+    })),
+    ...drawerFacadePanels.map(p => ({
+      part: p.id, quantity: 1, faceLengthMm: p.sizeMm.y, faceDepthMm: p.sizeMm.x, thicknessMm: p.sizeMm.z
     }))
   ];
-  const carcassPanels = panels.filter(p=>p.role!=='back' && p.role!=='door');
-  const doorBands = band === 0 ? [] : doorPanels.flatMap(p=>
+  const carcassPanels = panels.filter(p=>p.role!=='back' && p.role!=='door' && !p.role.startsWith('drawer-'));
+  const doorBands = band === 0 ? [] : [...doorPanels, ...drawerFacadePanels].flatMap(p=>
     (['left','right','bottom','top'] as const).map(edge=>({
-      panelId:p.id,edge,thicknessMm:band,widthMm:doorThickness,
+      panelId:p.id,edge,thicknessMm:band,widthMm:p.sizeMm.z,
       lengthMm:edge==='left'||edge==='right' ? p.sizeMm.y : p.sizeMm.x
     })));
-  const totalDepth = (depthMm * 1000 + extraDepth * 1000 + (doorSpec ? doorStandOffUm + doorThickness * 1000 : 0)) / 1000;
-  const roundMm = (n: number) => Math.round(n * 1000) / 1000;
+  const frontProjUm = doorSpec ? doorStandOffUm + doorThickness * 1000 : -overlayDrawerFrontZUm;
+  const totalDepth = (depthMm * 1000 + extraDepth * 1000 + frontProjUm) / 1000;
   return {
     schemaVersion: 1,
     purpose: 'geometry-draft-only',
@@ -308,8 +406,8 @@ export function planCabinet(input: unknown) {
     units: 'mm',
     axes: { x: 'left-to-right', y: 'bottom-to-top', z: 'front-to-back' },
     overallMm: { x: widthMm, y: heightMm, z: totalDepth },
-    ...(back || doors ? {carcassMm:{x:widthMm,y:heightMm,z:depthMm},
-      finishedEnvelopeMm:{min:{x:0,y:0,z:doorSpec ? doorFrontZUm / 1000 : 0},
+    ...(back || doors || overlayDrawerFrontZUm < 0 ? {carcassMm:{x:widthMm,y:heightMm,z:depthMm},
+      finishedEnvelopeMm:{min:{x:0,y:0,z:doorSpec ? doorFrontZUm / 1000 : overlayDrawerFrontZUm / 1000},
         max:{x:widthMm,y:heightMm,z:depthMm+extraDepth}},
       overlayDraft:{back:back??null,doors:doors??null,doorGapMm:doorSpec?doorSpec.perimeterGapMm:null,
         doorStandOffMm:doorSpec?doorSpec.gapMm:null,

@@ -53,3 +53,16 @@ test('door front depth closure rejects missing allowance and conflicting front e
   assert.equal(measuredFrontOffsetUm(legacy,400000,null,'case'),18000);
   assert.throws(()=>measuredFrontOffsetUm(legacy,399000,null,'case'),/front depth mismatch/);
 });
+
+test('overlay drawer fronts enforce front depth closure and reject conflicting doors or thicknesses',()=>{
+  const body={depthMm:370,back:{mode:'overlay',thicknessMm:10},drawers:[{
+    id:'d1',front:{mode:'overlay',thicknessMm:18,gapMm:2}
+  }]};
+  assert.equal(measuredFrontOffsetUm(body,400000,null,'case'),20000);
+  assert.throws(()=>measuredFrontOffsetUm(body,399000,null,'case'),/front depth mismatch/);
+  assert.throws(()=>measuredFrontOffsetUm({...body,doors:{mode:'overlay-single-left',thicknessMm:18,gapMm:2}},400000,null,'case'),/cannot combine/);
+  assert.throws(()=>measuredFrontOffsetUm({depthMm:380,drawers:[
+    {id:'d1',front:{mode:'overlay',thicknessMm:18,gapMm:2}},
+    {id:'d2',front:{mode:'overlay',thicknessMm:24,gapMm:2}}
+  ]},400000,null,'case'),/Conflicting overlay drawer/);
+});

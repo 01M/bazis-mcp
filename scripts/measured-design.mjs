@@ -21,6 +21,7 @@ const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
   checks:unique(chain).optional(),
   cabinet:z.strictObject({shelfThicknessMm:cabinetSpecSchema.shape.shelfThicknessMm,
     back:cabinetSpecSchema.shape.back,doors:cabinetSpecSchema.shape.doors,
+    drawers:cabinetSpecSchema.shape.drawers,
     panelThicknessMm:z.number().int().positive(),shelfCount:z.number().int().nonnegative(),
     clearHeights:z.array(length).min(1).max(33).optional(),
     depthMm:z.number().int().positive(),front:z.strictObject({thickness:length,gap:mm,source:evidence}).optional()}).optional()};
@@ -70,8 +71,10 @@ export function planMeasured(input){
         check(l.cabinet.depthMm*1000<=depth,key+' exceeds available depth');
         const {front,clearHeights,...body}=l.cabinet;
         const offset=measuredFrontOffsetUm(body,depth,front,key);
+        const overlayDrawer=body.drawers?.find(d=>d.front?.mode==='overlay')?.front??null;
         const doorMeta=body.doors==='overlay-double16'?{thicknessMm:16,gapMm:2}:body.doors
-          ?{thicknessMm:body.doors.thicknessMm,gapMm:body.doors.gapMm??2}:null;
+          ?{thicknessMm:body.doors.thicknessMm,gapMm:body.doors.gapMm??2}
+          :overlayDrawer?{thicknessMm:overlayDrawer.thicknessMm,gapMm:overlayDrawer.gapMm??2}:null;
         constraints.push({id:key+'/front',offsetMm:offset/1000,
           ...(front?{source:front.source,thicknessMm:front.thickness/1000,gapMm:front.gap/1000}:doorMeta??{}),
           status:front?'frontEnvelope':doorMeta?'doorsEnvelope':'frontUnknown'});
@@ -92,7 +95,7 @@ export function planMeasured(input){
           }
           check(cursor+clearHeights.at(-1)+t===h,key+' opening height mismatch');
         }
-        const boxFrontZ=body.doors?depth-offset:depth;
+        const boxFrontZ=(body.doors||overlayDrawer)?depth-offset:depth;
         for(const p of plan.panels){
           const o=p.originMm;
           boxes.push({id:key+'/'+p.id,role:'panel',originMm:{x:x/1000+o.x,y:shelfY.get(p.id)??y/1000+o.y,

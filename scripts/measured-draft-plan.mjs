@@ -285,6 +285,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const bandCfg = normalizeBandConfig(options.frontEdgeBand);
   const bodyVeneer = normalizeVeneerConfig(options.veneer);
   const doorVeneer = options.doorVeneer === undefined ? bodyVeneer : normalizeVeneerConfig(options.doorVeneer);
+  const drawerVeneer = options.drawerVeneer === undefined ? null : normalizeVeneerConfig(options.drawerVeneer);
   const shopProfile = options.shopProfile ?? null;
   const allowedCores = Array.isArray(shopProfile?.allowedCoreThicknessesMm)
     ? shopProfile.allowedCoreThicknessesMm : null;
@@ -356,8 +357,17 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
       const finishedUm = faceSizeUm[2];
       const isDoor = raw.panelId.startsWith('door-');
+      const isDrawerFacade = raw.panelId.endsWith('-facade');
+      const isDrawerBottom = raw.panelId.endsWith('-bottom') && raw.panelId !== 'bottom';
+      const isDrawerBox = isDrawerBottom ||
+        ((raw.panelId.endsWith('-side-left') || raw.panelId.endsWith('-side-right') ||
+          raw.panelId.endsWith('-front') || raw.panelId.endsWith('-back')) &&
+          !['side-left', 'side-right', 'front', 'back'].includes(raw.panelId));
       const baseVeneer = raw.panelId === 'back' ? null : bodyVeneer;
-      const veneerCfg = isDoor ? doorVeneer : baseVeneer;
+      const veneerCfg = (isDoor || isDrawerFacade) ? doorVeneer
+        : isDrawerBottom ? null
+        : isDrawerBox ? drawerVeneer
+        : baseVeneer;
       const frontVeneerUm = veneerCfg ? veneerCfg.frontUm : 0;
       const backVeneerUm = veneerCfg ? veneerCfg.backUm : 0;
       const coreUm = finishedUm - frontVeneerUm - backVeneerUm;
@@ -418,8 +428,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       const isVerticalFront = raw.localZ[2] !== 0;
       const frontBevelled = panelMitreCuts.some(c => cutHitsFrontEdge(raw, c));
       const bands = [];
-      if (bandCfg && isDoor) {
-        check(panelMitreCuts.length === 0, `Mitre cut on 4-side banded door requires unbanded edge config: ${identity}`);
+      if (bandCfg && (isDoor || isDrawerFacade)) {
+        check(panelMitreCuts.length === 0, `Mitre cut on 4-side banded front requires unbanded edge config: ${identity}`);
         for (const edge of ['left', 'right', 'bottom', 'top']) {
           const bandLengthUm = edge === 'left' || edge === 'right' ? faceSizeUm[1] : faceSizeUm[0];
           bands.push({
@@ -434,7 +444,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           totalBands++;
           totalBandLengthUm += bandLengthUm;
         }
-      } else if (bandCfg && raw.panelId !== 'back' && !isVerticalFront && !frontBevelled) {
+      } else if (bandCfg && raw.panelId !== 'back' && !isDrawerBox && !isVerticalFront && !frontBevelled) {
         const bandLengthUm = isSide ? faceSizeUm[1] : faceSizeUm[0];
         bands.push({
           edge: 'front',
@@ -558,6 +568,17 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         });
       }
     }
+    if (Array.isArray(entry.spec?.drawers)) {
+      for (const dr of entry.spec.drawers) {
+        if (!dr?.front) continue;
+        const inset = dr.front.mode === 'inset';
+        extraOpeningGapsForGost.push({
+          id: `${entry.id}/${dr.id}-front-gap`,
+          kind: inset ? 'inset-drawer' : 'door',
+          gapMm: dr.front.perimeterGapMm ?? (inset ? 1.5 : 2)
+        });
+      }
+    }
 
     assemblies.push({
       id: entry.id,
@@ -645,6 +666,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   if (options.kinematics) {
     const kCfg = options.kinematics;
     const derivedDoors = [];
+    const derivedDrawers = [];
     for (const asm of assemblies) {
       for (const p of asm.panels) {
         if (!p.panelId.startsWith('door-')) continue;
@@ -659,10 +681,33 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           limiterAngleDeg
         });
       }
+      if (Array.isArray(asm.spec?.drawers)) {
+        for (const dr of asm.spec.drawers) {
+          const facade = asm.panels.find(p => p.panelId === `${dr.id}-facade`);
+          if (facade) {
+            derivedDrawers.push({
+              id: facade.identity,
+              minMm: facade.worldMinMm,
+              maxMm: facade.worldMaxMm,
+              travelMm: dr.nominalLengthMm
+            });
+          } else {
+            const boxParts = asm.panels.filter(p => p.panelId.startsWith(`${dr.id}-`));
+            if (boxParts.length) {
+              derivedDrawers.push({
+                id: `${asm.id}/${dr.id}`,
+                minMm: [0, 1, 2].map(i => Math.min(...boxParts.map(p => p.worldMinMm[i]))),
+                maxMm: [0, 1, 2].map(i => Math.max(...boxParts.map(p => p.worldMaxMm[i]))),
+                travelMm: dr.nominalLengthMm
+              });
+            }
+          }
+        }
+      }
     }
     kinematics = analyzeOpeningKinematics({
       doors: [...derivedDoors, ...(kCfg.extraDoors ?? [])],
-      drawers: kCfg.drawers ?? [],
+      drawers: [...derivedDrawers, ...(kCfg.drawers ?? [])],
       obstacles: kCfg.obstacles ?? [],
       ...(kCfg.stepDeg !== undefined ? { stepDeg: kCfg.stepDeg } : {}),
       ...(kCfg.travelStepMm !== undefined ? { travelStepMm: kCfg.travelStepMm } : {})
@@ -857,13 +902,13 @@ export function validateMeasuredDraftRecipe(recipe) {
         `Recipe bounds inconsistent on ${p.identity}`
       );
 
-      const isDoorPanel = p.panelId.startsWith('door-');
+      const isFourEdgeFront = p.panelId.startsWith('door-') || p.panelId.endsWith('-facade');
       const seenBandEdges = new Set();
-      if (isDoorPanel && p.bands.length > 0) {
+      if (isFourEdgeFront && p.bands.length > 0) {
         check(p.bands.length === 4, 'Door edge banding must cover all four edges');
       }
       for (const b of p.bands) {
-        const validEdge = isDoorPanel
+        const validEdge = isFourEdgeFront
           ? ['left', 'right', 'bottom', 'top'].includes(b?.edge)
           : b?.edge === 'front';
         check(b && validEdge && !seenBandEdges.has(b.edge) && typeof b.material === 'string' && b.material.length > 0,
@@ -871,7 +916,7 @@ export function validateMeasuredDraftRecipe(recipe) {
         seenBandEdges.add(b.edge);
         toUm(b.thicknessMm, { allowZero: false });
         check(toUm(b.widthMm, { allowZero: false }) === finishedUm, 'Band width does not match finished thickness');
-        const expectedLenUm = isDoorPanel
+        const expectedLenUm = isFourEdgeFront
           ? (b.edge === 'left' || b.edge === 'right' ? heightUm : widthUm)
           : toUm(b.lengthMm, { allowZero: false });
         check(toUm(b.lengthMm, { allowZero: false }) === expectedLenUm, 'Door band length mismatch');

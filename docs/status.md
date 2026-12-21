@@ -331,10 +331,16 @@ Code revision `ce8a8eb` ([CI #227](https://github.com/01M/bazis-mcp/actions/runs
 
 Veneered door/hinge combinations, 45° mitre bevels, simultaneous door/drawer kinematics, shop blank allowances, material DB binding and engineering sign-off remain open (`engineeringApproved: false`, `productionApproved: false`, `manufacturingBlankSizesVerified: false`, `attachmentVerified: false`).
 
-## Stage 2 — 45-degree mitre bevels and opening kinematics (offline verified)
+## Stage 2 — 45-degree mitre bevels and opening kinematics (integrated at `18311af`, CI #230)
 
-Extended the universal measured-draft pipeline (`scripts/opening-kinematics.mjs`, `scripts/measured-design.mjs`, `scripts/measured-draft-plan.mjs`, `scripts/measured-draft-bundle.mjs`, `bridge/measured-draft-runtime.js`) with:
+Code revision `18311af` ([CI #230](https://github.com/01M/bazis-mcp/actions/runs/50790625116): **443/443 tests, 0 skipped, 131/131 source-only mutations** on Windows Node `22.14.0` and `26`) extended the universal measured-draft pipeline (`scripts/opening-kinematics.mjs`, `scripts/measured-design.mjs`, `scripts/measured-draft-plan.mjs`, `scripts/measured-draft-bundle.mjs`, `bridge/measured-draft-runtime.js`) with:
 - Native 45° mitre bevels (`mitreCuts` + `panelOperations.AddCut` applied after `AddPlastic` across the full `[-coreOffsetZMm, finished - coreOffsetZMm]` envelope), automatic omission of front PVC banding on mitre-bevelled front edges, automatic distinct `FrontFace` and cut `Sign` on `mirrorGroup` pairs, and independent readback verification via `verifyMitreBevelMesh` and `verifyMirroredBevelSeparation` across `ArrangeObjects` and both native reloads.
 - Pure simultaneous opening-kinematics clash analyzer (`scripts/opening-kinematics.mjs`) checking door-vs-drawer, door-vs-door and static obstacle conflicts with Y-overlap gating and automatic safe opening-angle limiter computation (e.g. `86°`), wired into `compileMeasuredDraftRecipe(..., { kinematics })` (`simplifiedPivotModel: true, nativeKinematicsVerified: false`).
 
-Live BAZIS API 9 acceptance for Stage 2 mitre bevels and all four approval flags remain `false`.
+## Stage 3 — Parametric drawers, composite `MOVENTO` runners and strict blind-bore joinery (offline verified)
+
+Extended `src/cabinet-plan.ts`, `scripts/cabinet-probe-layout.mjs`, `scripts/measured-transfer.mjs`, `scripts/measured-design.mjs`, `scripts/measured-draft-plan.mjs`, `scripts/measured-fittings.mjs` and `bridge/measured-draft-runtime.js` with:
+- Parametric `drawers` in `cabinetSpecSchema` (`blum-movento-760h` / `blum-tandem-560h`, exact `SKW = innerWidth - 42 mm`, `SKL = NL - 10 mm`, five non-overlapping drawer panels + optional `overlay`/`inset` facades, ГОСТ 16371-2014 clause 5.2.2 gap limits, overlay front-depth closure and automatic export of every cabinet drawer into `analyzeOpeningKinematics`).
+- Composite `box`-mode catalog runners (`kind: "runner"`, `assembly: "composite"`, `datumMode: "box"`, multi-panel `panelIds`, `{ pattern, count }` member matching, 1 elastic `ObjectIsLimits` frame, explicit `mounted.Position = vec(f.position)` placement after `MountFurniture`) plus strict blind-bore residual validation (`drillMode === 2`) across `ArrangeObjects` and both native reloads.
+
+Live BAZIS API 9 acceptance for Stage 2 mitre bevels and Stage 3 drawers/runners, plus all four approval flags, remain `false`.

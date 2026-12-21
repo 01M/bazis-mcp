@@ -247,3 +247,61 @@ test('structured overlay doors close measured depth, place doors inside rear-ori
   badSingle.runs[0].levels[0].cabinet.doors.centerGapMm=2;
   assert.throws(()=>planMeasured(badSingle),/centerGapMm/);
 });
+
+test('parametric MOVENTO drawers generate five non-overlapping box panels, facades, GOST gaps and automatic door-vs-drawer kinematics',()=>{
+  const project={source:'synthetic door + MOVENTO drawers',width:1200,height:800,depth:400,runs:[
+    {id:'left',width:574,levels:[{id:'low',height:800,cabinet:{
+      panelThicknessMm:16,shelfCount:1,depthMm:374,back:{mode:'inset',thicknessMm:10},
+      doors:{mode:'overlay-single-right',thicknessMm:24,gapMm:2,perimeterGapMm:2}
+    }}]},
+    {id:'divider',width:26,levels:[{id:'low',height:800,reserve:true}]},
+    {id:'right',width:600,levels:[{id:'low',height:800,cabinet:{
+      panelThicknessMm:16,shelfCount:0,depthMm:374,back:{mode:'inset',thicknessMm:10},
+      drawers:[{
+        id:'d1',runner:'blum-movento-760h',nominalLengthMm:350,
+        boxBottomYmm:30,boxHeightMm:140,sideThicknessMm:16,frontBackThicknessMm:16,
+        bottomThicknessMm:16,bottomRecessMm:13,
+        front:{mode:'overlay',bottomYmm:2,heightMm:220,thicknessMm:24,gapMm:2,perimeterGapMm:2}
+      }]
+    }}]}
+  ]};
+  const plan=planMeasured(project);
+  const compiled=compileMeasuredDraftRecipe(plan,{
+    veneer:{frontMm:0.5,backMm:0.5},
+    shopProfile:{allowedCoreThicknessesMm:[10,15,16,23]},
+    kinematics:{doorMaxAngleDeg:110}
+  });
+  assert.equal(compiled.compliance.ok,true);
+  const rightPanels=compiled.recipe.assemblies[1].panels;
+  // 4 carcass + 1 inset back + 5 drawer box + 1 drawer facade = 11 panels.
+  assert.equal(rightPanels.length,11);
+  const dSideL=rightPanels.find(p=>p.panelId==='d1-side-left');
+  const dBottom=rightPanels.find(p=>p.panelId==='d1-bottom');
+  const dFacade=rightPanels.find(p=>p.panelId==='d1-facade');
+  // SKW = (600 - 32) - 42 = 526; SKL = 350 - 10 = 340; sideClearance = 5 mm (X = 16+5 = 21).
+  assert.deepEqual(dSideL.faceSizeMm,[340,140,16]);
+  assert.equal(dSideL.worldMinMm[0],600+21);
+  assert.deepEqual(dBottom.faceSizeMm,[526,308,16]);
+  assert.equal(dBottom.bands.length+dBottom.plastics.length,0);
+  assert.equal(dFacade.bands.length,4);
+  assert.equal(dFacade.plastics.length,2);
+  // Automatic kinematics must catch simultaneous 110 deg door vs 350 mm drawer clash!
+  assert.equal(compiled.kinematics.ok,false);
+  assert.equal(compiled.kinematics.simultaneousConflicts[0].kind,'door-vs-drawer');
+  const lim=compiled.kinematics.simultaneousConflicts[0].maxSafeDoorLimiterDeg;
+  const safe=compileMeasuredDraftRecipe(plan,{
+    kinematics:{enforce:true,doorMaxAngleDeg:110,doorLimiters:{'left/low/door-right':lim}}
+  });
+  assert.equal(safe.kinematics.ok,true);
+
+  // Inset drawer facade checks GOST 16371-2014 clause 5.2.2 (<= 1.5 mm): 2.0 mm fails, 1.5 mm passes.
+  const insetCab=gap=>({source:'inset drawer',width:600,height:800,depth:400,runs:[{id:'r',width:600,levels:[{
+    id:'a',height:800,cabinet:{panelThicknessMm:16,shelfCount:0,depthMm:400,drawers:[{
+      id:'d1',runner:'blum-movento-760h',nominalLengthMm:350,boxBottomYmm:30,boxHeightMm:140,
+      sideThicknessMm:16,frontBackThicknessMm:16,bottomThicknessMm:16,bottomRecessMm:13,boxFrontZmm:22,
+      front:{mode:'inset',bottomYmm:20,heightMm:180,thicknessMm:18,gapMm:2,perimeterGapMm:gap}
+    }]}
+  }]}]});
+  assert.equal(compileMeasuredDraftRecipe(planMeasured(insetCab(1.5))).compliance.gostIssues.length,0);
+  assert.ok(compileMeasuredDraftRecipe(planMeasured(insetCab(2.0))).compliance.gostIssues.some(i=>i.code==='OPENING_GAP_EXCEEDED'));
+});
