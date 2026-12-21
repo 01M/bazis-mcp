@@ -2,6 +2,8 @@
 
 ## Stage 7 — reference review and measured layout
 
+Integrated `bbfdc68` via [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/50865600817). Both Node 22.14.0 and 26 ran 463/463 tests, zero skipped and 156/156 source-only mutations detected. Offline reconstruction matched all nine panel bounds and core thicknesses of one reference. A clearance variant and a resized variant compiled offline. None of these three layouts establishes a new native model, machining match or shop acceptance.
+
 Offline support covers an overlay rear reveal, per-panel core material assignments and API 9 reference diagnostics. Three private source files matched existing read-only reports. Two new references exposed a spring/actuator conflict and eight unmatched bore definitions on a veneered drawer. No automatic drilling corrections. The original reports lack native bend trajectories. See [review procedure and limits](measured-design.md#stage-7-reference-review).
 
 Pending native and shop gates include actual catalog/DB identity, enamel processing, bending, layup, verified fitting mounts, closure and clearances, matched independent drilling, saves/reloads and closed XML. All four approvals remain false.

@@ -14,7 +14,7 @@ Active branch `main` includes the first five live-verified stages (`cff4c89`, [C
 
 See [status](docs/status.md) and [native results](docs/archive/native-results.md#measured-draft-grouped-run-2026-12-21).
 
-Next concrete actions (all four approval flags remain `false`):
+Stage 7 code baseline `bbfdc68` passed [both Windows jobs](https://github.com/01M/bazis-mcp/actions/runs/50865600817). Recheck new bend evidence with `node scripts/Review-OrderReference.mjs COPY.b3d REPORT.json NEW.json`. Inspect the full issue list even on exit 1. Do not treat other drilling issues as an absent bend capture. All four approval flags remain `false`.
 **Stage 6 accepted at `4c5f2a0`.** [F2b evidence](docs/archive/native-results.md#stage-6-f2b) covers +Z door and drawer animation and closed XML. Do not rerun F2b. Fittings stay stationary during playback. Strict mode flags two zero-width profiles. Export only with doors and drawers closed.
 
 1. **Stage 7 — Real workshop material DB binding, confirmed `ProductionProfile` & real customer order trial:** bind real BAZIS material database names/codes, confirm shop blank allowances & sheet limits with the furniture engineer, build one representative real customer order end-to-end from measurements → `.b3d` → `.xml` → `Verify-MeasuredXml`, and measure elapsed time/rework.
