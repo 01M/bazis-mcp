@@ -1,8 +1,8 @@
 # Development handoff — 2026-12-21
 
-First live API 9 run at 27e0c7d stopped at numbering-check. Anchor verified, no commit or publication. Never replay the consumed attempt. After exact green CI and integration, prepare one fresh directory using the same private input and provisional profile, with `--veneer 0.5 --shelf-gap 1.25 --band 1`. Inspect numberingEvidence for all four calls, both raw reloads, publication and anchor recovery. Stop on failure or uncertainty. See [status](docs/status.md).
+Active branch `main`. Measured draft c1e5df2 passed one live single-assembly API 9 run and [CI #212](https://github.com/01M/bazis-mcp/actions/runs/50763200635). Both attempts are consumed. See [status](docs/status.md). Do not rerun this case.
 
-Active branch: `main` (universal measured-carcass native draft generator implemented on top of `1f492e4` — check exact latest green CI run on `main` before operator launch).
+Next proposed task: add offline receipt verification for the existing private bundle, including model digests, numbering evidence and explicit script byte drift reporting. Preserve strict SHA checks. Multi-assembly native acceptance, fittings, shop validation and engineering review remain open.
 
 Available offline & draft preparation workflows (after `npm run build`):
 - Offline layout + compliance review: `node scripts/Inspect-Measured.mjs INPUT.json NEW_PRIVATE_DIR [SHOP_PROFILE.json]`
