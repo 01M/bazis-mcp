@@ -302,7 +302,7 @@ Separate finished shelf thickness and explicit inset/overlay backs implemented o
 
 ## Measured catalog cycle
 
-Geometry d6fffd7 passed [validation #214](https://github.com/01M/bazis-mcp/actions/runs/50766075763) and [main #215](https://github.com/01M/bazis-mcp/actions/runs/50766635771) on both Windows runtimes, 414 tests each, no skips, 95/95 mutations. Rigid catalog mounting and bore/mesh readback implemented with synthetic coverage. See [constraints and outstanding native gates](measured-design.md#optional-rigid-catalog-fittings-offline-implementation). No live run for either new cycle.
+Geometry d6fffd7 passed [validation #214](https://github.com/01M/bazis-mcp/actions/runs/50766075763) and [main #215](https://github.com/01M/bazis-mcp/actions/runs/50766635771) on both Windows runtimes, 414 tests each, no skips, 95/95 mutations. Rigid catalog mounting and bore/mesh readback implemented with synthetic coverage. See [constraints and outstanding native gates](measured-design.md#optional-rigid-and-composite-tfurnasm-catalog-fittings). No live run for either new cycle.
 
 ## Sparse calculated body evidence
 
@@ -321,3 +321,11 @@ BAZIS 2026.12.3 / Script API 9 executed the three prepared `c473d49` packages (A
 - **Package C / C2 / C3 (native accepted for tested scope on `f2842a8`):** C2 diagnostic (`c3e8629`, [CI #222](https://github.com/01M/bazis-mcp/actions/runs/50776285166)) proved exact live `datumMode` enum values (`face = 1`, `faceFace = 2`, `faceButt = 3`, `box = 6`) and that `faceFace` shelf supports take `panel1 = shelf, panel2 = receiving side`. Fixed at `f2842a8` ([CI #224](https://github.com/01M/bazis-mcp/actions/runs/50779661651): 429 tests, 0 skipped, 114/114 mutations). Live **C3** run returned `MeasuredDraftReopened` with `anchorRestored: true`: 6 panels, 5 bands, 4 pinned rigid catalog shelf supports (`resolvedDatumMode: faceFace`, `physicalMeshVerified: true`, `frame: local`, `toleranceMm: 0.0001`, collar `1.0 mm` inside `1.25 mm` shelf gap, support upper generator flush with shelf underside, zero foreign panel intrusion), 4 calculated `Ø5 × 9 mm` side bores (`drillMode: 2`), zero bores on shelf and back (sparse `FindBodyInfo` verified), all 4 `ArrangeObjects` phases verified, both native reloads identical and disk B3D SHA-256 matched `receipt.json`.
 
 Two-panel connectors/dowels, mitre cuts, fronts/kinematics, shop blank allowances, material DB binding and engineering sign-off remain open (`engineeringApproved: false`, `productionApproved: false`, `manufacturingBlankSizesVerified: false`, `attachmentVerified: false`).
+
+## Hinged overlay doors and composite `TFurnAsm` catalog fittings (offline verified)
+
+Extended the universal measured-draft generator (`src/cabinet-plan.ts`, `scripts/measured-transfer.mjs`, `scripts/measured-design.mjs`, `scripts/measured-draft-plan.mjs`, `scripts/measured-fittings.mjs`, `scripts/measured-draft-bundle.mjs`, `bridge/measured-draft-runtime.js`) with:
+- Structured hinged overlay doors (`overlay-single-left`, `overlay-single-right`, `overlay-double`, plus backward-compatible `overlay-double16`), exact front-depth closure with `back` and `front`, 4-edge door banding (`left`, `right`, `bottom`, `top` in `AddButt` and independent readback), optional separate `doorVeneer`, and automatic ГОСТ 16371-2014 clause 5.2.2 opening gap compliance (`<= 2.0 mm`).
+- Composite `TFurnAsm` catalog assemblies (`assembly: "composite"`, `.fr3d`/`.f3d` SHA-256 catalog pins, `kind: "hinge"` on `faceFace` `[side, door]` plus composite `connector`), recursive unique-UID non-panel subtree traversal, word-boundary `requiredMemberPatterns` verification (e.g. `71B3550`, `173L6100`), multi-carrier `NewHoleDrilling` registration and 1-to-1 calculated bore matching, foreign-panel mesh collision checks, and full reload/diagnostic checks (437 tests, 123 targeted mutations locally; live BAZIS API 9 acceptance pending).
+
+All four approval flags remain `false` until the corresponding live native, shop and engineering sign-offs pass.

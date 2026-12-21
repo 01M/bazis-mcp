@@ -201,6 +201,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const shelfGapUm = toUm(options.removableShelfSideGapMm ?? 0, { allowZero: true });
   const bandCfg = normalizeBandConfig(options.frontEdgeBand);
   const bodyVeneer = normalizeVeneerConfig(options.veneer);
+  const doorVeneer = options.doorVeneer === undefined ? bodyVeneer : normalizeVeneerConfig(options.doorVeneer);
   const shopProfile = options.shopProfile ?? null;
   const allowedCores = Array.isArray(shopProfile?.allowedCoreThicknessesMm)
     ? shopProfile.allowedCoreThicknessesMm : null;
@@ -213,6 +214,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const extraPanelsForShop = [];
   const extraShelvesForShop = [];
   const extraRemovableShelvesForShop = [];
+  const extraOpeningGapsForGost = [];
 
   let totalPanels = 0;
   let totalBands = 0;
@@ -266,7 +268,9 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       }
 
       const finishedUm = faceSizeUm[2];
-      const veneerCfg = raw.panelId === 'back' ? null : bodyVeneer;
+      const isDoor = raw.panelId.startsWith('door-');
+      const baseVeneer = raw.panelId === 'back' ? null : bodyVeneer;
+      const veneerCfg = isDoor ? doorVeneer : baseVeneer;
       const frontVeneerUm = veneerCfg ? veneerCfg.frontUm : 0;
       const backVeneerUm = veneerCfg ? veneerCfg.backUm : 0;
       const coreUm = finishedUm - frontVeneerUm - backVeneerUm;
@@ -311,7 +315,22 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       const isSide = raw.localZ[0] !== 0;
       const isVerticalFront = raw.localZ[2] !== 0;
       const bands = [];
-      if (bandCfg && raw.panelId !== 'back' && !isVerticalFront) {
+      if (bandCfg && isDoor) {
+        for (const edge of ['left', 'right', 'bottom', 'top']) {
+          const bandLengthUm = edge === 'left' || edge === 'right' ? faceSizeUm[1] : faceSizeUm[0];
+          bands.push({
+            edge,
+            material: bandCfg.material,
+            thicknessMm: bandCfg.thicknessMm,
+            widthMm: thicknessInfo.finishedMm,
+            lengthMm: bandLengthUm / 1000,
+            clipPanel: bandCfg.clipPanel,
+            sign: bandCfg.sign
+          });
+          totalBands++;
+          totalBandLengthUm += bandLengthUm;
+        }
+      } else if (bandCfg && raw.panelId !== 'back' && !isVerticalFront) {
         const bandLengthUm = isSide ? faceSizeUm[1] : faceSizeUm[0];
         bands.push({
           edge: 'front',
@@ -415,6 +434,24 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       }
     }
 
+    if (entry.spec?.doors) {
+      const d = entry.spec.doors === 'overlay-double16'
+        ? { mode: 'overlay-double', perimeterGapMm: 2, centerGapMm: 2 }
+        : entry.spec.doors;
+      extraOpeningGapsForGost.push({
+        id: `${entry.id}/door-perimeter-gap`,
+        kind: 'door',
+        gapMm: d.perimeterGapMm ?? 2
+      });
+      if (d.mode === 'overlay-double') {
+        extraOpeningGapsForGost.push({
+          id: `${entry.id}/door-center-gap`,
+          kind: 'door',
+          gapMm: d.centerGapMm ?? 2
+        });
+      }
+    }
+
     assemblies.push({
       id: entry.id,
       blockName,
@@ -451,7 +488,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         ...extra,
         panels: [...extraPanelsForShop, ...(extra.panels ?? [])],
         shelves: [...extraShelvesForShop, ...(extra.shelves ?? [])],
-        removableShelves: [...extraRemovableShelvesForShop, ...(extra.removableShelves ?? [])]
+        removableShelves: [...extraRemovableShelvesForShop, ...(extra.removableShelves ?? [])],
+        ...(extraOpeningGapsForGost.length || extra.openingGaps?.length
+          ? { openingGaps: [...extraOpeningGapsForGost, ...(extra.openingGaps ?? [])] }
+          : {})
       }
     }
   );
@@ -491,14 +531,45 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   return { recipe, compliance };
 }
 
+function normalizeDoorSpec(doors) {
+  if (!doors) return null;
+  if (doors === 'overlay-double16') {
+    return { mode: 'overlay-double', thicknessMm: 16, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2, legacy: true };
+  }
+  check(typeof doors === 'object' && !Array.isArray(doors), 'Invalid doors specification');
+  check(['overlay-single-left', 'overlay-single-right', 'overlay-double'].includes(doors.mode),
+    'Invalid doors mode');
+  check(Number.isSafeInteger(doors.thicknessMm) && doors.thicknessMm > 0 && doors.thicknessMm <= 100,
+    'Invalid door thickness');
+  const gapMm = doors.gapMm ?? 2;
+  const perimeterGapMm = doors.perimeterGapMm ?? 2;
+  const centerGapMm = doors.centerGapMm;
+  check(doors.mode === 'overlay-double' || centerGapMm === undefined, 'Single door cannot specify centerGapMm');
+  toUm(gapMm, { allowZero: true });
+  toUm(perimeterGapMm, { allowZero: true });
+  if (centerGapMm !== undefined) toUm(centerGapMm, { allowZero: true });
+  return {
+    mode: doors.mode,
+    thicknessMm: doors.thicknessMm,
+    gapMm,
+    perimeterGapMm,
+    centerGapMm: centerGapMm ?? 2,
+    legacy: false
+  };
+}
+
 function verifyCarcassOptions(asm) {
   const s = asm.spec;
-  if (!s || (s.back === undefined && s.shelfThicknessMm === undefined)) return;
+  if (!s || (s.back === undefined && s.shelfThicknessMm === undefined && s.doors === undefined)) return;
   const rear = s.back === 'overlay6' ? { mode: 'overlay', thicknessMm: 6 } : s.back;
   const inset = rear?.mode === 'inset';
   const shelves = asm.panels.filter(p => p.panelId.startsWith('shelf-'));
   const backs = asm.panels.filter(p => p.panelId === 'back');
+  const doors = asm.panels.filter(p => p.panelId.startsWith('door-'));
+  const doorCfg = normalizeDoorSpec(s.doors);
   check(backs.length === Number(!!rear) && shelves.length === s.shelfCount, 'Missing or duplicate rear/shelf');
+  check(doors.length === (doorCfg ? (doorCfg.mode === 'overlay-double' ? 2 : 1) : 0),
+    'Missing or duplicate door panels');
   if (rear) {
     check((inset || rear.mode === 'overlay') && Number.isSafeInteger(rear.thicknessMm) &&
       rear.thicknessMm > 0 && (!inset || rear.thicknessMm < s.depthMm), 'Invalid rear specification');
@@ -512,6 +583,44 @@ function verifyCarcassOptions(asm) {
   for (const p of shelves) {
     check(p.finishedThicknessMm === (s.shelfThicknessMm ?? s.panelThicknessMm), 'Incorrect shelf thickness');
     check(p.faceSizeMm[1] === s.depthMm - (inset ? rear.thicknessMm : 0), 'Incorrect shelf depth');
+  }
+  if (doorCfg) {
+    const perimUm = toUm(doorCfg.perimeterGapMm, { allowZero: true });
+    const centerUm = toUm(doorCfg.centerGapMm, { allowZero: true });
+    const standOffUm = toUm(doorCfg.gapMm, { allowZero: true });
+    const thicknessUm = toUm(doorCfg.thicknessMm, { allowZero: false });
+    const widthUm = toUm(s.widthMm, { allowZero: false });
+    const heightUm = toUm(s.heightMm, { allowZero: false });
+    const doorHeightUm = heightUm - 2 * perimUm;
+    const frontZUm = -(standOffUm + thicknessUm);
+    const expectedDoors = [];
+    if (doorCfg.mode === 'overlay-double') {
+      const spanUm = widthUm - 2 * perimUm - centerUm;
+      const leftUm = doorCfg.legacy ? Math.floor(spanUm / 2000) * 1000 : Math.floor(spanUm / 2);
+      const rightUm = spanUm - leftUm;
+      expectedDoors.push(
+        { id: 'door-left', min: [perimUm, perimUm, frontZUm], size: [leftUm, doorHeightUm, thicknessUm] },
+        { id: 'door-right', min: [perimUm + leftUm + centerUm, perimUm, frontZUm], size: [rightUm, doorHeightUm, thicknessUm] }
+      );
+    } else {
+      const id = doorCfg.mode === 'overlay-single-left' ? 'door-left' : 'door-right';
+      expectedDoors.push({
+        id,
+        min: [perimUm, perimUm, frontZUm],
+        size: [widthUm - 2 * perimUm, doorHeightUm, thicknessUm]
+      });
+    }
+    const blockUm = toVecUm(asm.blockOriginMm);
+    for (const exp of expectedDoors) {
+      const actual = doors.find(p => p.panelId === exp.id);
+      check(actual, 'Missing expected door panel: ' + exp.id);
+      const expSize = fromVecUm(exp.size);
+      const expMin = fromVecUm(exp.min.map((v, i) => v + blockUm[i]));
+      const expMax = fromVecUm(exp.min.map((v, i) => v + exp.size[i] + blockUm[i]));
+      check(actual.finishedThicknessMm === doorCfg.thicknessMm, 'Incorrect door thickness');
+      check(equalVec(actual.faceSizeMm, expSize) && equalVec(actual.worldMinMm, expMin) &&
+        equalVec(actual.worldMaxMm, expMax), 'Incorrect door placement');
+    }
   }
 }
 
@@ -603,11 +712,24 @@ export function validateMeasuredDraftRecipe(recipe) {
         `Recipe bounds inconsistent on ${p.identity}`
       );
 
+      const isDoorPanel = p.panelId.startsWith('door-');
+      const seenBandEdges = new Set();
+      if (isDoorPanel && p.bands.length > 0) {
+        check(p.bands.length === 4, 'Door edge banding must cover all four edges');
+      }
       for (const b of p.bands) {
-        check(b && b.edge === 'front' && typeof b.material === 'string' && b.material.length > 0,
-          'Invalid front band in recipe');
+        const validEdge = isDoorPanel
+          ? ['left', 'right', 'bottom', 'top'].includes(b?.edge)
+          : b?.edge === 'front';
+        check(b && validEdge && !seenBandEdges.has(b.edge) && typeof b.material === 'string' && b.material.length > 0,
+          'Invalid edge band in recipe');
+        seenBandEdges.add(b.edge);
         toUm(b.thicknessMm, { allowZero: false });
         check(toUm(b.widthMm, { allowZero: false }) === finishedUm, 'Band width does not match finished thickness');
+        const expectedLenUm = isDoorPanel
+          ? (b.edge === 'left' || b.edge === 'right' ? heightUm : widthUm)
+          : toUm(b.lengthMm, { allowZero: false });
+        check(toUm(b.lengthMm, { allowZero: false }) === expectedLenUm, 'Door band length mismatch');
         bandLengthUm += toUm(b.lengthMm, { allowZero: false });
         bandsCount++;
       }
@@ -776,19 +898,24 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
       if (actualBands.length !== exp.bands.length) {
         fail('BAND_COUNT_MISMATCH', { identity: exp.identity, expected: exp.bands.length, actual: actualBands.length });
       } else {
-        for (let i = 0; i < exp.bands.length; i++) {
-          const eb = exp.bands[i];
-          const ab = actualBands[i];
+        const remainingBands = actualBands.slice();
+        for (const eb of exp.bands) {
           checkedBands++;
-          if (!ab ||
-              ab.material !== eb.material ||
-              !near(ab.thicknessMm, eb.thicknessMm) ||
-              !near(ab.widthMm, eb.widthMm) ||
-              !near(ab.lengthMm, eb.lengthMm) ||
-              ab.clipPanel !== eb.clipPanel ||
-              ab.sign !== eb.sign ||
-              ab.cutIndex !== -1) {
-            fail('BAND_DATA_MISMATCH', { identity: exp.identity, expected: eb, actual: ab });
+          const idx = remainingBands.findIndex(ab =>
+            ab &&
+            (eb.edge === 'front' ? (ab.edge === undefined || ab.edge === 'front') : ab.edge === eb.edge) &&
+            ab.material === eb.material &&
+            near(ab.thicknessMm, eb.thicknessMm) &&
+            near(ab.widthMm, eb.widthMm) &&
+            near(ab.lengthMm, eb.lengthMm) &&
+            ab.clipPanel === eb.clipPanel &&
+            ab.sign === eb.sign &&
+            ab.cutIndex === -1
+          );
+          if (idx < 0) {
+            fail('BAND_DATA_MISMATCH', { identity: exp.identity, expected: eb, actual: actualBands });
+          } else {
+            remainingBands.splice(idx, 1);
           }
         }
       }

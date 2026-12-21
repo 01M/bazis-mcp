@@ -41,3 +41,15 @@ test('rear depth closure and independent shelf thickness chain',()=>{
   const p=placeMeasuredCarcass(nominal,[0,0,0],[360500,375500]).placements[0];
   assert.equal(p.worldMinMm[1],376.5);
 });
+
+test('door front depth closure rejects missing allowance and conflicting front envelopes',()=>{
+  const body={depthMm:364,back:{mode:'overlay',thicknessMm:10},doors:{mode:'overlay-double',thicknessMm:24,gapMm:2}};
+  assert.equal(measuredFrontOffsetUm(body,400000,null,'case'),26000);
+  assert.equal(measuredFrontOffsetUm(body,400000,{thickness:24000,gap:2000},'case'),26000);
+  assert.throws(()=>measuredFrontOffsetUm(body,399999,null,'case'),/front depth mismatch/);
+  assert.throws(()=>measuredFrontOffsetUm(body,400001,null,'case'),/front depth mismatch/);
+  assert.throws(()=>measuredFrontOffsetUm(body,400000,{thickness:18000,gap:2000},'case'),/front and doors depth mismatch/);
+  const legacy={depthMm:382,doors:'overlay-double16'};
+  assert.equal(measuredFrontOffsetUm(legacy,400000,null,'case'),18000);
+  assert.throws(()=>measuredFrontOffsetUm(legacy,399000,null,'case'),/front depth mismatch/);
+});

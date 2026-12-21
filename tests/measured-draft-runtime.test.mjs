@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import vm from 'node:vm';
-import {catalogBytes,fittingSite,localVertices,pin} from '../fixtures/measured-fittings.mjs';
+import {
+  catalogBytes,
+  compositeCatalogBytes,
+  compositeHingeLocalVertices,
+  compositeHingeSite,
+  compositePin,
+  fittingSite,
+  localVertices,
+  pin
+} from '../fixtures/measured-fittings.mjs';
 import { property } from '../fixtures/property.mjs';
 import {
   MEASURED_IDENTITY_KEY,
@@ -24,7 +33,7 @@ const cross = (a, b) => [
   a[0] * b[1] - a[1] * b[0]
 ];
 
-function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelThicknessMm, clearHeights }) {
+function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelThicknessMm, clearHeights, doors }) {
   const t = panelThicknessMm;
   const [bx, by, bz] = originMm;
   const placements = [];
@@ -41,6 +50,20 @@ function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelT
       frontPlaneZ: bz + z
     });
   };
+  const addDoor = (panelId, x, y, z, dx, dy, dz) => {
+    placements.push({
+      panelId,
+      faceSizeMm: [dx, dy, dz],
+      ownerOriginMm: [x, y, z],
+      localX: [1, 0, 0],
+      localY: [0, 1, 0],
+      localZ: [0, 0, 1],
+      vertical: true,
+      worldMinMm: [bx + x, by + y, bz + z],
+      worldMaxMm: [bx + x + dx, by + y + dy, bz + z + dz],
+      frontPlaneZ: bz + z
+    });
+  };
   addPanel('side-left', 0, 0, 0, t, heightMm, depthMm, true);
   addPanel('side-right', widthMm - t, 0, 0, t, heightMm, depthMm, true);
   addPanel('bottom', t, 0, 0, widthMm - 2 * t, t, depthMm, false);
@@ -51,9 +74,29 @@ function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelT
     addPanel('shelf-' + (i + 1), t, y, 0, widthMm - 2 * t, t, depthMm, false);
     y = Math.round((y + t) * 1000) / 1000;
   }
+  if (doors) {
+    const legacy = doors === 'overlay-double16';
+    const d = legacy
+      ? { mode: 'overlay-double', thicknessMm: 16, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2 }
+      : { mode: doors.mode, thicknessMm: doors.thicknessMm, gapMm: doors.gapMm ?? 2, perimeterGapMm: doors.perimeterGapMm ?? 2, centerGapMm: doors.centerGapMm ?? 2 };
+    const perimUm = Math.round(d.perimeterGapMm * 1000);
+    const centerUm = Math.round(d.centerGapMm * 1000);
+    const frontZ = -(Math.round(d.gapMm * 1000) + d.thicknessMm * 1000) / 1000;
+    const dh = (heightMm * 1000 - 2 * perimUm) / 1000;
+    if (d.mode === 'overlay-double') {
+      const spanUm = widthMm * 1000 - 2 * perimUm - centerUm;
+      const leftUm = legacy ? Math.floor(spanUm / 2000) * 1000 : Math.floor(spanUm / 2);
+      const rightUm = spanUm - leftUm;
+      addDoor('door-left', perimUm / 1000, perimUm / 1000, frontZ, leftUm / 1000, dh, d.thicknessMm);
+      addDoor('door-right', (perimUm + leftUm + centerUm) / 1000, perimUm / 1000, frontZ, rightUm / 1000, dh, d.thicknessMm);
+    } else {
+      const pid = d.mode === 'overlay-single-left' ? 'door-left' : 'door-right';
+      addDoor(pid, perimUm / 1000, perimUm / 1000, frontZ, (widthMm * 1000 - 2 * perimUm) / 1000, dh, d.thicknessMm);
+    }
+  }
   return {
     id,
-    spec: { widthMm, heightMm, depthMm, panelThicknessMm, shelfCount: clearHeights.length - 1 },
+    spec: { widthMm, heightMm, depthMm, panelThicknessMm, shelfCount: clearHeights.length - 1, ...(doors ? { doors } : {}) },
     layout: { blockOriginMm: [bx, by, bz], placements }
   };
 }
@@ -76,11 +119,15 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
   };
   files.set(startModelPath, fixtureBytes);
   const filename=winPath.join(runDirectory,'demo.f3d');
-  if (recipe.fittings) files.set(filename,fault==='changed-pin'?Buffer.from('changed catalog'):catalogBytes);
+  const hingeFilename=winPath.join(runDirectory,'hinge71b.fr3d');
+  const hasRigid=Boolean(recipe.fittings?.some(f=>f.catalogId==='demo'));
+  const hasHinge=Boolean(recipe.fittings?.some(f=>f.catalogId==='hinge71b'));
+  if (hasRigid) files.set(filename,fault==='changed-pin'?Buffer.from('changed catalog'):catalogBytes);
+  if (hasHinge) files.set(hingeFilename,fault==='changed-pin'?Buffer.from('changed hinge'):compositeCatalogBytes);
   const datumMode={face:1,faceFace:7,faceButt:3,box:5};
-  function fastener(parent,mode,properties=[]) {
+  function fastener(parent,mode,properties=[],sitePos=null) {
     const support=mode===datumMode.face || mode===datumMode.faceFace;
-    const pos=[16,support?390:8,40];
+    const pos=sitePos ?? [16,support?390:8,40];
     const holes=(support?[-1]:[-1,1]).map(x=>({
       Position:vec(0,0,0),Direction:vec(x,0,0),Diameter:6,Depth:8,DrillMode:2
     }));
@@ -91,9 +138,48 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       });
     }
     return attach(parent,{kind:'fastener',UID:nextUid++,Owner:parent,List:false,Name:'demo',DatumMode:mode,
+      sitePos:pos,
       properties:new Map(properties),Holes:{Count:holes.length,Items:holes},ToGlobal:p=>vec(...add(pos,arr(p))),
-      GabMin:vec(8,pos[1]-3,37),GabMax:vec(24,pos[1]+3,43),
+      GabMin:vec(pos[0]-8,pos[1]-3,pos[2]-3),GabMax:vec(pos[0]+8,pos[1]+3,pos[2]+3),
       TriListsCount:1,TriCount:()=>triangles.length,TriLists:[{Count:triangles.length,Triangles:triangles}]});
+  }
+
+  function compositeHinge(parent,site,properties=[]) {
+    const pos=site.position;
+    const asm=attach(parent,makeList('furnAsm','CLIP top BLUMOTION',nextUid++,parent));
+    asm.Position=vec(...pos);
+    asm.properties=new Map(properties);
+    asm.siteId=site.id;
+    const cupName=fault==='composite-wrong-article'?'Петля X71B3550Y накладная':'Петля 71B3550 накладная';
+    const cupAsm=attach(asm,makeList('furnAsm',cupName,nextUid++,asm));
+    const plateAsm=attach(asm,makeList('furnAsm','Ответная планка 173L6100',nextUid++,asm));
+    for(const [k,b] of site.bores.entries()) {
+      const owner=k<3?cupAsm:plateAsm;
+      const rel=b.at.map((v,i)=>v-pos[i]);
+      attach(owner,{kind:'fastener',UID:nextUid++,Owner:owner,List:false,Name:'Carrier '+(k+1),
+        targetPanelId:b.panelId,properties:new Map(),
+        Holes:{Count:1,Items:[{Position:vec(...rel),Direction:vec(...b.axis),Diameter:b.d,Depth:b.t,DrillMode:b.drillMode}]},
+        ToGlobal:p=>owner.ToGlobal(p),GabMin:vec(...b.at),GabMax:vec(...b.at),
+        TriListsCount:0,TriCount:()=>0,TriLists:[]});
+    }
+    const yShift=fault==='composite-foreign-clash'?292:0;
+    const meshVerts=compositeHingeLocalVertices.map(v=>[v[0],v[1]+yShift,v[2]]);
+    const worldVerts=meshVerts.map(v=>add(v,pos));
+    const meshTris=[];
+    for(let i=0;i<meshVerts.length;i+=3) meshTris.push({
+      Vertex1:vec(...meshVerts[i]),Vertex2:vec(...meshVerts[i+1]),Vertex3:vec(...meshVerts[i+2])
+    });
+    const gMin=[0,1,2].map(i=>Math.min(...worldVerts.map(v=>v[i])));
+    const gMax=[0,1,2].map(i=>Math.max(...worldVerts.map(v=>v[i])));
+    for(let k=0;k<6;k++) {
+      const tris=k===0&&fault!=='no-mesh'?meshTris:[];
+      attach(cupAsm,{kind:'other',UID:nextUid++,Owner:cupAsm,List:false,Name:'Body '+(k+1),
+        properties:new Map(),ToGlobal:p=>cupAsm.ToGlobal(p),
+        GabMin:vec(...gMin),GabMax:vec(...gMax),
+        TriListsCount:tris.length?1:0,TriCount:()=>tris.length,
+        TriLists:tris.length?[{Count:tris.length,Triangles:tris}]:[]});
+    }
+    return asm;
   }
 
   let nextUid = 300;
@@ -211,8 +297,10 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
 
   function serializeModel(model) {
     return JSON.stringify({
-      fittings:model.Objects.filter(o=>o.kind==='fastener').map(o=>({properties:[...o.properties],mode:o.DatumMode})),
-      assemblies: model.Objects.filter(o=>o.List).map(b => ({
+      fittings:model.Objects.filter(o=>o.kind==='fastener'||o.kind==='furnAsm').map(o=>o.kind==='furnAsm'
+        ? {kind:'furnAsm',properties:[...o.properties],siteId:o.siteId}
+        : {kind:'fastener',properties:[...o.properties],mode:o.DatumMode,sitePos:o.sitePos}),
+      assemblies: model.Objects.filter(o=>o.kind==='block').map(b => ({
         name: b.Name,
         position: arr(b.Position),
         properties: [...b.properties],
@@ -258,7 +346,14 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
         o.Plastics.Plastics = structuredClone(p.plastics);
       }
     }
-    for (const f of data.fittings) fastener(root,f.mode,f.properties);
+    for (const f of data.fittings) {
+      if (f.kind === 'furnAsm') {
+        const site = recipe.fittings.find(s => s.id === f.siteId);
+        compositeHinge(root, site, f.properties);
+      } else {
+        fastener(root, f.mode, f.properties, f.sitePos);
+      }
+    }
     if (corrupt && root.Objects[0]?.Objects[0]) {
       root.Objects[0].Objects[0].Position.x += 2;
     }
@@ -307,12 +402,16 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
     files.set(winPath.join(runDirectory, 'draft-attempted'), Buffer.from('1'));
   }
 
+  const catalogEntries=[];
+  if (hasRigid) catalogEntries.push({catalogId:'demo',filename,bytes:catalogBytes.length,sha256:pin});
+  if (hasHinge) catalogEntries.push({catalogId:'hinge71b',filename:hingeFilename,bytes:compositeCatalogBytes.length,sha256:compositePin});
+  if (!catalogEntries.length) catalogEntries.push({catalogId:'demo',filename,bytes:catalogBytes.length,sha256:pin});
   const grant = {
     schemaVersion: 1,
     mode: 'measured-carcass-draft',
     identityKey: MEASURED_IDENTITY_KEY,
     runDirectory,
-    catalog:[{catalogId:'demo',filename,bytes:catalogBytes.length,sha256:pin}],
+    catalog:catalogEntries,
     startModelPath,
     outputPath,
     fixture: fault === 'fixture-digest-mismatch'
@@ -391,19 +490,32 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
     fastenerOperations: {
       datumMode,
       CreateFurnitureInfo(file) {
-        assert.equal(file,filename);
-        const spec=recipe.fittings[0].datumMode;
+        const isHingeFile=file===hingeFilename;
+        assert.ok(file===filename || isHingeFile, 'Unexpected catalog file: ' + file);
+        const site=recipe.fittings.find(f=>f.catalogId===(isHingeFile?'hinge71b':'demo'));
+        const spec=site.datumMode;
         const mode=typeof spec==='number'?spec:datumMode[spec];
         return {FileName:file,FindDatumMode:()=>fault==='bad-datum'?99:mode};
       },
       MountFurniture(info,params) {
         events.push('mount');
         const mode=info.FindDatumMode();
+        const isHingeFile=info.FileName===hingeFilename;
+        if (isHingeFile) {
+          assert.deepEqual(Object.keys(params).sort(),['furnOwner','panel1','panel2','position']);
+          assert.ok(params.panel1.Name.startsWith('side-'), 'Composite hinge panel1 must be side');
+          assert.ok(params.panel2.Name.startsWith('door-'), 'Composite hinge panel2 must be door');
+          const pArr=arr(params.position);
+          const site=recipe.fittings.find(f=>f.catalogId==='hinge71b' &&
+            f.position.every((v,i)=>Math.abs(v-pArr[i])<0.001));
+          assert.ok(site, 'Matching composite hinge site not found');
+          return compositeHinge(params.furnOwner,site);
+        }
         const keys=mode===5?['boxSize']:mode===1?['panel1','rotationAngle']:['panel1','panel2'];
         assert.deepEqual(Object.keys(params).sort(),[...keys,'position','furnOwner'].sort());
         if (mode===datumMode.faceFace) { assert.equal(params.panel1.Name,'shelf-1'); assert.equal(params.panel2.Name,'side-left'); } else { if (params.panel1) assert.equal(params.panel1.Name,'side-left'); if (params.panel2) assert.equal(params.panel2.Name,'bottom'); }
         // panel2 checked above according to live API 9 faceFace vs faceButt order.
-        const result=fastener(params.furnOwner,mode);
+        const result=fastener(params.furnOwner,mode,[],arr(params.position));
         if (fault==='profile') attach(params.furnOwner,{kind:'profile',UID:nextUid++});
         return result;
       },
@@ -420,11 +532,28 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
               assert.equal(drilled, true);
               assert.ok(bodies.includes(o));
               if (mounted.length) {
-                const f=mounted[0],support=f.DatumMode===1 || f.DatumMode===datumMode.faceFace;
                 const hits=[];
-                if (o.Name==='side-left' || (!support && o.Name==='bottom')) {
-                  hits.push({Fastener:f,Body:o,Position:vec(16,support?390:8,40),
-                    Direction:vec(o.Name==='side-left'?-1:1,0,0),Diameter:6,Depth:8,DrillMode:2});
+                const panelIdentity=o.properties.get(MEASURED_IDENTITY_KEY);
+                for (const f of mounted) {
+                  if (f.targetPanelId) {
+                    if (f.targetPanelId===panelIdentity) {
+                      for (const h of f.Holes.Items) {
+                        const start=arr(f.ToGlobal(h.Position));
+                        const end=arr(f.ToGlobal(vec(...add(arr(h.Position),arr(h.Direction)))));
+                        hits.push({Fastener:f,Body:o,Position:vec(...start),
+                          Direction:vec(...end.map((v,i)=>v-start[i])),Diameter:h.Diameter,Depth:h.Depth,DrillMode:h.DrillMode});
+                      }
+                    }
+                    continue;
+                  }
+                  const support=f.DatumMode===1 || f.DatumMode===datumMode.faceFace;
+                  const pos=f.sitePos ?? [16,support?390:8,40];
+                  if (o.Name==='side-left' || (!support && o.Name==='bottom')) {
+                    hits.push({Fastener:f,Body:o,Position:vec(...pos),
+                      Direction:vec(o.Name==='side-left'?-1:1,0,0),Diameter:6,Depth:8,DrillMode:2});
+                  }
+                }
+                if (hits.length) {
                   if (fault==='wrong-owner') hits[0].Fastener={UID:1};
                   if (fault==='lost-bore' && nativeDoc.filename===candidatePath) hits.length=0;
                   if (fault==='changed-bore' && nativeDoc.filename===outputPath) hits[0].Depth++;
@@ -463,7 +592,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
                 }
               }
             } else {
-              const panels = nativeDoc.model.Objects.flatMap(block => block.Objects ?? []);
+              const panels = nativeDoc.model.Objects.filter(b => b.kind === 'block').flatMap(block => block.Objects ?? []);
               if (clearOnCheck) for (const panel of panels) panel.Designation = '';
               if (fault === 'check-artpos') panels[0].ArtPos = 'changed';
               if (fault === 'check-replaced') panels[0].Designation = 'foreign';
@@ -504,6 +633,10 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
         const fitting=nativeDoc.model.Objects.find(o=>o.kind==='fastener');
         if(fitting && fault==='shift-mesh' && filepath===candidatePath) fitting.TriLists[0].Triangles[0].Vertex1.x+=0.1;
         if(fitting && fault==='lost-identity' && filepath===outputPath) fitting.properties.clear();
+        const comp=nativeDoc.model.Objects.find(o=>o.kind==='furnAsm');
+        if(comp && fault==='composite-lost-carrier' && filepath===candidatePath) comp.Objects[1].Objects.pop();
+        if(comp && fault==='composite-lost-member' && filepath===outputPath) comp.Objects[0].Objects.pop();
+        if(comp && fault==='composite-lost-identity' && filepath===outputPath) comp.properties.clear();
         return true;
       }
     }
@@ -834,4 +967,94 @@ test('fitting verification failures record compact native bore and datum diagnos
   assert.equal(report.diagnostic.observedFittings[0].rawDefinitions.length,1);
   assert.equal(report.diagnostic.calculatedBores.length,1);
   assert.equal(report.diagnostic.expectedFittings[0].bores[0].drillMode,0);
+});
+
+function hingedCabinetRecipe({ withSupport = false, yTop = 700, yBot = 100 } = {}) {
+  const transfer = [makeAssemblyTransfer({
+    id: 'a',
+    originMm: [0, 0, 26],
+    widthMm: 600,
+    heightMm: 800,
+    depthMm: 374,
+    panelThicknessMm: 16,
+    clearHeights: [376, 376],
+    doors: { mode: 'overlay-single-left', thicknessMm: 24, gapMm: 2, perimeterGapMm: 2 }
+  })];
+  const fittings = [
+    compositeHingeSite({ id: 'hinge-low', assemblyId: 'a', side: 'left', y: yBot, sideInnerX: 16, doorRearZ: 24 }),
+    compositeHingeSite({ id: 'hinge-high', assemblyId: 'a', side: 'left', y: yTop, sideInnerX: 16, doorRearZ: 24 })
+  ];
+  if (withSupport) {
+    const sup = fittingSite('shelfSupport', 'faceFace');
+    sup.id = 'support-1';
+    sup.position = [16, 390, 66];
+    sup.bores[0].at = [16, 390, 66];
+    fittings.push(sup);
+  }
+  return compileMeasuredDraftRecipe(
+    { source: 'synthetic hinged cabinet', width: 600, height: 800, depth: 400, transfer, fittings },
+    { veneer: { frontMm: 0.5, backMm: 0.5 }, removableShelfSideGapMm: 1.25 }
+  ).recipe;
+}
+
+test('composite catalog hinges and 4-edge veneered overlay doors survive ArrangeObjects, candidate reload and published reload', () => {
+  const recipe = hingedCabinetRecipe({ withSupport: true });
+  const h = createSyntheticBazisHarness({ recipe, clearOnCheck: true, fault: 'null-shelf' });
+  const receipt = h.run();
+  assert.equal(receipt.status, 'MeasuredDraftReopened');
+  assert.equal(receipt.anchorRestored, true);
+  assert.equal(receipt.totals.panels, 6);
+  // 5 carcass panels (1 band each) + 1 door (4 bands) = 9 bands.
+  assert.equal(receipt.totals.bands, 9);
+  assert.equal(receipt.totals.calculatedHoles, 11);
+  assert.equal(receipt.inspection.placement.length, 3);
+  assert.equal(receipt.inspection.placement[0].assembly, 'composite');
+  assert.equal(receipt.inspection.placement[0].memberCount, 14);
+  assert.equal(receipt.inspection.placement[0].carrierCount, 5);
+  assert.equal(receipt.inspection.placement[2].physicalMeshVerified, true);
+  const door = receipt.inspection.assemblies[0].panels.find(p => p.identity === 'a/door-left');
+  assert.deepEqual(Array.from(door.bands, b => b.edge), ['left', 'right', 'bottom', 'top']);
+  assert.equal(door.veneers.length, 2);
+  assert.equal(h.events.filter(e => e.startsWith('load:')).length, 3);
+});
+
+test('composite fitting and door banding runtime faults fail closed, recover anchor and record compact diagnostics', () => {
+  const recipe = hingedCabinetRecipe();
+  for (const [fault, expectedStage] of [
+    ['composite-wrong-article', 'pre-numbering-readback'],
+    ['composite-foreign-clash', 'pre-numbering-readback'],
+    ['composite-lost-carrier', 'reload-candidate'],
+    ['composite-lost-member', 'reload-published'],
+    ['composite-lost-identity', 'reload-published']
+  ]) {
+    const h = createSyntheticBazisHarness({ recipe, fault });
+    assert.throws(() => h.run(), undefined, fault);
+    assert.equal(h.files.has(h.outputPath), false, fault);
+    assert.equal(h.nativeDoc.filename, h.startModelPath, fault);
+    const report = h.reports.get('failure.json');
+    assert.equal(report.status, 'MeasuredDraftFailed', fault);
+    assert.equal(report.stage, expectedStage, fault);
+    assert.equal(report.recovery.status, 'reopened-anchor-verified', fault);
+    if (expectedStage === 'pre-numbering-readback') {
+      assert.ok(report.diagnostic, fault);
+      assert.equal(report.diagnostic.observedFittings[0].vertices, undefined);
+      assert.equal(report.diagnostic.observedFittings[0].members.length, 14);
+    }
+  }
+});
+
+test('property: composite hinged doors survive reload and fail closed on carrier or member drift', () => {
+  property('measured-composite-fitting-reload', 12, r => {
+    const yBot = r.int(80, 160);
+    const yTop = r.int(640, 720);
+    const recipe = hingedCabinetRecipe({ withSupport: r.pick([true, false]), yBot, yTop });
+    const ok = createSyntheticBazisHarness({ recipe, clearOnCheck: r.pick([true, false]) }).run();
+    assert.equal(ok.status, 'MeasuredDraftReopened');
+    assert.equal(ok.inspection.calculatedHoles, recipe.totals.calculatedHoles);
+    const fault = r.pick(['composite-lost-carrier', 'composite-lost-member', 'composite-lost-identity']);
+    const bad = createSyntheticBazisHarness({ recipe, fault });
+    assert.throws(() => bad.run());
+    assert.equal(bad.files.has(bad.outputPath), false);
+    assert.equal(bad.reports.get('failure.json').recovery.status, 'reopened-anchor-verified');
+  });
 });

@@ -192,3 +192,58 @@ test('overlay6 remains equivalent and inset cannot consume the cabinet',()=>{
   assert.throws(()=>planCabinet({...spec,shelfCount:0,depthMm:8}));
   assert.throws(()=>planCabinet({...spec,back:{mode:'inset'}}));
 });
+
+test('structured overlay doors close measured depth, place doors inside rear-origin preview frame and enforce GOST opening gaps',()=>{
+  const single={source:'synthetic single door',width:600,height:800,depth:400,runs:[{id:'one',width:600,levels:[{
+    id:'body',height:800,cabinet:{panelThicknessMm:16,shelfThicknessMm:25,shelfCount:1,depthMm:374,
+      back:{mode:'inset',thicknessMm:10},doors:{mode:'overlay-single-left',thicknessMm:24,gapMm:2,perimeterGapMm:1.5},
+      clearHeights:[370,373]}
+  }]}]};
+  const sp=planMeasured(single);
+  assert.equal(sp.constraints[0].status,'doorsEnvelope');
+  assert.equal(sp.constraints[0].offsetMm,26);
+  const sDoorBox=sp.boxes.find(b=>b.id==='one/body/door-left');
+  assert.deepEqual(sDoorBox.originMm,{x:1.5,y:1.5,z:376});
+  assert.deepEqual(sDoorBox.sizeMm,{x:597,y:797,z:24});
+  // Nominal equal openings differ only on shelf-1; door, carcass and back match nominal bounds.
+  assert.deepEqual(sp.transfer[0].deltas.map(d=>d.id),['shelf-1']);
+  const compiled=compileMeasuredDraftRecipe(sp,{veneer:{frontMm:0.5,backMm:0.5},frontEdgeBand:{thicknessMm:1},
+    shopProfile:{allowedCoreThicknessesMm:[15,23,24,10],maxUnsupportedShelfSpanMm:{24:600}}});
+  assert.equal(compiled.compliance.ok,true);
+  const doorPanel=compiled.recipe.assemblies[0].panels.find(p=>p.panelId==='door-left');
+  assert.deepEqual(doorPanel.worldMinMm,[1.5,1.5,0]);
+  assert.deepEqual(doorPanel.worldMaxMm,[598.5,798.5,24]);
+  assert.equal(doorPanel.coreThicknessMm,23);
+  assert.equal(doorPanel.bands.length,4);
+
+  const oddDouble={source:'synthetic double odd width',width:601,height:800,depth:400,runs:[{id:'one',width:601,levels:[{
+    id:'body',height:800,cabinet:{panelThicknessMm:16,shelfCount:1,depthMm:364,back:{mode:'overlay',thicknessMm:10},
+      doors:{mode:'overlay-double',thicknessMm:24,gapMm:2,perimeterGapMm:2,centerGapMm:2}}
+  }]}]};
+  const dp=planMeasured(oddDouble);
+  const dLeft=dp.boxes.find(b=>b.id==='one/body/door-left'),dRight=dp.boxes.find(b=>b.id==='one/body/door-right');
+  assert.equal(dLeft.sizeMm.x,297.5);
+  assert.equal(dRight.sizeMm.x,297.5);
+  assert.equal(dLeft.originMm.z,376);
+  assert.equal(dp.boxes.find(b=>b.id==='one/body/back').originMm.z,0);
+
+  // Legacy overlay-double16 keeps exact integer floor (297 + 298 = 595).
+  const legacy=planCabinet({widthMm:601,heightMm:800,depthMm:382,panelThicknessMm:16,shelfCount:1,doors:'overlay-double16'});
+  assert.equal(legacy.panels.find(p=>p.id==='door-left').sizeMm.x,297);
+  assert.equal(legacy.panels.find(p=>p.id==='door-right').sizeMm.x,298);
+
+  // GOST 16371-2014 clause 5.2.2 rejects door perimeter gap > 2.0 mm.
+  const wideGap=structuredClone(single);
+  wideGap.runs[0].levels[0].cabinet.doors.perimeterGapMm=2.5;
+  const badCompliance=compileMeasuredDraftRecipe(planMeasured(wideGap)).compliance;
+  assert.equal(badCompliance.ok,false);
+  assert.ok(badCompliance.gostIssues.some(i=>i.code==='OPENING_GAP_EXCEEDED'));
+
+  // Rejects mismatched front vs doors and centerGapMm on single door.
+  const clash=structuredClone(single);
+  clash.runs[0].levels[0].cabinet.front={thickness:18,gap:2,source:'mismatch'};
+  assert.throws(()=>planMeasured(clash),/front and doors depth mismatch/);
+  const badSingle=structuredClone(single);
+  badSingle.runs[0].levels[0].cabinet.doors.centerGapMm=2;
+  assert.throws(()=>planMeasured(badSingle),/centerGapMm/);
+});

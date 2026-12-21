@@ -20,7 +20,8 @@ const site=z.strictObject({height:length,source:evidence,commonDatum:z.boolean()
 const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
   checks:unique(chain).optional(),
   cabinet:z.strictObject({shelfThicknessMm:cabinetSpecSchema.shape.shelfThicknessMm,
-    back:cabinetSpecSchema.shape.back,panelThicknessMm:z.number().int().positive(),shelfCount:z.number().int().nonnegative(),
+    back:cabinetSpecSchema.shape.back,doors:cabinetSpecSchema.shape.doors,
+    panelThicknessMm:z.number().int().positive(),shelfCount:z.number().int().nonnegative(),
     clearHeights:z.array(length).min(1).max(33).optional(),
     depthMm:z.number().int().positive(),front:z.strictObject({thickness:length,gap:mm,source:evidence}).optional()}).optional()};
 const exclusive=l=>[l.bays,l.reserve,l.cabinet,l.modules].filter(Boolean).length<=1;
@@ -67,9 +68,11 @@ export function planMeasured(input){
         check(l.cabinet.depthMm*1000<=depth,key+' exceeds available depth');
         const {front,clearHeights,...body}=l.cabinet;
         const offset=measuredFrontOffsetUm(body,depth,front,key);
+        const doorMeta=body.doors==='overlay-double16'?{thicknessMm:16,gapMm:2}:body.doors
+          ?{thicknessMm:body.doors.thicknessMm,gapMm:body.doors.gapMm??2}:null;
         constraints.push({id:key+'/front',offsetMm:offset/1000,
-          ...(front?{source:front.source,thicknessMm:front.thickness/1000,gapMm:front.gap/1000}:{}),
-          status:front?'frontEnvelope':'frontUnknown'});
+          ...(front?{source:front.source,thicknessMm:front.thickness/1000,gapMm:front.gap/1000}:doorMeta??{}),
+          status:front?'frontEnvelope':doorMeta?'doorsEnvelope':'frontUnknown'});
         const spec={...body,widthMm:w/1000,heightMm:h/1000};
         const nominal=cabinetProbeLayout(spec),plan=nominal.plan;
         const first=boxes.length;
@@ -87,13 +90,14 @@ export function planMeasured(input){
           }
           check(cursor+clearHeights.at(-1)+t===h,key+' opening height mismatch');
         }
+        const boxFrontZ=body.doors?depth-offset:depth;
         for(const p of plan.panels){
           const o=p.originMm;
           boxes.push({id:key+'/'+p.id,role:'panel',originMm:{x:x/1000+o.x,y:shelfY.get(p.id)??y/1000+o.y,
-            z:depth/1000-o.z-p.sizeMm.z},sizeMm:p.sizeMm});
+            z:boxFrontZ/1000-o.z-p.sizeMm.z},sizeMm:p.sizeMm});
         }
         const layout=placeMeasuredCarcass(nominal,[x/1000,y/1000,offset/1000],clearHeights);
-        const compare=target=>comparePanelLayout(key,boxes.slice(first),vec(x,y,depth),target);
+        const compare=target=>comparePanelLayout(key,boxes.slice(first),vec(x,y,boxFrontZ),target);
         check(compare(layout).nominalBoundsMatch,key+' measured placement mismatch');
         transfer.push({id:key,spec,...compare(nominal),layout});
       }else if(l.bays){

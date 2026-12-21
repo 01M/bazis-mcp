@@ -22,17 +22,29 @@ export function validateFittingIntent(fittings) {
   requireFit(Array.isArray(fittings) && fittings.length <= 256, 'invalid fitting list');
   const ids = new Set(), pins = new Map();
   for (const f of fittings) {
-    fields(f,['id','catalogId','sha256','kind','meshPolicy','datumMode','panelIds','position','rotationAngle','boxSize','bores']);
+    fields(f,['id','catalogId','sha256','kind','assembly','requiredMemberPatterns','meshPolicy','datumMode','panelIds','position','rotationAngle','boxSize','bores']);
     requireFit(validId(f.id) && !ids.has(f.id) && validId(f.catalogId), 'invalid or duplicate ID');
     ids.add(f.id);
     requireFit(typeof f.sha256 === 'string' && /^[0-9a-f]{64}$/.test(f.sha256) &&
       (!pins.has(f.catalogId) || pins.get(f.catalogId) === f.sha256), 'missing or conflicting catalog pin');
     pins.set(f.catalogId,f.sha256);
-    requireFit(['shelfSupport','connector','dowel'].includes(f.kind), 'unsupported kind');
+    const composite = f.assembly === 'composite';
+    requireFit(f.assembly === undefined || f.assembly === 'rigid' || composite, 'unsupported assembly');
+    requireFit(['shelfSupport','connector','dowel','hinge'].includes(f.kind), 'unsupported kind');
+    if (f.kind === 'hinge') requireFit(composite, 'hinge requires composite assembly');
+    if (composite) requireFit(f.kind === 'hinge' || f.kind === 'connector', 'composite supports hinge or connector only');
+    if (f.requiredMemberPatterns !== undefined) {
+      requireFit(composite && Array.isArray(f.requiredMemberPatterns) &&
+        f.requiredMemberPatterns.length >= 1 && f.requiredMemberPatterns.length <= 16 &&
+        f.requiredMemberPatterns.every(p => typeof p === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$/.test(p)) &&
+        new Set(f.requiredMemberPatterns).size === f.requiredMemberPatterns.length, 'invalid requiredMemberPatterns');
+    }
     requireFit(f.meshPolicy === 'required' || (f.kind === 'dowel' && f.meshPolicy === 'drilling-only'), 'invalid mesh policy');
     // Older support probes recorded FindDatumMode numerically, without the enum name.
     const pinnedMode = f.kind==='shelfSupport' && Number.isSafeInteger(f.datumMode) && f.datumMode>=0;
-    requireFit((pinnedMode || ['faceButt','faceFace','face','box'].includes(f.datumMode)) && triple(f.position), 'unsupported datum');
+    const pinnedHingeMode = f.kind==='hinge' && Number.isSafeInteger(f.datumMode) && f.datumMode>=0;
+    requireFit((pinnedMode || pinnedHingeMode || ['faceButt','faceFace','face','box'].includes(f.datumMode)) && triple(f.position), 'unsupported datum');
+    if (f.kind === 'hinge') requireFit(f.datumMode === 'faceFace' || pinnedHingeMode, 'hinge requires faceFace datum');
     requireFit(pinnedMode ? f.rotationAngle===0 :
       f.datumMode === 'face' ? Number.isFinite(f.rotationAngle) : f.rotationAngle === undefined, 'rotationAngle');
     requireFit(f.datumMode === 'box' ? triple(f.boxSize) && f.boxSize.every(v=>v>0) : f.boxSize === undefined, 'boxSize');
@@ -46,8 +58,13 @@ export function validateFittingIntent(fittings) {
         Number.isFinite(b.d) && b.d>0 && Number.isFinite(b.t) && b.t>0 &&
         Number.isSafeInteger(b.drillMode) && b.drillMode>=0, 'invalid bore');
     }
-    requireFit(f.bores[0].panelId === f.panelIds[0], 'primary bore must reference panel1');
-    if (f.kind !== 'shelfSupport') requireFit(f.bores.some(b=>b.panelId === f.panelIds[1]), 'missing mating bore');
+    if (composite) {
+      requireFit(f.bores.some(b=>b.panelId === f.panelIds[0]) && f.bores.some(b=>b.panelId === f.panelIds[1]),
+        'composite fitting requires bores on both mating panels');
+    } else {
+      requireFit(f.bores[0].panelId === f.panelIds[0], 'primary bore must reference panel1');
+      if (f.kind !== 'shelfSupport') requireFit(f.bores.some(b=>b.panelId === f.panelIds[1]), 'missing mating bore');
+    }
   }
   return fittings;
 }
@@ -61,6 +78,23 @@ function supportGap(f, panels) {
   return gap;
 }
 
+function validateHingePair(f, panels) {
+  const [side, door] = f.panelIds.map(id => panels.get(id));
+  requireFit(door.panelId.startsWith('door-') && !side.panelId.startsWith('door-'), 'invalid hinge panels');
+  const standOff = side.worldMinMm[2] - door.worldMaxMm[2];
+  requireFit(standOff >= -eps && standOff <= 10 + eps, 'invalid hinge front clearance');
+  const yOverlap = Math.min(side.worldMaxMm[1], door.worldMaxMm[1]) - Math.max(side.worldMinMm[1], door.worldMinMm[1]);
+  requireFit(yOverlap > eps, 'hinge panels do not overlap vertically');
+  const xGap = Math.max(side.worldMinMm[0] - door.worldMaxMm[0], door.worldMinMm[0] - side.worldMaxMm[0]);
+  requireFit(xGap <= 10 + eps, 'hinge panels horizontally separated');
+  requireFit(
+    f.position[2] >= door.worldMaxMm[2] - eps && f.position[2] <= side.worldMinMm[2] + eps &&
+    f.position[1] >= Math.max(side.worldMinMm[1], door.worldMinMm[1]) - eps &&
+    f.position[1] <= Math.min(side.worldMaxMm[1], door.worldMaxMm[1]) + eps,
+    'invalid hinge mount position'
+  );
+}
+
 export function validateFittingLayout(fittings, assemblies) {
   validateFittingIntent(fittings);
   const panels = new Map(assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
@@ -69,6 +103,7 @@ export function validateFittingLayout(fittings, assemblies) {
   for (const f of fittings) {
     requireFit(f.panelIds.every(id=>panels.has(id)), 'unknown panel');
     if (f.kind === 'shelfSupport') supportGap(f,panels);
+    else if (f.kind === 'hinge') validateHingePair(f,panels);
     else {
       const [a,b] = f.panelIds.map(id=>panels.get(id));
       const overlap = a.worldMinMm.map((v,i)=>Math.min(a.worldMaxMm[i],b.worldMaxMm[i])-Math.max(v,b.worldMinMm[i]));
@@ -150,8 +185,25 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
   const remaining = calculated.slice();
   const results = fittings.map(f=>{
     const item = actual.find(o=>o.id===f.id);
+    const composite = f.assembly === 'composite';
     requireFit(item && item.datumMode===f.datumMode && Array.isArray(item.definitions) &&
       item.definitions.length===f.bores.length, 'missing fitting or native definitions');
+    if (composite) {
+      requireFit(item.assembly === 'composite' && Array.isArray(item.members) &&
+        item.members.length >= 2 && item.members.length <= 64 &&
+        item.members.every(m => m && m.kind !== 'panel' && typeof m.name === 'string') &&
+        Number.isSafeInteger(item.carrierCount) && item.carrierCount > 0, 'invalid composite members ' + f.id);
+      if (f.requiredMemberPatterns) {
+        for (const pattern of f.requiredMemberPatterns) {
+          const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const re = new RegExp('\\b' + escaped + '\\b');
+          requireFit(item.members.filter(m => re.test(m.name)).length === 1,
+            'required member pattern mismatch ' + f.id + ' ' + pattern);
+        }
+      }
+    } else {
+      requireFit(item.assembly === undefined || item.assembly === 'rigid', 'unexpected composite fitting ' + f.id);
+    }
     const definitions = item.definitions.slice();
     let nativeHole;
     for (const b of f.bores) {
@@ -169,8 +221,18 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
       requireFit(f.kind==='dowel' && vertices.length===0 && frame==='none', 'unexpected dowel mesh');
       return {id:f.id,physicalMeshVerified:false};
     }
-    requireFit(vertices.length>0 && ['global','local'].includes(frame), 'physical mesh required');
     const toleranceMm = item.float32Source === true ? 1e-4 : 0;
+    if (composite) {
+      requireFit(vertices.length>0 && vertices.length%3===0 && ['global','local','mixed'].includes(frame), 'physical mesh required');
+      for (const [id,p] of panels) {
+        if (f.panelIds.includes(id)) continue;
+        requireFit(meshPanelCollisions(vertices,{id,min:p.worldMinMm,max:p.worldMaxMm,toleranceMm}).length===0,
+          'composite mesh cuts foreign panel ' + f.id + ' ' + id);
+      }
+      return {id:f.id,assembly:'composite',physicalMeshVerified:true,frame,toleranceMm,
+        memberCount:item.members.length,carrierCount:item.carrierCount};
+    }
+    requireFit(vertices.length>0 && ['global','local'].includes(frame), 'physical mesh required');
     const foreignPanels = [];
     for (const [id,p] of panels) {
       const panel = {id,min:p.worldMinMm,max:p.worldMaxMm};

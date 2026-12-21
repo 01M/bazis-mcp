@@ -140,6 +140,33 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     return { segments, frontIndices };
   }
 
+  function bandElemIndex(contour, p, band) {
+    if (band.edge === 'front') {
+      check(contour.frontIndices.length === 1, 'Unique front edge not found on ' + p.identity);
+      return contour.frontIndices[0];
+    }
+    const axis = band.edge === 'left' || band.edge === 'right' ? 0 : 1;
+    const bound = band.edge === 'left' || band.edge === 'bottom' ? 0 : p.faceSizeMm[axis];
+    const matches = contour.segments.filter(s => near(s.a[axis], bound) && near(s.b[axis], bound));
+    check(matches.length === 1, 'Unique ' + band.edge + ' edge not found on ' + p.identity);
+    return matches[0].index;
+  }
+
+  function classifyBandEdge(seg, segments, faceW, faceH) {
+    if (!seg) return 'unknown';
+    const zs = segments.flatMap(s => [s.globalA[2], s.globalB[2]]);
+    const minZ = Math.min(...zs);
+    const maxZ = Math.max(...zs);
+    if (near(minZ, maxZ)) {
+      if (near(seg.a[0], 0) && near(seg.b[0], 0)) return 'left';
+      if (near(seg.a[0], faceW) && near(seg.b[0], faceW)) return 'right';
+      if (near(seg.a[1], 0) && near(seg.b[1], 0)) return 'bottom';
+      if (near(seg.a[1], faceH) && near(seg.b[1], faceH)) return 'top';
+      return 'unknown';
+    }
+    return near(seg.globalA[2], minZ) && near(seg.globalB[2], minZ) ? 'front' : 'other';
+  }
+
   function arrangeMeasuredModel(model, mode) {
     const arranger = arrangePositions.NewArranger();
     const params = arranger.parameters;
@@ -173,7 +200,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     const state = new Map();
     for (let i = 0; i < model.Count; i++) {
       const block = model.Objects[i];
-      if (grant.recipe.fittings && rigid(block)) continue;
+      if (grant.recipe.fittings && (rigid(block) || isCompositeFittingRoot(block))) continue;
       check(objectTypeChecker.ObjectIsBlock(block) && block.List, 'Unexpected numbering root.');
       for (let j = 0; j < block.Count; j++) {
         const panel = block.Objects[j];
@@ -218,9 +245,17 @@ function runMeasuredDraftBuild(grant, ioOverride) {
 
   const identityOf = o => objectData.GetObjectUserProperties(o).get(IDENTITY_KEY);
   const rigid = o => !o.List && objectTypeChecker.ObjectIsFastener(o);
+  const isAssemblyBlock = o => Boolean(
+    o && o.List && objectTypeChecker.ObjectIsBlock(o) &&
+    typeof identityOf(o) === 'string' && identityOf(o).startsWith('assembly:')
+  );
+  const isCompositeFittingRoot = o => Boolean(
+    o && o.List && !objectTypeChecker.ObjectIsPanel(o) && !objectTypeChecker.ObjectIsLimits(o) &&
+    !isAssemblyBlock(o) && typeof identityOf(o) === 'string' && !identityOf(o).startsWith('assembly:')
+  );
   function catalogFile(f) {
     const file = grant.catalog.find(c=>c.catalogId===f.catalogId);
-    check(file && file.sha256===f.sha256 && /\.f3d$/i.test(file.filename) &&
+    check(file && file.sha256===f.sha256 && /\.(f3d|fr3d)$/i.test(file.filename) &&
       !/^[/\\]{2}/.test(file.filename) && !file.filename.slice(2).includes(':'), 'Missing local catalog pin.');
     verifyFileMatches(file.filename,file);
     return file;
@@ -245,7 +280,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     const panels = new Map();
     for (let i=0;i<model.Count;i++) {
       const block = model.Objects[i];
-      if (!objectTypeChecker.ObjectIsBlock(block)) continue;
+      if (!isAssemblyBlock(block)) continue;
       for (let j=0;j<block.Count;j++) {
         const panel = block.Objects[j];
         check(objectTypeChecker.ObjectIsPanel(panel) && !panels.has(identityOf(panel)), 'Invalid mount panel inventory.');
@@ -268,9 +303,14 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     }
     const count = model.Count;
     const mounted = fastenerOperations.MountFurniture(info,params);
-    check(mounted && rigid(mounted) && model.Count===count+1 &&
+    const composite = f.assembly === 'composite';
+    const validMounted = composite
+      ? mounted && mounted.List && !objectTypeChecker.ObjectIsPanel(mounted) &&
+        !objectTypeChecker.ObjectIsLimits(mounted) && !isAssemblyBlock(mounted)
+      : mounted && rigid(mounted);
+    check(validMounted && model.Count===count+1 &&
       Array.from({length:model.Count},(_,i)=>String(model.Objects[i].UID)).includes(String(mounted.UID)),
-      'Expected one rigid catalog fastener: '+f.id);
+      composite ? 'Expected one composite catalog fitting: '+f.id : 'Expected one rigid catalog fastener: '+f.id);
     objectData.AddObjectUserProperties(mounted,new Map([[IDENTITY_KEY,f.id]]));
     verifyFileMatches(file.filename,file);
   }
@@ -285,14 +325,13 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     return {...data,at:start,axis:end.map((v,i)=>v-start[i])};
   }
 
-  function inspectFitting(o,budget) {
-    const id = identityOf(o);
-    const site = grant.recipe.fittings.find(f=>f.id===id);
-    check(site && o.DatumMode===fastenerOperations.datumMode[mountMode(site)], 'Unexpected fitting or datum.');
-    const n = o.TriCount(), surfaces = o.TriListsCount;
+  function readMeshTriangles(o, budget) {
+    const n = typeof o.TriCount === 'function' ? o.TriCount() : 0;
+    const surfaces = o.TriListsCount ?? 0;
     check(Number.isSafeInteger(n) && n>=0 && n<=budget.left &&
       Number.isSafeInteger(surfaces) && surfaces>=0 && surfaces<=10000, 'Invalid fitting mesh inventory.');
     budget.left-=n;
+    if (!n) return {vertices:[],frame:'none'};
     const raw = [], transformed = [];
     for (let i=0;i<surfaces;i++) {
       const list = o.TriLists[i];
@@ -305,17 +344,99 @@ function runMeasuredDraftBuild(grant, ioOverride) {
         }
       }
     }
-    check(raw.length===3*n && o.Holes.Count===site.bores.length, 'Incomplete mesh or hole inventory.');
-    const mesh = n ? measuredDraftPlan.resolveFittingMesh(raw,transformed,arr(o.GabMin),arr(o.GabMax))
-      : {vertices:[],frame:'none'};
+    check(raw.length===3*n, 'Incomplete mesh inventory.');
+    return measuredDraftPlan.resolveFittingMesh(raw,transformed,arr(o.GabMin),arr(o.GabMax));
+  }
+
+  function inspectFitting(o,budget,seenUids,carriers,rawById) {
+    const id = identityOf(o);
+    const site = grant.recipe.fittings.find(f=>f.id===id);
+    check(site, 'Unexpected fitting.');
+    const modeName = mountMode(site);
+    const expectedNativeMode = fastenerOperations.datumMode[modeName];
+    if (site.assembly === 'composite') {
+      check(o.List && (o.DatumMode === undefined || o.DatumMode === expectedNativeMode), 'Unexpected composite fitting or datum.');
+      const members = [], definitions = [], rawDefinitions = [], vertices = [], frames = new Set();
+      let carrierCount = 0, meshLeaves = 0, float32Leaves = 0;
+      function walk(node, parentIndex) {
+        const nodeUid = String(node.UID);
+        check(members.length < 64 && !seenUids.has(nodeUid) &&
+          !objectTypeChecker.ObjectIsPanel(node) && !objectTypeChecker.ObjectIsLimits(node),
+          'Unexpected composite fitting tree or UID.');
+        seenUids.add(nodeUid);
+        const pose = [[0,0,0],[1,0,0],[0,1,0],[0,0,1]].map(p=>arr(node.ToGlobal(vec(p))));
+        check(pose.every(p=>p.every(Number.isFinite)), 'Invalid fitting pose.');
+        const isFastener = objectTypeChecker.ObjectIsFastener(node);
+        const holeCount = isFastener && !node.List ? (node.Holes?.Count ?? 0) : 0;
+        if (isFastener && !node.List) {
+          check(node.Holes && Number.isSafeInteger(holeCount) && holeCount>=0 && holeCount<=32,
+            'Invalid composite carrier holes.');
+          if (holeCount > 0) {
+            carriers.set(nodeUid, {fittingId:id,obj:node});
+            carrierCount++;
+            for (let k=0;k<holeCount;k++) {
+              definitions.push(readHole(node.Holes.Items[k],node));
+              rawDefinitions.push(readHole(node.Holes.Items[k]));
+            }
+          }
+        }
+        if (!node.List) {
+          const mesh = readMeshTriangles(node, budget);
+          if (mesh.vertices.length) {
+            for (const pt of mesh.vertices) vertices.push(pt);
+            frames.add(mesh.frame);
+            meshLeaves++;
+            if (mesh.float32Source === true) float32Leaves++;
+          }
+        }
+        const idx = members.length;
+        members.push({
+          parentIndex,
+          name: String(node.Name ?? ''),
+          kind: isFastener ? 'fastener' : node.List ? 'assembly' : 'other',
+          carrier: holeCount > 0,
+          boreCount: holeCount,
+          pose
+        });
+        if (node.List) {
+          for (let k=0;k<node.Count;k++) walk(node.Objects[k],idx);
+        }
+      }
+      walk(o, null);
+      check(carrierCount > 0 && definitions.length === site.bores.length, 'Incomplete composite carrier or hole inventory.');
+      rawById.set(id, rawDefinitions);
+      const frame = frames.size === 0 ? 'none' : frames.size === 1 ? [...frames][0] : 'mixed';
+      return {
+        id,
+        assembly: 'composite',
+        datumMode: site.datumMode,
+        resolvedDatumMode: modeName,
+        pose: members[0].pose,
+        name: o.Name,
+        members,
+        carrierCount,
+        vertices,
+        frame,
+        ...(meshLeaves ? { float32Source: float32Leaves === meshLeaves } : {}),
+        definitions
+      };
+    }
+    check(rigid(o) && o.DatumMode===expectedNativeMode, 'Unexpected fitting or datum.');
+    const rootUid = String(o.UID);
+    check(!seenUids.has(rootUid), 'Duplicate fitting UID.');
+    seenUids.add(rootUid);
+    carriers.set(rootUid, {fittingId:id,obj:o});
+    const mesh = readMeshTriangles(o, budget);
+    check(o.Holes.Count===site.bores.length, 'Incomplete mesh or hole inventory.');
     const pose = [[0,0,0],[1,0,0],[0,1,0],[0,0,1]].map(p=>arr(o.ToGlobal(vec(p))));
     check(pose.every(p=>p.every(Number.isFinite)), 'Invalid fitting pose.');
-    return {id,datumMode:site.datumMode,resolvedDatumMode:mountMode(site),pose,name:o.Name,...mesh,
+    rawById.set(id, Array.from({length:o.Holes.Count},(_,i)=>readHole(o.Holes.Items[i])));
+    return {id,datumMode:site.datumMode,resolvedDatumMode:modeName,pose,name:o.Name,...mesh,
       definitions:Array.from({length:o.Holes.Count},(_,i)=>readHole(o.Holes.Items[i],o))};
   }
 
   function collectSnapshot(model) {
-    const mounted = new Map(), fittings = [], bores = [];
+    const seenUids = new Set(), carriers = new Map(), rawById = new Map(), fittings = [], bores = [];
     const budget = {left:100000};
     const allPanels = [];
     const assemblies = [];
@@ -328,10 +449,8 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       if (rootUid === '105' || rootUid === '106' || root.Name === 'BAZIS Lab' || root.Name === 'Габаритная рамка') {
         hasFixtureRoot = true;
       }
-      if (grant.recipe.fittings && rigid(root)) {
-        check(!mounted.has(rootUid), 'Duplicate fitting UID.');
-        mounted.set(rootUid,root);
-        fittings.push(inspectFitting(root,budget));
+      if (grant.recipe.fittings && (rigid(root) || isCompositeFittingRoot(root))) {
+        fittings.push(inspectFitting(root,budget,seenUids,carriers,rawById));
         continue;
       }
       check(objectTypeChecker.ObjectIsBlock(root) && root.List, 'Unexpected draft root.');
@@ -343,6 +462,9 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       for (let j = 0; j < root.Count; j++) {
         const child = root.Objects[j];
         check(objectTypeChecker.ObjectIsPanel(child), 'Unexpected non-panel member.');
+        const childUid = String(child.UID);
+        check(!seenUids.has(childUid), 'Duplicate panel UID.');
+        seenUids.add(childUid);
         allPanels.push(child);
         const identity = objectData.GetObjectUserProperties(child).get(IDENTITY_KEY) ?? null;
 
@@ -351,16 +473,25 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           const elem = child.Contour.Objects[s];
           if (elem.IsLine()) {
             const line = elem.AsLine();
-            segments.push({ a: [line.Pos1.x, line.Pos1.y], b: [line.Pos2.x, line.Pos2.y] });
+            const a = [line.Pos1.x, line.Pos1.y];
+            const b = [line.Pos2.x, line.Pos2.y];
+            segments.push({
+              a,
+              b,
+              globalA: arr(child.ToGlobal(vec([a[0], a[1], 0]))),
+              globalB: arr(child.ToGlobal(vec([b[0], b[1], 0])))
+            });
           }
         }
 
+        const faceSize = arr(child.GSize);
         const bands = [];
         for (let b = 0; b < child.Butts.Count; b++) {
           const butt = child.Butts.Butts[b];
           const seg = segments[butt.ElemIndex];
           const lengthMm = seg ? Math.hypot(seg.b[0] - seg.a[0], seg.b[1] - seg.a[1]) : 0;
           bands.push({
+            edge: classifyBandEdge(seg, segments, faceSize[0], faceSize[1]),
             material: butt.Material,
             thicknessMm: butt.Thickness,
             widthMm: butt.Width,
@@ -394,7 +525,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           articlePosition: child.ArtPos,
           material: child.MaterialName,
           coreThicknessMm: child.Thickness,
-          finishedSizeMm: arr(child.GSize),
+          finishedSizeMm: faceSize,
           positionMm: arr(child.Position),
           boundsMinMm: arr(child.GabMin),
           boundsMaxMm: arr(child.GabMax),
@@ -420,7 +551,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     let calculatedHoles = 0;
     const calc = fastenerOperations.NewHoleDrilling();
     for (const panel of allPanels) calc.AddBody(panel);
-    for (const fitting of mounted.values()) calc.AddFastener(fitting);
+    for (const carrier of carriers.values()) calc.AddFastener(carrier.obj);
     calc.DrillHoles();
     for (const panel of allPanels) {
       const info = calc.Bodies.FindBodyInfo(panel);
@@ -433,18 +564,14 @@ function runMeasuredDraftBuild(grant, ioOverride) {
         check(calculatedHoles<=grant.recipe.totals.calculatedHoles, 'Excess calculated drilling.');
         for (let i=0;i<info.Holes.Count;i++) {
           const h = info.Holes.Items[i];
-          const fitting = mounted.get(String(h.Fastener.UID));
-          check(fitting && String(h.Body.UID)===String(panel.UID), 'Unknown calculated bore association.');
-          bores.push({panelId:identityOf(panel),fittingId:identityOf(fitting),...readHole(h)});
+          const carrier = carriers.get(String(h.Fastener.UID));
+          check(carrier && String(h.Body.UID)===String(panel.UID), 'Unknown calculated bore association.');
+          bores.push({panelId:identityOf(panel),fittingId:carrier.fittingId,...readHole(h)});
         }
       }
     }
 
     if (grant.recipe.fittings) {
-      const rawById = new Map();
-      for (const o of mounted.values()) {
-        rawById.set(identityOf(o), Array.from({ length: o.Holes.Count }, (_, i) => readHole(o.Holes.Items[i])));
-      }
       lastFittingDiagnostic = {
         stage,
         datumModes: {
@@ -461,6 +588,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
         calculatedBores: bores,
         expectedFittings: grant.recipe.fittings.map(f => ({
           id: f.id,
+          ...(f.assembly ? { assembly: f.assembly } : {}),
           datumMode: f.datumMode,
           position: f.position,
           ...(f.rotationAngle !== undefined ? { rotationAngle: f.rotationAngle } : {}),
@@ -563,11 +691,11 @@ function runMeasuredDraftBuild(grant, ioOverride) {
 
         for (const band of p.bands) {
           const contour = inspectContourSegments(panel, p.frontPlaneZ);
-          check(contour.frontIndices.length === 1, 'Unique front edge not found on ' + p.identity);
+          const elemIndex = bandElemIndex(contour, p, band);
           const buttData = materialData.CreateButtMaterialData(
             band.material, band.thicknessMm, band.widthMm, true, band.sign, 0, band.clipPanel, 0
           );
-          panelOperations.AddButt(panel, contour.frontIndices[0], buttData);
+          panelOperations.AddButt(panel, elemIndex, buttData);
           panel.Build();
         }
 

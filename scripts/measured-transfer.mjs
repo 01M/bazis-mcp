@@ -12,12 +12,23 @@ function vector(a){
 }
 const xyz=p=>axes.map(k=>um(p[k]));
 
+function doorFrontUm(doors) {
+  if (!doors) return null;
+  if (doors === 'overlay-double16') return { thickness: 16000, gap: 2000 };
+  if (typeof doors === 'object') return { thickness: um(doors.thicknessMm), gap: um(doors.gapMm ?? 2) };
+  throw Error('Invalid doors specification');
+}
+
 // Front dimensions and total depth have already been converted to integer micrometres.
 export function measuredFrontOffsetUm(body, depth, front, key) {
   const rear = body.back === 'overlay6' ? 6 : body.back?.mode === 'overlay' ? body.back.thicknessMm : 0;
   const offset = depth - um(body.depthMm) - um(rear);
   if (offset < 0) throw Error(key+' exceeds available depth');
-  if ((front || rear) && offset !== (front ? front.thickness + front.gap : 0))
+  const doorsFront = doorFrontUm(body.doors);
+  if (front && doorsFront && (front.thickness !== doorsFront.thickness || front.gap !== doorsFront.gap))
+    throw Error(key+' front and doors depth mismatch');
+  const requiredFront = doorsFront ?? front;
+  if ((requiredFront || rear) && offset !== (requiredFront ? requiredFront.thickness + requiredFront.gap : 0))
     throw Error(key+' front depth mismatch');
   return offset;
 }

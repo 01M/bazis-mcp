@@ -4,7 +4,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {property} from '../fixtures/property.mjs';
-import {catalogBytes,fittingSite,localVertices} from '../fixtures/measured-fittings.mjs';
+import {
+  catalogBytes,
+  compositeCatalogBytes,
+  compositeHingeLocalVertices,
+  compositeHingeSite,
+  fittingSite,
+  localVertices
+} from '../fixtures/measured-fittings.mjs';
 import {resolveFittingMesh,validateFittingLayout,verifyFittingEvidence} from '../scripts/measured-fittings.mjs';
 import {pinMeasuredCatalog} from '../scripts/measured-draft-bundle.mjs';
 
@@ -148,4 +155,121 @@ test('native float32 evidence alone enables receiver clearance',()=>{
   raw[0][1]=Math.fround(3.0002);
   project();
   assert.throws(f.verify,/outside bore/);
+});
+
+function compositeSetup(overrides = {}) {
+  const site = compositeHingeSite(overrides);
+  const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
+  const assemblies = [{
+    panels: [
+      panel('side-left', [0, 0, 26], [16, 800, 400]),
+      panel('door-left', [2, 2, 0], [598, 798, 24]),
+      panel('shelf-1', [17.25, 392, 26], [582.75, 408, 400]),
+      panel('bottom', [16, 0, 26], [584, 16, 400])
+    ]
+  }];
+  const members = [
+    { parentIndex: null, name: 'CLIP top BLUMOTION', kind: 'assembly', carrier: false, boreCount: 0 },
+    { parentIndex: 0, name: 'Петля 71B3550 накладная', kind: 'assembly', carrier: false, boreCount: 0 },
+    { parentIndex: 0, name: 'Ответная планка 173L6100', kind: 'assembly', carrier: false, boreCount: 0 },
+    ...Array.from({ length: 5 }, (_, i) => ({
+      parentIndex: i < 3 ? 1 : 2,
+      name: 'Carrier ' + (i + 1),
+      kind: 'fastener',
+      carrier: true,
+      boreCount: 1
+    })),
+    ...Array.from({ length: 6 }, (_, i) => ({
+      parentIndex: 1,
+      name: 'Body ' + (i + 1),
+      kind: 'other',
+      carrier: false,
+      boreCount: 0
+    }))
+  ];
+  const actual = {
+    id: site.id,
+    assembly: 'composite',
+    datumMode: site.datumMode,
+    members,
+    carrierCount: 5,
+    definitions: structuredClone(site.bores),
+    frame: 'local',
+    float32Source: true,
+    vertices: compositeHingeLocalVertices.map(v => add(v, site.position))
+  };
+  const holes = structuredClone(site.bores).map(b => ({ ...b, fittingId: site.id }));
+  const validate = () => validateFittingLayout([site], assemblies);
+  const verify = () => verifyFittingEvidence([site], assemblies, [actual], holes);
+  return { site, assemblies, actual, holes, validate, verify };
+}
+
+test('composite hinge validates overlay pair, article word boundaries, multi-carrier bores and foreign collisions', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'synthetic-fr3d-')));
+  try {
+    const fr3d = path.join(dir, 'hinge.fr3d');
+    fs.writeFileSync(fr3d, compositeCatalogBytes);
+    const site = compositeHingeSite();
+    assert.equal(pinMeasuredCatalog([site], [{ catalogId: site.catalogId, filename: fr3d }])[0].sha256, site.sha256);
+    const badExt = path.join(dir, 'hinge.txt');
+    fs.writeFileSync(badExt, compositeCatalogBytes);
+    assert.throws(() => pinMeasuredCatalog([site], [{ catalogId: site.catalogId, filename: badExt }]), /Invalid local catalog/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  const c = compositeSetup();
+  assert.equal(c.validate(), 5);
+  const res = c.verify();
+  assert.equal(res[0].assembly, 'composite');
+  assert.equal(res[0].physicalMeshVerified, true);
+  assert.equal(res[0].memberCount, 14);
+  assert.equal(res[0].carrierCount, 5);
+
+  // Reject rigid hinge, wrong datumMode, non-door target, excessive standoff, deep cup, bore clash.
+  const badRigid = compositeSetup();
+  badRigid.site.assembly = 'rigid';
+  assert.throws(badRigid.validate, /composite assembly/);
+
+  const badDatum = compositeSetup();
+  badDatum.site.datumMode = 'face';
+  badDatum.site.rotationAngle = 0;
+  assert.throws(badDatum.validate, /faceFace/);
+
+  const badTarget = compositeSetup();
+  badTarget.site.panelIds[1] = 'a/bottom';
+  badTarget.site.bores.forEach(b => { if (b.panelId === 'a/door-left') b.panelId = 'a/bottom'; });
+  assert.throws(badTarget.validate, /invalid hinge panels/);
+
+  const farDoor = compositeSetup();
+  farDoor.assemblies[0].panels[0].worldMinMm[2] = 40; // 16 mm standoff > 10 mm
+  assert.throws(farDoor.validate, /front clearance/);
+
+  const deepCup = compositeSetup();
+  deepCup.site.bores[0].t = 25; // exceeds 24 mm door
+  assert.throws(deepCup.validate, /outside panel/);
+
+  // Word-boundary article enforcement: substring match must fail, duplicate match must fail.
+  const badBoundary = compositeSetup();
+  badBoundary.actual.members[1].name = 'Петля X71B3550Y накладная';
+  assert.throws(badBoundary.verify, /required member pattern/);
+
+  const dupArticle = compositeSetup();
+  dupArticle.actual.members[8].name = 'Duplicate 71B3550';
+  assert.throws(dupArticle.verify, /required member pattern/);
+
+  // Foreign shelf colliding with composite hinge arm must fail closed.
+  const clash = compositeSetup();
+  clash.assemblies[0].panels.push({
+    panelId: 'shelf-clash',
+    identity: 'a/shelf-clash',
+    worldMinMm: [17.25, 92, 26],
+    worldMaxMm: [582.75, 108, 400]
+  });
+  assert.throws(clash.verify, /composite mesh cuts foreign panel/);
+
+  // Missing one of five carrier bores must fail closed.
+  const missingHole = compositeSetup();
+  missingHole.holes.pop();
+  assert.throws(missingHole.verify, /calculated bore/);
 });

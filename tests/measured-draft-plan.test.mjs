@@ -14,7 +14,8 @@ function makeAssemblyTransfer({
   heightMm = 800,
   depthMm = 360,
   panelThicknessMm = 16,
-  clearHeights = null
+  clearHeights = null,
+  doors = undefined
 }) {
   const t = panelThicknessMm;
   const [bx, by, bz] = originMm;
@@ -27,6 +28,20 @@ function makeAssemblyTransfer({
       localX: side ? [0, 0, 1] : [1, 0, 0],
       localY: side ? [0, 1, 0] : [0, 0, -1],
       localZ: side ? [-1, 0, 0] : [0, 1, 0],
+      worldMinMm: [bx + x, by + y, bz + z],
+      worldMaxMm: [bx + x + dx, by + y + dy, bz + z + dz],
+      frontPlaneZ: bz + z
+    });
+  };
+  const addDoor = (panelId, x, y, z, dx, dy, dz) => {
+    placements.push({
+      panelId,
+      faceSizeMm: [dx, dy, dz],
+      ownerOriginMm: [x, y, z],
+      localX: [1, 0, 0],
+      localY: [0, 1, 0],
+      localZ: [0, 0, 1],
+      vertical: true,
       worldMinMm: [bx + x, by + y, bz + z],
       worldMaxMm: [bx + x + dx, by + y + dy, bz + z + dz],
       frontPlaneZ: bz + z
@@ -47,9 +62,30 @@ function makeAssemblyTransfer({
     yCursor = Math.round((yCursor + t) * 1000) / 1000;
   }
 
+  if (doors) {
+    const legacy = doors === 'overlay-double16';
+    const d = legacy
+      ? { mode: 'overlay-double', thicknessMm: 16, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2 }
+      : { mode: doors.mode, thicknessMm: doors.thicknessMm, gapMm: doors.gapMm ?? 2, perimeterGapMm: doors.perimeterGapMm ?? 2, centerGapMm: doors.centerGapMm ?? 2 };
+    const perimUm = Math.round(d.perimeterGapMm * 1000);
+    const centerUm = Math.round(d.centerGapMm * 1000);
+    const frontZ = -(Math.round(d.gapMm * 1000) + d.thicknessMm * 1000) / 1000;
+    const dh = (widthMm >= 0 ? (heightMm * 1000 - 2 * perimUm) / 1000 : 0);
+    if (d.mode === 'overlay-double') {
+      const spanUm = widthMm * 1000 - 2 * perimUm - centerUm;
+      const leftUm = legacy ? Math.floor(spanUm / 2000) * 1000 : Math.floor(spanUm / 2);
+      const rightUm = spanUm - leftUm;
+      addDoor('door-left', perimUm / 1000, perimUm / 1000, frontZ, leftUm / 1000, dh, d.thicknessMm);
+      addDoor('door-right', (perimUm + leftUm + centerUm) / 1000, perimUm / 1000, frontZ, rightUm / 1000, dh, d.thicknessMm);
+    } else {
+      const pid = d.mode === 'overlay-single-left' ? 'door-left' : 'door-right';
+      addDoor(pid, perimUm / 1000, perimUm / 1000, frontZ, (widthMm * 1000 - 2 * perimUm) / 1000, dh, d.thicknessMm);
+    }
+  }
+
   return {
     id,
-    spec: { widthMm, heightMm, depthMm, panelThicknessMm, shelfCount },
+    spec: { widthMm, heightMm, depthMm, panelThicknessMm, shelfCount, ...(doors ? { doors } : {}) },
     layout: { blockOriginMm: [bx, by, bz], placements }
   };
 }
@@ -346,4 +382,134 @@ test('uncoated rear and inset shelf depth are independently enforced',()=>{
   assert.throws(create,/shelf depth/);
   shelf.faceSizeMm[1]=shelf.ownerOriginMm[2]=shelf.worldMaxMm[2]=353;
   assert.throws(create,/overlap/);
+});
+
+test('overlay doors compile 4-edge banding, door veneer offsets, GOST opening gaps and reject malformed door geometry', () => {
+  const entry = makeAssemblyTransfer({
+    id: 'a/low',
+    originMm: [0, 0, 26],
+    widthMm: 600,
+    heightMm: 800,
+    depthMm: 374,
+    panelThicknessMm: 17,
+    clearHeights: [374.5, 374.5],
+    doors: { mode: 'overlay-double', thicknessMm: 24, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2 }
+  });
+  const { recipe, compliance } = compileMeasuredDraftRecipe(
+    { source: 'synthetic doors', width: 600, height: 800, depth: 400, transfer: [entry] },
+    {
+      veneer: { frontMm: 0.5, backMm: 0.5 },
+      doorVeneer: { frontMm: 0.5, backMm: 0.5 },
+      shopProfile: { allowedCoreThicknessesMm: [16, 23] }
+    }
+  );
+  assert.equal(compliance.ok, true);
+  assert.equal(recipe.totals.panels, 7);
+  // 5 carcass panels (1 band each) + 2 doors (4 bands each) = 13 bands.
+  assert.equal(recipe.totals.bands, 13);
+  const doorLeft = recipe.assemblies[0].panels.find(p => p.panelId === 'door-left');
+  assert.deepEqual(doorLeft.faceSizeMm, [297, 796, 24]);
+  assert.equal(doorLeft.coreThicknessMm, 23);
+  assert.equal(doorLeft.coreOffsetZMm, 0.5);
+  assert.deepEqual(doorLeft.worldMinMm, [2, 2, 0]);
+  assert.deepEqual(doorLeft.worldMaxMm, [299, 798, 24]);
+  assert.deepEqual(doorLeft.bands.map(b => b.edge), ['left', 'right', 'bottom', 'top']);
+  assert.equal(doorLeft.bands[0].lengthMm, 796);
+  assert.equal(doorLeft.bands[2].lengthMm, 297);
+  assert.equal(doorLeft.bands[0].widthMm, 24);
+
+  // Separate doorVeneer: null leaves doors unveneered while carcass remains veneered.
+  const noDoorVeneer = compileMeasuredDraftRecipe(
+    { source: 'synthetic unveneered door', width: 600, height: 800, depth: 400, transfer: [entry] },
+    { veneer: { frontMm: 0.5, backMm: 0.5 }, doorVeneer: null }
+  ).recipe;
+  assert.equal(noDoorVeneer.assemblies[0].panels.find(p => p.panelId === 'door-left').plastics.length, 0);
+  assert.equal(noDoorVeneer.assemblies[0].panels.find(p => p.panelId === 'side-left').plastics.length, 2);
+
+  // Readback accepts reordered 4-side bands when all 4 edges match, and catches wrong edge.
+  const snap = exactSnapshotFromRecipe(recipe);
+  const dSnap = snap.assemblies[0].panels.find(p => p.identity === 'a/low/door-left');
+  dSnap.bands.reverse();
+  assert.equal(verifyMeasuredDraftReadback(recipe, snap).ok, true);
+  dSnap.bands[0].edge = 'left';
+  const badVerdict = verifyMeasuredDraftReadback(recipe, snap);
+  assert.equal(badVerdict.ok, false);
+  assert.ok(badVerdict.issues.some(i => i.code === 'BAND_DATA_MISMATCH'));
+
+  // Malformed recipe door: missing 4th edge or wrong thickness fails validation.
+  const badBands = structuredClone(recipe);
+  badBands.assemblies[0].panels.find(p => p.panelId === 'door-left').bands.pop();
+  assert.throws(() => validateMeasuredDraftRecipe(badBands), /all four edges/);
+
+  const badThick = makeAssemblyTransfer({
+    id: 'a/low',
+    originMm: [0, 0, 26],
+    widthMm: 600,
+    heightMm: 800,
+    depthMm: 374,
+    panelThicknessMm: 16,
+    doors: { mode: 'overlay-single-left', thicknessMm: 24, gapMm: 2, perimeterGapMm: 2 }
+  });
+  badThick.spec.doors.thicknessMm = 20;
+  assert.throws(
+    () => compileMeasuredDraftRecipe({ source: 'mismatch', width: 600, height: 800, depth: 400, transfer: [badThick] }),
+    /Incorrect door thickness/
+  );
+
+  // GOST 16371-2014 clause 5.2.2 catches perimeter or center gap > 2.0 mm.
+  const wideGap = makeAssemblyTransfer({
+    id: 'a/low',
+    originMm: [0, 0, 26],
+    widthMm: 600,
+    heightMm: 800,
+    depthMm: 374,
+    panelThicknessMm: 16,
+    doors: { mode: 'overlay-double', thicknessMm: 24, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2.5 }
+  });
+  const wideComp = compileMeasuredDraftRecipe(
+    { source: 'wide gap', width: 600, height: 800, depth: 400, transfer: [wideGap] }
+  ).compliance;
+  assert.equal(wideComp.ok, false);
+  assert.ok(wideComp.gostIssues.some(i => i.code === 'OPENING_GAP_EXCEEDED'));
+});
+
+test('property: overlay door modes close dimensions, 4-edge bands and GOST opening gap limits', () => {
+  property('measured-doors-layout', 48, r => {
+    const mode = r.pick(['overlay-single-left', 'overlay-single-right', 'overlay-double']);
+    const widthMm = r.int(400, 1000);
+    const heightMm = r.int(500, 1200);
+    const doorT = r.pick([16, 18, 24]);
+    const gapMm = r.pick([2, 2.5]);
+    const perim = r.pick([1, 1.5, 2, 2.5]);
+    const center = mode === 'overlay-double' ? r.pick([1.5, 2, 2.5]) : undefined;
+    const doors = { mode, thicknessMm: doorT, gapMm, perimeterGapMm: perim, ...(center !== undefined ? { centerGapMm: center } : {}) };
+    const offset = doorT + gapMm;
+    const depthMm = 360;
+    const entry = makeAssemblyTransfer({
+      id: 'cab/low',
+      originMm: [0, 0, offset],
+      widthMm,
+      heightMm,
+      depthMm,
+      panelThicknessMm: 16,
+      doors
+    });
+    const { recipe, compliance } = compileMeasuredDraftRecipe(
+      { source: 'seeded doors', width: widthMm, height: heightMm, depth: depthMm + offset, transfer: [entry] }
+    );
+    const doorPanels = recipe.assemblies[0].panels.filter(p => p.panelId.startsWith('door-'));
+    assert.equal(doorPanels.length, mode === 'overlay-double' ? 2 : 1);
+    for (const d of doorPanels) {
+      assert.equal(d.bands.length, 4);
+      assert.equal(d.worldMinMm[2], 0);
+      assert.equal(d.worldMaxMm[2], doorT);
+    }
+    const gostExpectedOk = perim <= 2 && (center === undefined || center <= 2);
+    assert.equal(compliance.gostIssues.some(i => i.code === 'OPENING_GAP_EXCEEDED'), !gostExpectedOk);
+    const snap = exactSnapshotFromRecipe(recipe);
+    assert.equal(verifyMeasuredDraftReadback(recipe, snap).ok, true);
+    const badSnap = structuredClone(snap);
+    badSnap.assemblies[0].panels.find(p => p.identity.includes('/door-')).bands[0].lengthMm += 0.5;
+    assert.equal(verifyMeasuredDraftReadback(recipe, badSnap).ok, false);
+  });
 });

@@ -129,7 +129,7 @@ export function pinMeasuredCatalog(fittings, manifest) {
   return manifest.map(item=>{
     const {catalogId,filename} = item;
     if (!pins.has(catalogId) || typeof filename !== 'string' || !path.isAbsolute(filename) ||
-        path.extname(filename).toLowerCase() !== '.f3d' || /^[/\\\\]{2}/.test(filename) ||
+        !/^\.(f3d|fr3d)$/i.test(path.extname(filename)) || /^[/\\\\]{2}/.test(filename) ||
         filename.slice(2).includes(':')) throw Error('Invalid local catalog entry');
     assertCanonical(filename);
     const st = fs.statSync(filename);
