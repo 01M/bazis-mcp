@@ -224,7 +224,13 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       TextureOrientation: 0,
       FrontFace: 0,
       Bent: false,
-      Cuts: { Count: 0 },
+      Cuts: {
+        Cuts: [],
+        get Count() { return this.Cuts.length; }
+      },
+      TriLists: [],
+      get TriListsCount() { return this.TriLists.length; },
+      TriCount() { return this.TriLists.reduce((s, l) => s + l.Count, 0); },
       Butts: {
         Butts: [],
         get Count() { return this.Butts.length; }
@@ -237,7 +243,48 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       Orient(zVec, yVec) {
         this.axes = [cross(arr(yVec), arr(zVec)), arr(yVec), arr(zVec)];
       },
-      Build() {},
+      Build() {
+        if (!this.Cuts.Cuts.length) {
+          this.TriLists = [];
+          return;
+        }
+        const t = this.Thickness + this.frontVeneerMm() + this.backVeneerMm();
+        const zLo = -this.backVeneerMm();
+        const zHi = this.Thickness + this.frontVeneerMm();
+        const triangles = [];
+        for (const cut of this.Cuts.Cuts) {
+          const traj = cut.Trajectory.lines[0];
+          const prof = cut.Contour.lines;
+          if (!traj || prof.length !== 3) continue;
+          const axis = Math.abs(traj[1] - traj[3]) < 1e-6 ? 1 : 0;
+          const base = axis === 1 ? traj[1] : traj[0];
+          const span = axis === 1 ? Math.abs(traj[2] - traj[0]) : Math.abs(traj[3] - traj[1]);
+          const max = base > 0;
+          const ys = prof.flatMap(l => [l[1], l[3]]);
+          const minProfileZ = Math.min(...ys);
+          const maxProfileZ = Math.max(...ys);
+          // Respect actual contour Z span so dropping zOff in AddCut leaves an uncut back-veneer corner!
+          const xs = prof.flatMap(l => [l[0], l[2]]);
+          const high = prof.some(l => Math.abs(l[0]) > 1e-6 && Math.abs(l[1] - maxProfileZ) < 1e-6) ||
+            prof.some(l => Math.abs(l[2]) > 1e-6 && Math.abs(l[3] - maxProfileZ) < 1e-6);
+          const edge = max ? (axis === 0 ? w : h) : 0;
+          const inset = max ? edge - t : edge + t;
+          const zEdge = high ? minProfileZ : maxProfileZ;
+          const zInset = high ? maxProfileZ : minProfileZ;
+          const pt = (a, s, z) => (axis === 0 ? vec(a, s, z) : vec(s, a, z));
+          const p00 = pt(edge, 0, zEdge);
+          const p01 = pt(edge, span, zEdge);
+          const p11 = pt(inset, span, zInset);
+          const p10 = pt(inset, 0, zInset);
+          triangles.push({ Vertex1: p00, Vertex2: p01, Vertex3: p11 });
+          triangles.push({ Vertex1: p00, Vertex2: p11, Vertex3: p10 });
+          if (minProfileZ > zLo + 0.001 || maxProfileZ < zHi - 0.001 || fault === 'bevel-uncut-corner') {
+            const badZ = high ? zHi : zLo;
+            triangles.push({ Vertex1: pt(edge, 0, badZ), Vertex2: pt(edge, 1, badZ), Vertex3: pt(edge, 0, zEdge) });
+          }
+        }
+        this.TriLists = triangles.length ? [{ Count: triangles.length, Triangles: triangles }] : [];
+      },
       ToGlobal(v) {
         const c = arr(v);
         const p = arr(this.Position);
@@ -318,7 +365,14 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
           frontFace: o.FrontFace,
           properties: [...o.properties],
           bands: o.Butts.Butts,
-          plastics: o.Plastics.Plastics
+          plastics: o.Plastics.Plastics,
+          cuts: o.Cuts.Cuts.map(c => ({
+            CutType: c.CutType,
+            Name: c.Name,
+            Sign: c.Sign,
+            traj: c.Trajectory.lines,
+            prof: c.Contour.lines
+          }))
         }))
       }))
     });
@@ -344,7 +398,19 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
         o.properties = new Map(p.properties);
         o.Butts.Butts = structuredClone(p.bands);
         o.Plastics.Plastics = structuredClone(p.plastics);
+        o.Cuts.Cuts = (p.cuts ?? []).map(c => ({
+          CutType: c.CutType,
+          Name: c.Name,
+          Sign: c.Sign,
+          Trajectory: { lines: structuredClone(c.traj), get Count() { return this.lines.length; } },
+          Contour: { lines: structuredClone(c.prof), get Count() { return this.lines.length; } }
+        }));
+        o.Build();
       }
+    }
+    if (fault === 'bevel-lost-cut' && root.Objects[0]) {
+      const cutPanel = root.Objects[0].Objects.find(p => p.Cuts?.Count > 0);
+      if (cutPanel) { cutPanel.Cuts.Cuts.pop(); cutPanel.Build(); }
     }
     for (const f of data.fittings) {
       if (f.kind === 'furnAsm') {
@@ -464,6 +530,17 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
     },
     panelOperations: {
       faceType: { front: 0, back: 1 },
+      cutType: { freeForm: 2 },
+      AddCut(panel, CutType, Name, Sign) {
+        events.push('cut:' + Sign);
+        const make2d = () => {
+          const lines = [];
+          return { lines, get Count() { return lines.length; }, AddLine(x1, y1, x2, y2) { lines.push([x1, y1, x2, y2]); } };
+        };
+        const cut = { CutType, Name, Sign, Trajectory: make2d(), Contour: make2d() };
+        panel.Cuts.Cuts.push(cut);
+        return cut;
+      },
       AddButt(panel, ElemIndex, data) {
         events.push('butt');
         panel.Butts.Butts.push({ ...data, ElemIndex, CutIndex: -1 });
@@ -587,7 +664,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
                 if (!blk.List) continue;
                 for (const o of blk.Objects) {
                   if (o.kind !== 'panel') continue;
-                  o.ArtPos = String(pos++);
+                  o.ArtPos = fault === 'bevel-collapsed-artpos' && o.Cuts?.Count > 0 ? '99' : String(pos++);
                   if (clearDesignationsOnArrange) o.Designation = '';
                 }
               }
@@ -1057,4 +1134,48 @@ test('property: composite hinged doors survive reload and fail closed on carrier
     assert.equal(bad.files.has(bad.outputPath), false);
     assert.equal(bad.reports.get('failure.json').recovery.status, 'reopened-anchor-verified');
   });
+});
+
+test('veneered panels with 45-degree mitre bevels and mirrored ArtPos separation survive ArrangeObjects and both native reloads', () => {
+  const transfer = [makeAssemblyTransfer({
+    id: 'a',
+    originMm: [0, 0, 0],
+    widthMm: 600,
+    heightMm: 800,
+    depthMm: 380,
+    panelThicknessMm: 17,
+    clearHeights: [766]
+  })];
+  const mitreCuts = [
+    { panelId: 'a/bottom', axis: 1, max: true, high: false, mirrorGroup: 'trim-h' },
+    { panelId: 'a/top', axis: 1, max: true, high: true, mirrorGroup: 'trim-h' }
+  ];
+  const { recipe } = compileMeasuredDraftRecipe(
+    { source: 'synthetic native mitre bevel', width: 600, height: 800, depth: 380, transfer, mitreCuts },
+    { veneer: { frontMm: 0.5, backMm: 0.5 } }
+  );
+  const h = createSyntheticBazisHarness({ recipe, clearOnCheck: true });
+  const receipt = h.run();
+  assert.equal(receipt.status, 'MeasuredDraftReopened');
+  assert.equal(receipt.totals.mitreCuts, 2);
+  assert.equal(receipt.anchorRestored, true);
+  const bot = receipt.inspection.assemblies[0].panels.find(p => p.identity === 'a/bottom');
+  const top = receipt.inspection.assemblies[0].panels.find(p => p.identity === 'a/top');
+  assert.equal(bot.cuts, 1);
+  assert.equal(top.cuts, 1);
+  assert.equal(bot.frontFace, 0);
+  assert.equal(top.frontFace, 1);
+  assert.notEqual(bot.articlePosition, top.articlePosition);
+
+  for (const [fault, stage] of [
+    ['bevel-uncut-corner', 'pre-numbering-readback'],
+    ['bevel-collapsed-artpos', 'numbering-check'],
+    ['bevel-lost-cut', 'reload-candidate']
+  ]) {
+    const fh = createSyntheticBazisHarness({ recipe, fault });
+    assert.throws(() => fh.run(), undefined, fault);
+    assert.equal(fh.files.has(fh.outputPath), false, fault);
+    assert.equal(fh.reports.get('failure.json').stage, stage, fault);
+    assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified', fault);
+  }
 });

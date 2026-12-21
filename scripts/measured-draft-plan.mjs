@@ -2,8 +2,13 @@
 // universal measured-carcass native BAZIS drafts (suitable for source-only
 // mutation sandboxes). Never approves manufacturing blanks, hardware or site fit.
 import { validateFittingLayout, verifyFittingEvidence } from './measured-fittings.mjs';
-import { resolveVeneeredThickness } from './panel-finish-geometry.mjs';
+import {
+  resolveVeneeredThickness,
+  verifyMirroredBevelSeparation,
+  verifyMitreBevelMesh
+} from './panel-finish-geometry.mjs';
 import { evaluateMeasuredCompliance } from './measured-compliance.mjs';
+import { analyzeOpeningKinematics } from './opening-kinematics.mjs';
 
 export const MEASURED_DRAFT_SCHEMA_VERSION = 1;
 export const MEASURED_IDENTITY_KEY = 'bazis-mcp.measured.identity';
@@ -181,6 +186,84 @@ function defaultMaterialName(coreMm) {
   return `МДФ ${coreMm} мм\rDRAFT-MDF${String(coreMm).replace('.', '_')}`;
 }
 
+function normalizeMitreCutsInput(rawCuts) {
+  if (rawCuts === undefined || rawCuts === null) return new Map();
+  check(Array.isArray(rawCuts) && rawCuts.length <= 256, 'Invalid mitreCuts list');
+  const byPanel = new Map();
+  for (const c of rawCuts) {
+    check(c && typeof c === 'object' && !Array.isArray(c), 'Invalid mitre cut entry');
+    const keys = Object.keys(c);
+    check(keys.every(k => ['panelId', 'axis', 'max', 'high', 'name', 'sign', 'mirrorGroup'].includes(k)),
+      'Unexpected mitre cut field');
+    check(typeof c.panelId === 'string' && c.panelId.trim().length > 0, 'Invalid mitre cut panelId');
+    check((c.axis === 0 || c.axis === 1) && typeof c.max === 'boolean' && typeof c.high === 'boolean',
+      'Invalid mitre cut geometry on ' + c.panelId);
+    const name = c.name === undefined ? 'Запил 45°' : c.name;
+    const sign = c.sign === undefined ? (c.high ? 'M45H' : 'M45L') : c.sign;
+    check(typeof name === 'string' && name.trim().length > 0 && typeof sign === 'string' && sign.trim().length > 0,
+      'Invalid mitre cut name or sign');
+    if (c.mirrorGroup !== undefined) {
+      check(typeof c.mirrorGroup === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(c.mirrorGroup),
+        'Invalid mitre mirrorGroup');
+    }
+    const list = byPanel.get(c.panelId) ?? [];
+    check(!list.some(prev => prev.axis === c.axis && prev.max === c.max),
+      'Duplicate mitre cut on same edge: ' + c.panelId);
+    list.push({
+      axis: c.axis,
+      max: c.max,
+      high: c.high,
+      name,
+      sign,
+      ...(c.mirrorGroup !== undefined ? { mirrorGroup: c.mirrorGroup } : {})
+    });
+    byPanel.set(c.panelId, list);
+  }
+  return byPanel;
+}
+
+function cutHitsFrontEdge(raw, cut) {
+  // Check whether the edge defined by (cut.axis, cut.max) lies on raw.frontPlaneZ.
+  const zAxis = cut.axis === 0 ? raw.localX[2] : raw.localY[2];
+  if (zAxis === 0) return false;
+  const spanZ = cut.axis === 0 ? raw.localY[2] : raw.localX[2];
+  if (spanZ !== 0) return false;
+  // Front edge is at smaller world Z (frontPlaneZ).
+  return zAxis > 0 ? !cut.max : cut.max;
+}
+
+function buildMirroredBevelPairs(assemblies) {
+  const groups = new Map();
+  for (const asm of assemblies) {
+    for (const p of asm.panels) {
+      if (!p.mitreCuts?.length) continue;
+      for (const cut of p.mitreCuts) {
+        if (!cut.mirrorGroup) continue;
+        const list = groups.get(cut.mirrorGroup) ?? [];
+        list.push({ panel: p, bevelHigh: cut.high });
+        groups.set(cut.mirrorGroup, list);
+      }
+    }
+  }
+  const pairs = [];
+  for (const [groupId, items] of groups) {
+    check(items.length === 2, `Mirrored bevel group ${groupId} must have exactly two opposite panels`);
+    const [a, b] = items;
+    check(a.panel.identity !== b.panel.identity && a.bevelHigh !== b.bevelHigh,
+      `Mirrored bevel group ${groupId} requires two distinct panels with opposite bevel sides`);
+    check(equalVec(a.panel.faceSizeMm, b.panel.faceSizeMm),
+      `Mirrored bevel group ${groupId} panels must share identical finished dimensions`);
+    check(a.panel.frontFace !== b.panel.frontFace,
+      `Mirrored bevel group ${groupId} panels must have distinct frontFace`);
+    pairs.push({
+      groupId,
+      first: { id: a.panel.identity, bevelHigh: a.bevelHigh, frontFace: a.panel.frontFace },
+      second: { id: b.panel.identity, bevelHigh: b.bevelHigh, frontFace: b.panel.frontFace }
+    });
+  }
+  return pairs;
+}
+
 export function compileMeasuredDraftRecipe(plan, options = {}) {
   check(plan && typeof plan === 'object', 'Expected planMeasured output');
   check(typeof plan.source === 'string' && plan.source.trim().length > 0, 'Missing measured plan source');
@@ -216,10 +299,14 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const extraRemovableShelvesForShop = [];
   const extraOpeningGapsForGost = [];
 
+  const mitreCutsByPanel = normalizeMitreCutsInput(options.mitreCuts ?? plan.mitreCuts);
+  const consumedMitrePanels = new Set();
+
   let totalPanels = 0;
   let totalBands = 0;
   let totalBandLengthUm = 0;
   let totalVeneers = 0;
+  let totalMitreCuts = 0;
 
   for (const [asmIndex, entry] of plan.transfer.entries()) {
     check(entry && typeof entry.id === 'string' && entry.id.trim().length > 0, 'Invalid assembly transfer entry');
@@ -312,10 +399,27 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         `Projected finished bounds mismatch on ${entry.id}/${raw.panelId}`
       );
 
+      const identity = `${entry.id}/${raw.panelId}`;
+      const panelMitreCuts = mitreCutsByPanel.get(identity) ?? [];
+      if (panelMitreCuts.length > 0) {
+        check(raw.panelId !== 'back', `Mitre cut forbidden on rear panel: ${identity}`);
+        consumedMitrePanels.add(identity);
+        for (const axis of [0, 1]) {
+          const onAxis = panelMitreCuts.filter(c => c.axis === axis);
+          if (onAxis.length > 0) {
+            check(faceSizeUm[axis] > onAxis.length * finishedUm,
+              `Mitre cut exceeds panel extent along axis ${axis} on ${identity}`);
+          }
+        }
+        totalMitreCuts += panelMitreCuts.length;
+      }
+
       const isSide = raw.localZ[0] !== 0;
       const isVerticalFront = raw.localZ[2] !== 0;
+      const frontBevelled = panelMitreCuts.some(c => cutHitsFrontEdge(raw, c));
       const bands = [];
       if (bandCfg && isDoor) {
+        check(panelMitreCuts.length === 0, `Mitre cut on 4-side banded door requires unbanded edge config: ${identity}`);
         for (const edge of ['left', 'right', 'bottom', 'top']) {
           const bandLengthUm = edge === 'left' || edge === 'right' ? faceSizeUm[1] : faceSizeUm[0];
           bands.push({
@@ -330,7 +434,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           totalBands++;
           totalBandLengthUm += bandLengthUm;
         }
-      } else if (bandCfg && raw.panelId !== 'back' && !isVerticalFront) {
+      } else if (bandCfg && raw.panelId !== 'back' && !isVerticalFront && !frontBevelled) {
         const bandLengthUm = isSide ? faceSizeUm[1] : faceSizeUm[0];
         bands.push({
           edge: 'front',
@@ -369,12 +473,14 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         totalVeneers++;
       }
 
-      const identity = `${entry.id}/${raw.panelId}`;
       const designation = `${designationPrefix}.${String(asmIndex + 1).padStart(2, '0')}.${raw.panelId}`;
       check(!seenIdentities.has(identity), `Duplicate semantic panel identity: ${identity}`);
       check(!seenDesignations.has(designation), `Duplicate panel designation: ${designation}`);
       seenIdentities.add(identity);
       seenDesignations.add(designation);
+
+      const mirrorCut = panelMitreCuts.find(c => c.mirrorGroup !== undefined);
+      const frontFace = mirrorCut ? (mirrorCut.high ? 1 : 0) : 0;
 
       const material = typeof options.materialName === 'string' && options.materialName.trim().length > 0
         ? options.materialName : defaultMaterialName(thicknessInfo.coreMm);
@@ -401,10 +507,11 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         worldMaxMm,
         frontPlaneZ: frontPlaneUm / 1000,
         textureOrientation: 0,
-        frontFace: 0,
+        frontFace,
         appliedSideGapMm,
         bands,
-        plastics
+        plastics,
+        ...(panelMitreCuts.length > 0 ? { mitreCuts: panelMitreCuts } : {})
       };
 
       panels.push(panelSpec);
@@ -461,6 +568,9 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     });
   }
 
+  check(consumedMitrePanels.size === mitreCutsByPanel.size, 'Mitre cut references unknown panel');
+  const mirroredBevelPairs = buildMirroredBevelPairs(assemblies);
+
   // Global collision gate across ALL panels in ALL assemblies.
   for (let i = 0; i < allWorldBoxes.length; i++) {
     for (let j = i + 1; j < allWorldBoxes.length; j++) {
@@ -500,6 +610,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const calculatedHoles = validateFittingLayout(fittings,assemblies);
   const recipe = {
     ...(fittings.length ? {fittings} : {}),
+    ...(mirroredBevelPairs.length ? { mirroredBevelPairs } : {}),
     schemaVersion: MEASURED_DRAFT_SCHEMA_VERSION,
     purpose: 'measured-carcass-draft',
     projectId,
@@ -517,6 +628,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       bands: totalBands,
       totalBandLengthMm: totalBandLengthUm / 1000,
       veneers: totalVeneers,
+      ...(totalMitreCuts ? { mitreCuts: totalMitreCuts } : {}),
       ...(fittings.length ? {fittings:fittings.length} : {}),
       calculatedHoles
     },
@@ -528,7 +640,39 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   };
 
   validateMeasuredDraftRecipe(recipe);
-  return { recipe, compliance };
+
+  let kinematics = null;
+  if (options.kinematics) {
+    const kCfg = options.kinematics;
+    const derivedDoors = [];
+    for (const asm of assemblies) {
+      for (const p of asm.panels) {
+        if (!p.panelId.startsWith('door-')) continue;
+        const hingeSide = p.panelId === 'door-right' ? 'right' : 'left';
+        const limiterAngleDeg = kCfg.doorLimiters?.[p.identity] ?? null;
+        derivedDoors.push({
+          id: p.identity,
+          minMm: p.worldMinMm,
+          maxMm: p.worldMaxMm,
+          hingeSide,
+          maxAngleDeg: kCfg.doorMaxAngleDeg ?? 110,
+          limiterAngleDeg
+        });
+      }
+    }
+    kinematics = analyzeOpeningKinematics({
+      doors: [...derivedDoors, ...(kCfg.extraDoors ?? [])],
+      drawers: kCfg.drawers ?? [],
+      obstacles: kCfg.obstacles ?? [],
+      ...(kCfg.stepDeg !== undefined ? { stepDeg: kCfg.stepDeg } : {}),
+      ...(kCfg.travelStepMm !== undefined ? { travelStepMm: kCfg.travelStepMm } : {})
+    });
+    if (kCfg.enforce === true && !kinematics.ok) {
+      throw new Error(`Opening kinematics conflict (${kinematics.conflicts.length} conflicts)`);
+    }
+  }
+
+  return { recipe, compliance, ...(kinematics ? { kinematics } : {}) };
 }
 
 function normalizeDoorSpec(doors) {
@@ -648,6 +792,7 @@ export function validateMeasuredDraftRecipe(recipe) {
   let bandsCount = 0;
   let bandLengthUm = 0;
   let veneersCount = 0;
+  let mitreCutsCount = 0;
 
   for (const asm of recipe.assemblies) {
     check(asm && typeof asm.id === 'string' && asm.id.trim().length > 0 && !seenAssemblyIds.has(asm.id),
@@ -734,6 +879,29 @@ export function validateMeasuredDraftRecipe(recipe) {
         bandsCount++;
       }
 
+      const panelCuts = p.mitreCuts === undefined ? [] : p.mitreCuts;
+      check(Array.isArray(panelCuts), 'Invalid mitreCuts array on ' + p.identity);
+      if (panelCuts.length > 0) {
+        check(p.panelId !== 'back', 'Mitre cut forbidden on rear panel');
+        const seenCutEdges = new Set();
+        for (const cut of panelCuts) {
+          check(cut && (cut.axis === 0 || cut.axis === 1) && typeof cut.max === 'boolean' &&
+            typeof cut.high === 'boolean' && typeof cut.name === 'string' && cut.name.length > 0 &&
+            typeof cut.sign === 'string' && cut.sign.length > 0, 'Invalid mitre cut in recipe');
+          const key = `${cut.axis}:${cut.max}`;
+          check(!seenCutEdges.has(key), 'Duplicate mitre cut edge in recipe');
+          seenCutEdges.add(key);
+          mitreCutsCount++;
+        }
+        for (const axis of [0, 1]) {
+          const onAxis = panelCuts.filter(c => c.axis === axis);
+          if (onAxis.length > 0) {
+            const dimUm = axis === 0 ? widthUm : heightUm;
+            check(dimUm > onAxis.length * finishedUm, 'Mitre cut exceeds panel extent in recipe');
+          }
+        }
+      }
+
       boxes.push({ identity: p.identity, min: p.worldMinMm, max: p.worldMaxMm });
       panelsCount++;
     }
@@ -746,10 +914,16 @@ export function validateMeasuredDraftRecipe(recipe) {
     }
   }
 
+  const expectedMirrorPairs = buildMirroredBevelPairs(recipe.assemblies);
+  const actualMirrorPairs = recipe.mirroredBevelPairs ?? [];
+  check(JSON.stringify(actualMirrorPairs) === JSON.stringify(expectedMirrorPairs),
+    'Recipe mirroredBevelPairs mismatch');
+
   const fittings = recipe.fittings === undefined ? [] : recipe.fittings;
   const holeCount = validateFittingLayout(fittings,recipe.assemblies);
   check(recipe.totals &&
     (recipe.totals.fittings ?? 0) === fittings.length &&
+    (recipe.totals.mitreCuts ?? 0) === mitreCutsCount &&
     recipe.totals.assemblies === recipe.assemblies.length &&
     recipe.totals.panels === panelsCount &&
     recipe.totals.bands === bandsCount &&
@@ -806,6 +980,7 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
   let checkedPanels = 0;
   let checkedBands = 0;
   let checkedVeneers = 0;
+  const panelReadbackByIdentity = new Map();
 
   for (const expectedAsm of recipe.assemblies) {
     const actualAsm = asmById.get(expectedAsm.id);
@@ -846,6 +1021,7 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
         continue;
       }
       checkedPanels++;
+      panelReadbackByIdentity.set(exp.identity, act);
 
       if (act.name !== exp.name) {
         fail('PANEL_NAME_MISMATCH', { identity: exp.identity, expected: exp.name, actual: act.name });
@@ -882,13 +1058,48 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
           actualMax: act.boundsMaxMm
         });
       }
-      if (act.bent !== false || act.cuts !== 0 || act.contourSegments !== 4) {
+      const expectedCutCount = exp.mitreCuts?.length ?? 0;
+      if (act.bent !== false || act.cuts !== expectedCutCount || act.contourSegments !== 4) {
         fail('PANEL_TOPOLOGY_MISMATCH', {
           identity: exp.identity,
           bent: act.bent,
+          expectedCuts: expectedCutCount,
           cuts: act.cuts,
           contourSegments: act.contourSegments
         });
+      }
+      if (act.frontFace !== undefined && act.frontFace !== exp.frontFace) {
+        fail('PANEL_FRONT_FACE_MISMATCH', {
+          identity: exp.identity,
+          expected: exp.frontFace,
+          actual: act.frontFace
+        });
+      }
+      if (expectedCutCount > 0) {
+        const cutDetails = Array.isArray(act.cutDetails) ? act.cutDetails : [];
+        if (cutDetails.length !== expectedCutCount) {
+          fail('MITRE_CUT_COUNT_MISMATCH', { identity: exp.identity, expected: expectedCutCount, actual: cutDetails.length });
+        } else {
+          for (let i = 0; i < expectedCutCount; i++) {
+            const ec = exp.mitreCuts[i];
+            const ac = cutDetails[i];
+            if (!ac || ac.sign !== ec.sign || ac.trajectorySegments !== 1 || ac.contourSegments !== 3) {
+              fail('MITRE_CUT_DATA_MISMATCH', { identity: exp.identity, expected: ec, actual: ac });
+            }
+          }
+        }
+        try {
+          const bevelVerdict = verifyMitreBevelMesh(act.bevelVertices, {
+            sizeMm: exp.faceSizeMm,
+            cuts: exp.mitreCuts,
+            coreOffsetZMm: exp.coreOffsetZMm
+          });
+          if (!bevelVerdict.ok) {
+            fail('MITRE_BEVEL_MESH_INVALID', { identity: exp.identity, issues: bevelVerdict.issues });
+          }
+        } catch (err) {
+          fail('MITRE_BEVEL_MESH_INVALID', { identity: exp.identity, message: err.message });
+        }
       }
       if (requirePositions && (typeof act.articlePosition !== 'string' || act.articlePosition.trim().length === 0)) {
         fail('MISSING_ARTICLE_POSITION', { identity: exp.identity, actual: act.articlePosition ?? null });
@@ -942,6 +1153,34 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
           }
         }
       }
+    }
+  }
+
+  if (requirePositions && recipe.mirroredBevelPairs?.length) {
+    try {
+      const mirrorInputs = recipe.mirroredBevelPairs.map(pair => {
+        const firstAct = panelReadbackByIdentity.get(pair.first.id);
+        const secondAct = panelReadbackByIdentity.get(pair.second.id);
+        check(firstAct && secondAct, 'Missing mirrored bevel panel in readback');
+        return {
+          first: {
+            id: pair.first.id,
+            artPos: firstAct.articlePosition ?? '',
+            frontFace: firstAct.frontFace,
+            bevelHigh: pair.first.bevelHigh
+          },
+          second: {
+            id: pair.second.id,
+            artPos: secondAct.articlePosition ?? '',
+            frontFace: secondAct.frontFace,
+            bevelHigh: pair.second.bevelHigh
+          }
+        };
+      });
+      const sep = verifyMirroredBevelSeparation(mirrorInputs);
+      if (!sep.ok) fail('MIRRORED_BEVEL_COLLAPSED', { issues: sep.issues });
+    } catch (err) {
+      fail('MIRRORED_BEVEL_COLLAPSED', { message: err.message });
     }
   }
 

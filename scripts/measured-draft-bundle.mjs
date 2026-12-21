@@ -33,6 +33,7 @@ export function loadMeasuredDraftSources() {
     meshSource: read('./mesh-collisions.mjs'),
     placementSource: read('./catalog-fitting-check.mjs'),
     fittingSource: read('./measured-fittings.mjs'),
+    kinematicsSource: read('./opening-kinematics.mjs'),
     gostSource: read('./gost-rules.mjs'),
     finishSource: read('./panel-finish-geometry.mjs'),
     complianceSource: read('./measured-compliance.mjs'),
@@ -42,7 +43,7 @@ export function loadMeasuredDraftSources() {
 }
 
 export function bundleMeasuredDraftScript({
-  meshSource, placementSource, fittingSource,
+  meshSource, placementSource, fittingSource, kinematicsSource,
   gostSource,
   finishSource,
   complianceSource,
@@ -57,6 +58,7 @@ export function bundleMeasuredDraftScript({
 
   const implementationSha256 = sha256(JSON.stringify([
     ['mesh',toLf(meshSource)], ['placement',toLf(placementSource)], ['fittings',toLf(fittingSource)],
+    ['kinematics', toLf(kinematicsSource)],
     ['gost', toLf(gostSource)],
     ['finish', toLf(finishSource)],
     ['compliance', toLf(complianceSource)],
@@ -70,9 +72,11 @@ export function bundleMeasuredDraftScript({
     '  const verifyCatalogFittingPlacement = (() => {',stripEsmSyntax(placementSource),'return verifyCatalogFittingPlacement; })();',
     '  const {validateFittingLayout,resolveFittingMesh,verifyFittingEvidence} = (() => {',
     stripEsmSyntax(fittingSource),'return {validateFittingLayout,resolveFittingMesh,verifyFittingEvidence}; })();',
+    '  const {analyzeOpeningKinematics} = (() => {',
+    stripEsmSyntax(kinematicsSource),'return {analyzeOpeningKinematics}; })();',
     '  const __finish = (() => {',
     stripEsmSyntax(finishSource),
-    '    return { resolveVeneeredThickness };',
+    '    return { resolveVeneeredThickness, verifyMitreBevelMesh, verifyMirroredBevelSeparation };',
     '  })();',
     '  const __gost = (() => {',
     '    const { resolveVeneeredThickness } = __finish;',
@@ -84,7 +88,7 @@ export function bundleMeasuredDraftScript({
     stripEsmSyntax(complianceSource),
     '    return { evaluateMeasuredCompliance };',
     '  })();',
-    '  const { resolveVeneeredThickness } = __finish;',
+    '  const { resolveVeneeredThickness, verifyMitreBevelMesh, verifyMirroredBevelSeparation } = __finish;',
     '  const { evaluateMeasuredCompliance } = __compliance;',
     stripEsmSyntax(planSource),
     '  return { resolveFittingMesh, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',

@@ -513,3 +513,156 @@ test('property: overlay door modes close dimensions, 4-edge bands and GOST openi
     assert.equal(verifyMeasuredDraftReadback(recipe, badSnap).ok, false);
   });
 });
+
+function buildBevelMeshLocal(sizeMm, cuts, coreOffsetZMm = 0, uncutCorner = false) {
+  const [w, h, t] = sizeMm;
+  const zLo = -coreOffsetZMm;
+  const zHi = t - coreOffsetZMm;
+  const verts = [];
+  for (const cut of cuts) {
+    const span = sizeMm[1 - cut.axis];
+    const edge = cut.max ? sizeMm[cut.axis] : 0;
+    const inset = cut.max ? edge - t : edge + t;
+    const zEdge = cut.high ? zLo : zHi;
+    const zInset = cut.high ? zHi : zLo;
+    const pt = (a, s, z) => (cut.axis === 0 ? [a, s, z] : [s, a, z]);
+    const p00 = pt(edge, 0, zEdge);
+    const p01 = pt(edge, span, zEdge);
+    const p11 = pt(inset, span, zInset);
+    const p10 = pt(inset, 0, zInset);
+    verts.push(p00, p01, p11, p00, p11, p10);
+    if (uncutCorner) {
+      // Uncut 0.5 mm back-veneer corner violating the 45-degree bevel plane.
+      const badZ = cut.high ? zHi : zLo;
+      verts.push(pt(edge, 0, badZ), pt(edge, 1, badZ), pt(edge, 0, zEdge));
+    }
+  }
+  return verts;
+}
+
+test('mitre bevels compile mirrored frontFace separation, skip bevelled front edge bands, check bevel mesh and kinematics', () => {
+  const entry = makeAssemblyTransfer({
+    id: 'a/low',
+    originMm: [0, 0, 26],
+    widthMm: 600,
+    heightMm: 800,
+    depthMm: 374,
+    panelThicknessMm: 17,
+    clearHeights: [766],
+    doors: { mode: 'overlay-single-right', thicknessMm: 24, gapMm: 2, perimeterGapMm: 2 }
+  });
+  // Horizontal bottom and top panels: localY = [0, 0, -1], so front edge is axis=1, max=true (y=depthMm).
+  const mitreCuts = [
+    { panelId: 'a/low/bottom', axis: 1, max: true, high: false, mirrorGroup: 'horiz-45' },
+    { panelId: 'a/low/top', axis: 1, max: true, high: true, mirrorGroup: 'horiz-45' }
+  ];
+  const { recipe, kinematics } = compileMeasuredDraftRecipe(
+    { source: 'synthetic bevel + kinematics', width: 600, height: 800, depth: 400, transfer: [entry], mitreCuts },
+    {
+      veneer: { frontMm: 0.5, backMm: 0.5 },
+      kinematics: {
+        doorMaxAngleDeg: 110,
+        drawers: [{ id: 'adj/drawer', minMm: [604, 100, 0], maxMm: [1000, 350, 24], travelMm: 350 }]
+      }
+    }
+  );
+  assert.equal(recipe.totals.mitreCuts, 2);
+  assert.equal(recipe.mirroredBevelPairs.length, 1);
+  const bot = recipe.assemblies[0].panels.find(p => p.panelId === 'bottom');
+  const top = recipe.assemblies[0].panels.find(p => p.panelId === 'top');
+  assert.equal(bot.frontFace, 0);
+  assert.equal(top.frontFace, 1);
+  assert.equal(bot.bands.length, 0);
+  assert.equal(top.bands.length, 0);
+  assert.equal(kinematics.ok, false);
+  assert.equal(kinematics.simultaneousConflicts[0].kind, 'door-vs-drawer');
+
+  // Enforcing kinematics throws without limiter and passes once limiter is applied.
+  assert.throws(() => compileMeasuredDraftRecipe(
+    { source: 'enforce clash', width: 600, height: 800, depth: 400, transfer: [entry] },
+    {
+      kinematics: {
+        enforce: true,
+        doorMaxAngleDeg: 110,
+        drawers: [{ id: 'adj/drawer', minMm: [604, 100, 0], maxMm: [1000, 350, 24], travelMm: 350 }]
+      }
+    }
+  ), /Opening kinematics conflict/);
+
+  const lim = kinematics.simultaneousConflicts[0].maxSafeDoorLimiterDeg;
+  const safeKin = compileMeasuredDraftRecipe(
+    { source: 'enforce limited', width: 600, height: 800, depth: 400, transfer: [entry] },
+    {
+      kinematics: {
+        enforce: true,
+        doorMaxAngleDeg: 110,
+        doorLimiters: { 'a/low/door-right': lim },
+        drawers: [{ id: 'adj/drawer', minMm: [604, 100, 0], maxMm: [1000, 350, 24], travelMm: 350 }]
+      }
+    }
+  ).kinematics;
+  assert.equal(safeKin.ok, true);
+
+  // Build valid bevel readback snapshot and verify both clean pass and negative faults.
+  const snap = exactSnapshotFromRecipe(recipe);
+  for (const p of snap.assemblies[0].panels) {
+    const exp = recipe.assemblies[0].panels.find(e => e.identity === p.identity);
+    if (exp.mitreCuts?.length) {
+      p.cuts = exp.mitreCuts.length;
+      p.cutDetails = exp.mitreCuts.map(c => ({ cutType: 2, name: c.name, sign: c.sign, trajectorySegments: 1, contourSegments: 3 }));
+      p.bevelVertices = buildBevelMeshLocal(exp.faceSizeMm, exp.mitreCuts, exp.coreOffsetZMm, false);
+    }
+  }
+  assert.equal(verifyMeasuredDraftReadback(recipe, snap).ok, true);
+
+  // Uncut 0.5 mm back-veneer corner must fail readback.
+  const uncutSnap = structuredClone(snap);
+  const botSnap = uncutSnap.assemblies[0].panels.find(p => p.identity === 'a/low/bottom');
+  botSnap.bevelVertices = buildBevelMeshLocal(bot.faceSizeMm, bot.mitreCuts, bot.coreOffsetZMm, true);
+  const uncutVerdict = verifyMeasuredDraftReadback(recipe, uncutSnap);
+  assert.equal(uncutVerdict.ok, false);
+  assert.ok(uncutVerdict.issues.some(i => i.code === 'MITRE_BEVEL_MESH_INVALID'));
+
+  // Collapsed ArtPos across mirrored pair must fail readback.
+  const collapsedSnap = structuredClone(snap);
+  const topSnap = collapsedSnap.assemblies[0].panels.find(p => p.identity === 'a/low/top');
+  const bSnap = collapsedSnap.assemblies[0].panels.find(p => p.identity === 'a/low/bottom');
+  topSnap.articlePosition = bSnap.articlePosition;
+  const colVerdict = verifyMeasuredDraftReadback(recipe, collapsedSnap);
+  assert.equal(colVerdict.ok, false);
+  assert.ok(colVerdict.issues.some(i => i.code === 'MIRRORED_BEVEL_COLLAPSED'));
+});
+
+test('property: mitre bevel recipes preserve mirrored separation and reject uncut veneer corners', () => {
+  property('measured-mitre-bevel-recipe', 32, r => {
+    const w = r.int(400, 900);
+    const h = r.int(500, 1200);
+    const d = r.int(300, 500);
+    const veneer = r.pick([0, 0.5]);
+    const finished = 16 + 2 * veneer;
+    const entry = makeAssemblyTransfer({ id: 'm/low', widthMm: w, heightMm: h, depthMm: d, panelThicknessMm: finished });
+    const mitreCuts = [
+      { panelId: 'm/low/bottom', axis: 1, max: true, high: false, mirrorGroup: 'pair-h' },
+      { panelId: 'm/low/top', axis: 1, max: true, high: true, mirrorGroup: 'pair-h' }
+    ];
+    const { recipe } = compileMeasuredDraftRecipe(
+      { source: 'seeded bevel', width: w, height: h, depth: d, transfer: [entry], mitreCuts },
+      { veneer: veneer > 0 ? { frontMm: veneer, backMm: veneer } : null }
+    );
+    const snap = exactSnapshotFromRecipe(recipe);
+    for (const p of snap.assemblies[0].panels) {
+      const exp = recipe.assemblies[0].panels.find(e => e.identity === p.identity);
+      if (exp.mitreCuts?.length) {
+        p.cuts = exp.mitreCuts.length;
+        p.cutDetails = exp.mitreCuts.map(c => ({ cutType: 2, name: c.name, sign: c.sign, trajectorySegments: 1, contourSegments: 3 }));
+        p.bevelVertices = buildBevelMeshLocal(exp.faceSizeMm, exp.mitreCuts, exp.coreOffsetZMm, false);
+      }
+    }
+    assert.equal(verifyMeasuredDraftReadback(recipe, snap).ok, true);
+    const bad = structuredClone(snap);
+    const bPanel = bad.assemblies[0].panels.find(p => p.identity === 'm/low/bottom');
+    const bExp = recipe.assemblies[0].panels.find(e => e.identity === 'm/low/bottom');
+    bPanel.bevelVertices = buildBevelMeshLocal(bExp.faceSizeMm, bExp.mitreCuts, bExp.coreOffsetZMm, true);
+    assert.equal(verifyMeasuredDraftReadback(recipe, bad).ok, false);
+  });
+});

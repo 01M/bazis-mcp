@@ -348,6 +348,26 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     return measuredDraftPlan.resolveFittingMesh(raw,transformed,arr(o.GabMin),arr(o.GabMax));
   }
 
+  function readPanelLocalVertices(panel, budget) {
+    const n = typeof panel.TriCount === 'function' ? panel.TriCount() : 0;
+    const surfaces = panel.TriListsCount ?? 0;
+    check(Number.isSafeInteger(n) && n > 0 && n <= budget.left &&
+      Number.isSafeInteger(surfaces) && surfaces > 0 && surfaces <= 10000, 'Invalid bevelled panel mesh inventory.');
+    budget.left -= n;
+    const raw = [];
+    for (let i = 0; i < surfaces; i++) {
+      const list = panel.TriLists[i];
+      check(Number.isSafeInteger(list.Count) && list.Count >= 0 && raw.length / 3 + list.Count <= n,
+        'Invalid bevelled panel mesh surface.');
+      for (let j = 0; j < list.Count; j++) {
+        const t = list.Triangles[j];
+        for (const v of [t.Vertex1, t.Vertex2, t.Vertex3]) raw.push(arr(v));
+      }
+    }
+    check(raw.length === 3 * n, 'Incomplete bevelled panel mesh inventory.');
+    return raw;
+  }
+
   function inspectFitting(o,budget,seenUids,carriers,rawById) {
     const id = identityOf(o);
     const site = grant.recipe.fittings.find(f=>f.id===id);
@@ -518,6 +538,22 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           });
         }
 
+        const cutDetails = [];
+        let bevelVertices = null;
+        if (child.Cuts.Count > 0) {
+          for (let c = 0; c < child.Cuts.Count; c++) {
+            const cut = child.Cuts.Cuts[c];
+            cutDetails.push({
+              cutType: cut.CutType,
+              name: cut.Name,
+              sign: cut.Sign,
+              trajectorySegments: cut.Trajectory.Count,
+              contourSegments: cut.Contour.Count
+            });
+          }
+          bevelVertices = readPanelLocalVertices(child, budget);
+        }
+
         panels.push({
           identity,
           name: child.Name,
@@ -531,6 +567,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           boundsMaxMm: arr(child.GabMax),
           bent: child.Bent,
           cuts: child.Cuts.Count,
+          ...(cutDetails.length ? { cutDetails, bevelVertices } : {}),
           contourSegments: child.Contour.Count,
           textureOrientation: child.TextureOrientation,
           frontFace: child.FrontFace,
@@ -706,6 +743,28 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           const pl = panelOperations.AddPlastic(panel, plSpec.isFront === true, matData);
           check(pl, 'Native AddPlastic failed on ' + p.identity);
           pl.TextureOrientation = plSpec.textureOrientation;
+          panel.Build();
+        }
+
+        if (p.mitreCuts?.length) {
+          for (const cut of p.mitreCuts) {
+            const c = panelOperations.AddCut(panel, panelOperations.cutType.freeForm, cut.name, cut.sign);
+            check(c && c.Trajectory && c.Contour, 'Native AddCut failed on ' + p.identity);
+            const base = cut.max ? p.faceSizeMm[cut.axis] : 0;
+            const end = p.faceSizeMm[1 - cut.axis];
+            if (cut.axis === 1) c.Trajectory.AddLine(0, base, end, base);
+            else c.Trajectory.AddLine(base, 0, base, end);
+            const dir = (cut.axis ? 1 : -1) * (cut.max ? -1 : 1);
+            const t = p.finishedThicknessMm;
+            const zOff = p.coreOffsetZMm;
+            const profile = [[0, cut.high ? 0 : t], [t, cut.high ? t : 0], [0, cut.high ? t : 0]]
+              .map(([px, py]) => [px * dir, py - zOff]);
+            if (dir * (cut.high ? 1 : -1) < 0) profile.reverse();
+            for (let k = 0; k < 3; k++) {
+              const a = profile[k], b = profile[(k + 1) % 3];
+              c.Contour.AddLine(a[0], a[1], b[0], b[1]);
+            }
+          }
           panel.Build();
         }
 

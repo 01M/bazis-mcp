@@ -330,3 +330,11 @@ Code revision `ce8a8eb` ([CI #227](https://github.com/01M/bazis-mcp/actions/runs
 - **Live BAZIS 2026.12.3 acceptance — Package D1 (`ce8a8eb`, `MeasuredDraftReopened`, `anchorRestored: true`):** closed double-door `600 × 800 × 400 mm` cabinet (`16/25/18 mm` panels, `10 mm` inset back, `1.25 mm` shelf gaps, 8 panels, 13 bands including 4-edge banding on both doors, 4 pinned composite `.fr3d` BLUM `71B3550 + 173L6100` hinges + 4 pinned rigid `.f3d` D5 supports in the same model, 24 calculated bores across sides and doors and 0 on shelf/back, 4/4 `ArrangeObjects` phases with distinct mirrored `ArtPos`, identical candidate/published reloads, disk SHA-256 matched). See [native results](archive/native-results.md#measured-draft-grouped-run-2026-12-21).
 
 Veneered door/hinge combinations, 45° mitre bevels, simultaneous door/drawer kinematics, shop blank allowances, material DB binding and engineering sign-off remain open (`engineeringApproved: false`, `productionApproved: false`, `manufacturingBlankSizesVerified: false`, `attachmentVerified: false`).
+
+## Stage 2 — 45-degree mitre bevels and opening kinematics (offline verified)
+
+Extended the universal measured-draft pipeline (`scripts/opening-kinematics.mjs`, `scripts/measured-design.mjs`, `scripts/measured-draft-plan.mjs`, `scripts/measured-draft-bundle.mjs`, `bridge/measured-draft-runtime.js`) with:
+- Native 45° mitre bevels (`mitreCuts` + `panelOperations.AddCut` applied after `AddPlastic` across the full `[-coreOffsetZMm, finished - coreOffsetZMm]` envelope), automatic omission of front PVC banding on mitre-bevelled front edges, automatic distinct `FrontFace` and cut `Sign` on `mirrorGroup` pairs, and independent readback verification via `verifyMitreBevelMesh` and `verifyMirroredBevelSeparation` across `ArrangeObjects` and both native reloads.
+- Pure simultaneous opening-kinematics clash analyzer (`scripts/opening-kinematics.mjs`) checking door-vs-drawer, door-vs-door and static obstacle conflicts with Y-overlap gating and automatic safe opening-angle limiter computation (e.g. `86°`), wired into `compileMeasuredDraftRecipe(..., { kinematics })` (`simplifiedPivotModel: true, nativeKinematicsVerified: false`).
+
+Live BAZIS API 9 acceptance for Stage 2 mitre bevels and all four approval flags remain `false`.
