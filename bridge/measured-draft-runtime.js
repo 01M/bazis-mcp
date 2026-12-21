@@ -84,6 +84,11 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       same(path.basename(path.dirname(grant.outputPath)), 'export'),
       'Output path must reside inside runDirectory/export.');
     measuredDraftPlan.validateMeasuredDraftRecipe(grant.recipe);
+    if (grant.recipe.fittings) {
+      check(Array.isArray(grant.catalog) && grant.catalog.length===new Set(grant.recipe.fittings.map(f=>f.catalogId)).size,
+        'Invalid catalog inventory.');
+      for (const f of grant.recipe.fittings) catalogFile(f);
+    }
   }
 
   function verifyActiveDocument(expectedPath) {
@@ -168,6 +173,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     const state = new Map();
     for (let i = 0; i < model.Count; i++) {
       const block = model.Objects[i];
+      if (grant.recipe.fittings && rigid(block)) continue;
       check(objectTypeChecker.ObjectIsBlock(block) && block.List, 'Unexpected numbering root.');
       for (let j = 0; j < block.Count; j++) {
         const panel = block.Objects[j];
@@ -210,7 +216,94 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     return evidence.restored;
   }
 
+  const identityOf = o => objectData.GetObjectUserProperties(o).get(IDENTITY_KEY);
+  const rigid = o => !o.List && objectTypeChecker.ObjectIsFastener(o);
+  function catalogFile(f) {
+    const file = grant.catalog.find(c=>c.catalogId===f.catalogId);
+    check(file && file.sha256===f.sha256 && /\.f3d$/i.test(file.filename) &&
+      !/^[/\\]{2}/.test(file.filename) && !file.filename.slice(2).includes(':'), 'Missing local catalog pin.');
+    verifyFileMatches(file.filename,file);
+    return file;
+  }
+
+  function mountFitting(f) {
+    const file = catalogFile(f);
+    const info = fastenerOperations.CreateFurnitureInfo(file.filename);
+    const mode = fastenerOperations.datumMode[f.datumMode];
+    check(info && same(info.FileName,file.filename) && Number.isInteger(mode) &&
+      info.FindDatumMode()===mode, 'Catalog datum mismatch: '+f.id);
+    verifyFileMatches(file.filename,file);
+    const model = currentFileData.model;
+    const panels = new Map();
+    for (let i=0;i<model.Count;i++) {
+      const block = model.Objects[i];
+      if (!objectTypeChecker.ObjectIsBlock(block)) continue;
+      for (let j=0;j<block.Count;j++) {
+        const panel = block.Objects[j];
+        check(objectTypeChecker.ObjectIsPanel(panel) && !panels.has(identityOf(panel)), 'Invalid mount panel inventory.');
+        panels.set(identityOf(panel),panel);
+      }
+    }
+    const [panel1,panel2] = f.panelIds.map(id=>panels.get(id));
+    check(panel1 && panel2, 'Mount panel missing.');
+    const params = {position:vec(f.position),furnOwner:model};
+    if (f.datumMode==='box') params.boxSize = vec(f.boxSize);
+    else {
+      params.panel1 = panel1;
+      if (f.datumMode==='face') params.rotationAngle = f.rotationAngle;
+      else params.panel2 = panel2;
+    }
+    const count = model.Count;
+    const mounted = fastenerOperations.MountFurniture(info,params);
+    check(mounted && rigid(mounted) && model.Count===count+1 &&
+      Array.from({length:model.Count},(_,i)=>String(model.Objects[i].UID)).includes(String(mounted.UID)),
+      'Expected one rigid catalog fastener: '+f.id);
+    objectData.AddObjectUserProperties(mounted,new Map([[IDENTITY_KEY,f.id]]));
+    verifyFileMatches(file.filename,file);
+  }
+
+  function readHole(h, owner) {
+    const at = arr(h.Position), axis = arr(h.Direction);
+    const data = {d:h.Diameter,t:h.Depth,drillMode:h.DrillMode};
+    if (!owner) return {...data,at,axis};
+    // Definition points are local. Transform a direction by subtracting transformed endpoints.
+    const start = arr(owner.ToGlobal(vec(at)));
+    const end = arr(owner.ToGlobal(vec(at.map((v,i)=>v+axis[i]))));
+    return {...data,at:start,axis:end.map((v,i)=>v-start[i])};
+  }
+
+  function inspectFitting(o,budget) {
+    const id = identityOf(o);
+    const site = grant.recipe.fittings.find(f=>f.id===id);
+    check(site && o.DatumMode===fastenerOperations.datumMode[site.datumMode], 'Unexpected fitting or datum.');
+    const n = o.TriCount(), surfaces = o.TriListsCount;
+    check(Number.isSafeInteger(n) && n>=0 && n<=budget.left &&
+      Number.isSafeInteger(surfaces) && surfaces>=0 && surfaces<=10000, 'Invalid fitting mesh inventory.');
+    budget.left-=n;
+    const raw = [], transformed = [];
+    for (let i=0;i<surfaces;i++) {
+      const list = o.TriLists[i];
+      check(Number.isSafeInteger(list.Count) && list.Count>=0 && raw.length/3+list.Count<=n, 'Invalid mesh surface.');
+      for (let j=0;j<list.Count;j++) {
+        const t = list.Triangles[j];
+        for (const v of [t.Vertex1,t.Vertex2,t.Vertex3]) {
+          raw.push(arr(v));
+          transformed.push(arr(o.ToGlobal(vec(arr(v)))));
+        }
+      }
+    }
+    check(raw.length===3*n && o.Holes.Count===site.bores.length, 'Incomplete mesh or hole inventory.');
+    const mesh = n ? measuredDraftPlan.resolveFittingMesh(raw,transformed,arr(o.GabMin),arr(o.GabMax))
+      : {vertices:[],frame:'none'};
+    const pose = [[0,0,0],[1,0,0],[0,1,0],[0,0,1]].map(p=>arr(o.ToGlobal(vec(p))));
+    check(pose.every(p=>p.every(Number.isFinite)), 'Invalid fitting pose.');
+    return {id,datumMode:site.datumMode,pose,name:o.Name,...mesh,
+      definitions:Array.from({length:o.Holes.Count},(_,i)=>readHole(o.Holes.Items[i],o))};
+  }
+
   function collectSnapshot(model) {
+    const mounted = new Map(), fittings = [], bores = [];
+    const budget = {left:100000};
     const allPanels = [];
     const assemblies = [];
     const rootCount = model.Count;
@@ -222,7 +315,13 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       if (rootUid === '105' || rootUid === '106' || root.Name === 'BAZIS Lab' || root.Name === 'Габаритная рамка') {
         hasFixtureRoot = true;
       }
-      if (!objectTypeChecker.ObjectIsBlock(root) || !root.List) continue;
+      if (grant.recipe.fittings && rigid(root)) {
+        check(!mounted.has(rootUid), 'Duplicate fitting UID.');
+        mounted.set(rootUid,root);
+        fittings.push(inspectFitting(root,budget));
+        continue;
+      }
+      check(objectTypeChecker.ObjectIsBlock(root) && root.List, 'Unexpected draft root.');
       const rawId = objectData.GetObjectUserProperties(root).get(IDENTITY_KEY);
       const asmId = typeof rawId === 'string' && rawId.startsWith('assembly:')
         ? rawId.slice('assembly:'.length) : null;
@@ -230,7 +329,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
 
       for (let j = 0; j < root.Count; j++) {
         const child = root.Objects[j];
-        if (!objectTypeChecker.ObjectIsPanel(child)) continue;
+        check(objectTypeChecker.ObjectIsPanel(child), 'Unexpected non-panel member.');
         allPanels.push(child);
         const identity = objectData.GetObjectUserProperties(child).get(IDENTITY_KEY) ?? null;
 
@@ -304,19 +403,32 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       });
     }
 
-    // Independent native hole-drilling check: verify zero unexpected holes on geometry-only draft.
+    // Rebuild associations from this document every time, including after both loads.
     let calculatedHoles = 0;
     const calc = fastenerOperations.NewHoleDrilling();
     for (const panel of allPanels) calc.AddBody(panel);
+    for (const fitting of mounted.values()) calc.AddFastener(fitting);
     calc.DrillHoles();
     for (const panel of allPanels) {
       const info = calc.Bodies.FindBodyInfo(panel);
-      if (info && info.Holes && Number.isFinite(info.Holes.Count)) {
-        calculatedHoles += info.Holes.Count;
+      if (!info && !grant.recipe.fittings) continue;
+      check(info && info.Holes && Number.isSafeInteger(info.Holes.Count) && info.Holes.Count>=0 &&
+        info.Holes.Count<=8192, 'Missing or invalid calculated body evidence.');
+      calculatedHoles += info.Holes.Count;
+      if (grant.recipe.fittings) {
+        check(calculatedHoles<=grant.recipe.totals.calculatedHoles, 'Excess calculated drilling.');
+        for (let i=0;i<info.Holes.Count;i++) {
+          const h = info.Holes.Items[i];
+          const fitting = mounted.get(String(h.Fastener.UID));
+          check(fitting && String(h.Body.UID)===String(panel.UID), 'Unknown calculated bore association.');
+          bores.push({panelId:identityOf(panel),fittingId:identityOf(fitting),...readHole(h)});
+        }
       }
     }
 
     return {
+      ...(grant.recipe.fittings ? {fittings,bores,placement:measuredDraftPlan.verifyFittingEvidence(
+        grant.recipe.fittings,grant.recipe.assemblies,fittings,bores)} : {}),
       fixtureFree: !hasFixtureRoot,
       rootCount,
       calculatedHoles,
@@ -428,8 +540,16 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       }
     }
 
+    if (grant.recipe.fittings) {
+      stage = 'mount-fittings';
+      for (const f of grant.recipe.fittings) {
+        check(Date.now()<grant.expiresAt, 'Draft authorization expired before fitting mount.');
+        verifyActiveDocument(grant.startModelPath);
+        mountFitting(f);
+      }
+    }
     stage = 'pre-numbering-readback';
-    const preSnapshot = collectSnapshot(model);
+    const preSnapshot = collectSnapshot(currentFileData.model);
     assertReadback(grant.recipe, preSnapshot, false, 'Pre-numbering');
 
     stage = 'numbering';
@@ -439,6 +559,8 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     arrangeAndVerify('check', stage);
     const numberedSnapshot = collectSnapshot(currentFileData.model);
     assertReadback(grant.recipe, numberedSnapshot, true, 'Post-numbering');
+    if (grant.recipe.fittings) check(JSON.stringify(preSnapshot.fittings)===JSON.stringify(numberedSnapshot.fittings) &&
+      JSON.stringify(preSnapshot.bores)===JSON.stringify(numberedSnapshot.bores), 'Numbering changed fittings.');
     const expectedSnapshotJson = JSON.stringify(numberedSnapshot);
 
     stage = 'commit';
@@ -448,7 +570,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     committing = true;
     historyOperations.CommitCurrentChanges('BAZIS MCP: measured carcass draft ' + grant.recipe.projectId);
     committed = true;
-    check(JSON.stringify(collectSnapshot(model)) === expectedSnapshotJson,
+    check(JSON.stringify(collectSnapshot(currentFileData.model)) === expectedSnapshotJson,
       'Committed measured draft changed during CommitCurrentChanges.');
 
     stage = 'save-candidate';

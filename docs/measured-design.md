@@ -45,7 +45,7 @@ After `npm run build`, generate a standalone, syntax-checked BAZIS Script API 9 
 
 ```powershell
 node scripts/Prepare-MeasuredDraft.mjs --input INPUT.json --out NEW_PRIVATE_DIR `
-  [--shop-profile SHOP_PROFILE.json] [--fixture PINNED_FIXTURE.b3d] `
+  [--shop-profile SHOP_PROFILE.json] [--catalog-manifest CATALOG.json] [--fixture PINNED_FIXTURE.b3d] `
   [--material NAME] [--veneer 0.5] [--band 1 | --no-band] [--shelf-gap 1.25] `
   [--expires-minutes 60] [--allow-compliance-warnings]
 ```
@@ -62,6 +62,14 @@ What this enforces:
 
 The measured cabinet accepts optional integer finished shelfThicknessMm (defaults to panelThicknessMm) and back as {mode: "overlay" | "inset", thicknessMm: positive integer} or legacy "overlay6". Both thicknesses are limited to 100 mm. Front thickness plus gap plus depthMm plus overlay thickness must equal available depth. Without a front, an overlay must close the depth exactly. Inset fills the opening between rails and sides flush at the rear and reduces shelf depth by its exact thickness. No grooves or allowances. The rear gets neither automatic veneer nor a front band. The shop profile checks resulting cores, including bare backs.
 
-## Next catalog scope
+## Optional rigid catalog fittings (offline implementation)
 
 Bind each catalog ID to a private SHA-256 pin. Compare FindDatumMode before mounting and distinguish faceButt, face and box. Use a required physical mesh for supports and connectors. Only explicitly drilling-only dowels with zero triangles can report physicalMeshVerified false. Compare native bounds with both raw and ToGlobal vertex frames, rejecting ambiguity. Recheck all calculated bores and fitting identities after both native reloads. No live acceptance yet.
+
+Use the top-level optional `fittings` array. The executable synthetic [site examples](../fixtures/measured-fittings.mjs) use fixture-specific IDs. For measured input, substitute the complete panel identities from the layout (run/level/panel). The separate local manifest is an array of `{catalogId, filename}` with one canonical absolute local .f3d filename per distinct catalog ID. Keep both inputs and every output outside Git. Only the private grant contains catalog filenames. Pin bytes at preparation, before any native edit, before mount and after mount.
+
+- Each site supplies unique id, catalogId, lowercase sha256, kind (shelfSupport, connector, dowel), meshPolicy, datumMode, panelIds in mounting order, position and bores. Position and bore vectors use world millimetres in the transfer frame, +Z into the cabinet. No catalog paths in sites.
+- Per the [API 9 reference](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html), face uses panel1 and explicit rotationAngle in native units, faceButt uses panel1 and panel2, box uses positive boxSize. All require a matching native datum. Only single rigid fastener roots are supported. A compound catalog assembly, proxy profile, extra child or other mode fails closed.
+- Each bore has panelId, entry at, cardinal inward unit axis, positive diameter d and depth t, and integer drillMode. The first is the primary seating datum on panel1. Both joint panels must mate and receive drilling. Dowel bores must oppose one another on the same axis. Intersecting bore envelopes are conservatively rejected. Preserve one definition per calculated bore. At most 256 sites, 32 bores each and 100000 triangles total per snapshot.
+- The shelf is panel2. Its actual lateral gap constrains the collar. Require a contact vertex under the shelf and test triangles against all panels, allowing only the declared cylindrical bores. Mesh frame selection requires exactly one vertex interpretation contained by the native bounds. No acceptance from bounds alone. The receipt inspection contains fitting definitions, geometry, calculated bores and placement verdicts. A drilling-only result cannot establish physical fit.
+- Live checks still needed for each selected asset: native local definition transformation, calculated world coordinates, datum and owner behavior, mesh frame, contact, numbering and both reloads. No strength or series-wide approval follows from one passing variant.

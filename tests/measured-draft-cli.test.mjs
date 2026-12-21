@@ -177,3 +177,31 @@ test('Prepare-MeasuredDraft.mjs CLI strictly rejects non-pinned or customer B3D 
     tmp.close();
   }
 });
+
+import {catalogBytes,fittingSite} from '../fixtures/measured-fittings.mjs';
+
+test('measured input binds catalog grant privately with mixed shelves and inset rear',()=>{
+  const tmp=makeTempDir();
+  try {
+    const site=fittingSite();
+    site.panelIds=site.panelIds.map(id=>'r/'+id);
+    site.bores[0].panelId=site.panelIds[0];
+    const plan=planMeasured({source:'synthetic catalog',width:600,height:800,depth:380,fittings:[site],
+      runs:[{id:'r',width:600,levels:[{id:'a',height:800,cabinet:{depthMm:380,panelThicknessMm:16,
+        shelfThicknessMm:25,shelfCount:1,clearHeights:[376,367],back:{mode:'inset',thicknessMm:10}}}]}]});
+    const {recipe,compliance}=compileMeasuredDraftRecipe(plan,{removableShelfSideGapMm:1.25,shopProfile:{
+      allowedCoreThicknessesMm:[16,25,10],maxUnsupportedShelfSpanMm:{25:1000}}});
+    const filename=path.join(tmp.dir,'test.f3d');
+    fs.writeFileSync(filename,catalogBytes);
+    const fixtureBytes=Buffer.from('synthetic pinned fixture');
+    const config={outDir:path.join(tmp.dir,'build'),plan,recipe,compliance,fixtureBytes,
+      expectedFixture:{bytes:fixtureBytes.length,sha256:crypto.createHash('sha256').update(fixtureBytes).digest('hex')}};
+    assert.throws(()=>prepareMeasuredDraftDirectory(config),/manifest inventory/);
+    assert.equal(fs.existsSync(config.outDir),false);
+    const m=prepareMeasuredDraftDirectory({...config,catalogManifest:[{catalogId:'demo',filename}]});
+    assert.equal(m.totals.fittings,1);
+    assert.equal(m.totals.calculatedHoles,1);
+    assert.ok(fs.readFileSync(m.scriptPath,'utf8').includes(JSON.stringify(filename)));
+    assert.ok(!JSON.stringify(recipe).includes('test.f3d'));
+  } finally {tmp.close();}
+});

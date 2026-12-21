@@ -17,6 +17,7 @@ function parseArgs(argv) {
     input: null,
     out: null,
     shopProfile: null,
+    catalogManifest: null,
     fixture: null,
     material: null,
     veneer: null,
@@ -38,6 +39,7 @@ function parseArgs(argv) {
     switch (flag) {
       case '--input': args.input = next(); break;
       case '--out': args.out = next(); break;
+      case '--catalog-manifest': args.catalogManifest = next(); break;
       case '--shop-profile': args.shopProfile = next(); break;
       case '--fixture': args.fixture = next(); break;
       case '--material': args.material = next(); break;
@@ -56,7 +58,7 @@ function parseArgs(argv) {
   if (!args.input || !args.out) {
     throw new Error(
       'Usage: node scripts/Prepare-MeasuredDraft.mjs --input <MEASURED_JSON> --out <NEW_PRIVATE_DIR> ' +
-      '[--shop-profile <SHOP_JSON>] [--fixture <PINNED_FIXTURE_B3D>] [--material <NAME>] ' +
+      '[--shop-profile <SHOP_JSON>] [--catalog-manifest <CATALOG_JSON>] [--fixture <PINNED_FIXTURE_B3D>] [--material <NAME>] ' +
       '[--veneer <MM>] [--veneer-material <NAME>] [--band <MM>|--no-band] [--shelf-gap <MM>] ' +
       '[--expires-minutes <1..60>] [--allow-compliance-warnings]'
     );
@@ -142,6 +144,7 @@ const { recipe, compliance } = compileMeasuredDraftRecipe(plan, {
 const fixtureBytes = findPinnedSyntheticFixture(args.fixture);
 const manifest = prepareMeasuredDraftDirectory({
   outDir: args.out,
+  catalogManifest: args.catalogManifest ? readJson(args.catalogManifest) : [],
   plan,
   recipe,
   compliance,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import vm from 'node:vm';
+import {catalogBytes,fittingSite,localVertices,pin} from '../fixtures/measured-fittings.mjs';
 import { property } from '../fixtures/property.mjs';
 import {
   MEASURED_IDENTITY_KEY,
@@ -74,6 +75,26 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
     sha256: crypto.createHash('sha256').update(fixtureBytes).digest('hex')
   };
   files.set(startModelPath, fixtureBytes);
+  const filename=winPath.join(runDirectory,'demo.f3d');
+  if (recipe.fittings) files.set(filename,fault==='changed-pin'?Buffer.from('changed catalog'):catalogBytes);
+  const datumMode={face:1,faceButt:3,box:5};
+  function fastener(parent,mode,properties=[]) {
+    const support=mode===datumMode.face;
+    const pos=[16,support?390:8,40];
+    const holes=(support?[-1]:[-1,1]).map(x=>({
+      Position:vec(0,0,0),Direction:vec(x,0,0),Diameter:6,Depth:8,DrillMode:2
+    }));
+    const triangles=[];
+    if (mode!==datumMode.box && fault!=='no-mesh') {
+      for(let i=0;i<localVertices.length;i+=3) triangles.push({
+        Vertex1:vec(...localVertices[i]),Vertex2:vec(...localVertices[i+1]),Vertex3:vec(...localVertices[i+2])
+      });
+    }
+    return attach(parent,{kind:'fastener',UID:nextUid++,Owner:parent,List:false,Name:'demo',DatumMode:mode,
+      properties:new Map(properties),Holes:{Count:holes.length,Items:holes},ToGlobal:p=>vec(...add(pos,arr(p))),
+      GabMin:vec(8,pos[1]-3,37),GabMax:vec(24,pos[1]+3,43),
+      TriListsCount:1,TriCount:()=>triangles.length,TriLists:[{Count:triangles.length,Triangles:triangles}]});
+  }
 
   let nextUid = 300;
   let activeMaterial = { name: 'МДФ тестовый 16 мм\rLAB-MDF16', t: 16 };
@@ -190,7 +211,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
 
   function serializeModel(model) {
     return JSON.stringify({
-      assemblies: model.Objects.map(b => ({
+      fittings:model.Objects.filter(o=>o.kind==='fastener').map(o=>({properties:[...o.properties],mode:o.DatumMode})),
+      assemblies: model.Objects.filter(o=>o.List).map(b => ({
         name: b.Name,
         position: arr(b.Position),
         properties: [...b.properties],
@@ -236,6 +258,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
         o.Plastics.Plastics = structuredClone(p.plastics);
       }
     }
+    for (const f of data.fittings) fastener(root,f.mode,f.properties);
     if (corrupt && root.Objects[0]?.Objects[0]) {
       root.Objects[0].Objects[0].Position.x += 2;
     }
@@ -289,6 +312,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
     mode: 'measured-carcass-draft',
     identityKey: MEASURED_IDENTITY_KEY,
     runDirectory,
+    catalog:[{catalogId:'demo',filename,bytes:catalogBytes.length,sha256:pin}],
     startModelPath,
     outputPath,
     fixture: fault === 'fixture-digest-mismatch'
@@ -308,6 +332,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
     apiVersion: { GetRealScriptApiVersion: () => 9 },
     geometry3d: { VectorMake: vec },
     objectTypeChecker: {
+      ObjectIsFastener: o=>o.kind==='fastener',
       ObjectIsPanel: o => o.kind === 'panel',
       ObjectIsBlock: o => o.kind === 'block',
       ObjectIsLimits: o => o.kind === 'frame'
@@ -364,16 +389,47 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       }
     },
     fastenerOperations: {
+      datumMode,
+      CreateFurnitureInfo(file) {
+        assert.equal(file,filename);
+        const mode=datumMode[recipe.fittings[0].datumMode];
+        return {FileName:file,FindDatumMode:()=>fault==='bad-datum'?99:mode};
+      },
+      MountFurniture(info,params) {
+        events.push('mount');
+        const mode=info.FindDatumMode();
+        const keys=mode===5?['boxSize']:mode===1?['panel1','rotationAngle']:['panel1','panel2'];
+        assert.deepEqual(Object.keys(params).sort(),[...keys,'position','furnOwner'].sort());
+        if (params.panel1) assert.equal(params.panel1.Name,'side-left');
+        if (params.panel2) assert.equal(params.panel2.Name,'bottom');
+        const result=fastener(params.furnOwner,mode);
+        if (fault==='profile') attach(params.furnOwner,{kind:'profile',UID:nextUid++});
+        return result;
+      },
       NewHoleDrilling() {
+        const mounted=[];
         const bodies = [];
         let drilled = false;
         return {
           AddBody: o => bodies.push(o),
+          AddFastener: o=>mounted.push(o),
           DrillHoles() { events.push('drill-check'); drilled = true; },
           Bodies: {
             FindBodyInfo(o) {
               assert.equal(drilled, true);
               assert.ok(bodies.includes(o));
+              if (mounted.length) {
+                const f=mounted[0],support=f.DatumMode===1;
+                const hits=[];
+                if (o.Name==='side-left' || (!support && o.Name==='bottom')) {
+                  hits.push({Fastener:f,Body:o,Position:vec(16,support?390:8,40),
+                    Direction:vec(o.Name==='side-left'?-1:1,0,0),Diameter:6,Depth:8,DrillMode:2});
+                  if (fault==='wrong-owner') hits[0].Fastener={UID:1};
+                  if (fault==='lost-bore' && nativeDoc.filename===candidatePath) hits.length=0;
+                  if (fault==='changed-bore' && nativeDoc.filename===outputPath) hits[0].Depth++;
+                }
+                return {Holes:{Count:hits.length,Items:hits}};
+              }
               return { Holes: { Count: fault === 'unexpected-hole' && o === bodies[0] ? 1 : 0 } };
             }
           }
@@ -402,7 +458,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
                 }
               }
             } else {
-              const panels = nativeDoc.model.Objects.flatMap(block => block.Objects);
+              const panels = nativeDoc.model.Objects.flatMap(block => block.Objects ?? []);
               if (clearOnCheck) for (const panel of panels) panel.Designation = '';
               if (fault === 'check-artpos') panels[0].ArtPos = 'changed';
               if (fault === 'check-replaced') panels[0].Designation = 'foreign';
@@ -440,6 +496,9 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
           (fault === 'candidate-reload-corrupt' && filepath === candidatePath) ||
           (fault === 'published-reload-corrupt' && filepath === outputPath);
         nativeDoc.model = deserializeModel(files.get(filepath).toString('utf8'), corrupt);
+        const fitting=nativeDoc.model.Objects.find(o=>o.kind==='fastener');
+        if(fitting && fault==='shift-mesh' && filepath===candidatePath) fitting.TriLists[0].Triangles[0].Vertex1.x+=0.1;
+        if(fitting && fault==='lost-identity' && filepath===outputPath) fitting.properties.clear();
         return true;
       }
     }
@@ -660,5 +719,62 @@ test('property: bundled measured-draft native runtime preserves generated multi-
     assert.throws(() => faultHarness.run());
     assert.equal(faultHarness.files.has(faultHarness.outputPath), false);
     assert.equal(faultHarness.nativeDoc.filename, faultHarness.startModelPath);
+  });
+});
+
+function withFitting(kind,mode) {
+  const transfer=[makeAssemblyTransfer({id:'a',originMm:[0,0,0],widthMm:600,heightMm:800,
+    depthMm:380,panelThicknessMm:16,clearHeights:[376,376]})];
+  return compileMeasuredDraftRecipe({source:'synthetic catalog',width:600,height:800,depth:380,
+    transfer,fittings:[fittingSite(kind,mode)]},{removableShelfSideGapMm:1.25}).recipe;
+}
+test('mounted rigid catalog sites survive both loads in face, faceButt and box modes',()=>{
+  for(const [kind,mode] of [['shelfSupport','face'],['connector','faceButt'],['dowel','box']]) {
+    const recipe=withFitting(kind,mode);
+    const harness=createSyntheticBazisHarness({recipe,clearOnCheck:true});
+    const result=harness.run();
+    assert.equal(result.inspection.placement[0].physicalMeshVerified,kind!=='dowel');
+    assert.equal(result.inspection.bores.length,kind==='shelfSupport'?1:2);
+    assert.equal(result.anchorRestored,true);
+    assert.equal(result.attachmentVerified,false);
+    assert.equal(harness.events.filter(e=>e.startsWith('load:')).length,3);
+  }
+});
+test('catalog pin, mount inventory, bore associations and reload faults fail closed',()=>{
+  const recipe=withFitting('shelfSupport','face');
+  for(const fault of ['changed-pin','bad-datum','profile','no-mesh','wrong-owner','lost-bore','changed-bore','shift-mesh','lost-identity']){
+    const h=createSyntheticBazisHarness({recipe,fault});
+    assert.throws(()=>h.run(),undefined,fault);
+    assert.equal(h.files.has(h.outputPath),false);
+    if(fault==='bad-datum') assert.equal(h.events.includes('mount'),false);
+    if(fault==='changed-pin') assert.equal(h.events.length,0);
+    else {
+      const report=h.reports.get('failure.json');
+      assert.equal(report.recovery.status,'reopened-anchor-verified');
+      if(fault==='lost-bore'||fault==='shift-mesh') assert.equal(report.stage,'reload-candidate');
+      if(fault==='changed-bore'||fault==='lost-identity') assert.equal(report.stage,'reload-published');
+    }
+  }
+});
+
+test('seeded fitting reloads bind every bore to the reopened model',()=>{
+  property('measured-fitting-reload',12,r=>{
+    const [kind,mode]=r.pick([['shelfSupport','face'],['dowel','box'],['connector','faceButt']]);
+    const recipe=withFitting(kind,mode);
+    const clearOnCheck=r.pick([true,false]);
+    const success=createSyntheticBazisHarness({recipe,clearOnCheck}).run();
+    const expected=recipe.fittings[0].bores;
+    assert.equal(success.inspection.bores.length,expected.length);
+    for(const bore of expected) {
+      const match=success.inspection.bores.find(h=>h.panelId===bore.panelId);
+      assert.equal(match.fittingId,'mount');
+      assert.deepEqual(Array.from(match.axis),bore.axis);
+      assert.deepEqual(Array.from(match.at),bore.at);
+    }
+    const fault=r.pick(['lost-bore','changed-bore','lost-identity']);
+    const h=createSyntheticBazisHarness({recipe,clearOnCheck,fault});
+    assert.throws(()=>h.run());
+    assert.equal(h.reports.get('failure.json').stage,fault==='lost-bore'?'reload-candidate':'reload-published');
+    assert.equal(h.files.has(h.outputPath),false);
   });
 });

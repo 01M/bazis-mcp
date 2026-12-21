@@ -30,6 +30,9 @@ function stripEsmSyntax(source) {
 export function loadMeasuredDraftSources() {
   const read = rel => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
   return {
+    meshSource: read('./mesh-collisions.mjs'),
+    placementSource: read('./catalog-fitting-check.mjs'),
+    fittingSource: read('./measured-fittings.mjs'),
     gostSource: read('./gost-rules.mjs'),
     finishSource: read('./panel-finish-geometry.mjs'),
     complianceSource: read('./measured-compliance.mjs'),
@@ -39,6 +42,7 @@ export function loadMeasuredDraftSources() {
 }
 
 export function bundleMeasuredDraftScript({
+  meshSource, placementSource, fittingSource,
   gostSource,
   finishSource,
   complianceSource,
@@ -52,6 +56,7 @@ export function bundleMeasuredDraftScript({
   }
 
   const implementationSha256 = sha256(JSON.stringify([
+    ['mesh',toLf(meshSource)], ['placement',toLf(placementSource)], ['fittings',toLf(fittingSource)],
     ['gost', toLf(gostSource)],
     ['finish', toLf(finishSource)],
     ['compliance', toLf(complianceSource)],
@@ -61,6 +66,10 @@ export function bundleMeasuredDraftScript({
 
   const planBundle = [
     'const measuredDraftPlan = (() => {',
+    '  const meshPanelCollisions = (() => {',stripEsmSyntax(meshSource),'return meshPanelCollisions; })();',
+    '  const verifyCatalogFittingPlacement = (() => {',stripEsmSyntax(placementSource),'return verifyCatalogFittingPlacement; })();',
+    '  const {validateFittingLayout,resolveFittingMesh,verifyFittingEvidence} = (() => {',
+    stripEsmSyntax(fittingSource),'return {validateFittingLayout,resolveFittingMesh,verifyFittingEvidence}; })();',
     '  const __finish = (() => {',
     stripEsmSyntax(finishSource),
     '    return { resolveVeneeredThickness };',
@@ -78,7 +87,7 @@ export function bundleMeasuredDraftScript({
     '  const { resolveVeneeredThickness } = __finish;',
     '  const { evaluateMeasuredCompliance } = __compliance;',
     stripEsmSyntax(planSource),
-    '  return { MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
+    '  return { resolveFittingMesh, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
     '})();'
   ].join('\n');
 
@@ -114,12 +123,32 @@ function assertCanonical(target) {
   }
 }
 
+export function pinMeasuredCatalog(fittings, manifest) {
+  const pins = new Map(fittings.map(f=>[f.catalogId,f.sha256]));
+  if (!Array.isArray(manifest) || manifest.length !== pins.size) throw Error('Catalog manifest inventory mismatch');
+  return manifest.map(item=>{
+    const {catalogId,filename} = item;
+    if (!pins.has(catalogId) || typeof filename !== 'string' || !path.isAbsolute(filename) ||
+        path.extname(filename).toLowerCase() !== '.f3d' || /^[/\\\\]{2}/.test(filename) ||
+        filename.slice(2).includes(':')) throw Error('Invalid local catalog entry');
+    assertCanonical(filename);
+    const st = fs.statSync(filename);
+    if (!st.isFile() || st.nlink!==1 || st.size<=4 || st.size>64*1024*1024) throw Error('Invalid catalog file');
+    const data = fs.readFileSync(filename);
+    const digest = sha256(data);
+    if (data.length !== st.size || digest !== pins.get(catalogId)) throw Error('Catalog SHA-256 mismatch');
+    pins.delete(catalogId);
+    return {catalogId,filename,bytes:data.length,sha256:digest};
+  });
+}
+
 export function prepareMeasuredDraftDirectory({
   outDir,
   plan,
   recipe,
   compliance,
   fixtureBytes,
+  catalogManifest = [],
   expectedFixture = PINNED_SYNTHETIC_FIXTURE,
   expiresMinutes = 60,
   complianceOverride = false,
@@ -147,6 +176,7 @@ export function prepareMeasuredDraftDirectory({
     );
   }
 
+  const catalog = pinMeasuredCatalog(recipe.fittings ?? [],catalogManifest);
   const resolvedOut = path.resolve(outDir);
   const parent = path.dirname(resolvedOut);
   assertCanonical(parent);
@@ -161,6 +191,7 @@ export function prepareMeasuredDraftDirectory({
   const grant = {
     schemaVersion: 1,
     mode: 'measured-carcass-draft',
+    ...(catalog.length ? {catalog} : {}),
     identityKey: MEASURED_IDENTITY_KEY,
     runDirectory: resolvedOut,
     startModelPath,

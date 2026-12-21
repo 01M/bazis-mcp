@@ -299,3 +299,7 @@ Synthetic regression 8+9 -> 20 x2 plus negative profile/finish/machining/ambigui
 ## Measured geometry extension
 
 Separate finished shelf thickness and explicit inset/overlay backs implemented offline. The c1e5df2 native result remains limited to uniform panels without a back. New geometry, catalog fittings, engineering and shop acceptance remain pending.
+
+## Measured catalog cycle
+
+Geometry d6fffd7 passed [validation #214](https://github.com/01M/bazis-mcp/actions/runs/50766075763) and [main #215](https://github.com/01M/bazis-mcp/actions/runs/50766635771) on both Windows runtimes, 414 tests each, no skips, 95/95 mutations. Rigid catalog mounting and bore/mesh readback implemented with synthetic coverage. See [constraints and outstanding native gates](measured-design.md#optional-rigid-catalog-fittings-offline-implementation). No live run for either new cycle.

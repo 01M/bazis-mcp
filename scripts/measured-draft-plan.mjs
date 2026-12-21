@@ -1,6 +1,7 @@
 // Pure zero-dependency compiler and independent readback validator for
 // universal measured-carcass native BAZIS drafts (suitable for source-only
 // mutation sandboxes). Never approves manufacturing blanks, hardware or site fit.
+import { validateFittingLayout, verifyFittingEvidence } from './measured-fittings.mjs';
 import { resolveVeneeredThickness } from './panel-finish-geometry.mjs';
 import { evaluateMeasuredCompliance } from './measured-compliance.mjs';
 
@@ -455,7 +456,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     }
   );
 
+  const fittings = plan.fittings === undefined ? [] : plan.fittings;
+  const calculatedHoles = validateFittingLayout(fittings,assemblies);
   const recipe = {
+    ...(fittings.length ? {fittings} : {}),
     schemaVersion: MEASURED_DRAFT_SCHEMA_VERSION,
     purpose: 'measured-carcass-draft',
     projectId,
@@ -473,7 +477,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       bands: totalBands,
       totalBandLengthMm: totalBandLengthUm / 1000,
       veneers: totalVeneers,
-      calculatedHoles: 0
+      ...(fittings.length ? {fittings:fittings.length} : {}),
+      calculatedHoles
     },
     engineeringApproved: false,
     productionApproved: false,
@@ -619,13 +624,16 @@ export function validateMeasuredDraftRecipe(recipe) {
     }
   }
 
+  const fittings = recipe.fittings === undefined ? [] : recipe.fittings;
+  const holeCount = validateFittingLayout(fittings,recipe.assemblies);
   check(recipe.totals &&
+    (recipe.totals.fittings ?? 0) === fittings.length &&
     recipe.totals.assemblies === recipe.assemblies.length &&
     recipe.totals.panels === panelsCount &&
     recipe.totals.bands === bandsCount &&
     near(recipe.totals.totalBandLengthMm, bandLengthUm / 1000) &&
     recipe.totals.veneers === veneersCount &&
-    recipe.totals.calculatedHoles === 0,
+    recipe.totals.calculatedHoles === holeCount,
     'Recipe totals mismatch');
 
   return true;
@@ -644,10 +652,17 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
   if (snapshot.fixtureFree !== true) {
     fail('FIXTURE_NOT_REMOVED', { fixtureFree: snapshot.fixtureFree ?? null });
   }
-  if (snapshot.rootCount !== recipe.assemblies.length) {
-    fail('ROOT_COUNT_MISMATCH', { expected: recipe.assemblies.length, actual: snapshot.rootCount ?? null });
+  const roots = recipe.assemblies.length + (recipe.fittings?.length ?? 0);
+  if (snapshot.rootCount !== roots) {
+    fail('ROOT_COUNT_MISMATCH', { expected: roots, actual: snapshot.rootCount ?? null });
   }
-  if (snapshot.calculatedHoles !== 0) {
+  if (recipe.fittings?.length) {
+    try {
+      check(snapshot.calculatedHoles === recipe.totals.calculatedHoles, 'Calculated count mismatch');
+      const evidence = verifyFittingEvidence(recipe.fittings,recipe.assemblies,snapshot.fittings,snapshot.bores);
+      check(JSON.stringify(evidence) === JSON.stringify(snapshot.placement), 'Placement evidence differs');
+    } catch (error) { fail('FITTING_READBACK_MISMATCH', {message:error.message}); }
+  } else if (snapshot.calculatedHoles !== 0) {
     fail('UNEXPECTED_DRILLING', { expected: 0, actual: snapshot.calculatedHoles ?? null });
   }
 

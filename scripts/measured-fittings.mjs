@@ -1,0 +1,159 @@
+// Recipe and readback use world millimetres, independent of catalog-local origins.
+import { verifyCatalogFittingPlacement } from './catalog-fitting-check.mjs';
+import { meshPanelCollisions } from './mesh-collisions.mjs';
+
+const eps = 0.001;
+const near = (a,b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b) <= eps;
+const triple = a => Array.isArray(a) && a.length === 3 && [0,1,2].every(i => Number.isFinite(a[i]));
+const same = (a,b) => triple(a) && triple(b) && a.every((v,i)=>near(v,b[i]));
+const validId = id => typeof id === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(id);
+function requireFit(ok, reason) {
+  if (!ok) throw Error('Measured fitting: ' + reason);
+}
+function fields(obj, keys) {
+  requireFit(obj && typeof obj === 'object' && !Array.isArray(obj) &&
+    Object.keys(obj).every(k=>keys.includes(k)), 'unexpected field');
+}
+function inside(p, min, max) {
+  return triple(p) && p.every((v,i)=>v >= min[i]-eps && v <= max[i]+eps);
+}
+
+export function validateFittingIntent(fittings) {
+  requireFit(Array.isArray(fittings) && fittings.length <= 256, 'invalid fitting list');
+  const ids = new Set(), pins = new Map();
+  for (const f of fittings) {
+    fields(f,['id','catalogId','sha256','kind','meshPolicy','datumMode','panelIds','position','rotationAngle','boxSize','bores']);
+    requireFit(validId(f.id) && !ids.has(f.id) && validId(f.catalogId), 'invalid or duplicate ID');
+    ids.add(f.id);
+    requireFit(typeof f.sha256 === 'string' && /^[0-9a-f]{64}$/.test(f.sha256) &&
+      (!pins.has(f.catalogId) || pins.get(f.catalogId) === f.sha256), 'missing or conflicting catalog pin');
+    pins.set(f.catalogId,f.sha256);
+    requireFit(['shelfSupport','connector','dowel'].includes(f.kind), 'unsupported kind');
+    requireFit(f.meshPolicy === 'required' || (f.kind === 'dowel' && f.meshPolicy === 'drilling-only'), 'invalid mesh policy');
+    requireFit(['faceButt','face','box'].includes(f.datumMode) && triple(f.position), 'unsupported datum');
+    requireFit(f.datumMode === 'face' ? Number.isFinite(f.rotationAngle) : f.rotationAngle === undefined, 'rotationAngle');
+    requireFit(f.datumMode === 'box' ? triple(f.boxSize) && f.boxSize.every(v=>v>0) : f.boxSize === undefined, 'boxSize');
+    requireFit(Array.isArray(f.panelIds) && f.panelIds.length === 2 && f.panelIds.every(p=>typeof p === 'string' && p.length) &&
+      f.panelIds[0] !== f.panelIds[1], 'expected two distinct panel identities');
+    requireFit(Array.isArray(f.bores) && f.bores.length > 0 && f.bores.length <= 32, 'missing bores');
+    for (const b of f.bores) {
+      fields(b,['panelId','at','axis','d','t','drillMode']);
+      requireFit(f.panelIds.includes(b.panelId) && triple(b.at) && triple(b.axis) &&
+        b.axis.every(v=>[-1,0,1].includes(v)) && Math.hypot(...b.axis) === 1 &&
+        Number.isFinite(b.d) && b.d>0 && Number.isFinite(b.t) && b.t>0 &&
+        Number.isSafeInteger(b.drillMode) && b.drillMode>=0, 'invalid bore');
+    }
+    requireFit(f.bores[0].panelId === f.panelIds[0], 'primary bore must reference panel1');
+    if (f.kind !== 'shelfSupport') requireFit(f.bores.some(b=>b.panelId === f.panelIds[1]), 'missing mating bore');
+  }
+  return fittings;
+}
+
+function supportGap(f, panels) {
+  const [side,shelf] = f.panelIds.map(id=>panels.get(id));
+  const b = f.bores[0];
+  const gap = b.axis[0] === -1 ? shelf.worldMinMm[0]-side.worldMaxMm[0] : side.worldMinMm[0]-shelf.worldMaxMm[0];
+  requireFit(shelf.panelId.startsWith('shelf-') && Math.abs(b.axis[0]) === 1 && gap >= 0 &&
+    b.at[1] <= shelf.worldMinMm[1] && b.at[2] >= shelf.worldMinMm[2] && b.at[2] <= shelf.worldMaxMm[2], 'invalid shelf support');
+  return gap;
+}
+
+export function validateFittingLayout(fittings, assemblies) {
+  validateFittingIntent(fittings);
+  const panels = new Map(assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
+  const occupied = new Map();
+  let count = 0;
+  for (const f of fittings) {
+    requireFit(f.panelIds.every(id=>panels.has(id)), 'unknown panel');
+    if (f.kind === 'shelfSupport') supportGap(f,panels);
+    else {
+      const [a,b] = f.panelIds.map(id=>panels.get(id));
+      const overlap = a.worldMinMm.map((v,i)=>Math.min(a.worldMaxMm[i],b.worldMaxMm[i])-Math.max(v,b.worldMinMm[i]));
+      requireFit(overlap.filter(v=>near(v,0)).length===1 && overlap.every(v=>v>=-eps), 'panels do not mate');
+      if (f.kind==='dowel') {
+        const [h,k] = f.bores;
+        requireFit(f.bores.length===2 && same(h.at,k.at) && same(h.axis,k.axis.map(v=>-v)) &&
+          near(h.d,k.d), 'inconsistent dowel joint');
+      }
+    }
+    for (const b of f.bores) {
+      const {worldMinMm:min,worldMaxMm:max} = panels.get(b.panelId);
+      const axis = b.axis.findIndex(v=>v!==0);
+      requireFit(near(b.at[axis], b.axis[axis]>0 ? min[axis] : max[axis]), 'entry plane');
+      const end = b.at.map((v,i)=>v+b.t*b.axis[i]);
+      const lo = end.map((v,i)=>Math.min(v,b.at[i])-(i===axis?0:b.d/2));
+      const hi = end.map((v,i)=>Math.max(v,b.at[i])+(i===axis?0:b.d/2));
+      requireFit(inside(lo,min,max) && inside(hi,min,max), 'bore outside panel');
+      // Conservative exclusion of intersecting bore envelopes.
+      const prior = occupied.get(b.panelId) ?? [];
+      requireFit(!prior.some(q=>lo.every((v,i)=>v<q.hi[i] && hi[i]>q.lo[i])), 'overlapping bores');
+      prior.push({lo,hi});
+      occupied.set(b.panelId,prior);
+      count++;
+    }
+  }
+  return count;
+}
+
+// Bounds disambiguate frames only. They may also include native hole extents.
+export function resolveFittingMesh(raw, transformed, min, max) {
+  requireFit(triple(min) && triple(max) && min.every((v,i)=>v<=max[i]) &&
+    raw.length>0 && raw.length%3===0 && raw.length===transformed.length &&
+    raw.every(triple) && transformed.every(triple), 'invalid triangle evidence');
+  const global = raw.every(v=>inside(v,min,max));
+  const local = transformed.every(v=>inside(v,min,max));
+  requireFit(global !== local, 'ambiguous or inconsistent mesh frame');
+  return {frame:global?'global':'local', vertices:global?raw:transformed};
+}
+
+function boreMatches(a,b) {
+  return same(a.at,b.at) && same(a.axis,b.axis) && near(a.d,b.d) && near(a.t,b.t) && a.drillMode === b.drillMode;
+}
+
+export function verifyFittingEvidence(fittings, assemblies, actual, calculated) {
+  requireFit(Array.isArray(actual) && actual.length===fittings.length && Array.isArray(calculated), 'inventory mismatch');
+  const panels = new Map(assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
+  const remaining = calculated.slice();
+  const results = fittings.map(f=>{
+    const item = actual.find(o=>o.id===f.id);
+    requireFit(item && item.datumMode===f.datumMode && Array.isArray(item.definitions) &&
+      item.definitions.length===f.bores.length, 'missing fitting or native definitions');
+    const definitions = item.definitions.slice();
+    let nativeHole;
+    for (const b of f.bores) {
+      const index = definitions.findIndex(h=>boreMatches(h,b));
+      requireFit(index>=0, 'native hole mismatch ' + f.id);
+      const [definition] = definitions.splice(index,1);
+      nativeHole ??= definition;
+      const matches = remaining.filter(h=>h.fittingId===f.id && h.panelId===b.panelId && boreMatches(h,b));
+      requireFit(matches.length===1, 'calculated bore mismatch ' + f.id);
+      remaining.splice(remaining.indexOf(matches[0]),1);
+    }
+    const {vertices,frame} = item;
+    requireFit(Array.isArray(vertices), 'missing mesh evidence');
+    if (f.meshPolicy==='drilling-only') {
+      requireFit(f.kind==='dowel' && vertices.length===0 && frame==='none', 'unexpected dowel mesh');
+      return {id:f.id,physicalMeshVerified:false};
+    }
+    requireFit(vertices.length>0 && ['global','local'].includes(frame), 'physical mesh required');
+    const foreignPanels = [];
+    for (const [id,p] of panels) {
+      const panel = {id,min:p.worldMinMm,max:p.worldMaxMm};
+      const holes = f.bores.filter(b=>b.panelId===id).map(b=>({...b,entry:b.at}));
+      if (!holes.length) foreignPanels.push(panel);
+      else requireFit(meshPanelCollisions(vertices,{...panel,holes}).length===0, 'mesh cuts panel outside bore');
+    }
+    const gap = f.kind==='shelfSupport' ? supportGap(f,panels) : null;
+    const result = verifyCatalogFittingPlacement({vertices,nativeHole,expectedBore:f.bores[0],
+      collarClearanceMm:gap,foreignPanels});
+    requireFit(result.ok, 'placement ' + f.id + ' ' + result.issues.map(i=>i.code).join(','));
+    if (gap!==null) {
+      const shelf = panels.get(f.panelIds[1]);
+      requireFit(vertices.some(v=>near(v[1],shelf.worldMinMm[1]) && inside(v,shelf.worldMinMm,shelf.worldMaxMm)),
+        'no contact under shelf');
+    }
+    return {id:f.id,physicalMeshVerified:true,frame,metrics:result.metrics};
+  });
+  requireFit(remaining.length===0,'extra calculated bore');
+  return results;
+}

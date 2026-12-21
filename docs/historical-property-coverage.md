@@ -133,3 +133,7 @@ Native reproducer at 27e0c7d: generate a double-veneered single carcass with thr
 ## Mixed shelves and backs
 
 measured-mixed-thickness checks fractional openings, independently projected rear and shelf extents, core limits and finishes. Pure regressions cover overlay depth closure, shelf thickness in the reverse chain, rear finish exclusion and independent shelf depth and thickness verification. Native evidence pending.
+
+## Measured catalog invariants
+
+measured-fitting-placement varies world translations and tests both possible vertex frames plus ambiguous and inconsistent observations. measured-fitting-readback perturbs each bore field and association. measured-fitting-reload varies the site, numbering behavior and reload failure on the stateful double. Fixed regressions cover catalog pin substitution, wrong datum, unsupported mesh policy, missing contact, double-counted profile, foreign panel penetration and native reload drift in the bundled test double. Live API 9 validation remains outstanding.
