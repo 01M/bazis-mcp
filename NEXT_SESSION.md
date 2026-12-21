@@ -2,7 +2,7 @@
 
 Active branch `main`. Measured draft c1e5df2 passed one live single-assembly API 9 run and [CI #212](https://github.com/01M/bazis-mcp/actions/runs/50763200635). Both attempts are consumed. See [status](docs/status.md). Do not rerun this case.
 
-After both cycles have green CI, prepare one grouped private validation per [design](docs/measured-design.md). Select local rigid .f3d files and independently specified bores first. Exercise mixed shelf cores, both back modes, shelf contact, connector and zero-mesh dowel in separate identified sites. Stop on uncertainty. Retain both reloads, placement and bore evidence, publication and anchor results. Defer the offline receipt verifier and script formatting. No shop or engineering approval.
+After the sparse body-info fix passes CI, screen local pinned assets and propose one grouped private validation per [design](docs/measured-design.md). Check rigid root and datum evidence per exact .f3d and independently specify bores. Confirm absent undrilled entries do not mask missing planned holes. Await owner confirmation before starting BAZIS. Exercise mixed shelf cores, both back modes, shelf contact, connector and zero-mesh dowel in separate identified sites. Stop on uncertainty. Retain both reloads, placement and bore evidence, publication and anchor results. Defer the offline receipt verifier and script formatting. No shop or engineering approval.
 
 Available offline & draft preparation workflows (after `npm run build`):
 - Offline layout + compliance review: `node scripts/Inspect-Measured.mjs INPUT.json NEW_PRIVATE_DIR [SHOP_PROFILE.json]`

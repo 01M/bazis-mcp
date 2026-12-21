@@ -137,3 +137,7 @@ measured-mixed-thickness checks fractional openings, independently projected rea
 ## Measured catalog invariants
 
 measured-fitting-placement varies world translations and tests both possible vertex frames plus ambiguous and inconsistent observations. measured-fitting-readback perturbs each bore field and association. measured-fitting-reload varies the site, numbering behavior and reload failure on the stateful double. Fixed regressions cover catalog pin substitution, wrong datum, unsupported mesh policy, missing contact, double-counted profile, foreign panel penetration and native reload drift in the bundled test double. Live API 9 validation remains outstanding.
+
+## Sparse API 9 drilling results
+
+The measured runtime regression reproduces a null FindBodyInfo on the undrilled shelf of a face-mounted support. Restoring the previous conditional fails this case (measured-require-empty-body). A null drilled side fails independent bore matching and a present malformed shelf record fails body validation. The measured-fitting-reload seed varies null shelf and undefined empty results across mount types and reloads. Native reproducer pending: compare the support side bore against the plan with no shelf or rear drilling after each reload.

@@ -428,6 +428,10 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
                   if (fault==='lost-bore' && nativeDoc.filename===candidatePath) hits.length=0;
                   if (fault==='changed-bore' && nativeDoc.filename===outputPath) hits[0].Depth++;
                 }
+                if (fault==='null-shelf' && o.Name==='shelf-1') return null;
+                if (fault==='null-side' && o.Name==='side-left') return null;
+                if (fault==='missing-empty' && !hits.length) return undefined;
+                if (fault==='malformed-shelf' && o.Name==='shelf-1') return {};
                 return {Holes:{Count:hits.length,Items:hits}};
               }
               return { Holes: { Count: fault === 'unexpected-hole' && o === bodies[0] ? 1 : 0 } };
@@ -762,7 +766,7 @@ test('seeded fitting reloads bind every bore to the reopened model',()=>{
     const [kind,mode]=r.pick([['shelfSupport','face'],['dowel','box'],['connector','faceButt']]);
     const recipe=withFitting(kind,mode);
     const clearOnCheck=r.pick([true,false]);
-    const success=createSyntheticBazisHarness({recipe,clearOnCheck}).run();
+    const success=createSyntheticBazisHarness({recipe,clearOnCheck,fault:r.pick(['null-shelf','missing-empty'])}).run();
     const expected=recipe.fittings[0].bores;
     assert.equal(success.inspection.bores.length,expected.length);
     for(const bore of expected) {
@@ -777,4 +781,19 @@ test('seeded fitting reloads bind every bore to the reopened model',()=>{
     assert.equal(h.reports.get('failure.json').stage,fault==='lost-bore'?'reload-candidate':'reload-published');
     assert.equal(h.files.has(h.outputPath),false);
   });
+});
+
+test('absent body info skips undrilled shelves but cannot hide required bores',()=>{
+  const recipe=withFitting('shelfSupport','face');
+  const ok=createSyntheticBazisHarness({recipe,fault:'null-shelf'}).run();
+  assert.equal(ok.status,'MeasuredDraftReopened');
+  assert.equal(ok.inspection.calculatedHoles,1);
+  assert.equal(ok.inspection.bores[0].panelId,'a/side-left');
+  for(const [fault,error] of [['null-side',/calculated bore mismatch/],
+    ['malformed-shelf',/Missing or invalid calculated body evidence/]]) {
+    const h=createSyntheticBazisHarness({recipe,fault});
+    assert.throws(()=>h.run(),error);
+    assert.equal(h.files.has(h.outputPath),false);
+    assert.equal(h.reports.get('failure.json').recovery.status,'reopened-anchor-verified');
+  }
 });

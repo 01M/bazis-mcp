@@ -411,7 +411,8 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     calc.DrillHoles();
     for (const panel of allPanels) {
       const info = calc.Bodies.FindBodyInfo(panel);
-      if (!info && !grant.recipe.fittings) continue;
+      // API 9 can omit an undrilled body. Expected bores are matched independently below.
+      if (!info) continue;
       check(info && info.Holes && Number.isSafeInteger(info.Holes.Count) && info.Holes.Count>=0 &&
         info.Holes.Count<=8192, 'Missing or invalid calculated body evidence.');
       calculatedHoles += info.Holes.Count;

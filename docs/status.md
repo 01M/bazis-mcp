@@ -303,3 +303,7 @@ Separate finished shelf thickness and explicit inset/overlay backs implemented o
 ## Measured catalog cycle
 
 Geometry d6fffd7 passed [validation #214](https://github.com/01M/bazis-mcp/actions/runs/50766075763) and [main #215](https://github.com/01M/bazis-mcp/actions/runs/50766635771) on both Windows runtimes, 414 tests each, no skips, 95/95 mutations. Rigid catalog mounting and bore/mesh readback implemented with synthetic coverage. See [constraints and outstanding native gates](measured-design.md#optional-rigid-catalog-fittings-offline-implementation). No live run for either new cycle.
+
+## Sparse calculated body evidence
+
+Measured fittings a091868 passed [validation #216](https://github.com/01M/bazis-mcp/actions/runs/50768153221) and [main #217](https://github.com/01M/bazis-mcp/actions/runs/50768763689) with 423 tests, zero skips and 104/104 mutations on both Windows runtimes. The follow-up permits absent body entries while retaining strict hole inventory and association checks. Synthetic evidence only. Confirm the undrilled shelf and back alongside the drilled side in the grouped native run.
