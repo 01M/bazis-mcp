@@ -20,9 +20,46 @@ function panel({widthMm:w,heightMm:h,thicknessMm:t}){
   }
   const c=contour();
   c.AddLine(w,h,0,h);c.AddLine(0,h,0,0);c.AddLine(w,0,w,h);c.AddLine(0,0,w,0);
-  return {Thickness:t,Contour:c,Bent:false,BentContour:contour(),Butts:{Count:0},
+  let bent=false;
+  return {Thickness:t,Contour:c,get Bent(){return bent;},set Bent(value){
+      if(value&&this.BentContour?.Count!==1)throw Error('Bent contour is not assigned');
+      bent=value;
+    },BentContour:contour(),Butts:{Count:0},
     Cuts:{Count:0},Plastics:{Count:0},Build(){this.built=true;},TriCount(){return this.built?48:0;}};
 }
+
+test('bend path must be assigned before enabling native bending',t=>{
+  const [spec]=syntheticCurvedPanels();
+  globalThis.geometry2d={VectorMake:(x,y)=>({x,y}),NewContour:()=>panel(spec).BentContour};
+  t.after(()=>delete globalThis.geometry2d);
+  const fresh=panel(spec);
+  assert.throws(()=>{fresh.Bent=true;},/Bent contour is not assigned/);
+  assert.equal(buildCurvedPanel(fresh,spec).bent,true);
+  property('bend-path-before-flag',32,r=>{
+    const s={...spec,radiusMm:r.int(200,1800),ccw:r.pick([true,false])};
+    const p=panel(s), diagnostic={};
+    let path=null, assignments=0;
+    const throws=r.pick([true,false]);
+    Object.defineProperty(p,'BentContour',{
+      get(){if(!path&&throws)throw Error('Bent contour is not assigned');return path;},
+      set(value){assert.equal(value.Count,1);assert.equal(p.Bent,false);assignments++;path=value;}
+    });
+    assert.equal(buildCurvedPanel(p,s,diagnostic).bend.path[0].ccw,s.ccw);
+    assert.equal(assignments,1);
+    assert.equal(diagnostic.pathSource,'new');
+    assert.equal(diagnostic.phase,'inspect-panel');
+  });
+  const bad=panel(spec), diagnostic={};
+  Object.defineProperty(bad,'BentContour',{get:()=>null,set(){}});
+  assert.throws(()=>buildCurvedPanel(bad,spec,diagnostic),/not attached/);
+  assert.equal(diagnostic.phase,'check-bend-path');
+  assert.equal(bad.Bent,false);
+  assert.equal(bad.built,undefined);
+  const unknown=panel(spec);
+  Object.defineProperty(unknown,'BentContour',{get(){throw Error('native read failed');}});
+  assert.throws(()=>buildCurvedPanel(unknown,spec,diagnostic),/native read failed/);
+  assert.equal(diagnostic.phase,'read-bend-path');
+});
 
 test('synthetic API curve probe rejects direction, endpoint and mesh inventory drift',t=>{
   globalThis.geometry2d={VectorMake:(x,y)=>({x,y})};

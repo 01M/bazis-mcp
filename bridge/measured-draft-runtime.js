@@ -806,6 +806,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       }
 
       for (const p of asm.panels) {
+        if(grant.recipe.panelLab) lastPanelDiagnostic = {identity:p.identity,phase:'create-panel'};
         const matKey = p.material + '::' + String(p.coreThicknessMm);
         if (activeMaterialKey !== matKey) {
           materialData.SetupActiveMaterial(p.material, p.coreThicknessMm, 0);
@@ -822,8 +823,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
         panel.Build();
         objectData.AddObjectUserProperties(panel, new Map([[IDENTITY_KEY, p.identity]]));
         if (p.curve) {
-          lastPanelDiagnostic = {identity:p.identity,phase:'build'};
-          measuredDraftPlan.buildCurvedPanel(panel,p.curve);
+          measuredDraftPlan.buildCurvedPanel(panel,p.curve,lastPanelDiagnostic);
         }
 
         for (const band of p.bands) {
@@ -837,6 +837,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
         }
 
         for (const plSpec of p.plastics) {
+          if(grant.recipe.panelLab) lastPanelDiagnostic.phase='add-layer-'+panel.Plastics.Count;
           const matData = plSpec.materialWidthMm > 0
             ? materialData.CreateMaterialData(plSpec.material, plSpec.thicknessMm, plSpec.materialWidthMm)
             : materialData.CreateMaterialData(plSpec.material, plSpec.thicknessMm);

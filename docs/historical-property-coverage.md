@@ -174,6 +174,8 @@ The seeded mutation filter regression varies regex punctuation and verifies that
 
 ## Stage 7 — reference diagnostics
 
+The panel lab failure at `5624d7b` is reproduced by a synthetic setter rejecting an empty trajectory. The seeded `bend-path-before-flag` cases vary radius, arc direction and unassigned getter behaviour. Missing attachment and unrelated getter failures stop before build. The `bend-before-path` mutation restores the unsafe order. See [native reproducer](archive/native-results.md#panel-lab-bend-activation). Real setter semantics remain unverified.
+
 Seeded curve tests vary radius, direction and dimensions. Fixed and generated negative cases cover clipped mesh inventory, shifted trajectories, wrong finished dimensions and reversed layers. Hardware tests rotate joint layouts and perturb relative bore positions. Batch regressions block changed scripts, ambiguous attempts, corrupt model bytes and bad readback. Offline results do not prove native write support.
 
 Seeded tests vary rear perimeter inset and width, and perturb drilling position, direction, diameter and depth without changing counts. Fixed cases cover missing layer evidence, disconnected definition origins, bend radius, magnetic opening clearance and asymmetric drawer tolerances. Real bend trajectory capture remains unverified. A diagnostic does not establish a native defect.

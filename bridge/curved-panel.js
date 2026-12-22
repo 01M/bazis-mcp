@@ -75,19 +75,43 @@ export function inspectCurvedPanel(panel,spec){
   return result;
 }
 
-export function buildCurvedPanel(panel,spec){
+export function buildCurvedPanel(panel,spec,diagnostic={}){
+  diagnostic.phase='fresh-panel';
   const {w,h,t,r}=curveDimensions(spec);
   curveCheck(panel.Bent===false&&curveNear(panel.Thickness,t)&&panel.Contour.Count===4&&
     panel.Butts.Count===0&&panel.Cuts.Count===0&&panel.Plastics.Count===0,'expected fresh uncoated panel');
   const pt=(x,y)=>geometry2d.VectorMake(x,y);
   if(spec.kind==='bend'){
     const sign=spec.ccw?1:-1;
-    panel.Bent=true;
-    panel.BentDirection=spec.direction;
-    const path=panel.BentContour;
-    path.Clear();
+    // Never enable bending against an empty path. A fresh wrapper can expose
+    // an empty native list or have no assigned trajectory at all.
+    diagnostic.phase='read-bend-path';
+    let existing;
+    try { existing=panel.BentContour; }
+    catch(error){
+      if(error.message!=='Bent contour is not assigned')throw error;
+      diagnostic.unassignedGetter=true;
+    }
+    diagnostic.pathSource=existing==null?'new':'panel';
+    diagnostic.phase='create-bend-path';
+    const path=existing??geometry2d.NewContour();
+    curveCheck(path?.Count===0,'expected empty bend path');
+    diagnostic.phase='add-bend-arc';
     path.AddArc(pt(0,0),pt(r*Math.sin(w/r),sign*r*(1-Math.cos(w/r))),pt(0,sign*r),spec.ccw);
+    curveCheck(path.Count===1,'arc insertion failed');
+    if(existing==null){
+      diagnostic.phase='assign-bend-path';
+      panel.BentContour=path;
+    }
+    diagnostic.phase='check-bend-path';
+    const attached=panel.BentContour;
+    curveCheck(attached?.Count===1&&attached.Objects[0].IsArc(),'bend path not attached');
+    diagnostic.phase='enable-bend';
+    if(!panel.Bent) panel.Bent=true;
+    diagnostic.phase='set-bend-direction';
+    panel.BentDirection=spec.direction;
   }else{
+    diagnostic.phase='round-contour';
     const c=panel.Contour;
     c.Clear();
     c.AddLine(0,0,w,0);
@@ -96,6 +120,8 @@ export function buildCurvedPanel(panel,spec){
     c.AddLine(w-r,h,0,h);
     c.AddLine(0,h,0,0);
   }
+  diagnostic.phase='build-panel';
   panel.Build();
+  diagnostic.phase='inspect-panel';
   return inspectCurvedPanel(panel,spec);
 }

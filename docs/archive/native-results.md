@@ -110,6 +110,10 @@ Operator executed three locally prepared `c473d49` packages (A, B, C) in BAZIS 2
 
 Engineering, attachment, blank-size and production approvals remain `false`.
 
+## Panel lab bend activation
+
+2026-12-22, API 9, `5624d7b`. On the pinned synthetic fixture the first panel of `--panel-lab` (R600, development 300 × 200 mm, core 16 mm) failed with `Bent contour is not assigned` at `construct-assemblies`, `probe/bend`, phase `build`. The old code enabled bending before populating the path. The exact native throwing call was not recorded. No commit or publication. Recovery reported `reopened-anchor-verified` and the fixture digest matched. Preserve markers. Verify the replacement in a fresh directory only. The updated failure report distinguishes path lookup, creation, insertion, assignment, attachment, flag, direction, build and inspection.
+
 ## Stage 7 bend capture
 
 Two updated read-only captures on BAZIS 2026.12.3 API 9 matched the unchanged original digests. All five bent panels reported a single directed arc and an extrusion direction. Independently computed arc lengths matched the developed contour spans within 0.001 mm. Prior versus current panel bounds and calculated drilling matched. Existing fitting discrepancies remain. This is native read evidence only. Forming radii, blank allowances and generated panel behaviour remain open.
