@@ -771,6 +771,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
   let candidateFile = null;
   let lastFittingDiagnostic = null;
   let lastPanelDiagnostic = null;
+  let snapshotMismatch = null;
   const animationDefaults = {};
 
   try {
@@ -940,6 +941,22 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     if (grant.recipe.fittings) check(JSON.stringify(preSnapshot.fittings)===JSON.stringify(numberedSnapshot.fittings) &&
       JSON.stringify(preSnapshot.bores)===JSON.stringify(numberedSnapshot.bores), 'Numbering changed fittings.');
     const expectedSnapshotJson = JSON.stringify(numberedSnapshot);
+    function checkStable(snapshot, message, reloadLabel) {
+      const actualJson = JSON.stringify(snapshot);
+      const unchanged = actualJson === expectedSnapshotJson;
+      if (!unchanged) {
+        snapshotMismatch = { stage, message };
+        // Keep the exact serialized values independent of native wrappers and recovery.
+        if (grant.recipe.panelLab || expectedSnapshotJson.length + actualJson.length <= 2000000) {
+          snapshotMismatch.before = JSON.parse(expectedSnapshotJson);
+          snapshotMismatch.after = JSON.parse(actualJson);
+        }
+        snapshotMismatch.readback = measuredDraftPlan.verifyMeasuredDraftReadback(
+          grant.recipe, snapshot, { requirePositions: true });
+      }
+      if (reloadLabel) assertReadback(grant.recipe, snapshot, true, reloadLabel);
+      check(unchanged, message);
+    }
 
     stage = 'commit';
     check(Date.now() < grant.expiresAt, 'Draft authorization expired before commit.');
@@ -948,7 +965,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     committing = true;
     historyOperations.CommitCurrentChanges('BAZIS MCP: measured carcass draft ' + grant.recipe.projectId);
     committed = true;
-    check(JSON.stringify(collectSnapshot(currentFileData.model)) === expectedSnapshotJson,
+    checkStable(collectSnapshot(currentFileData.model),
       'Committed measured draft changed during CommitCurrentChanges.');
 
     stage = 'save-candidate';
@@ -958,7 +975,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     const savedDigest = io.digest(candidatePath);
     candidateFile = { bytes: savedDigest.bytes, sha256: savedDigest.sha256 };
     verifyActiveDocument(grant.startModelPath);
-    check(JSON.stringify(collectSnapshot(currentFileData.model)) === expectedSnapshotJson,
+    checkStable(collectSnapshot(currentFileData.model),
       'Active model changed during candidate save.');
 
     stage = 'reload-candidate';
@@ -967,11 +984,10 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     verifyActiveDocument(candidatePath);
     verifyFileMatches(candidatePath, candidateFile);
     const candidateSnapshot = collectSnapshot(currentFileData.model);
-    assertReadback(grant.recipe, candidateSnapshot, true, 'Candidate reload');
-    check(JSON.stringify(candidateSnapshot) === expectedSnapshotJson,
-      'Candidate reopened semantics differ from committed snapshot.');
+    checkStable(candidateSnapshot,
+      'Candidate reopened semantics differ from committed snapshot.', 'Candidate reload');
     arrangeAndVerify('check', stage);
-    check(JSON.stringify(collectSnapshot(currentFileData.model)) === expectedSnapshotJson,
+    checkStable(collectSnapshot(currentFileData.model),
       'Candidate reopened numbering check altered snapshot.');
 
     stage = 'publish-exclusive';
@@ -993,11 +1009,10 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     verifyActiveDocument(grant.outputPath);
     verifyFileMatches(grant.outputPath, candidateFile);
     const publishedSnapshot = collectSnapshot(currentFileData.model);
-    assertReadback(grant.recipe, publishedSnapshot, true, 'Published reload');
-    check(JSON.stringify(publishedSnapshot) === expectedSnapshotJson,
-      'Published reopened semantics differ from committed snapshot.');
+    checkStable(publishedSnapshot,
+      'Published reopened semantics differ from committed snapshot.', 'Published reload');
     arrangeAndVerify('check', stage);
-    check(JSON.stringify(collectSnapshot(currentFileData.model)) === expectedSnapshotJson,
+    checkStable(collectSnapshot(currentFileData.model),
       'Published reopened numbering check altered snapshot.');
 
     stage = 'restore-anchor';
@@ -1047,6 +1062,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           message: String(error.message),
           ...(lastFittingDiagnostic ? { diagnostic: lastFittingDiagnostic } : {}),
           ...(lastPanelDiagnostic ? { panelDiagnostic:lastPanelDiagnostic } : {}),
+          ...(snapshotMismatch ? { snapshotMismatch } : {}),
           ...(Object.keys(animationDefaults).length ? { animationDefaults } : {}),
           committing,
           committed,

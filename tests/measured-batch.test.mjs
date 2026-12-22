@@ -25,6 +25,14 @@ function prepare(t,id){
   return {dir,write,inspect,m,recipe};
 }
 
+test('failed batch shows changed panel fields without disclosing snapshot values',t=>{
+  const a=prepare(t,'a');
+  const snapshot=x=>({assemblies:[{panels:[{}, {name:'private'+x,curveVertices:[[0,x,0]]}]}]});
+  a.write('failure.json',{snapshotMismatch:{before:snapshot(0),after:snapshot(1)}});
+  assert.deepEqual(a.inspect(),{index:1,state:'failed',panelChanges:[
+    {assembly:1,panel:2,fields:['name','curveVertices']}]});
+});
+
 test('batch preflight checks source and identity and never retries a consumed attempt',t=>{
   const a=prepare(t,'a'),b=prepare(t,'b'),dirs=[a.dir,b.dir];
   assert.equal(reviewMeasuredBatch(dirs,{fixture}).preflightOnly,true);

@@ -106,7 +106,7 @@ function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelT
   };
 }
 
-function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnArrange = true, clearOnCheck = false, expiresMinutes = 30 }) {
+function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, clearDesignationsOnArrange = true, clearOnCheck = false, expiresMinutes = 30 }) {
   const sources = loadMeasuredDraftSources();
   const runDirectory = 'C:\\Lab\\BazisMcpLab\\measured-' + 'b'.repeat(32);
   const startModelPath = winPath.join(runDirectory, 'Start-MeasuredDraft.b3d');
@@ -845,7 +845,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
       CommitCurrentChanges(label) {
         events.push('commit:' + label);
         if (fault === 'commit-corrupt' && nativeDoc.model.Objects[0]?.Objects[0]) {
-          nativeDoc.model.Objects[0].Objects[0].Position.y += 1;
+          nativeDoc.model.Objects[0].Objects[0].Position.y += commitShift;
         }
       }
     },
@@ -1064,6 +1064,29 @@ test('native runtime faults restore anchor fixture, write failure receipt with r
       assert.equal(failure.publication, 'unverified-output-removed');
     }
   }
+});
+
+test('commit mismatch preserves both snapshots before recovery and blocks saving', () => {
+  const transfer = [makeAssemblyTransfer({ id: 'a/low', originMm: [0, 0, 0],
+    widthMm: 600, heightMm: 800, depthMm: 380, panelThicknessMm: 16, clearHeights: [768] })];
+  const { recipe } = compileMeasuredDraftRecipe({ source: 'commit regression', width: 600,
+    height: 800, depth: 380, transfer });
+  function verify(commitShift) {
+    const h = createSyntheticBazisHarness({ recipe, fault: 'commit-corrupt', commitShift });
+    assert.throws(() => h.run(), /changed during CommitCurrentChanges/);
+    const failure = h.reports.get('failure.json');
+    const {before,after,stage,readback} = failure.snapshotMismatch;
+    const y = s => s.assemblies[0].panels[0].positionMm[1];
+    assert.equal(y(after)-y(before),commitShift);
+    assert.equal(stage,'commit');
+    assert.equal(readback.ok,false);
+    assert.equal(failure.recovery.status,'reopened-anchor-verified');
+    assert.equal(failure.retryAllowed,false);
+    assert.equal(h.files.has(h.outputPath),false);
+    assert.equal(h.events.some(e=>e.startsWith('save:')),false);
+  }
+  verify(1);
+  property('commit snapshot shift',8,r=>verify(r.pick([-1,1])*r.int(1,500)/4));
 });
 
 test('measured draft restores blank Designation after every check without changing ArtPos', () => {

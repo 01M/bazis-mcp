@@ -1,5 +1,11 @@
 # Historical native bridge and laboratory observations
 
+## Panel lab commit mismatch
+
+The synthetic four-panel lab at `e73e067` reached commit. Independent replay of the post-numbering snapshot against the recipe passed for four panels and four layers. The R600 bend had 652 triangles and the R60 rounded panel had 64. The layered specimens measured 33 and 17 mm. Both numbering operations verified four restored designations each.
+
+`CommitCurrentChanges` returned, then exact comparison failed before candidate save. The failed job retained only the post-numbering snapshot. No specific field change is established. The anchor reopened and its file digest matched the fixture. No candidate, publication or receipt. Preserve this job and use a new synthetic panel lab to capture the difference. Native persistence remains unverified.
+
 > Historical protocol v3 and synthetic laboratory evidence. Dates, pending checks and original scopes below are retained as recorded. For the later product worker, seed reuse, XML and composition chronology see [native transfer](cabinet-native-transfer.md); for current acceptance status use [status](../status.md). Positive synthetic laboratory acceptance is not approval for arbitrary native writes.
 Date: 2026-12-06 (operator's local date). Tested source: `27752b7`.
 BAZIS-Mebelshchik 2026.12.3 (64-bit), Script API 9, embedded Node v22.14.0.

@@ -16,6 +16,7 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ["commit-stale-snapshot","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","commit mismatch preserves both snapshots before recovery and blocks saving",[["snapshotMismatch.after = JSON.parse(actualJson);","snapshotMismatch.after = JSON.parse(expectedSnapshotJson);"]]],
  ["bend-before-path","bridge/curved-panel.js","tests/curved-panel.test.mjs","bend path must be assigned before enabling native bending",[["diagnostic.phase='read-bend-path';","panel.Bent=true;"]]],
  ["lab-bend-size","scripts/measured-draft-plan.mjs","tests/panel-lab.test.mjs","panel diagnostics reject altered trajectory, layer order, size and clipped mesh",[["equalVec(act.finishedSizeMm,max.map((x,i)=>x-min[i]))","true"]]],
  ["lab-layer-order","scripts/measured-draft-plan.mjs","tests/panel-lab.test.mjs","panel diagnostics reject altered trajectory, layer order, size and clipped mesh",[["observed.slice(ordinal,ordinal+1).filter","observed.filter"]]],

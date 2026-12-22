@@ -1,5 +1,7 @@
 # Historical defect property coverage
 
+The measured draft runtime previously discarded the differing snapshot after commit. A fixed 1 mm displacement and seeded signed shifts verify both private snapshots, independent rejection, no save, recovery and no retry. Mutation `commit-stale-snapshot` substitutes the old snapshot. Batch review tests cover redaction and multiple altered fields. The native cause still requires the [panel lab reproducer](archive/native-results.md#panel-lab-commit-mismatch).
+
 Audit boundary: main at 81b6a7f, first-parent-visible GitHub commit listing, 126 commits (initial a5b6799 through 81b6a7f). Commit titles, current regression suites and testing/status evidence were inspected; this is a defect-class inventory, not a forensic audit of every diff or proof of every historical bug. Earlier feature commits may contain undocumented fixes. Fixed examples and targeted mutations remain mandatory.
 
 | Historical repair/evidence | Generated invariant | Scope |

@@ -18,6 +18,31 @@ const noApproval={engineeringApproved:false,productionApproved:false,
 const draftOnly=o=>Object.keys(noApproval).every(k=>o[k]===false);
 const phases=['numbering','numbering-check','reload-candidate','reload-published'];
 
+// Reports stay private. Expose only ordinal positions and known field names.
+function failedReview(json){
+  const result={state:'failed'};
+  try{
+    const {before,after}=json('failure.json').snapshotMismatch;
+    check(Array.isArray(before.assemblies)&&Array.isArray(after.assemblies),'Invalid assemblies');
+    const fields=['identity','name','designation','articlePosition','material','coreThicknessMm',
+      'finishedSizeMm','positionMm','boundsMinMm','boundsMaxMm','bent','cuts','cutDetails',
+      'bevelVertices','contourSegments','textureOrientation','frontFace','bands','veneers',
+      'curveEvidence','curveVertices'];
+    const changes=[];
+    for(let i=0;i<Math.max(before.assemblies.length,after.assemblies.length);i++){
+      const a=before.assemblies[i]?.panels??[],b=after.assemblies[i]?.panels??[];
+      check(Array.isArray(a)&&Array.isArray(b),'Invalid panels');
+      for(let j=0;j<Math.max(a.length,b.length);j++){
+        if(JSON.stringify(a[j])===JSON.stringify(b[j]))continue;
+        const changed=fields.filter(k=>JSON.stringify(a[j]?.[k])!==JSON.stringify(b[j]?.[k]));
+        if(changes.length<32)changes.push({assembly:i+1,panel:j+1,fields:changed});
+      }
+    }
+    result.panelChanges=changes;
+  }catch{ /* A failure marker alone still blocks reuse. */ }
+  return result;
+}
+
 function inspect(input,options,seen){
   let stage='directory';
   try{
@@ -28,7 +53,7 @@ function inspect(input,options,seen){
     const json=(name,limit)=>JSON.parse(decode(bytes(local(name),limit)));
     const entries=fs.readdirSync(dir);
     const has=name=>entries.some(entry=>entry.toLowerCase()===name);
-    if(has('failure.json'))return {state:'failed'};
+    if(has('failure.json'))return failedReview(json);
     if(has('draft-attempted')&&!has('receipt.json'))return {state:'uncertain'};
     stage='manifest';
     const m=json('manifest.json'),recipe=json('recipe.json');
