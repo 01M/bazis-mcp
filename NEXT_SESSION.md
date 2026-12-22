@@ -1,6 +1,6 @@
 # Development handoff — 2026-12-22
 
-The [third panel lab](docs/archive/native-results.md#round-panel-commit) at `8c2332c` isolated R60 retessellation at commit. Preserve all consumed attempts. After exact CI, use one fresh panel lab to check the verified 13 to 9 arc segment transition and exact subsequent persistence. Run `node scripts/Review-MeasuredBatch.mjs DIR` and inspect private `roundCommit` evidence. Stop on any further mismatch. No XML required.
+One fresh panel lab at `15f745a` is prepared after [both Windows jobs](https://github.com/01M/bazis-mcp/actions/runs/51013802468). The [third panel lab](docs/archive/native-results.md#round-panel-commit) at `8c2332c` isolated R60 retessellation at commit. Preserve all consumed attempts. Check the prepared job with `node scripts/Review-MeasuredBatch.mjs DIR` and inspect private `roundCommit` evidence for the 13 to 9 arc segment transition and exact subsequent persistence. Stop on any further mismatch. No XML required.
 
 The [second panel lab](docs/archive/native-results.md#panel-lab-commit-mismatch) at `e73e067` failed after commit. On any new mismatch compare both private snapshots, including vertex order and coordinates.
 

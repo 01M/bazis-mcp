@@ -2,6 +2,8 @@
 
 ## Stage 7.1 and 7.2 — 2026-12-22
 
+Revision `15f745a` passed [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51013802468) on Node 22.14.0 and 26. Each passed 477/477 tests, zero skipped and 163/163 source-only mutations including `round-commit-skip-topology`. Bundled offline replay recognized the captured transition. New package syntax, deferred entrypoint and preflight passed. Native persistence is pending.
+
 The [third native lab](archive/native-results.md#round-panel-commit) identified only R60 retessellation at commit. Both archived snapshots pass the new full round prism check offline. Exact subsequent save and reload persistence remains unverified. All approvals remain false.
 
 Diagnostic revision `8c2332c` passed [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51012423608) on Node 22.14.0 and 26. Each passed 476/476 tests with zero skipped and killed 162/162 source-only mutations including `commit-stale-snapshot`. Fresh panel lab preflight, syntax and deferred entrypoint passed.
