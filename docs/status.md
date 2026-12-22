@@ -2,6 +2,8 @@
 
 ## Stage 7.1 and 7.2 — 2026-12-22
 
+The path-first correction `e73e067` passed [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51010547052) on Node 22.14.0 and 26 with 474/474 tests, zero skipped and 161/161 source-only mutations each. Both jobs killed `bend-before-path`. Replacement package preflight, syntax and deferred entrypoint passed. Native construction remains pending.
+
 The [first native panel lab](archive/native-results.md#panel-lab-bend-activation) failed during bend construction. The original fixture was recovered without publication. The new path-first initialization and operation diagnostics require native verification. No other lab panel was reached.
 
 Integrated `5624d7b` via [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51008926055). Node 22.14.0 and 26 each passed 473/473 tests, zero skipped and 160/160 source-only mutations, including curve direction, bend dimensions, layer order and Rastex offset. One four-panel synthetic package passed offline preflight, syntax and entrypoint checks. Native execution is pending. No new attachment, manufacturing, production or engineering approval.

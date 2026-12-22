@@ -1,5 +1,7 @@
 # Development handoff — 2026-12-22
 
+Replacement panel lab already prepared at `e73e067` after [both Windows jobs](https://github.com/01M/bazis-mcp/actions/runs/51010547052). Check that package first with `node scripts/Review-MeasuredBatch.mjs DIR`. If blocked, inspect the exact panel and operation under `failure.json` before proposing further changes.
+
 The first panel lab at `5624d7b` stopped before commit with an unassigned bend contour. Recovery verified. Preserve that attempt. The updated builder attaches and checks a single arc before enabling bending. Use only a newly prepared package after exact-revision CI. Check the panel identity and phase on failure, or require four verified panels after both reloads and a restored anchor. No XML is required.
 
 **Stage 7.1/7.2 in progress.** The two updated captures contain all five bend paths. Do not recapture. Next use one [synthetic panel lab](docs/measured-design.md#synthetic-panel-lab) to check native construction and both reloads, then run `node scripts/Review-MeasuredBatch.mjs DIR` on that same job. On failure inspect the private report, do not replay. The magnetic actuator and sprung hinge pairing, finished drawer side width, eight unmatched definitions and two additional cam depth differences need engineering review before hardware transfer. No shop profile or production approval yet. Select an unseen order for independent timing.
