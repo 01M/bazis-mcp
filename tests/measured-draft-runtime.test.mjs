@@ -18,6 +18,7 @@ import {
   pin
 } from '../fixtures/measured-fittings.mjs';
 import { property } from '../fixtures/property.mjs';
+import { compilePanelLab } from '../scripts/panel-lab.mjs';
 import {
   MEASURED_IDENTITY_KEY,
   compileMeasuredDraftRecipe
@@ -906,6 +907,26 @@ function createSyntheticBazisHarness({ recipe, fault = '', clearDesignationsOnAr
     outputPath
   };
 }
+
+test('ordered core and face layers persist through both synthetic reloads',()=>{
+  const {plan}=compilePanelLab();
+  const entry=plan.transfer[0];
+  entry.layout.placements=entry.layout.placements.slice(2);
+  const layer=(side,material,thicknessMm)=>({side,material,thicknessMm,textureOrientation:0});
+  const materialByPanel={
+    'probe/stack':{material:'core',coreMm:16,layers:[layer(1,'core',16),layer(0,'oak',0.5),layer(1,'oak',0.5)]},
+    'probe/leather':{material:'core',coreMm:16,layers:[layer(0,'leather',1)]}
+  };
+  const compile=()=>compileMeasuredDraftRecipe(plan,{materialByPanel,frontEdgeBand:null});
+  const {recipe}=compile();
+  const result=createSyntheticBazisHarness({recipe}).run();
+  const stack=result.inspection.assemblies[0].panels.find(x=>x.identity==='probe/stack');
+  assert.equal(stack.finishedSizeMm[2],33);
+  assert.deepEqual(Array.from(stack.veneers,x=>x.thicknessMm),[16,0.5,0.5]);
+  assert.equal(result.anchorRestored,true);
+  materialByPanel['probe/stack'].layers[0].thicknessMm=15;
+  assert.throws(compile,/material binding/);
+});
 
 test('bundler normalizes LF/CRLF identically and rejects tampered marker', () => {
   const sources = loadMeasuredDraftSources();

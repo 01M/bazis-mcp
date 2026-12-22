@@ -563,6 +563,8 @@ function runMeasuredDraftBuild(grant, ioOverride) {
         seenUids.add(childUid);
         allPanels.push(child);
         const identity = objectData.GetObjectUserProperties(child).get(IDENTITY_KEY) ?? null;
+        const curve = grant.recipe.panelLab
+          ? grant.recipe.assemblies[0].panels.find(p=>p.identity===identity)?.curve : null;
 
         const segments = [];
         for (let s = 0; s < child.Contour.Count; s++) {
@@ -632,6 +634,8 @@ function runMeasuredDraftBuild(grant, ioOverride) {
 
         panels.push({
           identity,
+          ...(curve ? {curveEvidence:measuredDraftPlan.inspectCurvedPanel(child,curve),
+            curveVertices:readPanelLocalVertices(child,budget)} : {}),
           name: child.Name,
           designation: child.Designation,
           articlePosition: child.ArtPos,
@@ -723,6 +727,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
   }
 
   function assertReadback(recipe, snapshot, requirePositions, contextLabel) {
+    if(recipe.panelLab) lastPanelDiagnostic = {contextLabel,snapshot};
     const verdict = measuredDraftPlan.verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions });
     if (!verdict.ok) {
       throw new Error(contextLabel + ' readback failed: ' + JSON.stringify(verdict.issues.slice(0, 5)));
@@ -765,6 +770,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
   let published = false;
   let candidateFile = null;
   let lastFittingDiagnostic = null;
+  let lastPanelDiagnostic = null;
   const animationDefaults = {};
 
   try {
@@ -815,6 +821,10 @@ function runMeasuredDraftBuild(grant, ioOverride) {
         panel.FrontFace = p.frontFace;
         panel.Build();
         objectData.AddObjectUserProperties(panel, new Map([[IDENTITY_KEY, p.identity]]));
+        if (p.curve) {
+          lastPanelDiagnostic = {identity:p.identity,phase:'build'};
+          measuredDraftPlan.buildCurvedPanel(panel,p.curve);
+        }
 
         for (const band of p.bands) {
           const contour = inspectContourSegments(panel, p.frontPlaneZ);
@@ -1035,6 +1045,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           numberingEvidence,
           message: String(error.message),
           ...(lastFittingDiagnostic ? { diagnostic: lastFittingDiagnostic } : {}),
+          ...(lastPanelDiagnostic ? { panelDiagnostic:lastPanelDiagnostic } : {}),
           ...(Object.keys(animationDefaults).length ? { animationDefaults } : {}),
           committing,
           committed,

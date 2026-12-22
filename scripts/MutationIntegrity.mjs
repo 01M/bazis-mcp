@@ -16,6 +16,10 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ["lab-bend-size","scripts/measured-draft-plan.mjs","tests/panel-lab.test.mjs","panel diagnostics reject altered trajectory, layer order, size and clipped mesh",[["equalVec(act.finishedSizeMm,max.map((x,i)=>x-min[i]))","true"]]],
+ ["lab-layer-order","scripts/measured-draft-plan.mjs","tests/panel-lab.test.mjs","panel diagnostics reject altered trajectory, layer order, size and clipped mesh",[["observed.slice(ordinal,ordinal+1).filter","observed.filter"]]],
+ ["reference-rastex-offset","scripts/reference-hardware.mjs","tests/reference-hardware.test.mjs","observed joint layouts require the correct panel pair and machining geometry",[["moved(cam.position,cam.direction,8)","moved(cam.position,cam.direction,7)"]]],
+ ["curve-direction","bridge/curved-panel.js","tests/curved-panel.test.mjs","synthetic API curve probe rejects direction, endpoint and mesh inventory drift",[["a.ccw===spec.ccw","true"]]],
  ["reference-omit-bore-depth","scripts/reference-audit.mjs","tests/reference-audit.test.mjs","seeded bore changes fail even with identical totals and different native UIDs",[["near(h.depthMm,k.depthMm)","true"]]],
  ["reference-ignore-axis-origin","scripts/reference-audit.mjs","tests/reference-audit.test.mjs","reference tracks face stacks, trajectory gaps and definitions without panel bores",[["travel>=-0.001","true"]]],
  ["front-plus-z-band-edge","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","native BAZIS +Z face-forward orientation places fronts at +Z, unrotates MOVENTO, slides drawers +Z, and survives both reloads",[["const frontZ = frontPlusZ ? maxZ : minZ;","const frontZ = minZ;"]]],

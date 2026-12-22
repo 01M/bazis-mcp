@@ -1,3 +1,4 @@
+import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { property } from '../fixtures/property.mjs';
@@ -90,48 +91,7 @@ function makeAssemblyTransfer({
   };
 }
 
-function exactSnapshotFromRecipe(recipe, { withPositions = true } = {}) {
-  let pos = 1;
-  return {
-    fixtureFree: true,
-    rootCount: recipe.assemblies.length,
-    calculatedHoles: 0,
-    assemblies: recipe.assemblies.map(asm => ({
-      id: asm.id,
-      blockName: asm.blockName,
-      originMm: [...asm.blockOriginMm],
-      panels: asm.panels.map(p => ({
-        identity: p.identity,
-        name: p.name,
-        designation: p.designation,
-        articlePosition: withPositions ? String(pos++) : '',
-        material: p.material,
-        coreThicknessMm: p.coreThicknessMm,
-        finishedSizeMm: [...p.faceSizeMm],
-        positionMm: [...p.panelOriginMm],
-        boundsMinMm: [...p.worldMinMm],
-        boundsMaxMm: [...p.worldMaxMm],
-        bent: false,
-        cuts: 0,
-        contourSegments: 4,
-        textureOrientation: p.textureOrientation,
-        frontFace: p.frontFace,
-        bands: p.bands.map((b, idx) => ({
-          ...b,
-          elemIndex: idx,
-          cutIndex: -1
-        })),
-        veneers: p.plastics.map(pl => ({
-          material: pl.material,
-          thicknessMm: pl.thicknessMm,
-          materialWidthMm: pl.materialWidthMm,
-          side: pl.side,
-          textureOrientation: pl.textureOrientation
-        }))
-      }))
-    }))
-  };
-}
+
 
 test('compiles multi-assembly fractional shelves, removable shelf gap, two-sided veneers and shop checks', () => {
   const plan = {

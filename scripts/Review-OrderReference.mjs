@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import {inspectReference,compareDrilling} from './reference-audit.mjs';
+import {reviewHardware} from './reference-hardware.mjs';
 
 const args=process.argv.slice(2);
 const bindings=args[0]==='--bindings' ? json(args.splice(0,2)[1]) : [];
@@ -16,13 +17,18 @@ function load(model,report,mechanisms){
   if(!/\.b3d$/i.test(model) || r.source?.bytes!==bytes.length ||
       createHash('sha256').update(bytes).digest('hex')!==r.source.sha256)
     throw Error('B3D does not match the captured reference');
-  return {audit:inspectReference(r,mechanisms),digest:r.source.sha256};
+  const audit=inspectReference(r,mechanisms);
+  const {issues,...hardware}=reviewHardware(r.rows,audit.panels);
+  audit.hardware=hardware;
+  audit.issues.push(...issues);
+  return {audit,digest:r.source.sha256};
 }
 const {audit:result,digest}=load(args[0],args[1],bindings);
 if(args.length===6){
   const {audit:other,digest:second}=load(args[3],args[4]);
   if(digest===second) throw Error('Refusing self-comparison');
   result.candidateIssues=other.issues;
+  result.candidateHardware=other.hardware;
   result.comparison=compareDrilling(result,other,json(args[5]));
 }
 if(!/\.json$/i.test(args[2])) throw Error('Expected new JSON output');

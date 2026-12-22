@@ -7,6 +7,7 @@ dist/
 fixtures/*
 !fixtures/synthetic.mjs
 !fixtures/measured-fittings.mjs
+!fixtures/measured-snapshot.mjs
 *.[fF]3[dD]
 artifacts/*
 !artifacts/.gitkeep

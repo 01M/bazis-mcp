@@ -9,6 +9,8 @@ import {
 } from './panel-finish-geometry.mjs';
 import { evaluateMeasuredCompliance } from './measured-compliance.mjs';
 import { analyzeOpeningKinematics } from './opening-kinematics.mjs';
+import { syntheticCurvedPanels } from './curved-panel.mjs';
+import { verifyCurveEvidence } from '../bridge/curved-panel.js';
 
 export const MEASURED_DRAFT_SCHEMA_VERSION = 1;
 export const MEASURED_IDENTITY_KEY = 'bazis-mcp.measured.identity';
@@ -186,6 +188,20 @@ function normalizeVeneerConfig(veneer) {
 function defaultMaterialName(coreMm) {
   if (coreMm === 16) return 'МДФ тестовый 16 мм\rLAB-MDF16';
   return `МДФ ${coreMm} мм\rDRAFT-MDF${String(coreMm).replace('.', '_')}`;
+}
+
+// Order on each face is significant. The first entry is adjacent to the core.
+function faceLayers(layers) {
+  check(Array.isArray(layers) && layers.length > 0 && layers.length <= 8, 'Invalid face layer list');
+  return layers.map(layer => {
+    check(layer && [0,1].includes(layer.side) && typeof layer.material === 'string' &&
+      layer.material.trim() && layer.material.length <= 512 && !/[\n\0]/.test(layer.material) &&
+      [0,1,2].includes(layer.textureOrientation) &&
+      Object.keys(layer).every(k=>['side','material','thicknessMm','textureOrientation'].includes(k)),
+      'Invalid face layer');
+    const thicknessMm = toUm(layer.thicknessMm) / 1000;
+    return {...layer, thicknessMm, isFront: layer.side===0, materialWidthMm:0};
+  });
 }
 
 function normalizeMitreCutsInput(rawCuts) {
@@ -427,8 +443,14 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         : isDrawerBottom ? null
         : isDrawerBox ? drawerVeneer
         : baseVeneer;
-      const frontVeneerUm = veneerCfg ? veneerCfg.frontUm : 0;
-      const backVeneerUm = veneerCfg ? veneerCfg.backUm : 0;
+      const identity = `${entry.id}/${raw.panelId}`;
+      const layerInput = materials?.[identity]?.layers;
+      const layers = layerInput === undefined ? null : faceLayers(layerInput);
+      check(!layers || (!veneerCfg && raw.panelId !== 'back' && !mitreCutsByPanel.has(identity)),
+        'Explicit face layers conflict with veneer, rear or bevel settings');
+      const layerSum = side => layers.reduce((sum,l)=>sum+(l.side===side?toUm(l.thicknessMm):0),0);
+      const frontVeneerUm = layers ? layerSum(0) : veneerCfg?.frontUm ?? 0;
+      const backVeneerUm = layers ? layerSum(1) : veneerCfg?.backUm ?? 0;
       const coreUm = finishedUm - frontVeneerUm - backVeneerUm;
       check(coreUm > 0,
         `Veneer thickness exceeds finished thickness on ${entry.id}/${raw.panelId}`);
@@ -468,7 +490,6 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         `Projected finished bounds mismatch on ${entry.id}/${raw.panelId}`
       );
 
-      const identity = `${entry.id}/${raw.panelId}`;
       const rawPanelMitreCuts = mitreCutsByPanel.get(identity) ?? [];
       const panelMitreCuts = frontPlusZ
         ? rawPanelMitreCuts.map(c => {
@@ -524,7 +545,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         totalBandLengthUm += bandLengthUm;
       }
 
-      const plastics = [];
+      const plastics = layers ?? [];
+      totalVeneers += plastics.length;
       if (veneerCfg && veneerCfg.frontUm > 0) {
         plastics.push({
           side: 0,
@@ -968,6 +990,13 @@ export function validateMeasuredDraftRecipe(recipe) {
     check(recipe.frontFacing === '-Z' || recipe.frontFacing === '+Z', 'Invalid recipe frontFacing');
   }
   const frontPlusZ = recipe.frontFacing === '+Z';
+  const curves = syntheticCurvedPanels();
+  if(recipe.panelLab!==undefined){
+    check(recipe.panelLab===true && recipe.assemblies.length===1 && recipe.assemblies[0].id==='probe' &&
+      !recipe.fittings && !recipe.assemblies[0].animatedBlocks &&
+      recipe.assemblies[0].panels.length===4 && equalVec(recipe.assemblies[0].blockOriginMm,[0,0,0]),
+      'Invalid panel lab scope');
+  }
 
   const seenAssemblyIds = new Set();
   const seenIdentities = new Set();
@@ -1000,6 +1029,15 @@ export function validateMeasuredDraftRecipe(recipe) {
       seenDesignations.add(p.designation);
       check(typeof p.material === 'string' && p.material.trim().length > 0, 'Invalid panel material');
       check(validateOrthonormalRightHanded(p.localX, p.localY, p.localZ), 'Invalid panel basis in recipe');
+      if(recipe.panelLab){
+        const i=panelsCount;
+        const id=['bend','round','stack','leather'][i];
+        check(p.panelId===id && p.identity==='probe/'+id &&
+          JSON.stringify(p.curve)===JSON.stringify(curves[i]) && !p.mitreCuts && !p.bands?.length &&
+          equalVec(p.localX,[1,0,0]) && equalVec(p.localY,[0,1,0]) &&
+          equalVec(p.worldMinMm,[i*500,0,0]) && equalVec(p.faceSizeMm,[300,200,[16,16,33,17][i]]) &&
+          p.coreThicknessMm===16,'Unexpected panel lab geometry');
+      }else check(p.curve===undefined,'Curved panels require isolated panel lab');
 
       const widthUm = toUm(p.faceSizeMm?.[0], { allowZero: false });
       const heightUm = toUm(p.faceSizeMm?.[1], { allowZero: false });
@@ -1170,6 +1208,48 @@ export function validateMeasuredDraftRecipe(recipe) {
   return true;
 }
 
+// Fixed +Z geometry-only lab. Validate the actual local mesh, including the
+// two possible thickness directions relative to the API's development arc.
+function checkLabMesh(exp,act) {
+  const c=exp.curve, vs=act.curveVertices;
+  verifyCurveEvidence(c,act.curveEvidence);
+  check(Array.isArray(vs)&&vs.length===3*act.curveEvidence.triangles,'Curve mesh inventory');
+  const min=[Infinity,Infinity,Infinity], max=[-Infinity,-Infinity,-Infinity];
+  const {widthMm:w,heightMm:h,radiusMm:r,thicknessMm:t}=c;
+  let low=Infinity,high=-Infinity;
+  for(const v of vs){
+    check(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite),'Invalid curve vertex');
+    for(let i=0;i<3;i++){min[i]=Math.min(min[i],v[i]);max[i]=Math.max(max[i],v[i]);}
+    const [x,y,z]=v;
+    if(c.kind==='bend'){
+      const radius=Math.hypot(x,r-z), s=r*Math.atan2(x,r-z);
+      check(s>=-COORD_EPS&&s<=w+COORD_EPS,'Bent mesh outside arc');
+      low=Math.min(low,radius);
+      high=Math.max(high,radius);
+    }else{
+      check(Math.hypot(Math.max(0,x-w+r),Math.max(0,y-h+r))<=r+COORD_EPS,'Fillet mesh outside radius');
+    }
+  }
+  if(c.kind==='bend'){
+    check(near(high-low,t)&&(near(low,r)||near(high,r)),'Bent mesh thickness');
+    for(const radius of [low,high]){
+      for(const y of [0,h]){
+        const rim=vs.filter(v=>near(v[1],y)&&near(Math.hypot(v[0],r-v[2]),radius));
+        check(rim.some(v=>near(v[0],0))&&rim.some(v=>near(v[0],radius*Math.sin(w/r)))&&
+          rim.some(v=>v[0]>COORD_EPS&&v[0]<radius*Math.sin(w/r)-COORD_EPS),'Missing bent rim');
+      }
+    }
+    check(equalVec(min,[0,0,r-high])&&equalVec(max,[high*Math.sin(w/r),h,r-low*Math.cos(w/r)]),
+      'Bent mesh endpoints');
+  }else{
+    check(equalVec(min,[0,0,0])&&equalVec(max,[w,h,t])&&vs.some(([x,y])=>
+      x>w-r+COORD_EPS&&y>h-r+COORD_EPS&&near(Math.hypot(x-w+r,y-h+r),r)),'Missing round mesh');
+  }
+  const world=v=>v.map((x,i)=>x+exp.panelOriginMm[i]);
+  check(equalVec(act.boundsMinMm,world(min))&&equalVec(act.boundsMaxMm,world(max))&&
+    equalVec(act.finishedSizeMm,max.map((x,i)=>x-min[i])),'Curve mesh bounds');
+}
+
 export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions = true } = {}) {
   validateMeasuredDraftRecipe(recipe);
   const issues = [];
@@ -1278,13 +1358,18 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
           actual: act.coreThicknessMm
         });
       }
-      if (!equalVec(act.finishedSizeMm, exp.faceSizeMm)) {
+      if(exp.curve){
+        try{checkLabMesh(exp,act);}
+        catch(error){fail('CURVE_EVIDENCE_MISMATCH',{identity:exp.identity,message:error.message});}
+      }
+      const bentLab=exp.curve?.kind==='bend';
+      if (!bentLab && !equalVec(act.finishedSizeMm, exp.faceSizeMm)) {
         fail('PANEL_SIZE_MISMATCH', { identity: exp.identity, expected: exp.faceSizeMm, actual: act.finishedSizeMm });
       }
       if (!equalVec(act.positionMm, exp.panelOriginMm)) {
         fail('PANEL_POSITION_MISMATCH', { identity: exp.identity, expected: exp.panelOriginMm, actual: act.positionMm });
       }
-      if (!equalVec(act.boundsMinMm, exp.worldMinMm) || !equalVec(act.boundsMaxMm, exp.worldMaxMm)) {
+      if (!bentLab && (!equalVec(act.boundsMinMm, exp.worldMinMm) || !equalVec(act.boundsMaxMm, exp.worldMaxMm))) {
         fail('PANEL_BOUNDS_MISMATCH', {
           identity: exp.identity,
           expectedMin: exp.worldMinMm,
@@ -1294,7 +1379,7 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
         });
       }
       const expectedCutCount = exp.mitreCuts?.length ?? 0;
-      if (act.bent !== false || act.cuts !== expectedCutCount || act.contourSegments !== 4) {
+      if (act.bent !== bentLab || act.cuts !== expectedCutCount || act.contourSegments !== (exp.curve?.kind==='round'?5:4)) {
         fail('PANEL_TOPOLOGY_MISMATCH', {
           identity: exp.identity,
           bent: act.bent,
@@ -1374,16 +1459,19 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
           actual: actualVeneers.length
         });
       } else {
-        for (const ev of exp.plastics) {
+        for (const [index,ev] of exp.plastics.entries()) {
           checkedVeneers++;
-          const matches = actualVeneers.filter(av =>
+          const sameSide = exp.plastics.filter(pl=>pl.side===ev.side);
+          const ordinal = exp.plastics.slice(0,index).filter(pl=>pl.side===ev.side).length;
+          const observed = actualVeneers.filter(av=>av?.side===ev.side);
+          const matches = observed.slice(ordinal,ordinal+1).filter(av =>
             av &&
             av.material === ev.material &&
             near(av.thicknessMm, ev.thicknessMm) &&
             av.side === ev.side &&
             av.textureOrientation === ev.textureOrientation
           );
-          if (matches.length !== 1) {
+          if (observed.length!==sameSide.length || matches.length !== 1) {
             fail('VENEER_DATA_MISMATCH', { identity: exp.identity, expected: ev, actual: actualVeneers });
           }
         }

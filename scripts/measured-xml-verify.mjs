@@ -148,6 +148,7 @@ function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false) {
 }
 
 export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) {
+  if(recipe?.panelLab)throw Error('Panel lab does not support production XML verification');
   if (!recipe || !Array.isArray(recipe.assemblies)) {
     throw new TypeError('Expected compiled measured-draft recipe');
   }

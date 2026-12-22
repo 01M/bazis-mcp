@@ -1,4 +1,5 @@
 // Private API 9 reference evidence. A match is limited to the specified fields.
+import {measureBend} from './curved-panel.mjs';
 const check = (v, message) => { if (!v) throw Error(message); };
 const near = (a,b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b)<0.001;
 const vector = (a,n=3) => Array.isArray(a) && a.length===n && a.every(Number.isFinite);
@@ -13,22 +14,6 @@ function frame(p) {
   check(axes.every((u,i)=>axes.every((v,j)=>near(dot(u,v),Number(i===j)))) &&
     same([b*f-c*e,c*d-a*f,a*e-b*d],z),'Invalid reference axes');
   return (v,point)=>p[0].map((x,i)=>(point?x:0)+axes.reduce((s,u,j)=>s+u[i]*v[j],0));
-}
-
-function validateBend(bend) {
-  check(Number.isInteger(bend.direction) && Array.isArray(bend.path) && bend.path.length>0,'Missing bend data');
-  let last;
-  for(const seg of bend.path){
-    check(['line','arc'].includes(seg.type) && vector(seg.start,2) && vector(seg.end,2) &&
-      Math.hypot(...sub(seg.start,seg.end))>0 && (!last || last.every((x,i)=>near(x,seg.start[i]))),
-      'Invalid or disconnected bend trajectory');
-    if(seg.type==='arc'){
-      check(vector(seg.center,2) && typeof seg.ccw==='boolean' &&
-        near(Math.hypot(...sub(seg.start,seg.center)),Math.hypot(...sub(seg.end,seg.center))),
-        'Invalid bend radius');
-    }
-    last=seg.end;
-  }
 }
 
 // Explicit bindings for an axis-aligned +Z product. Do not infer joint membership
@@ -103,8 +88,22 @@ export function inspectReference(r,bindings=[]) {
       Array.isArray(p.bands) && p.bands.length===p.bandCount &&
       Array.isArray(p.cuts) && p.cuts.length===p.cutCount &&
       Array.isArray(p.plastics) && p.plastics.length===p.plasticCount,'Incomplete panel evidence');
+    let bendMetrics;
     if(p.bent){
-      if(p.bend) validateBend(p.bend);
+      if(p.bend) {
+        bendMetrics=measureBend(p.bend);
+        // The flat contour can include arcs or holes. Only compare the span
+        // when all extrema are known to be endpoints of straight segments.
+        if(p.contour.every(x=>x.type==='line')){
+          let min=Infinity,max=-Infinity;
+          for(const edge of p.contour)for(const point of [edge.start,edge.end]){
+            check(vector(point,2),'Invalid developed contour point');
+            min=Math.min(min,point[0]);max=Math.max(max,point[0]);
+          }
+          bendMetrics.contourSpanMm=max-min;
+          if(!near(max-min,bendMetrics.lengthMm))issues.push({code:'BEND_SPAN_MISMATCH',uid:p.uid});
+        }
+      }
       else issues.push({code:'BEND_TRAJECTORY_REQUIRED',uid:p.uid});
     }
     let finished=p.thickness;
@@ -131,6 +130,7 @@ export function inspectReference(r,bindings=[]) {
       return {...h,hardware:carrier.name};
     });
     panels.push({uid:p.uid,name:p.name,bounds:p.bounds,material:p.material,coreMm:p.thickness,
+      ...(bendMetrics?{bendMetrics}:{}),
       layerSumMm:finished,bent:p.bent,bend:p.bend??null,contour:p.contour,cuts:p.cuts,
       bands:p.bands,faces:p.plastics,bores});
   }

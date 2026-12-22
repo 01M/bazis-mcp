@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { planMeasured } from './measured-design.mjs';
+import { compilePanelLab } from './panel-lab.mjs';
 import {
   PINNED_SYNTHETIC_FIXTURE,
   compileMeasuredDraftRecipe
@@ -40,6 +41,7 @@ function parseArgs(argv) {
       return argv[++i];
     };
     switch (flag) {
+      case '--panel-lab': args.panelLab = true; break;
       case '--input': args.input = next(); break;
       case '--out': args.out = next(); break;
       case '--catalog-manifest': args.catalogManifest = next(); break;
@@ -63,9 +65,12 @@ function parseArgs(argv) {
         throw new Error('Unknown argument: ' + flag);
     }
   }
-  if (!args.input || !args.out) {
+  if(args.panelLab && argv.some((s,i)=>!['--panel-lab','--out','--fixture','--expires-minutes'].includes(s)
+      && !['--out','--fixture','--expires-minutes'].includes(argv[i-1])))
+    throw Error('Panel lab accepts only --out, --fixture and --expires-minutes');
+  if ((!args.input && !args.panelLab) || !args.out) {
     throw new Error(
-      'Usage: node scripts/Prepare-MeasuredDraft.mjs --input <MEASURED_JSON> --out <NEW_PRIVATE_DIR> ' +
+      'Usage: node scripts/Prepare-MeasuredDraft.mjs (--input <MEASURED_JSON> | --panel-lab) --out <NEW_PRIVATE_DIR> ' +
       '[--shop-profile <SHOP_JSON>] [--catalog-manifest <CATALOG_JSON>] [--fixture <PINNED_FIXTURE_B3D>] [--material <NAME>] ' +
       '[--panel-materials <JSON>] [--veneer <MM>] [--veneer-material <NAME>] [--band <MM>|--no-band] [--shelf-gap <MM>] ' +
       '[--group-by-geometry] [--animate] [--front-plus-z|--front-minus-z] [--expires-minutes <1..480>] [--allow-compliance-warnings]'
@@ -121,9 +126,10 @@ function findPinnedSyntheticFixture(explicitPath) {
 }
 
 const args = parseArgs(process.argv.slice(2));
-const plan = planMeasured(readJson(args.input));
 const shopProfile = args.shopProfile ? readJson(args.shopProfile) : null;
 const projectId = 'measured-' + crypto.randomUUID().replaceAll('-', '');
+const lab = args.panelLab ? compilePanelLab(projectId) : null;
+const plan = lab?.plan ?? planMeasured(readJson(args.input));
 
 const veneerOption = args.veneer !== null
   ? {
@@ -140,7 +146,7 @@ const frontEdgeBandOption = args.noBand
       ...(args.bandMaterial ? { material: args.bandMaterial } : {})
     };
 
-const { recipe, compliance, kinematics } = compileMeasuredDraftRecipe(plan, {
+const { recipe, compliance, kinematics } = lab ?? compileMeasuredDraftRecipe(plan, {
   projectId,
   ...(args.material ? { materialName: args.material } : {}),
   ...(args.panelMaterials ? { materialByPanel: readJson(args.panelMaterials) } : {}),

@@ -110,6 +110,10 @@ Operator executed three locally prepared `c473d49` packages (A, B, C) in BAZIS 2
 
 Engineering, attachment, blank-size and production approvals remain `false`.
 
+## Stage 7 bend capture
+
+Two updated read-only captures on BAZIS 2026.12.3 API 9 matched the unchanged original digests. All five bent panels reported a single directed arc and an extrusion direction. Independently computed arc lengths matched the developed contour spans within 0.001 mm. Prior versus current panel bounds and calculated drilling matched. Existing fitting discrepancies remain. This is native read evidence only. Forming radii, blank allowances and generated panel behaviour remain open.
+
 ## Stage 6 F2b
 
 2026-12-21, BAZIS 2026.12.3 / Script API 9, revision `4c5f2a0`. The two-module +Z draft reopened with `MeasuredDraftReopened`, `anchorRestored: true`, 14 fittings and 36 calculated holes. The published 1,961,583-byte model matched the receipt SHA-256 and candidate. The on-disk script differed in formatting. Rebundling the embedded grant at this revision reproduced both manifest digests, the recipe matched, and the script syntax trees agreed.

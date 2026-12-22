@@ -30,6 +30,8 @@ function stripEsmSyntax(source) {
 export function loadMeasuredDraftSources() {
   const read = rel => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
   return {
+    curveSource: read('../bridge/curved-panel.js'),
+    curveSpecSource: read('./curved-panel.mjs'),
     meshSource: read('./mesh-collisions.mjs'),
     placementSource: read('./catalog-fitting-check.mjs'),
     fittingSource: read('./measured-fittings.mjs'),
@@ -43,6 +45,7 @@ export function loadMeasuredDraftSources() {
 }
 
 export function bundleMeasuredDraftScript({
+  curveSource, curveSpecSource,
   meshSource, placementSource, fittingSource, kinematicsSource,
   gostSource,
   finishSource,
@@ -57,6 +60,7 @@ export function bundleMeasuredDraftScript({
   }
 
   const implementationSha256 = sha256(JSON.stringify([
+    ['curves',toLf(curveSource)], ['curveSpec',toLf(curveSpecSource)],
     ['mesh',toLf(meshSource)], ['placement',toLf(placementSource)], ['fittings',toLf(fittingSource)],
     ['kinematics', toLf(kinematicsSource)],
     ['gost', toLf(gostSource)],
@@ -68,6 +72,7 @@ export function bundleMeasuredDraftScript({
 
   const planBundle = [
     'const measuredDraftPlan = (() => {',
+    stripEsmSyntax(curveSource), stripEsmSyntax(curveSpecSource),
     '  const meshPanelCollisions = (() => {',stripEsmSyntax(meshSource),'return meshPanelCollisions; })();',
     '  const verifyCatalogFittingPlacement = (() => {',stripEsmSyntax(placementSource),'return verifyCatalogFittingPlacement; })();',
     '  const {validateFittingLayout,resolveFittingMesh,verifyFittingEvidence} = (() => {',
@@ -91,7 +96,7 @@ export function bundleMeasuredDraftScript({
     '  const { resolveVeneeredThickness, verifyMitreBevelMesh, verifyMirroredBevelSeparation } = __finish;',
     '  const { evaluateMeasuredCompliance } = __compliance;',
     stripEsmSyntax(planSource),
-    '  return { resolveFittingMesh, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
+    '  return { buildCurvedPanel, inspectCurvedPanel, resolveFittingMesh, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
     '})();'
   ].join('\n');
 

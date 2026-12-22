@@ -10,6 +10,8 @@ Integrated `bbfdc68` via [Windows CI](https://github.com/01M/bazis-mcp/actions/r
 
 Offline support covers an overlay rear reveal, per-panel core material assignments and API 9 reference diagnostics. Three private source files matched existing read-only reports. Two new references exposed a spring/actuator conflict and eight unmatched bore definitions on a veneered drawer. No automatic drilling corrections. The original reports lack native bend trajectories. See [review procedure and limits](measured-design.md#stage-7-reference-review).
 
+Updated API 9 reports supplied all five [bend paths](archive/native-results.md#stage-7-bend-capture). The offline hardware audit checks six observed connection layouts. Two extra cam depths differ from the observed 13 mm layout. The [four-panel experiment](measured-design.md#synthetic-panel-lab) is implemented but has no native construction acceptance. Measured batch preflight and collection are local and read-only. The existing resident dispatcher does not launch these scripts.
+
 Pending native and shop gates include actual catalog/DB identity, enamel processing, bending, layup, verified fitting mounts, closure and clearances, matched independent drilling, saves/reloads and closed XML. All four approvals remain false.
 
 ## Measured draft numbering — 2026-12-21
