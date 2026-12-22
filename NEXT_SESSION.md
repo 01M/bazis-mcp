@@ -1,6 +1,6 @@
-# Development handoff — 2026-12-21
+# Development handoff — 2026-12-22
 
-CI update `13ec967` passed [both Windows jobs](https://github.com/01M/bazis-mcp/actions/runs/50868077930). The shared step now logs both command exits, 464 tests and 156 mutations per job. Stage 7 remains the next task. Existing private evidence and the prepared bend capture stay applicable.
+Active code `5624d7b` passed [both Windows jobs](https://github.com/01M/bazis-mcp/actions/runs/51008926055), 473 tests and 160 mutations each. A panel lab package has already been prepared. Check that directory first. The expected result is a restored anchor and four verified panels after both reloads. No XML is required. Do not retry an attempted job.
 
 **Stage 7.1/7.2 in progress.** The two updated captures contain all five bend paths. Do not recapture. Next use one [synthetic panel lab](docs/measured-design.md#synthetic-panel-lab) to check native construction and both reloads, then run `node scripts/Review-MeasuredBatch.mjs DIR` on that same job. On failure inspect the private report, do not replay. The magnetic actuator and sprung hinge pairing, finished drawer side width, eight unmatched definitions and two additional cam depth differences need engineering review before hardware transfer. No shop profile or production approval yet. Select an unseen order for independent timing.
 

@@ -1,5 +1,9 @@
 # Current implementation and evidence
 
+## Stage 7.1 and 7.2 — 2026-12-22
+
+Integrated `5624d7b` via [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51008926055). Node 22.14.0 and 26 each passed 473/473 tests, zero skipped and 160/160 source-only mutations, including curve direction, bend dimensions, layer order and Rastex offset. One four-panel synthetic package passed offline preflight, syntax and entrypoint checks. Native execution is pending. No new attachment, manufacturing, production or engineering approval.
+
 ## Windows CI timing — 2026-12-21
 
 Both Node 22.14.0 and 26 passed 464/464 tests with zero skipped and 156/156 source-only mutations on [`13ec967`](https://github.com/01M/bazis-mcp/actions/runs/50868077930). Workflow start to final update took 139 seconds versus 265 seconds on [parent `8b1d86d`](https://github.com/01M/bazis-mcp/actions/runs/50866382345). This single comparison includes setup and runner variation. Both gates remain required. See [testing](testing.md#automated-gates). No change to native acceptance.
