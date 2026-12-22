@@ -1210,6 +1210,59 @@ export function validateMeasuredDraftRecipe(recipe) {
 
 // Fixed +Z geometry-only lab. Validate the actual local mesh, including the
 // two possible thickness directions relative to the API's development arc.
+// The isolated R60 specimen has two observed uniform quarter-circle grids.
+// Check the entire oriented prism on each grid, including every cap and wall.
+function checkRoundPrism({widthMm:w,heightMm:h,radiusMm:r,thicknessMm:t},vs) {
+  const steps=vs.length===192?13:9;
+  const ring=[[0,0],[w,0]];
+  for(let i=0;i<=steps;i++){
+    const angle=Math.PI*i/(2*steps);
+    ring.push([w-r+r*Math.cos(angle),h-r+r*Math.sin(angle)]);
+  }
+  ring.push([0,h]);
+  const n=ring.length;
+  check(vs.length===3*(4*n-4),'Unexpected fillet resolution');
+  const ids=vs.map(([x,y,z])=>{
+    const j=ring.findIndex(([u,v])=>Math.hypot(x-u,y-v)<=1e-9);
+    check(j>=0&&(z===0||z===t),'Off-grid fillet vertex');
+    return j+(z===t?n:0);
+  });
+  const edges=new Set();
+  for(let i=0;i<ids.length;i+=3){
+    const tri=ids.slice(i,i+3);
+    const [a,b,c]=tri.map(v=>v%n);
+    if(tri.every(v=>v<n)||tri.every(v=>v>=n)){
+      const [[x,y],[u,v],[p,q]]=[ring[a],ring[b],ring[c]];
+      check(((u-x)*(q-y)-(v-y)*(p-x))*(tri[0]<n?-1:1)>0,'Reversed fillet cap');
+    }else{
+      // Rotate to the horizontal edge. Its direction determines the wall normal.
+      const k=tri.findIndex((v,j)=>(v<n)===(tri[(j+1)%3]<n));
+      const start=tri[k],end=tri[(k+1)%3],other=tri[(k+2)%3]%n;
+      check((start+n+(start<n?1:-1))%n===end%n&&(other===start%n||other===end%n),
+        'Invalid fillet wall');
+    }
+    tri.forEach((v,j)=>{
+      const edge=v+','+tri[(j+1)%3];
+      check(!edges.has(edge),'Duplicate directed fillet edge');
+      edges.add(edge);
+    });
+  }
+  for(const edge of edges)check(edges.has(edge.split(',').reverse().join(',')),'Open fillet mesh');
+}
+
+export function isLabRoundCommit(recipe,before,after) {
+  if(!recipe.panelLab)return false;
+  const a=before.assemblies[0]?.panels[1],b=after.assemblies[0]?.panels[1];
+  if(a?.identity!=='probe/round'||b?.identity!==a.identity||
+    a.curveEvidence?.triangles!==64||b.curveEvidence?.triangles!==48)return false;
+  if(!verifyMeasuredDraftReadback(recipe,before).ok||!verifyMeasuredDraftReadback(recipe,after).ok)return false;
+  const projected=JSON.parse(JSON.stringify(before));
+  const round=projected.assemblies[0].panels[1];
+  round.curveEvidence.triangles=b.curveEvidence.triangles;
+  round.curveVertices=b.curveVertices;
+  return JSON.stringify(projected)===JSON.stringify(after);
+}
+
 function checkLabMesh(exp,act) {
   const c=exp.curve, vs=act.curveVertices;
   verifyCurveEvidence(c,act.curveEvidence);
@@ -1242,6 +1295,7 @@ function checkLabMesh(exp,act) {
     check(equalVec(min,[0,0,r-high])&&equalVec(max,[high*Math.sin(w/r),h,r-low*Math.cos(w/r)]),
       'Bent mesh endpoints');
   }else{
+    checkRoundPrism(c,vs);
     check(equalVec(min,[0,0,0])&&equalVec(max,[w,h,t])&&vs.some(([x,y])=>
       x>w-r+COORD_EPS&&y>h-r+COORD_EPS&&near(Math.hypot(x-w+r,y-h+r),r)),'Missing round mesh');
   }

@@ -96,7 +96,7 @@ export function bundleMeasuredDraftScript({
     '  const { resolveVeneeredThickness, verifyMitreBevelMesh, verifyMirroredBevelSeparation } = __finish;',
     '  const { evaluateMeasuredCompliance } = __compliance;',
     stripEsmSyntax(planSource),
-    '  return { buildCurvedPanel, inspectCurvedPanel, resolveFittingMesh, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
+    '  return { buildCurvedPanel, inspectCurvedPanel, isLabRoundCommit, resolveFittingMesh, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
     '})();'
   ].join('\n');
 

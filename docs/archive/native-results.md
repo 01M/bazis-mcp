@@ -1,5 +1,9 @@
 # Historical native bridge and laboratory observations
 
+## Round panel commit
+
+The four-panel lab at `8c2332c` stopped after commit. Both private snapshots passed independent readback. The only JSON changes were the R60 mesh vertices and triangle count (64 to 48). Its directed analytic contour stayed identical. The uniform quarter-circle grids used 13 and 9 segments respectively, with maximum planar vertex error below 0.000000001 mm against their own grids. Offline replay verified outward orientation, adjacent walls, opposite edge pairing and no duplicate directed edges on both prisms. The R600 bend and layered panels were unchanged. Recovery and fixture digest verified, no candidate or publication. Repeat only with the corrected synthetic package to test persistence.
+
 ## Panel lab commit mismatch
 
 The synthetic four-panel lab at `e73e067` reached commit. Independent replay of the post-numbering snapshot against the recipe passed for four panels and four layers. The R600 bend had 652 triangles and the R60 rounded panel had 64. The layered specimens measured 33 and 17 mm. Both numbering operations verified four restored designations each.

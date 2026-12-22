@@ -7,7 +7,7 @@ import {canonical,check,fileEvidence,hash,read} from './local-preparation.mjs';
 import {verifyFormatting} from './resident-source-evidence.mjs';
 import {bundleMeasuredDraftScript,loadMeasuredDraftSources,pinMeasuredCatalog} from './measured-draft-bundle.mjs';
 import {MEASURED_IDENTITY_KEY,PINNED_SYNTHETIC_FIXTURE,validateMeasuredDraftRecipe,
-  verifyMeasuredDraftReadback} from './measured-draft-plan.mjs';
+  isLabRoundCommit,verifyMeasuredDraftReadback} from './measured-draft-plan.mjs';
 import {parseMeasuredBazisXml} from './Verify-MeasuredXml.mjs';
 import {verifyMeasuredXmlAgainstRecipe} from './measured-xml-verify.mjs';
 
@@ -114,6 +114,11 @@ function inspect(input,options,seen){
     for(const file of [local('candidate.b3d'),outputPath])
       check(equal(fileEvidence(bytes(file,512*1024*1024)),receipt.file),'Changed model');
     stage='readback';
+    if(receipt.roundCommit){
+      const {before,after}=receipt.roundCommit;
+      check(isLabRoundCommit(recipe,before,after)&&JSON.stringify(after)===JSON.stringify(receipt.inspection),
+        'Unverified fillet transition');
+    }
     const verdict=verifyMeasuredDraftReadback(recipe,receipt.inspection);
     if(!verdict.ok)return {state:'blocked',stage,issues:verdict.issues.length};
     if(!xml.length)return {...info,state:options.requireXml?'missing-xml':'reopened',xmlChecked:false};

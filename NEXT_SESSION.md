@@ -1,8 +1,8 @@
 # Development handoff — 2026-12-22
 
-One diagnostic panel lab at `8c2332c` is already prepared after [both Windows jobs passed](https://github.com/01M/bazis-mcp/actions/runs/51012423608). Check that job first with `node scripts/Review-MeasuredBatch.mjs DIR`. No XML required.
+The [third panel lab](docs/archive/native-results.md#round-panel-commit) at `8c2332c` isolated R60 retessellation at commit. Preserve all consumed attempts. After exact CI, use one fresh panel lab to check the verified 13 to 9 arc segment transition and exact subsequent persistence. Run `node scripts/Review-MeasuredBatch.mjs DIR` and inspect private `roundCommit` evidence. Stop on any further mismatch. No XML required.
 
-The [second panel lab](docs/archive/native-results.md#panel-lab-commit-mismatch) at `e73e067` passed post-numbering inspection but failed exact comparison after commit. Recovery verified. Preserve both consumed jobs. After both Windows jobs pass on the diagnostic revision, use one fresh `--panel-lab` package. Review it with `node scripts/Review-MeasuredBatch.mjs DIR`. If it fails, compare the complete private `failure.json` → `snapshotMismatch.before` and `after` against the recipe, including vertex order and coordinates. Never relax equality based on counts or a passing plan check.
+The [second panel lab](docs/archive/native-results.md#panel-lab-commit-mismatch) at `e73e067` failed after commit. On any new mismatch compare both private snapshots, including vertex order and coordinates.
 
 The first panel lab at `5624d7b` stopped before commit with an unassigned bend contour. Recovery verified. Preserve that attempt. The updated builder attaches and checks a single arc before enabling bending. Use only a newly prepared package after exact-revision CI. Check the panel identity and phase on failure, or require four verified panels after both reloads and a restored anchor. No XML is required.
 

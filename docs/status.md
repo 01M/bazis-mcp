@@ -2,9 +2,11 @@
 
 ## Stage 7.1 and 7.2 — 2026-12-22
 
-Diagnostic revision `8c2332c` passed [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51012423608) on Node 22.14.0 and 26. Each passed 476/476 tests with zero skipped and killed 162/162 source-only mutations including `commit-stale-snapshot`. Fresh panel lab preflight, syntax and deferred entrypoint passed. Awaiting native evidence.
+The [third native lab](archive/native-results.md#round-panel-commit) identified only R60 retessellation at commit. Both archived snapshots pass the new full round prism check offline. Exact subsequent save and reload persistence remains unverified. All approvals remain false.
 
-The [second native panel lab](archive/native-results.md#panel-lab-commit-mismatch) passed all four panel and four coating checks before commit, then stopped on an exact snapshot mismatch. Recovery verified. No save or publication. The cause remains open. The diagnostic revision captures before/after snapshots and independent readback for the lab. Both reloads and all four approvals remain pending.
+Diagnostic revision `8c2332c` passed [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51012423608) on Node 22.14.0 and 26. Each passed 476/476 tests with zero skipped and killed 162/162 source-only mutations including `commit-stale-snapshot`. Fresh panel lab preflight, syntax and deferred entrypoint passed.
+
+The [second native panel lab](archive/native-results.md#panel-lab-commit-mismatch) passed all four panel and four coating checks before commit, then stopped on an exact snapshot mismatch. Recovery verified. No save or publication.
 
 The path-first correction `e73e067` passed [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51010547052) on Node 22.14.0 and 26 with 474/474 tests, zero skipped and 161/161 source-only mutations each. Both jobs killed `bend-before-path`. Replacement package preflight, syntax and deferred entrypoint passed.
 

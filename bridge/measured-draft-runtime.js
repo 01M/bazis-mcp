@@ -772,6 +772,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
   let lastFittingDiagnostic = null;
   let lastPanelDiagnostic = null;
   let snapshotMismatch = null;
+  let roundCommit = null;
   const animationDefaults = {};
 
   try {
@@ -940,10 +941,16 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     assertReadback(grant.recipe, numberedSnapshot, true, 'Post-numbering');
     if (grant.recipe.fittings) check(JSON.stringify(preSnapshot.fittings)===JSON.stringify(numberedSnapshot.fittings) &&
       JSON.stringify(preSnapshot.bores)===JSON.stringify(numberedSnapshot.bores), 'Numbering changed fittings.');
-    const expectedSnapshotJson = JSON.stringify(numberedSnapshot);
+    let expectedSnapshotJson = JSON.stringify(numberedSnapshot);
     function checkStable(snapshot, message, reloadLabel) {
       const actualJson = JSON.stringify(snapshot);
       const unchanged = actualJson === expectedSnapshotJson;
+      if (!unchanged && stage === 'commit' && grant.recipe.panelLab &&
+          measuredDraftPlan.isLabRoundCommit(grant.recipe, JSON.parse(expectedSnapshotJson), snapshot)) {
+        roundCommit = { before: JSON.parse(expectedSnapshotJson), after: JSON.parse(actualJson) };
+        expectedSnapshotJson = actualJson;
+        return;
+      }
       if (!unchanged) {
         snapshotMismatch = { stage, message };
         // Keep the exact serialized values independent of native wrappers and recovery.
@@ -1032,6 +1039,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       ...(Object.keys(animationDefaults).length ? { animationDefaults } : {}),
       anchorRestored: true,
       inspection: publishedSnapshot,
+      ...(roundCommit ? { roundCommit } : {}),
       engineeringApproved: false,
       productionApproved: false,
       manufacturingBlankSizesVerified: false,
@@ -1063,6 +1071,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           ...(lastFittingDiagnostic ? { diagnostic: lastFittingDiagnostic } : {}),
           ...(lastPanelDiagnostic ? { panelDiagnostic:lastPanelDiagnostic } : {}),
           ...(snapshotMismatch ? { snapshotMismatch } : {}),
+          ...(roundCommit ? { roundCommit } : {}),
           ...(Object.keys(animationDefaults).length ? { animationDefaults } : {}),
           committing,
           committed,
