@@ -1,5 +1,31 @@
 # Historical native bridge and laboratory observations
 
+## Stage 7.4 carcass joinery & closed XML accepted — 2026-12-25
+
+2026-12-25, BAZIS-Mebelshchik 2026.12.3 / Script API 9, exact CI-verified code revision `3be2367` ([validation CI](https://github.com/01M/bazis-mcp/actions/runs/51771278942), [main CI](https://github.com/01M/bazis-mcp/actions/runs/51813078533): **499/499 tests, 0 skipped, 198/198 source-only mutations** on Windows Node `22.14.0` and `26`).
+
+### Read-only API 9 carcass joinery probe (`Probe-JoineryApi.js`)
+
+Single read-only session (`JoineryApiProbeCompleted`, `anchorRestored: true`, zero `.b3d` writes) introspected live `fastenerOperations` (`datumMode`, `paramFastType`, `holeDrillMode`, `basePlaneMount`, `CreateFurnitureInfo`, `MountFurniture`, `NewHoleDrilling`, `FindConnectedFasteners`, `AddFastenerHole`, `GetFastenerElementList`) and `TFurnitureInfo` prototype (`LoadFromXBS`, `SaveToXBS`, `Params`, `FileName`, etc.), and proved two key native contracts:
+
+- **Parametric `Fasteners.config` boundary:** passing bare config names (such as euroscrew or confirmats+dowels schemes) to `CreateFurnitureInfo(name)` resolves them as relative file paths under the hardware folder, triggers modal file-read errors and yields `FindDatumMode() === 0`; `CreateFurnitureInfo()` with no arguments initializes `Params = null`. Non-interactive API 9 mounting via `MountFurniture` requires pinned `.f3d`/`.fr3d` catalog files on disk.
+- **Four live-verified local `.f3d`/`.fr3d` carcass connectors on the `+Z` rig:**
+  - **Italiana Ferramenta `PAD` (`2 16230 10 BL`, `.f3d`):** `datumMode: face (1)`, rigid drilling-only (`0` triangles), mounts on side inner face (`rotationAngle: 0`), drills coaxial `Ø5 × 11.5 mm` blind in side + `Ø8 × 30 mm` blind in mating edge.
+  - **Italiana Ferramenta `TARGET J10` (`TARGETJ10/P16/M6`, `.f3d`):** `datumMode: faceFace (2)`, rigid drilling-only (`0` triangles), requires `edge-first` panel order (`panel1 = edge, panel2 = side`) at the inner face of the horizontal panel, drills `Ø8 × 13 mm` blind in side + perpendicular intersecting `Ø10 × 40 mm` edge bore and `Ø10 × 8 mm` face bore at `20 mm` offset in the horizontal panel.
+  - **Recessed 16 mm cam connector (`42.0110.01GEH` + `42.0720`, `.fr3d`):** `datumMode: faceFace (2)`, composite (`10,920` triangles), `edge-first`, drills `Ø25 × 12 mm` in side + `Ø5 × 33 mm` in horizontal panel.
+  - **Corner bracket `40 × 40 × 20` (`3147`, `.f3d`):** `datumMode: faceFace (2)`, rigid physical mesh (`208` triangles), `edge-first`, drills `2× Ø2.5 × 2.5 mm` in each panel.
+
+### Joined-carcass Stage 7.4 bathroom cabinet + strict closed XML (`3be2367`)
+
+Extended the accepted `1106 × 1205 × 220 mm` full-hardware bathroom cabinet (`9/9` real `.FDB`-validated enamel panels, `2` animated doors, `+Z`, `comparePanelNames: false`, `16` composite fittings with `physicalMeshVerified: true`) via the new `--joinery` carcass joinery compiler (`scripts/measured-joinery.mjs`) across all four carcass corner seams (`zOffsetsFromFrontMm: [50, 140]`):
+
+- **Bottom ↔ left/right sides:** `4×` rigid `drilling-only` `Italiana Ferramenta PAD` (`2 16230 10 BL`, `face`, `8` blind bores `Ø5 × 11.5` + `Ø8 × 30`).
+- **Top ↔ left/right sides:** `4×` rigid `drilling-only` `Italiana Ferramenta TARGET J10` (`TARGETJ10/P16/M6`, `faceFace`, `edge-first`, `12` blind bores including perpendicular intersecting `Ø10 × 40` + `Ø10 × 8` + `Ø8 × 13`).
+
+`Review-MeasuredBatch.mjs --require-xml --strict-zero-width` and `Verify-MeasuredXml.mjs --strict-zero-width` passed on the first run (**`allReopened: true`, `state: "reopened"`, `xmlChecked: true`, `zeroWidthProfiles: 0`, `ok: true`**): `MeasuredDraftReopened`, `anchorRestored: true`, `fixtureFree: true`, `1,640,272`-byte candidate/published `.b3d` exact SHA-256 match, `9/9` designations restored across all four `ArrangeObjects` phases (`ArtPos 1..7`, distinct handed `ArtPos 3` vs `4` for side panels and `6` vs `7` for top vs bottom), `16/16` physical-mesh fittings `physicalMeshVerified: true` and `8/8` `drilling-only` carcass connectors honestly flagged `physicalMeshVerified: false`, and genuine closed XML matching **`9/9` panels, `68/68` bores, all 8 hardware article counts (`6× 70T3550`, `6× 173L6100`, `8× 2574 20`, `8× 2574 36`, `2× 956A1002`, `2× 955.1008`, `4× 2 16230 10 BL`, `4× TARGETJ10/P16/M6`), `0` issues, `0` zero-width profiles, `0` possible duplicates**.
+
+Do not repeat this accepted joined-carcass bathroom run. Parametric euroscrew/dowel `.f3d` export (if workshop requires `KON 7×50` / `Rastex 15/15 D` / `Шкант 8×30`), shop blank/enamel allowances, unseen timed real customer order, and all four approval flags remain `false`.
+
 ## Stage 7.3 full-hardware bath, radius desk & catalog probes — 2026-12-25
 
 2026-12-25, BAZIS-Mebelshchik 2026.12.3 / Script API 9, exact CI-verified code revisions `14fac20` ([Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51757314762): 492/492 tests, 183/183 mutations) and `16e67ba` ([Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51760025678): 494/494 tests, 0 skipped, 186/186 source-only mutations on Windows Node `22.14.0` and `26`).

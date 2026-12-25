@@ -1,5 +1,13 @@
 # Current implementation and evidence
 
+## Stage 7.4 carcass joinery & closed XML accepted — 2026-12-25
+
+Integrated `3be2367` via [validation CI](https://github.com/01M/bazis-mcp/actions/runs/51771278942) and [main CI](https://github.com/01M/bazis-mcp/actions/runs/51813078533) (**499/499 tests, 0 skipped, 198/198 source-only mutations** on Windows Node `22.14.0` and `26`). Added pure deterministic carcass joinery compilation (`scripts/measured-joinery.mjs`, `--joinery` CLI / `joinery` recipe schema), rigid `drilling-only` carcass connector verification with explicit `physicalMeshVerified: false`, same-connector perpendicular intersecting bore support (while still blocking parallel and cross-fitting overlaps), exact through-bore thickness enforcement, rigid `requiredMemberPatterns` checks in native readback and production XML, and real XML `<Тип>Сквозное</Тип>` omitted-depth handling.
+
+Live BAZIS 2026.12.3 / Script API 9 evidence passed on the first run:
+- **API 9 joinery probe (`Probe-JoineryApi.js`):** `JoineryApiProbeCompleted`, `anchorRestored: true`. Confirmed `CreateFurnitureInfo(name)` requires `.f3d`/`.fr3d` paths on disk (bare `Fasteners.config` names trigger file-read errors and `datumMode = 0`) and verified four local `.f3d`/`.fr3d` carcass connectors (`PAD`, `TARGET J10`, recessed 16 mm cam, `40×40×20` corner bracket) including `edge-first` panel order for `faceFace` carcass connectors.
+- **Joined-carcass bathroom cabinet + strict closed XML (`3be2367`):** `Review-MeasuredBatch.mjs --require-xml --strict-zero-width` passed (**`allReopened: true`, `xmlChecked: true`, `zeroWidthProfiles: 0`**): `1,640,272`-byte `.b3d`, `9/9` real `.FDB` enamel panels, `2` animated doors (`+Z`), **`24/24` real catalog fittings** (`16` composite `physicalMeshVerified: true` + `4×` rigid `PAD` `2 16230 10 BL` on bottom seams + `4×` rigid `TARGET J10` `TARGETJ10/P16/M6` on top seams with `physicalMeshVerified: false`), **`68/68` calculated & XML bores**, exact XML counts across all 8 article patterns, `0` issues, `0` duplicates. See [evidence](archive/native-results.md#stage-74-carcass-joinery--closed-xml-accepted--2026-12-25). All four approval flags remain `false`.
+
 ## Stage 7.3 full-hardware bath & radius desk accepted — 2026-12-25
 
 Integrated `16e67ba` via [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51760025678) (**494/494 tests, 0 skipped, 186/186 source-only mutations** on Windows Node `22.14.0` and `26`, adding `7`-panel `runner` drawer boxes and `definitionStandoffMm` actuation-gap clipping on top of `14fac20` [CI](https://github.com/01M/bazis-mcp/actions/runs/51757314762)). All three live BAZIS 2026.12.3 / Script API 9 checks passed:
