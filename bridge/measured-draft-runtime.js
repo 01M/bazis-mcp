@@ -292,7 +292,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
 
   function mountMode(f) {
     if (typeof f.datumMode==='string') return f.datumMode;
-    const matches = ['face','faceButt','faceFace'].filter(k=>fastenerOperations.datumMode[k]===f.datumMode);
+    const matches = ['face','faceButt','faceFace','faceEdge'].filter(k=>fastenerOperations.datumMode[k]===f.datumMode);
     check(matches.length===1, 'Unknown or ambiguous support datum: '+f.id);
     return matches[0];
   }
@@ -694,6 +694,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           face: fastenerOperations.datumMode.face ?? null,
           faceButt: fastenerOperations.datumMode.faceButt ?? null,
           faceFace: fastenerOperations.datumMode.faceFace ?? null,
+          faceEdge: fastenerOperations.datumMode.faceEdge ?? null,
           box: fastenerOperations.datumMode.box ?? null
         },
         observedFittings: fittings.map(({ vertices, ...meta }) => ({

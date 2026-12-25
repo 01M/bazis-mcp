@@ -715,3 +715,38 @@ test('plan.kinematics enforces multi-module door-vs-drawer limiter without separ
   assert.deepEqual(plusZ.recipe.assemblies[0].panels.find(p => p.panelId === 'door-left').worldMaxMm, [299, 798, 400]);
   assert.deepEqual(plusZ.recipe.assemblies[1].animatedBlocks[0].animation.axisEndMm, [0, 0, 350]);
 });
+
+
+test('compileMeasuredDraftRecipe rejects MOVENTO 760H drawer finished sides exceeding 16 mm via spec.drawers.runner', () => {
+  const desk = makeAssemblyTransfer({
+    id: 'desk/body',
+    originMm: [0, 0, 0],
+    widthMm: 1104,
+    heightMm: 800,
+    depthMm: 560,
+    panelThicknessMm: 33,
+    clearHeights: [734]
+  });
+  desk.spec.drawers = [{ id: 'drw1', runner: 'blum-movento-760h', nominalLengthMm: 400 }];
+  desk.layout.placements.push({
+    panelId: 'drw1-side-left',
+    faceSizeMm: [390, 82, 17],
+    ownerOriginMm: [55, 678, 19],
+    localX: [0, 0, 1], localY: [0, 1, 0], localZ: [-1, 0, 0],
+    worldMinMm: [38, 678, 19], worldMaxMm: [55, 760, 409], frontPlaneZ: 19
+  });
+  assert.throws(
+    () => compileMeasuredDraftRecipe(
+      { source: 'thick movento drawer side', width: 1104, height: 800, depth: 560, transfer: [desk] },
+      { drawerVeneer: { frontMm: 0.5, backMm: 0.5 } }
+    ),
+    /MOVENTO 760H drawer finished side exceeds 16 mm/
+  );
+  // 16 mm finished drawer side (no veneer overhang) compiles cleanly!
+  desk.layout.placements.at(-1).faceSizeMm = [390, 82, 16];
+  desk.layout.placements.at(-1).worldMinMm = [39, 678, 19];
+  const ok = compileMeasuredDraftRecipe(
+    { source: 'compliant movento drawer side', width: 1104, height: 800, depth: 560, transfer: [desk] }
+  );
+  assert.equal(ok.recipe.assemblies[0].panels.find(p => p.panelId === 'drw1-side-left').finishedThicknessMm, 16);
+});

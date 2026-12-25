@@ -224,6 +224,42 @@ test('supports grouped XML panel rows with quantity > 1 for identical parts', ()
   assert.equal(res.totals.matchedPanels, 4);
 });
 
+test('XML verification resolves auto drillMode via calculatedDrillMode and matches spaced hardware articles', () => {
+  const { recipe, xml } = makeSyntheticRecipeAndXml({ withHinges: false, withSupport: false });
+  const sideLeft = recipe.assemblies[0].panels[0];
+  recipe.fittings = [{
+    id: 'flipper-1',
+    catalogId: 'flipper',
+    sha256: 'f'.repeat(64),
+    kind: 'shelfSupport',
+    assembly: 'composite',
+    requiredMemberPatterns: ['2574 20', '2574 36'],
+    meshPolicy: 'required',
+    datumMode: 'faceFace',
+    panelIds: [sideLeft.identity, recipe.assemblies[0].panels[2].identity],
+    position: [16, 400, 150],
+    bores: [
+      { panelId: sideLeft.identity, at: [16, 407, 150], axis: [-1, 0, 0], d: 5, t: 16, drillMode: 0, calculatedDrillMode: 1 },
+      { panelId: sideLeft.identity, at: [16, 427, 150], axis: [-1, 0, 0], d: 5, t: 9, drillMode: 0, calculatedDrillMode: 2 }
+    ]
+  }];
+  xml.panels[0].holes = [
+    { x: 130, y: 407, z: 0, d: 5, t: 16, type: 'Сквозное', dx: 0, dy: 0, dz: 1 },
+    { x: 130, y: 427, z: 0, d: 5, t: 9, type: 'Глухое', dx: 0, dy: 0, dz: 1 }
+  ];
+  xml.hardware = [
+    { type: 'Фурнитура', code: '2574 20', name: 'FLIPPER прозрачный', quantity: 1 },
+    { type: 'Фурнитура', code: '2574 36', name: 'Шток евровинт', quantity: 1 }
+  ];
+  const ok = verifyMeasuredXmlAgainstRecipe(recipe, xml);
+  assert.equal(ok.ok, true, JSON.stringify(ok.issues));
+
+  // Through-resolved auto bore (calculatedDrillMode: 1) reported as blind in XML must fail closed!
+  const wrongType = structuredClone(xml);
+  wrongType.panels[0].holes[0].type = 'Глухое';
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, wrongType).ok, false);
+});
+
 test('property: measured XML production bijection holds across generated sizes and rejects single-field drift', () => {
   property('measured-xml-production-bijection', 32, r => {
     const width = r.int(400, 1000);

@@ -47,8 +47,8 @@ export function validateFittingIntent(fittings) {
         const pat = typeof entry === 'string' ? entry : entry?.pattern;
         const cnt = typeof entry === 'string' ? 1 : entry?.count;
         if (typeof entry !== 'string') fields(entry, ['pattern', 'count']);
-        requireFit(typeof pat === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$/.test(pat) &&
-          Number.isSafeInteger(cnt) && cnt >= 1 && cnt <= 16 && !seenPat.has(pat), 'invalid requiredMemberPatterns');
+        requireFit(typeof pat === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9._ -]{0,30}[A-Za-z0-9._-])?$/.test(pat) &&
+          !pat.includes('  ') && Number.isSafeInteger(cnt) && cnt >= 1 && cnt <= 16 && !seenPat.has(pat), 'invalid requiredMemberPatterns');
         seenPat.add(pat);
       }
     }
@@ -56,9 +56,9 @@ export function validateFittingIntent(fittings) {
     // Older support probes recorded FindDatumMode numerically, without the enum name.
     const pinnedMode = f.kind==='shelfSupport' && Number.isSafeInteger(f.datumMode) && f.datumMode>=0;
     const pinnedHingeMode = f.kind==='hinge' && Number.isSafeInteger(f.datumMode) && f.datumMode>=0;
-    requireFit((pinnedMode || pinnedHingeMode || ['faceButt','faceFace','face','box'].includes(f.datumMode)) && triple(f.position), 'unsupported datum');
+    requireFit((pinnedMode || pinnedHingeMode || ['faceButt','faceFace','faceEdge','face','box'].includes(f.datumMode)) && triple(f.position), 'unsupported datum');
     if (f.kind === 'hinge') requireFit(f.datumMode === 'faceFace' || pinnedHingeMode, 'hinge requires faceFace datum');
-    if (f.kind === 'ejector') requireFit(['face','faceButt','faceFace'].includes(f.datumMode), 'ejector requires face, faceButt or faceFace datum');
+    if (f.kind === 'ejector') requireFit(['face','faceButt','faceFace','faceEdge'].includes(f.datumMode), 'ejector requires face, faceButt, faceFace or faceEdge datum');
     requireFit(pinnedMode ? f.rotationAngle===0 :
       f.datumMode === 'face' ? Number.isFinite(f.rotationAngle) : f.rotationAngle === undefined, 'rotationAngle');
     requireFit(f.datumMode === 'box' ? triple(f.boxSize) && f.boxSize.every(v=>v>0) : f.boxSize === undefined, 'boxSize');
@@ -69,11 +69,13 @@ export function validateFittingIntent(fittings) {
       new Set(f.panelIds).size === f.panelIds.length, 'expected distinct panel identities');
     requireFit(Array.isArray(f.bores) && f.bores.length > 0 && f.bores.length <= 32, 'missing bores');
     for (const b of f.bores) {
-      fields(b,['panelId','at','axis','d','t','drillMode']);
+      fields(b,['panelId','at','axis','d','t','drillMode','calculatedDrillMode','edgeOpen']);
       requireFit(f.panelIds.includes(b.panelId) && triple(b.at) && triple(b.axis) &&
         b.axis.every(v=>[-1,0,1].includes(v)) && Math.hypot(...b.axis) === 1 &&
         Number.isFinite(b.d) && b.d>0 && Number.isFinite(b.t) && b.t>0 &&
-        Number.isSafeInteger(b.drillMode) && b.drillMode>=0, 'invalid bore');
+        Number.isSafeInteger(b.drillMode) && b.drillMode>=0 &&
+        (b.calculatedDrillMode === undefined || (b.drillMode === 0 && (b.calculatedDrillMode === 1 || b.calculatedDrillMode === 2))) &&
+        (b.edgeOpen === undefined || typeof b.edgeOpen === 'boolean'), 'invalid bore');
     }
     if (f.kind === 'ejector') {
       requireFit(f.bores.some(b=>b.panelId === f.panelIds[0]), 'ejector requires bore on body panel');
@@ -222,8 +224,21 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
       const end = b.at.map((v,i)=>v+b.t*b.axis[i]);
       const lo = end.map((v,i)=>Math.min(v,b.at[i])-(i===axis?0:b.d/2));
       const hi = end.map((v,i)=>Math.max(v,b.at[i])+(i===axis?0:b.d/2));
-      requireFit(inside(lo,min,max) && inside(hi,min,max), 'bore outside panel');
-      if (b.drillMode === 2) {
+      if (b.edgeOpen === true) {
+        requireFit(inside(b.at, min, max) && inside(end, min, max), 'edgeOpen bore center outside panel');
+        let crossedAxes = 0;
+        for (let k = 0; k < 3; k++) {
+          if (k === axis) continue;
+          const below = lo[k] < min[k] - eps;
+          const above = hi[k] > max[k] + eps;
+          requireFit(!(below && above), 'edgeOpen bore crosses opposite panel edges');
+          if (below || above) crossedAxes++;
+        }
+        requireFit(crossedAxes === 1, 'edgeOpen bore must open exactly one lateral panel edge');
+      } else {
+        requireFit(inside(lo,min,max) && inside(hi,min,max), 'bore outside panel');
+      }
+      if ((b.calculatedDrillMode ?? b.drillMode) === 2) {
         requireFit(b.t < max[axis] - min[axis] - eps, 'blind bore penetrates opposite face');
       }
       // Conservative exclusion of intersecting bore envelopes.
@@ -280,8 +295,8 @@ function verifyShelfContact(vertices, hole, shelf) {
   return maxSupportRadius;
 }
 
-function boreMatches(a,b) {
-  return same(a.at,b.at) && same(a.axis,b.axis) && near(a.d,b.d) && near(a.t,b.t) && a.drillMode === b.drillMode;
+function boreMatches(a,b,expectedDrillMode=b.drillMode) {
+  return same(a.at,b.at) && same(a.axis,b.axis) && near(a.d,b.d) && near(a.t,b.t) && a.drillMode === expectedDrillMode;
 }
 
 export function verifyFittingEvidence(fittings, assemblies, actual, calculated) {
@@ -315,11 +330,12 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
     const definitions = item.definitions.slice();
     let nativeHole;
     for (const b of f.bores) {
-      const index = definitions.findIndex(h=>boreMatches(h,b));
+      const index = definitions.findIndex(h=>boreMatches(h,b,b.drillMode));
       requireFit(index>=0, 'native hole mismatch ' + f.id);
       const [definition] = definitions.splice(index,1);
       nativeHole ??= definition;
-      const matches = remaining.filter(h=>h.fittingId===f.id && h.panelId===b.panelId && boreMatches(h,b));
+      const calcDrillMode = b.calculatedDrillMode ?? b.drillMode;
+      const matches = remaining.filter(h=>h.fittingId===f.id && h.panelId===b.panelId && boreMatches(h,b,calcDrillMode));
       requireFit(matches.length===1, 'calculated bore mismatch ' + f.id);
       remaining.splice(remaining.indexOf(matches[0]),1);
     }

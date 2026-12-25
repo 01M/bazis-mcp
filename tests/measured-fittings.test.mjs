@@ -552,3 +552,203 @@ test('property: hardware compatibility gate enforces actuation gap, magnet-sprin
     else assert.throws(() => validateFittingLayout(fittings, assemblies, { frontFacing: '+Z' }));
   });
 });
+
+test('FLIPPER edgeOpen pocket, auto drillMode resolution, spaced articles and faceEdge ejector validate strictly', () => {
+  const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
+  const assemblies = [{
+    panels: [
+      panel('side-left', [0, 0, 8], [16, 1205, 196]),
+      panel('side-right', [1090, 0, 8], [1106, 1205, 196]),
+      panel('bottom', [16, 0, 8], [1090, 16, 196]),
+      panel('shelf-1', [16, 457, 8], [1090, 473, 196]),
+      panel('door-left', [2, 2, 198], [552, 1203, 220])
+    ]
+  }];
+
+  const flipper = {
+    id: 'flipper-l1',
+    catalogId: 'flipper',
+    sha256: 'f'.repeat(64),
+    kind: 'shelfSupport',
+    assembly: 'composite',
+    requiredMemberPatterns: ['2574 20', '2574 36'],
+    meshPolicy: 'required',
+    datumMode: 'faceFace',
+    panelIds: ['a/side-left', 'a/shelf-1'],
+    position: [16, 457, 159],
+    bores: [
+      { panelId: 'a/side-left', at: [16, 464, 159], axis: [-1, 0, 0], d: 5, t: 9, drillMode: 0, calculatedDrillMode: 2 },
+      { panelId: 'a/shelf-1', at: [22.5, 457, 159], axis: [0, 1, 0], d: 15, t: 12, drillMode: 2, edgeOpen: true }
+    ]
+  };
+  const tipOnFaceEdge = {
+    id: 'tipon-l1',
+    catalogId: 'tipon',
+    sha256: 'e'.repeat(64),
+    kind: 'ejector',
+    assembly: 'composite',
+    mechanism: 'magnetic',
+    requiredMemberPatterns: ['956A1002', '955.1008'],
+    meshPolicy: 'required',
+    datumMode: 'faceEdge',
+    panelIds: ['a/bottom', 'a/door-left'],
+    position: [503, 8, 196],
+    bores: [
+      { panelId: 'a/bottom', at: [503, 8, 196], axis: [0, 0, -1], d: 10, t: 76, drillMode: 2 }
+    ]
+  };
+
+  assert.equal(validateFittingLayout([flipper, tipOnFaceEdge], assemblies, { frontFacing: '+Z' }), 3);
+
+  const actual = [
+    {
+      id: 'flipper-l1',
+      assembly: 'composite',
+      datumMode: 'faceFace',
+      members: [
+        { parentIndex: null, name: 'FLIPPER Полкодержатель + шток', kind: 'assembly', carrier: false, boreCount: 0 },
+        { parentIndex: 0, name: 'FLIPPER полкодерж.\r2574 20', kind: 'fastener', carrier: true, boreCount: 1 },
+        { parentIndex: 0, name: 'Шток евровинт\r2574 36', kind: 'fastener', carrier: true, boreCount: 1 }
+      ],
+      carrierCount: 2,
+      definitions: flipper.bores.map(({ calculatedDrillMode, edgeOpen, ...b }) => b),
+      frame: 'local',
+      float32Source: true,
+      vertices: [[18, 460, 155], [26, 460, 155], [22, 466, 163]]
+    },
+    {
+      id: 'tipon-l1',
+      assembly: 'composite',
+      datumMode: 'faceEdge',
+      members: [
+        { parentIndex: null, name: 'TIP-ON усиленный + планка', kind: 'assembly', carrier: false, boreCount: 0 },
+        { parentIndex: 0, name: 'TIP-ON ДЛИННЫЙ\r956A1002 TIP-ON', kind: 'fastener', carrier: true, boreCount: 1 },
+        { parentIndex: 0, name: 'TIP-ON пластина\r955.1008 HPL', kind: 'other', carrier: false, boreCount: 0 }
+      ],
+      carrierCount: 1,
+      definitions: tipOnFaceEdge.bores.map(b => ({ ...b })),
+      frame: 'local',
+      float32Source: true,
+      vertices: [[500, 4, 130], [506, 4, 130], [503, 12, 195]]
+    }
+  ];
+  const calculated = [
+    { ...flipper.bores[0], drillMode: 2, fittingId: 'flipper-l1' },
+    { ...flipper.bores[1], fittingId: 'flipper-l1' },
+    { ...tipOnFaceEdge.bores[0], fittingId: 'tipon-l1' }
+  ];
+  const verified = verifyFittingEvidence([flipper, tipOnFaceEdge], assemblies, actual, calculated);
+  assert.equal(verified.length, 2);
+  assert.equal(verified[0].physicalMeshVerified, true);
+  assert.equal(verified[1].physicalMeshVerified, true);
+
+  // Without edgeOpen: true, the 1 mm edge-overhanging Ø15 pocket must fail closed.
+  const noEdgeOpen = structuredClone(flipper);
+  delete noEdgeOpen.bores[1].edgeOpen;
+  assert.throws(() => validateFittingLayout([noEdgeOpen], assemblies, { frontFacing: '+Z' }), /bore outside panel/);
+
+  // edgeOpen bore center outside panel must fail closed.
+  const centerOut = structuredClone(flipper);
+  centerOut.bores[1].at[0] = 15.5;
+  assert.throws(() => validateFittingLayout([centerOut], assemblies, { frontFacing: '+Z' }), /center outside panel/);
+
+  // edgeOpen bore at a corner crossing two lateral edges must fail closed.
+  const cornerCross = structuredClone(flipper);
+  cornerCross.bores[1].at[2] = 192; // 192 + 7.5 = 199.5 > 196
+  assert.throws(() => validateFittingLayout([cornerCross], assemblies, { frontFacing: '+Z' }), /exactly one lateral panel edge/);
+
+  // edgeOpen bore fully interior (crossing 0 edges) must fail closed.
+  const interiorEdgeOpen = structuredClone(flipper);
+  interiorEdgeOpen.bores[1].at[0] = 40;
+  assert.throws(() => validateFittingLayout([interiorEdgeOpen], assemblies, { frontFacing: '+Z' }), /exactly one lateral panel edge/);
+
+  // edgeOpen bore crossing both opposite panel edges must fail closed.
+  const oppositeCross = structuredClone(flipper);
+  oppositeCross.bores[1].d = 2000;
+  assert.throws(() => validateFittingLayout([oppositeCross], assemblies, { frontFacing: '+Z' }), /opposite panel edges/);
+
+  // calculatedDrillMode is forbidden on non-zero drillMode definitions.
+  const badCalcMode = structuredClone(flipper);
+  badCalcMode.bores[1].calculatedDrillMode = 2;
+  assert.throws(() => validateFittingLayout([badCalcMode], assemblies, { frontFacing: '+Z' }), /invalid bore/);
+
+  // Auto definition resolving to blind (calculatedDrillMode: 2) still enforces blind depth < panel thickness.
+  const deepAuto = structuredClone(flipper);
+  deepAuto.bores[0].t = 16;
+  assert.throws(() => validateFittingLayout([deepAuto], assemblies, { frontFacing: '+Z' }), /blind bore penetrates opposite face/);
+
+  // Native definition drillMode mismatch (2 instead of 0) or calculated mismatch (0 instead of 2) fails closed.
+  const badDefDrill = structuredClone(actual);
+  badDefDrill[0].definitions[0].drillMode = 2;
+  assert.throws(() => verifyFittingEvidence([flipper, tipOnFaceEdge], assemblies, badDefDrill, calculated), /native hole mismatch/);
+
+  const badCalcDrill = structuredClone(calculated);
+  badCalcDrill[0].drillMode = 0;
+  assert.throws(() => verifyFittingEvidence([flipper, tipOnFaceEdge], assemblies, actual, badCalcDrill), /calculated bore mismatch/);
+
+  // Spaced article codes still enforce word boundaries and reject consecutive spaces.
+  const badSpacePat = structuredClone(flipper);
+  badSpacePat.requiredMemberPatterns = ['2574  20'];
+  assert.throws(() => validateFittingLayout([badSpacePat], assemblies, { frontFacing: '+Z' }), /invalid requiredMemberPatterns/);
+
+  const badArtMatch = structuredClone(actual);
+  badArtMatch[0].members[1].name = 'FLIPPER\r12574 20';
+  assert.throws(() => verifyFittingEvidence([flipper, tipOnFaceEdge], assemblies, badArtMatch, calculated), /required member pattern/);
+
+  // faceEdge ejector rejects rotationAngle and zero actuation gap.
+  const badFaceEdgeAngle = structuredClone(tipOnFaceEdge);
+  badFaceEdgeAngle.rotationAngle = 0;
+  assert.throws(() => validateFittingLayout([badFaceEdgeAngle], assemblies, { frontFacing: '+Z' }), /rotationAngle/);
+
+  const zeroGapAsm = structuredClone(assemblies);
+  zeroGapAsm[0].panels[4].worldMinMm[2] = 196;
+  assert.throws(() => validateFittingLayout([tipOnFaceEdge], zeroGapAsm, { frontFacing: '+Z' }), /1\.5 mm front actuation gap/);
+});
+
+test('property: edge-open shelf pockets and auto-resolved drillModes validate geometry and reject perturbations', () => {
+  property('edge-open-and-auto-drill', 32, r => {
+    const w = r.int(500, 1200);
+    const depth = r.int(200, 500);
+    const shelfY = r.int(250, 900);
+    const rightSide = r.pick([false, true]);
+    const z = r.int(40, depth - 40);
+    const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
+    const assemblies = [{
+      panels: [
+        panel('side-left', [0, 0, 8], [16, 1200, 8 + depth]),
+        panel('side-right', [w - 16, 0, 8], [w, 1200, 8 + depth]),
+        panel('shelf-1', [16, shelfY, 8], [w - 16, shelfY + 16, 8 + depth])
+      ]
+    }];
+    const sideId = rightSide ? 'a/side-right' : 'a/side-left';
+    const seamX = rightSide ? w - 16 : 16;
+    const pinAxisX = rightSide ? 1 : -1;
+    const pocketX = rightSide ? seamX - 6.5 : seamX + 6.5;
+    const site = {
+      id: 'flp',
+      catalogId: 'flp',
+      sha256: 'c'.repeat(64),
+      kind: 'shelfSupport',
+      assembly: 'composite',
+      requiredMemberPatterns: ['2574 20', '2574 36'],
+      meshPolicy: 'required',
+      datumMode: 'faceFace',
+      panelIds: [sideId, 'a/shelf-1'],
+      position: [seamX, shelfY, 8 + z],
+      bores: [
+        { panelId: sideId, at: [seamX, shelfY + 7, 8 + z], axis: [pinAxisX, 0, 0], d: 5, t: 9, drillMode: 0, calculatedDrillMode: 2 },
+        { panelId: 'a/shelf-1', at: [pocketX, shelfY, 8 + z], axis: [0, 1, 0], d: 15, t: 12, drillMode: 2, edgeOpen: true }
+      ]
+    };
+    assert.equal(validateFittingLayout([site], assemblies, { frontFacing: '+Z' }), 2);
+
+    const fault = r.pick(['no-flag', 'center-out', 'corner', 'interior', 'deep-auto']);
+    const bad = structuredClone(site);
+    if (fault === 'no-flag') delete bad.bores[1].edgeOpen;
+    else if (fault === 'center-out') bad.bores[1].at[0] = seamX + (rightSide ? 0.5 : -0.5);
+    else if (fault === 'corner') bad.bores[1].at[2] = 8 + depth - 2;
+    else if (fault === 'interior') bad.bores[1].at[0] = seamX + (rightSide ? -20 : 20);
+    else bad.bores[0].t = 16;
+    assert.throws(() => validateFittingLayout([bad], assemblies, { frontFacing: '+Z' }));
+  });
+});

@@ -130,16 +130,27 @@ function runCatalogInspect(grant, ioOverride) {
       objects3d.DeleteObject(m);
     }
 
-    // Build disposable +Z in-memory panel rig (never committed, never saved).
+    // Build disposable +Z right-handed in-memory panel rig (never committed, never saved).
+    // All horizontal panels use localZ=[0,1,0], localY=[0,0,-1] -> localX=[1,0,0] spanning X=[16..584], Z=[0..380].
     const rigPanels = new Map();
     const sideLeft = buildPanel(model, 'rig-side-left', 380, 800, 16, [16, 0, 0], [-1, 0, 0], [0, 1, 0]);
-    const sideRight = buildPanel(model, 'rig-side-right', 380, 800, 16, [584, 0, 0], [1, 0, 0], [0, 1, 0]);
-    const shelf = buildPanel(model, 'rig-shelf', 568, 380, 16, [16, 400, 0], [0, 1, 0], [0, 0, 1]);
-    const top = buildPanel(model, 'rig-top', 568, 380, 16, [16, 784, 0], [0, 1, 0], [0, 0, 1]);
+    const sideRight = buildPanel(model, 'rig-side-right', 380, 800, 16, [600, 0, 0], [-1, 0, 0], [0, 1, 0]);
+    const bottom = buildPanel(model, 'rig-bottom', 568, 380, 16, [16, 0, 380], [0, 1, 0], [0, 0, -1]);
+    const shelf = buildPanel(model, 'rig-shelf', 568, 380, 16, [16, 400, 380], [0, 1, 0], [0, 0, -1]);
+    const top = buildPanel(model, 'rig-top', 568, 380, 16, [16, 784, 380], [0, 1, 0], [0, 0, -1]);
     const door = buildPanel(model, 'rig-door', 596, 796, 22, [2, 2, 382], [0, 0, 1], [0, 1, 0]);
-    for (const [id, p] of [['side-left', sideLeft], ['side-right', sideRight], ['shelf', shelf], ['top', top], ['door', door]]) {
+    for (const [id, p] of [
+      ['side-left', sideLeft], ['side-right', sideRight], ['bottom', bottom],
+      ['shelf', shelf], ['top', top], ['door', door]
+    ]) {
       rigPanels.set(String(p.UID), { id, obj: p });
     }
+    const rigBounds = Object.fromEntries(
+      Array.from(rigPanels.values()).map(({ id, obj }) => [
+        id,
+        obj.GabMin && obj.GabMax ? { min: arr(obj.GabMin), max: arr(obj.GabMax) } : null
+      ])
+    );
 
     for (const item of grant.items) {
       const entry = {
@@ -166,20 +177,63 @@ function runCatalogInspect(grant, ioOverride) {
           if (mode === 'hinge') {
             params.panel1 = sideLeft;
             params.panel2 = door;
-            params.position = vec([16, 100, 381]);
+            params.position = vec(item.position ?? [16, 100, 381]);
+          } else if (mode === 'shelfSupportRight') {
+            params.panel1 = shelf;
+            params.panel2 = sideRight;
+            params.position = vec(item.position ?? [584, 400, 330]);
+          } else if (mode === 'ejectorBottom') {
+            params.panel1 = bottom;
+            params.panel2 = door;
+            params.position = vec(item.position ?? [300, 8, 381]);
+          } else if (mode === 'ejectorTop') {
+            params.panel1 = top;
+            params.panel2 = door;
+            params.position = vec(item.position ?? [300, 792, 381]);
           } else {
             params.panel1 = shelf;
             params.panel2 = sideLeft;
-            params.position = vec([16, 400, 330]);
+            params.position = vec(item.position ?? [16, 400, 330]);
+          }
+        } else if (dmName === 'faceEdge') {
+          if (mode === 'faceEdgeSingle') {
+            params.panel1 = bottom;
+            params.position = vec(item.position ?? [300, 8, 380]);
+          } else if (mode === 'faceEdgeTop') {
+            params.panel1 = top;
+            params.panel2 = door;
+            params.position = vec(item.position ?? [300, 792, 380]);
+          } else if (mode === 'faceEdgeDoorFirst') {
+            params.panel1 = door;
+            params.panel2 = bottom;
+            params.position = vec(item.position ?? [300, 8, 380]);
+          } else {
+            params.panel1 = bottom;
+            params.panel2 = door;
+            params.position = vec(item.position ?? [300, 8, 380]);
           }
         } else if (dmName === 'faceButt') {
-          params.panel1 = sideLeft;
-          params.panel2 = shelf;
-          params.position = vec([16, 408, 330]);
+          if (mode === 'ejectorBottom') {
+            params.panel1 = door;
+            params.panel2 = bottom;
+            params.position = vec(item.position ?? [300, 8, 381]);
+          } else {
+            params.panel1 = sideLeft;
+            params.panel2 = shelf;
+            params.position = vec(item.position ?? [16, 408, 330]);
+          }
         } else if (dmName === 'face') {
-          params.panel1 = mode === 'doorFace' ? door : top;
+          if (mode === 'doorFace') {
+            params.panel1 = door;
+            params.position = vec(item.position ?? [300, 400, 382]);
+          } else if (mode === 'ejectorEdge') {
+            params.panel1 = bottom;
+            params.position = vec(item.position ?? [300, 8, 380]);
+          } else {
+            params.panel1 = top;
+            params.position = vec(item.position ?? [300, 792, 380]);
+          }
           params.rotationAngle = item.rotationAngle ?? 0;
-          params.position = vec(mode === 'doorFace' ? [300, 400, 382] : [300, 792, 380]);
         } else {
           throw new Error('Unsupported datumMode for automatic rig probe: ' + String(dmVal));
         }
@@ -262,6 +316,7 @@ function runCatalogInspect(grant, ioOverride) {
       status: recovery.status === 'reopened-anchor-verified' ? 'CatalogInspectCompleted' : 'CatalogInspectAnchorFailed',
       anchorRestored: recovery.status === 'reopened-anchor-verified',
       datumModes: fastenerOperations.datumMode ?? {},
+      rigBounds,
       results,
       engineeringApproved: false,
       productionApproved: false

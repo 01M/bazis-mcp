@@ -753,7 +753,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     }
     if (Array.isArray(entry.spec?.drawers)) {
       for (const dr of entry.spec.drawers) {
-        if (dr?.system === 'blum-movento-760h') {
+        if (dr?.runner === 'blum-movento-760h') {
           for (const sideSuffix of [`${dr.id}-side-left`, `${dr.id}-side-right`]) {
             const sidePanel = panels.find(p => p.panelId === sideSuffix);
             if (sidePanel) {

@@ -30,22 +30,27 @@ test('read-only catalog inspector probes local .f3d/.fr3d assets without saving 
     };
     const flipperFile = path.join(tmpDir, 'flipper.fr3d');
     const tipOnFile = path.join(tmpDir, 'tipon.f3d');
+    const kpushFile = path.join(tmpDir, 'kpush.f3d');
     fs.writeFileSync(flipperFile, Buffer.from('FR3D FLIPPER mock bytes'));
-    fs.writeFileSync(tipOnFile, Buffer.from('F3D TIP-ON mock bytes'));
+    fs.writeFileSync(tipOnFile, Buffer.from('F3D TIP-ON faceEdge mock bytes'));
+    fs.writeFileSync(kpushFile, Buffer.from('F3D KPUSH face mock bytes'));
 
     const outDir = path.join(tmpDir, 'run');
     const manifest = prepareCatalogInspectDirectory({
       outDir,
       items: [
         { catalogId: 'flipper', filename: flipperFile, probeMode: 'shelfSupport' },
-        { catalogId: 'tipon', filename: tipOnFile, probeMode: 'auto' }
+        { catalogId: 'flipper_r', filename: flipperFile, probeMode: 'shelfSupportRight' },
+        { catalogId: 'tipon_edge', filename: tipOnFile, probeMode: 'auto' },
+        { catalogId: 'tipon_single', filename: tipOnFile, probeMode: 'faceEdgeSingle' },
+        { catalogId: 'kpush', filename: kpushFile, probeMode: 'ejectorEdge' }
       ],
       fixtureBytes,
       expectedFixture: fixturePin,
       expiresMinutes: 120
     });
 
-    assert.equal(manifest.itemCount, 2);
+    assert.equal(manifest.itemCount, 5);
     assert.equal(manifest.engineeringApproved, false);
     assert.equal(manifest.productionApproved, false);
     assert.ok(fs.existsSync(manifest.scriptPath));
@@ -60,26 +65,19 @@ test('read-only catalog inspector probes local .f3d/.fr3d assets without saving 
       fixture: fixturePin,
       expiresAt: Date.now() + 60000,
       items: [
-        {
-          catalogId: 'flipper',
-          filename: flipperFile,
-          bytes: fs.statSync(flipperFile).size,
-          sha256: manifest.items[0].sha256,
-          probeMode: 'shelfSupport'
-        },
-        {
-          catalogId: 'tipon',
-          filename: tipOnFile,
-          bytes: fs.statSync(tipOnFile).size,
-          sha256: manifest.items[1].sha256,
-          probeMode: 'auto'
-        }
+        { catalogId: 'flipper', filename: flipperFile, bytes: fs.statSync(flipperFile).size, sha256: manifest.items[0].sha256, probeMode: 'shelfSupport' },
+        { catalogId: 'flipper_r', filename: flipperFile, bytes: fs.statSync(flipperFile).size, sha256: manifest.items[1].sha256, probeMode: 'shelfSupportRight' },
+        { catalogId: 'tipon_edge', filename: tipOnFile, bytes: fs.statSync(tipOnFile).size, sha256: manifest.items[2].sha256, probeMode: 'auto' },
+        { catalogId: 'tipon_single', filename: tipOnFile, bytes: fs.statSync(tipOnFile).size, sha256: manifest.items[3].sha256, probeMode: 'faceEdgeSingle' },
+        { catalogId: 'kpush', filename: kpushFile, bytes: fs.statSync(kpushFile).size, sha256: manifest.items[4].sha256, probeMode: 'ejectorEdge' }
       ]
     };
 
     const bundled = bundleCatalogInspectScript(runtimeSource, null);
     let nextUid = 500;
-    const datumMode = { face: 1, faceFace: 2, faceButt: 3, box: 6 };
+    let activeThickness = 16;
+    const datumMode = { face: 1, faceFace: 2, faceButt: 3, faceEdge: 4, box: 6 };
+    const mountCalls = [];
     let savedAny = false;
     let committedAny = false;
 
@@ -124,15 +122,24 @@ test('read-only catalog inspector probes local .f3d/.fr3d assets without saving 
         ObjectIsPanel: o => o?.kind === 'panel',
         ObjectIsFastener: o => o?.kind === 'fastener'
       },
-      materialData: { SetupActiveMaterial() {} },
+      materialData: { SetupActiveMaterial(_n, t) { activeThickness = t; } },
       objects3d: {
         PanelOrientation: { front: 0 },
         NewPanel(w, h, _o, owner) {
           const p = {
             kind: 'panel', UID: nextUid++, List: false, Name: '', Position: vec(0, 0, 0),
+            thickness: activeThickness,
             axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
             Orient(z, y) { this.axes = [cross(arr(y), arr(z)), arr(y), arr(z)]; },
-            Build() {},
+            Build() {
+              const pts = [];
+              const orig = arr(this.Position);
+              for (const lx of [0, w]) for (const ly of [0, h]) for (const lz of [0, this.thickness]) {
+                pts.push([0, 1, 2].map(k => orig[k] + lx * this.axes[0][k] + ly * this.axes[1][k] + lz * this.axes[2][k]));
+              }
+              this.GabMin = vec(...[0, 1, 2].map(k => Math.min(...pts.map(pt => pt[k]))));
+              this.GabMax = vec(...[0, 1, 2].map(k => Math.max(...pts.map(pt => pt[k]))));
+            },
             ToGlobal(v) { return vec(...add(arr(this.Position), arr(v))); }
           };
           owner.Objects.push(p);
@@ -146,24 +153,25 @@ test('read-only catalog inspector probes local .f3d/.fr3d assets without saving 
       fastenerOperations: {
         datumMode,
         CreateFurnitureInfo(filename) {
-          const isFlipper = filename.toLowerCase().endsWith('flipper.fr3d');
-          return {
-            FileName: filename,
-            FindDatumMode: () => isFlipper ? datumMode.faceFace : datumMode.face
-          };
+          const lower = filename.toLowerCase();
+          const dm = lower.endsWith('flipper.fr3d') ? datumMode.faceFace
+            : lower.endsWith('tipon.f3d') ? datumMode.faceEdge : datumMode.face;
+          return { FileName: filename, FindDatumMode: () => dm };
         },
         MountFurniture(info, params) {
           const pos = arr(params.position);
-          if (info.FindDatumMode() === datumMode.faceFace) {
+          const dm = info.FindDatumMode();
+          mountCalls.push({ dm, p1: params.panel1?.Name ?? null, p2: params.panel2?.Name ?? null, pos });
+          if (dm === datumMode.faceFace) {
             const c1 = {
               kind: 'fastener', UID: nextUid++, List: false, Name: 'FLIPPER Шток',
-              Holes: { Count: 1, Items: [{ Position: vec(0, 7, 0), Direction: vec(-1, 0, 0), Diameter: 5, Depth: 13, DrillMode: 2 }] },
+              Holes: { Count: 1, Items: [{ Position: vec(0, 7, 0), Direction: vec(-1, 0, 0), Diameter: 5, Depth: 9, DrillMode: 0 }] },
               TriCount: () => 40,
               ToGlobal: v => vec(...add(pos, arr(v)))
             };
             const c2 = {
               kind: 'fastener', UID: nextUid++, List: false, Name: 'FLIPPER Корпус',
-              Holes: { Count: 1, Items: [{ Position: vec(6.5, 0, 0), Direction: vec(0, 1, 0), Diameter: 15, Depth: 11, DrillMode: 2 }] },
+              Holes: { Count: 1, Items: [{ Position: vec(6.5, 0, 0), Direction: vec(0, 1, 0), Diameter: 15, Depth: 12, DrillMode: 2 }] },
               TriCount: () => 88,
               ToGlobal: v => vec(...add(pos, arr(v)))
             };
@@ -177,9 +185,9 @@ test('read-only catalog inspector probes local .f3d/.fr3d assets without saving 
             return asm;
           }
           const rigid = {
-            kind: 'fastener', UID: nextUid++, List: false, Name: 'TIP-ON 956A1002',
-            DatumMode: datumMode.face,
-            Holes: { Count: 1, Items: [{ Position: vec(0, 0, 0), Direction: vec(0, 0, -1), Diameter: 10, Depth: 76, DrillMode: 2 }] },
+            kind: 'fastener', UID: nextUid++, List: false, Name: dm === datumMode.faceEdge ? 'TIP-ON 956A1002' : 'K-PUSH 57004020IJ',
+            DatumMode: dm,
+            Holes: { Count: 1, Items: [{ Position: vec(0, 0, 0), Direction: vec(0, 0, -1), Diameter: 10, Depth: dm === datumMode.faceEdge ? 76 : 50, DrillMode: 2 }] },
             TriCount: () => 64,
             ToGlobal: v => vec(...add(pos, arr(v))),
             GabMin: vec(...pos), GabMax: vec(...add(pos, [10, 10, 76]))
@@ -198,15 +206,15 @@ test('read-only catalog inspector probes local .f3d/.fr3d assets without saving 
                 const items = [];
                 for (const f of fasters) {
                   for (const h of f.Holes.Items) {
-                    const hit = (f.Name.includes('Шток') && b.Name === 'rig-side-left') ||
+                    const hit = (f.Name.includes('Шток') && (b.Name === 'rig-side-left' || b.Name === 'rig-side-right')) ||
                       (f.Name.includes('Корпус') && b.Name === 'rig-shelf') ||
-                      (f.Name.includes('TIP-ON') && b.Name === 'rig-top');
+                      ((f.Name.includes('TIP-ON') || f.Name.includes('K-PUSH')) && b.Name === 'rig-bottom');
                     if (hit) {
                       items.push({
                         Fastener: f, Body: b,
                         Position: f.ToGlobal(h.Position),
                         Direction: h.Direction,
-                        Diameter: h.Diameter, Depth: h.Depth, DrillMode: h.DrillMode
+                        Diameter: h.Diameter, Depth: h.Depth, DrillMode: h.DrillMode === 0 ? 2 : h.DrillMode
                       });
                     }
                   }
@@ -236,16 +244,31 @@ test('read-only catalog inspector probes local .f3d/.fr3d assets without saving 
     assert.equal(committedAny, false);
     assert.equal(report.status, 'CatalogInspectCompleted');
     assert.equal(report.anchorRestored, true);
-    assert.equal(report.results.length, 2);
+    // Verify right-handed +Z rig geometry bounds (horizontal panels must span X=[16..584], Z=[0..380]).
+    const rigBounds = JSON.parse(JSON.stringify(report.rigBounds));
+    assert.deepEqual(rigBounds['side-left'], { min: [0, 0, 0], max: [16, 800, 380] });
+    assert.deepEqual(rigBounds['side-right'], { min: [584, 0, 0], max: [600, 800, 380] });
+    assert.deepEqual(rigBounds.bottom, { min: [16, 0, 0], max: [584, 16, 380] });
+    assert.deepEqual(rigBounds.shelf, { min: [16, 400, 0], max: [584, 416, 380] });
+    assert.deepEqual(rigBounds.top, { min: [16, 784, 0], max: [584, 800, 380] });
+    assert.deepEqual(rigBounds.door, { min: [2, 2, 382], max: [598, 798, 404] });
+    assert.equal(report.results.length, 5);
     assert.equal(report.results[0].ok, true);
     assert.equal(report.results[0].datumModeName, 'faceFace');
     assert.equal(report.results[0].isList, true);
     assert.equal(report.results[0].triangleCount, 128);
-    assert.equal(report.results[0].calculatedBores.length, 2);
     assert.equal(report.results[1].ok, true);
-    assert.equal(report.results[1].datumModeName, 'face');
-    assert.equal(report.results[1].isList, false);
-    assert.equal(report.results[1].calculatedBores.length, 1);
+    assert.equal(mountCalls[1].p2, 'rig-side-right');
+    assert.equal(report.results[2].ok, true);
+    assert.equal(report.results[2].datumModeName, 'faceEdge');
+    assert.equal(mountCalls[2].p1, 'rig-bottom');
+    assert.equal(mountCalls[2].p2, 'rig-door');
+    assert.equal(report.results[3].ok, true);
+    assert.equal(mountCalls[3].p1, 'rig-bottom');
+    assert.equal(mountCalls[3].p2, null);
+    assert.equal(report.results[4].ok, true);
+    assert.equal(report.results[4].datumModeName, 'face');
+    assert.equal(mountCalls[4].p1, 'rig-bottom');
     assert.ok(fs.existsSync(path.join(outDir, 'catalog-inspect.json')));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -44,7 +44,7 @@ function projectPanelBores(panel, blockOriginMm, fittings) {
         z: dot(rel, panel.localZ),
         d: b.d,
         t: b.t,
-        type: b.drillMode === 1 ? 'Сквозное' : 'Глухое',
+        type: (b.calculatedDrillMode ?? b.drillMode) === 1 ? 'Сквозное' : 'Глухое',
         dx: dot(b.axis, panel.localX),
         dy: dot(b.axis, panel.localY),
         dz: dot(b.axis, panel.localZ)
