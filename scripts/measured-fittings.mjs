@@ -57,7 +57,7 @@ export function validateFittingIntent(fittings) {
     // Older support probes recorded FindDatumMode numerically, without the enum name.
     const pinnedMode = f.kind==='shelfSupport' && Number.isSafeInteger(f.datumMode) && f.datumMode>=0;
     const pinnedHingeMode = f.kind==='hinge' && Number.isSafeInteger(f.datumMode) && f.datumMode>=0;
-    requireFit((pinnedMode || pinnedHingeMode || ['faceButt','faceFace','faceEdge','face','box'].includes(f.datumMode)) && triple(f.position), 'unsupported datum');
+    requireFit((pinnedMode || pinnedHingeMode || ['faceButt','faceFace','faceEdge','parallelFaces','face','box'].includes(f.datumMode)) && triple(f.position), 'unsupported datum');
     if (f.kind === 'hinge') requireFit(f.datumMode === 'faceFace' || pinnedHingeMode, 'hinge requires faceFace datum');
     if (f.kind === 'ejector') requireFit(['face','faceButt','faceFace','faceEdge'].includes(f.datumMode), 'ejector requires face, faceButt, faceFace or faceEdge datum');
     requireFit(pinnedMode ? f.rotationAngle===0 :
@@ -103,7 +103,8 @@ function supportGap(f, panels) {
   const yOk = f.assembly === 'composite'
     ? b.at[1] >= shelf.worldMinMm[1] - 20 - eps && b.at[1] <= shelf.worldMaxMm[1] + eps
     : b.at[1] <= shelf.worldMinMm[1];
-  requireFit(shelf.panelId.startsWith('shelf-') && Math.abs(b.axis[0]) === 1 && gap >= -eps && yOk &&
+  const isShelf = shelf.panelId.startsWith('shelf-') || /^section-[a-z][a-z0-9-]{0,15}-shelf-\d+$/.test(shelf.panelId);
+  requireFit(isShelf && Math.abs(b.axis[0]) === 1 && gap >= -eps && yOk &&
     b.at[2] >= shelf.worldMinMm[2] - eps && b.at[2] <= shelf.worldMaxMm[2] + eps, 'invalid shelf support');
   return Math.max(0, gap);
 }
@@ -226,12 +227,19 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
       }
     }
     for (const b of f.bores) {
-      const {worldMinMm:min,worldMaxMm:max} = panels.get(b.panelId);
+      const targetPanel = panels.get(b.panelId);
+      const {worldMinMm:min,worldMaxMm:max} = targetPanel;
       const axis = b.axis.findIndex(v=>v!==0);
       requireFit(near(b.at[axis], b.axis[axis]>0 ? min[axis] : max[axis]), 'entry plane');
       const end = b.at.map((v,i)=>v+b.t*b.axis[i]);
       const lo = end.map((v,i)=>Math.min(v,b.at[i])-(i===axis?0:b.d/2));
       const hi = end.map((v,i)=>Math.max(v,b.at[i])+(i===axis?0:b.d/2));
+      if (Array.isArray(targetPanel.grooves) && targetPanel.grooves.length > 0) {
+        for (const g of targetPanel.grooves) {
+          const hitsGroove = lo.every((v, i) => v < g.worldMaxMm[i] - eps && hi[i] > g.worldMinMm[i] + eps);
+          requireFit(!hitsGroove, 'bore intersects panel groove on ' + b.panelId);
+        }
+      }
       if (b.edgeOpen === true) {
         requireFit(inside(b.at, min, max) && inside(end, min, max), 'edgeOpen bore center outside panel');
         let crossedAxes = 0;

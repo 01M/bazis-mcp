@@ -157,7 +157,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
   if (hasTipon) files.set(tiponFilename,tiponBytes);
   if (hasPad) files.set(padFilename,padBytes);
   if (hasTarget) files.set(targetFilename,targetBytes);
-  const datumMode={face:1,faceFace:7,faceButt:3,faceEdge:4,box:5};
+  const datumMode={face:1,faceFace:7,faceButt:3,faceEdge:4,parallelFaces:8,box:5};
   function fastener(parent,mode,properties=[],sitePos=null) {
     const support=mode===datumMode.face || mode===datumMode.faceFace;
     const pos=sitePos ?? [16,support?390:8,40];
@@ -273,9 +273,11 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
   function rigidConnector(parent, site, properties = []) {
     const pos = site.position;
     const isPad = site.catalogId === 'pad16';
+    const isTarget = site.catalogId === 'targetj10';
     const name = isPad
       ? (fault === 'pad-wrong-art' ? 'PAD unknown' : 'PAD Скрытая стяжка-шкант\r2 16230 10 BL')
-      : 'TARGET Стяжка винтовая J10\rTARGETJ10/P16/M6';
+      : isTarget ? 'TARGET Стяжка винтовая J10\rTARGETJ10/P16/M6'
+      : 'Стяжка межсекционная M4\rVC01FNL';
     const holes = site.bores.map(b => ({
       Position: vec(...b.at.map((v, i) => v - pos[i])),
       Direction: vec(...b.axis),
@@ -543,7 +545,31 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         for (const cut of this.Cuts.Cuts) {
           const traj = cut.Trajectory.lines[0];
           const prof = cut.Contour.lines;
-          if (!traj || prof.length !== 3) continue;
+          if (!traj) continue;
+          if (prof.length === 4) {
+            const lenAxis = Math.abs(traj[1] - traj[3]) < 1e-6 ? 0 : 1;
+            const crossAxis = 1 - lenAxis;
+            const center = lenAxis === 0 ? traj[1] : traj[0];
+            const panelLen = lenAxis === 0 ? w : h;
+            const l0 = Math.max(0, Math.min(lenAxis === 0 ? traj[0] : traj[1], lenAxis === 0 ? traj[2] : traj[3]));
+            const l1 = Math.min(panelLen, Math.max(lenAxis === 0 ? traj[0] : traj[1], lenAxis === 0 ? traj[2] : traj[3]));
+            const profXs = prof.flatMap(l => [l[0], l[2]]);
+            const profYs = prof.flatMap(l => [l[1], l[3]]);
+            const halfW = (Math.max(...profXs) - Math.min(...profXs)) / 2;
+            const minV = Math.min(...profYs), maxV = Math.max(...profYs);
+            const fromLow = minV < zLo;
+            const floorZ = fromLow ? maxV : minV;
+            const ptG = (c, l, z) => (crossAxis === 0 ? vec(c, l, z) : vec(l, c, z));
+            const c0 = center - halfW, c1 = center + halfW;
+            triangles.push({ Vertex1: ptG(c0, l0, floorZ), Vertex2: ptG(c1, l0, floorZ), Vertex3: ptG(c1, l1, floorZ) });
+            triangles.push({ Vertex1: ptG(c0, l0, floorZ), Vertex2: ptG(c1, l1, floorZ), Vertex3: ptG(c0, l1, floorZ) });
+            if (fault === 'groove-uncut-cavity') {
+              const midZ = fromLow ? (zLo + floorZ) / 2 : (zHi + floorZ) / 2;
+              triangles.push({ Vertex1: ptG(center, (l0 + l1) / 2, midZ), Vertex2: ptG(c0, l0, floorZ), Vertex3: ptG(c1, l0, floorZ) });
+            }
+            continue;
+          }
+          if (prof.length !== 3) continue;
           const axis = Math.abs(traj[1] - traj[3]) < 1e-6 ? 1 : 0;
           const base = axis === 1 ? traj[1] : traj[0];
           const panelSpan = axis === 1 ? w : h;
@@ -2075,4 +2101,103 @@ test('compiled carcass joinery (PAD drilling-only + TARGET J10 cam+bolt) survive
     assert.equal(fh.files.has(fh.outputPath), false, fault);
     assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified', fault);
   }
+});
+
+test('plinth, grooved back (AddCut freeForm 4-segment) and parallelFaces inter-module joinery survive ArrangeObjects and both reloads', () => {
+  const targetPin = crypto.createHash('sha256').update(Buffer.from('F3D TARGET J10 16mm synthetic')).digest('hex');
+  const W = 600, H = 900, D = 400, t = 16, plinthH = 100, gD = 8, gW = 4, rearOff = 16;
+  const gMaxZ = D - rearOff, gMinZ = gMaxZ - gW;
+  const makeGroovedModule = (id, bx) => ({
+    id,
+    spec: {
+      widthMm: W, heightMm: H, depthMm: D, panelThicknessMm: t, shelfCount: 0,
+      plinth: { heightMm: plinthH, frontInsetMm: 50, thicknessMm: t, sideMode: 'between-sides' },
+      back: { mode: 'grooved', thicknessMm: 4, rearOffsetMm: rearOff, grooveDepthMm: gD, grooveWidthMm: gW }
+    },
+    layout: {
+      blockOriginMm: [bx, 0, 0],
+      placements: [
+        {
+          panelId: 'side-left', faceSizeMm: [D, H, t], ownerOriginMm: [t, 0, 0],
+          localX: [0, 0, 1], localY: [0, 1, 0], localZ: [-1, 0, 0],
+          worldMinMm: [bx, 0, 0], worldMaxMm: [bx + t, H, D], frontPlaneZ: 0,
+          grooves: [{ name: 'Паз под заднюю стенку', sign: 'П4x8', widthMm: gW, depthMm: gD, rearOffsetMm: rearOff, stopped: true,
+            worldMinMm: [bx + t - gD, plinthH + t - gD, gMinZ], worldMaxMm: [bx + t, H - t + gD, gMaxZ] }]
+        },
+        {
+          panelId: 'side-right', faceSizeMm: [D, H, t], ownerOriginMm: [W, 0, 0],
+          localX: [0, 0, 1], localY: [0, 1, 0], localZ: [-1, 0, 0],
+          worldMinMm: [bx + W - t, 0, 0], worldMaxMm: [bx + W, H, D], frontPlaneZ: 0,
+          grooves: [{ name: 'Паз под заднюю стенку', sign: 'П4x8', widthMm: gW, depthMm: gD, rearOffsetMm: rearOff, stopped: true,
+            worldMinMm: [bx + W - t, plinthH + t - gD, gMinZ], worldMaxMm: [bx + W - t + gD, H - t + gD, gMaxZ] }]
+        },
+        {
+          panelId: 'bottom', faceSizeMm: [W - 2 * t, D, t], ownerOriginMm: [t, plinthH, D],
+          localX: [1, 0, 0], localY: [0, 0, -1], localZ: [0, 1, 0],
+          worldMinMm: [bx + t, plinthH, 0], worldMaxMm: [bx + W - t, plinthH + t, D], frontPlaneZ: 0,
+          grooves: [{ name: 'Паз под заднюю стенку', sign: 'П4x8', widthMm: gW, depthMm: gD, rearOffsetMm: rearOff, stopped: false,
+            worldMinMm: [bx + t, plinthH + t - gD, gMinZ], worldMaxMm: [bx + W - t, plinthH + t, gMaxZ] }]
+        },
+        {
+          panelId: 'top', faceSizeMm: [W - 2 * t, D, t], ownerOriginMm: [t, H - t, D],
+          localX: [1, 0, 0], localY: [0, 0, -1], localZ: [0, 1, 0],
+          worldMinMm: [bx + t, H - t, 0], worldMaxMm: [bx + W - t, H, D], frontPlaneZ: 0,
+          grooves: [{ name: 'Паз под заднюю стенку', sign: 'П4x8', widthMm: gW, depthMm: gD, rearOffsetMm: rearOff, stopped: false,
+            worldMinMm: [bx + t, H - t, gMinZ], worldMaxMm: [bx + W - t, H - t + gD, gMaxZ] }]
+        },
+        {
+          panelId: 'plinth', faceSizeMm: [W - 2 * t, plinthH, t], ownerOriginMm: [t, 0, 50],
+          localX: [1, 0, 0], localY: [0, 1, 0], localZ: [0, 0, 1],
+          worldMinMm: [bx + t, 0, 50], worldMaxMm: [bx + W - t, plinthH, 50 + t], frontPlaneZ: 50
+        },
+        {
+          panelId: 'back', faceSizeMm: [W - 2 * t + 2 * gD, H - plinthH - 2 * t + 2 * gD, 4],
+          ownerOriginMm: [t - gD, plinthH + t - gD, gMinZ],
+          localX: [1, 0, 0], localY: [0, 1, 0], localZ: [0, 0, 1],
+          worldMinMm: [bx + t - gD, plinthH + t - gD, gMinZ],
+          worldMaxMm: [bx + W - t + gD, H - t + gD, gMaxZ], frontPlaneZ: gMinZ
+        }
+      ]
+    }
+  });
+
+  const joinery = [{
+    idPrefix: 'tie',
+    catalogId: 'targetj10',
+    sha256: targetPin,
+    kind: 'connector',
+    assembly: 'rigid',
+    requiredMemberPatterns: ['TARGETJ10/P16/M6'],
+    meshPolicy: 'drilling-only',
+    jointType: 'parallel',
+    datumMode: 'parallelFaces',
+    seams: [{ receiverPanelId: 'm1/cab/side-right', edgePanelId: 'm2/cab/side-left' }],
+    yOffsetsFromBottomMm: [200, 700],
+    zOffsetsFromFrontMm: [80, 300],
+    localBores: [
+      { target: 'receiver', fromFace: 'opposite', d: 5, t: 16, drillMode: 1 },
+      { target: 'edge', fromFace: 'mating', d: 5, t: 16, drillMode: 1 }
+    ]
+  }];
+
+  const { recipe } = compileMeasuredDraftRecipe(
+    { source: 'synthetic plinth+groove+parallel', width: 2 * W, height: H, depth: D, transfer: [makeGroovedModule('m1/cab', 0), makeGroovedModule('m2/cab', W)], joinery },
+    { frontEdgeBand: null, frontFacing: '+Z' }
+  );
+  assert.equal(recipe.totals.grooves, 8);
+  assert.equal(recipe.totals.fittings, 4);
+  assert.equal(recipe.totals.calculatedHoles, 8);
+
+  const h = createSyntheticBazisHarness({ recipe, clearOnCheck: true });
+  const receipt = h.run();
+  assert.equal(receipt.status, 'MeasuredDraftReopened');
+  assert.equal(receipt.anchorRestored, true);
+  assert.equal(receipt.totals.grooves, 8);
+  assert.equal(receipt.totals.calculatedHoles, 8);
+
+  // Uncut groove cavity fault MUST fail closed before saving and recover anchor!
+  const fh = createSyntheticBazisHarness({ recipe, fault: 'groove-uncut-cavity' });
+  assert.throws(() => fh.run(), /GROOVE_MESH_INVALID/);
+  assert.equal(fh.files.has(fh.outputPath), false);
+  assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified');
 });

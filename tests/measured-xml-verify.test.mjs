@@ -330,3 +330,118 @@ test('XML verification accepts omitted depth on through bores, rejects missing b
   assert.equal(artRes.ok, false);
   assert.ok(artRes.issues.some(i => i.code === 'HARDWARE_PATTERN_COUNT_MISMATCH'));
 });
+
+test('XML verification validates panel grooves (count, sign, length, width, depth) and catches defects', () => {
+  const recipe = {
+    schemaVersion: 1,
+    purpose: 'measured-carcass-draft',
+    projectId: 'measured-' + 'c'.repeat(32),
+    source: 'xml-grooves',
+    frontFacing: '+Z',
+    assemblies: [{
+      id: 'r1/cab',
+      blockName: 'Measured r1/cab',
+      blockOriginMm: [0, 0, 0],
+      panels: [
+        {
+          panelId: 'side-left',
+          identity: 'r1/cab/side-left',
+          name: 'side-left',
+          designation: 'MD.01.side-left',
+          material: 'МДФ 16 мм\rMDF16',
+          coreThicknessMm: 16,
+          finishedThicknessMm: 16,
+          coreOffsetZMm: 0,
+          faceSizeMm: [380, 800, 16],
+          panelOriginMm: [16, 0, 0],
+          localX: [0, 0, 1],
+          localY: [0, 1, 0],
+          localZ: [-1, 0, 0],
+          worldMinMm: [0, 0, 0],
+          worldMaxMm: [16, 800, 380],
+          bands: [],
+          plastics: [],
+          grooves: [{
+            name: 'Паз под заднюю стенку',
+            sign: 'П4x8',
+            axis: 1,
+            centerMm: 18,
+            startMm: 8,
+            endMm: 792,
+            widthMm: 4,
+            depthMm: 8,
+            highFace: false,
+            stopped: true,
+            worldMinMm: [8, 8, 16],
+            worldMaxMm: [16, 792, 20]
+          }]
+        },
+        {
+          panelId: 'bottom',
+          identity: 'r1/cab/bottom',
+          name: 'bottom',
+          designation: 'MD.01.bottom',
+          material: 'МДФ 16 мм\rMDF16',
+          coreThicknessMm: 16,
+          finishedThicknessMm: 16,
+          coreOffsetZMm: 0,
+          faceSizeMm: [568, 380, 16],
+          panelOriginMm: [16, 0, 380],
+          localX: [1, 0, 0],
+          localY: [0, 0, -1],
+          localZ: [0, 1, 0],
+          worldMinMm: [16, 0, 0],
+          worldMaxMm: [584, 16, 380],
+          bands: [],
+          plastics: []
+        }
+      ]
+    }],
+    totals: { assemblies: 1, panels: 2, bands: 0, totalBandLengthMm: 0, veneers: 0, grooves: 1, calculatedHoles: 0 },
+    engineeringApproved: false, productionApproved: false,
+    manufacturingBlankSizesVerified: false, attachmentVerified: false, nativeVerified: false
+  };
+
+  const xml = {
+    panels: [
+      {
+        name: 'side-left', position: '1', quantity: 1, material: 'МДФ 16 мм',
+        finishedLengthMm: 380, finishedWidthMm: 800, cutLengthMm: 380, cutWidthMm: 800, thicknessMm: 16,
+        bands: [], plastics: [], holes: [],
+        grooves: [{ type: 'Паз', name: 'Паз под заднюю стенку', sign: 'П4x8', quantity: 1, lengthMm: 784, widthMm: 4, depthMm: 8 }]
+      },
+      {
+        name: 'bottom', position: '2', quantity: 1, material: 'МДФ 16 мм',
+        finishedLengthMm: 568, finishedWidthMm: 380, cutLengthMm: 568, cutWidthMm: 380, thicknessMm: 16,
+        bands: [], plastics: [], holes: [], grooves: []
+      }
+    ],
+    hardware: [],
+    audit: { zeroWidth: [], possibleDuplicates: [] }
+  };
+
+  const ok = verifyMeasuredXmlAgainstRecipe(recipe, xml);
+  assert.equal(ok.ok, true, JSON.stringify(ok.issues));
+  assert.equal(ok.totals.expectedGrooves, 1);
+  assert.equal(ok.totals.xmlGrooves, 1);
+
+  // Wrong groove depth fails closed.
+  const badDepth = structuredClone(xml);
+  badDepth.panels[0].grooves[0].depthMm = 6;
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, badDepth).ok, false);
+
+  // Wrong groove width fails closed.
+  const badWidth = structuredClone(xml);
+  badWidth.panels[0].grooves[0].widthMm = 5;
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, badWidth).ok, false);
+
+  // Missing groove fails closed.
+  const missing = structuredClone(xml);
+  missing.panels[0].grooves = [];
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, missing).ok, false);
+
+  // Extra unexpected groove on ungrooved bottom panel fails closed.
+  const extra = structuredClone(xml);
+  extra.panels[1].grooves = [{ type: 'Паз', name: 'Лишний паз', sign: 'П4x8', quantity: 1, lengthMm: 568, widthMm: 4, depthMm: 8 }];
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, extra).ok, false);
+});

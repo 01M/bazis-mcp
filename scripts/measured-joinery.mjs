@@ -32,14 +32,19 @@ export function validateJoinerySpec(joinery) {
   for (const group of joinery) {
     checkFields(group, [
       'idPrefix', 'catalogId', 'sha256', 'kind', 'assembly', 'requiredMemberPatterns',
-      'meshPolicy', 'datumMode', 'rotationAngle', 'panelOrder', 'edgeFace',
-      'seams', 'zOffsetsFromFrontMm', 'zOffsetsFromRearMm', 'localBores'
+      'meshPolicy', 'datumMode', 'rotationAngle', 'panelOrder', 'edgeFace', 'jointType',
+      'seams', 'zOffsetsFromFrontMm', 'zOffsetsFromRearMm',
+      'seamOffsetsFromStartMm', 'seamOffsetsFromEndMm',
+      'yOffsetsFromBottomMm', 'yOffsetsFromTopMm',
+      'localBores'
     ]);
     req(validId(group.idPrefix) && !seenPrefixes.has(group.idPrefix), 'invalid or duplicate idPrefix');
     seenPrefixes.add(group.idPrefix);
     req(validId(group.catalogId), 'invalid catalogId');
     req(typeof group.sha256 === 'string' && /^[0-9a-f]{64}$/.test(group.sha256), 'invalid sha256');
     req(group.kind === 'connector' || group.kind === 'dowel', 'joinery supports connector or dowel only');
+    const jointType = group.jointType ?? 'perpendicular';
+    req(jointType === 'perpendicular' || jointType === 'parallel', 'invalid jointType');
     const composite = group.assembly === 'composite';
     req(group.assembly === undefined || group.assembly === 'rigid' || composite, 'invalid assembly');
     req(!(group.kind === 'dowel' && composite), 'dowel cannot be composite');
@@ -47,7 +52,10 @@ export function validateJoinerySpec(joinery) {
       group.meshPolicy === 'required' || (!composite && group.meshPolicy === 'drilling-only'),
       'invalid meshPolicy'
     );
-    req(['face', 'faceFace', 'faceButt'].includes(group.datumMode), 'unsupported joinery datumMode');
+    const allowedModes = jointType === 'parallel'
+      ? ['face', 'parallelFaces']
+      : ['face', 'faceFace', 'faceButt'];
+    req(allowedModes.includes(group.datumMode), 'unsupported joinery datumMode');
     req(
       group.datumMode === 'face'
         ? Number.isFinite(group.rotationAngle)
@@ -58,10 +66,14 @@ export function validateJoinerySpec(joinery) {
       group.panelOrder === undefined || group.panelOrder === 'receiver-first' || group.panelOrder === 'edge-first',
       'invalid panelOrder'
     );
-    req(
-      ['mid', 'low', 'high', 'inner', 'outer'].includes(group.edgeFace ?? 'mid'),
-      'invalid edgeFace'
-    );
+    if (jointType === 'parallel') {
+      req(group.edgeFace === undefined, 'parallel joinery does not accept edgeFace');
+    } else {
+      req(
+        ['mid', 'low', 'high', 'inner', 'outer'].includes(group.edgeFace ?? 'mid'),
+        'invalid edgeFace'
+      );
+    }
     req(Array.isArray(group.seams) && group.seams.length >= 1 && group.seams.length <= 64, 'missing seams');
     const seenSeams = new Set();
     for (const seam of group.seams) {
@@ -72,46 +84,76 @@ export function validateJoinerySpec(joinery) {
         seam.receiverPanelId !== seam.edgePanelId,
         'invalid seam panel pair'
       );
-      req(
-        seam.edgeFace === undefined || ['mid', 'low', 'high', 'inner', 'outer'].includes(seam.edgeFace),
-        'invalid seam edgeFace'
-      );
+      if (jointType === 'parallel') {
+        req(seam.edgeFace === undefined, 'parallel seam does not accept edgeFace');
+      } else {
+        req(
+          seam.edgeFace === undefined || ['mid', 'low', 'high', 'inner', 'outer'].includes(seam.edgeFace),
+          'invalid seam edgeFace'
+        );
+      }
       const key = `${seam.receiverPanelId}::${seam.edgePanelId}`;
       req(!seenSeams.has(key), 'duplicate seam pair');
       seenSeams.add(key);
     }
+    const validateOffsetList = (arr, label) => {
+      req(
+        Array.isArray(arr) && arr.length >= 1 && arr.length <= 16 &&
+        arr.every(v => Number.isFinite(v) && v > 0),
+        `invalid ${label}`
+      );
+      const rounded = arr.map(r3);
+      req(new Set(rounded).size === rounded.length, `duplicate ${label}`);
+    };
     const hasFront = group.zOffsetsFromFrontMm !== undefined;
     const hasRear = group.zOffsetsFromRearMm !== undefined;
-    req(hasFront !== hasRear, 'specify exactly one of zOffsetsFromFrontMm or zOffsetsFromRearMm');
-    const offsets = hasFront ? group.zOffsetsFromFrontMm : group.zOffsetsFromRearMm;
-    req(
-      Array.isArray(offsets) && offsets.length >= 1 && offsets.length <= 16 &&
-      offsets.every(v => Number.isFinite(v) && v > 0),
-      'invalid Z offsets'
-    );
-    const roundedOffsets = offsets.map(r3);
-    req(new Set(roundedOffsets).size === roundedOffsets.length, 'duplicate Z offsets');
+    const hasSeamStart = group.seamOffsetsFromStartMm !== undefined;
+    const hasSeamEnd = group.seamOffsetsFromEndMm !== undefined;
+    const hasYBottom = group.yOffsetsFromBottomMm !== undefined;
+    const hasYTop = group.yOffsetsFromTopMm !== undefined;
+    if (jointType === 'parallel') {
+      req(!hasSeamStart && !hasSeamEnd, 'parallel joinery uses zOffsets and yOffsets, not seamOffsets');
+      req(hasFront !== hasRear, 'specify exactly one of zOffsetsFromFrontMm or zOffsetsFromRearMm');
+      req(hasYBottom !== hasYTop, 'parallel joinery requires exactly one of yOffsetsFromBottomMm or yOffsetsFromTopMm');
+      validateOffsetList(hasFront ? group.zOffsetsFromFrontMm : group.zOffsetsFromRearMm, 'Z offsets');
+      validateOffsetList(hasYBottom ? group.yOffsetsFromBottomMm : group.yOffsetsFromTopMm, 'Y offsets');
+    } else {
+      req(!hasYBottom && !hasYTop, 'perpendicular joinery does not accept yOffsets');
+      const countOffsetModes = [hasFront, hasRear, hasSeamStart, hasSeamEnd].filter(Boolean).length;
+      req(countOffsetModes === 1, 'specify exactly one of zOffsetsFromFrontMm, zOffsetsFromRearMm, seamOffsetsFromStartMm or seamOffsetsFromEndMm');
+      if (hasFront || hasRear) {
+        validateOffsetList(hasFront ? group.zOffsetsFromFrontMm : group.zOffsetsFromRearMm, 'Z offsets');
+      } else {
+        validateOffsetList(hasSeamStart ? group.seamOffsetsFromStartMm : group.seamOffsetsFromEndMm, 'seam offsets');
+      }
+    }
     req(Array.isArray(group.localBores) && group.localBores.length >= 2 && group.localBores.length <= 16,
       'expected at least two local bores');
     let hasReceiver = false, hasEdge = false;
     for (const b of group.localBores) {
       checkFields(b, [
-        'target', 'fromFace', 'alongEdgeMm', 'alongThicknessMm', 'alongSeamMm',
+        'target', 'fromFace', 'alongEdgeMm', 'alongThicknessMm', 'alongSeamMm', 'alongTransverseMm',
         'd', 't', 'drillMode', 'calculatedDrillMode', 'edgeOpen'
       ]);
       req(b.target === 'receiver' || b.target === 'edge', 'invalid bore target');
       if (b.target === 'receiver') {
         hasReceiver = true;
-        req(b.fromFace === 'mating' || b.fromFace === 'receiverOpposite', 'invalid receiver fromFace');
+        req(b.fromFace === 'mating' || b.fromFace === 'receiverOpposite' || (jointType === 'parallel' && b.fromFace === 'opposite'),
+          'invalid receiver fromFace');
       } else {
         hasEdge = true;
-        req(b.fromFace === 'mating' || b.fromFace === 'edgeMountFace', 'invalid edge fromFace');
+        if (jointType === 'parallel') {
+          req(b.fromFace === 'mating' || b.fromFace === 'opposite', 'invalid parallel edge fromFace');
+        } else {
+          req(b.fromFace === 'mating' || b.fromFace === 'edgeMountFace', 'invalid edge fromFace');
+        }
       }
       req(b.alongEdgeMm === undefined || (Number.isFinite(b.alongEdgeMm) && b.alongEdgeMm > 0), 'invalid alongEdgeMm');
       if (b.fromFace === 'edgeMountFace') req(Number.isFinite(b.alongEdgeMm) && b.alongEdgeMm > 0, 'edgeMountFace requires positive alongEdgeMm');
       else req(b.alongEdgeMm === undefined, 'alongEdgeMm only valid for edgeMountFace');
-      req(b.alongThicknessMm === undefined || Number.isFinite(b.alongThicknessMm), 'invalid alongThicknessMm');
+      req(b.alongThicknessMm === undefined || (jointType === 'perpendicular' && Number.isFinite(b.alongThicknessMm)), 'invalid alongThicknessMm');
       req(b.alongSeamMm === undefined || Number.isFinite(b.alongSeamMm), 'invalid alongSeamMm');
+      req(b.alongTransverseMm === undefined || (jointType === 'parallel' && Number.isFinite(b.alongTransverseMm)), 'invalid alongTransverseMm');
       req(Number.isFinite(b.d) && b.d > 0 && Number.isFinite(b.t) && b.t > 0, 'invalid bore diameter or depth');
       req(Number.isSafeInteger(b.drillMode) && b.drillMode >= 0 && b.drillMode <= 2, 'invalid bore drillMode');
       req(
@@ -129,7 +171,8 @@ export function validateJoinerySpec(joinery) {
 function resolveSeamFrame(receiver, edge, edgeFaceMode) {
   const n = thicknessAxis(receiver);
   const t = thicknessAxis(edge);
-  req(n !== t && n !== 2 && t !== 2, 'joinery seam must meet perpendicular to world Z');
+  req(n !== t, 'perpendicular joinery seam requires orthogonal panels');
+  const seamAxis = 3 - n - t;
 
   const rMin = receiver.worldMinMm, rMax = receiver.worldMaxMm;
   const eMin = edge.worldMinMm, eMax = edge.worldMaxMm;
@@ -142,9 +185,9 @@ function resolveSeamFrame(receiver, edge, edgeFaceMode) {
   const seamPlaneCoord = plusTouch ? rMax[n] : rMin[n];
   const receiverOppositeCoord = plusTouch ? rMin[n] : rMax[n];
 
-  const seamMinZ = Math.max(rMin[2], eMin[2]);
-  const seamMaxZ = Math.min(rMax[2], eMax[2]);
-  req(seamMaxZ - seamMinZ > EPS, 'panels have no positive seam overlap along Z');
+  const seamMin = Math.max(rMin[seamAxis], eMin[seamAxis]);
+  const seamMax = Math.min(rMax[seamAxis], eMax[seamAxis]);
+  req(seamMax - seamMin > EPS, 'panels have no positive seam overlap along seam axis');
 
   const edgeLow = eMin[t];
   const edgeHigh = eMax[t];
@@ -172,10 +215,40 @@ function resolveSeamFrame(receiver, edge, edgeFaceMode) {
   }
 
   return {
-    n, t, normalSign, seamPlaneCoord, receiverOppositeCoord,
+    n, t, seamAxis, normalSign, seamPlaneCoord, receiverOppositeCoord,
     edgeLow, edgeHigh, edgeMid, mountCoord, thicknessDir,
-    seamMinZ, seamMaxZ
+    seamMin, seamMax,
+    seamMinZ: seamMin, seamMaxZ: seamMax
   };
+}
+
+function resolveParallelSeamFrame(receiver, edge) {
+  const n = thicknessAxis(receiver);
+  const t = thicknessAxis(edge);
+  req(n === t && n !== 2, 'parallel joinery requires two abutting panels sharing an X or Y thickness axis');
+  const transAxis = 1 - n;
+
+  const rMin = receiver.worldMinMm, rMax = receiver.worldMaxMm;
+  const eMin = edge.worldMinMm, eMax = edge.worldMaxMm;
+
+  const plusTouch = near(rMax[n], eMin[n]);
+  const minusTouch = near(eMax[n], rMin[n]);
+  req(plusTouch !== minusTouch, 'parallel panels do not share a planar mating face');
+
+  const faceSign = plusTouch ? 1 : -1;
+  const seamPlaneCoord = plusTouch ? rMax[n] : rMin[n];
+  const receiverOppositeCoord = plusTouch ? rMin[n] : rMax[n];
+  const edgeOppositeCoord = plusTouch ? eMax[n] : eMin[n];
+
+  const minU = Math.max(rMin[transAxis], eMin[transAxis]);
+  const maxU = Math.min(rMax[transAxis], eMax[transAxis]);
+  req(maxU - minU > EPS, 'parallel panels have no positive transverse overlap');
+
+  const minZ = Math.max(rMin[2], eMin[2]);
+  const maxZ = Math.min(rMax[2], eMax[2]);
+  req(maxZ - minZ > EPS, 'parallel panels have no positive Z overlap');
+
+  return { n, transAxis, faceSign, seamPlaneCoord, receiverOppositeCoord, edgeOppositeCoord, minU, maxU, minZ, maxZ };
 }
 
 export function compileCarcassJoinery(assemblies, joinery, options = {}) {
@@ -187,9 +260,115 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
   const sites = [];
 
   for (const group of joinery) {
-    const useFront = group.zOffsetsFromFrontMm !== undefined;
-    const offsets = useFront ? group.zOffsetsFromFrontMm : group.zOffsetsFromRearMm;
+    const jointType = group.jointType ?? 'perpendicular';
     const panelOrder = group.panelOrder ?? 'receiver-first';
+
+    if (jointType === 'parallel') {
+      const useFront = group.zOffsetsFromFrontMm !== undefined;
+      const zOffsets = useFront ? group.zOffsetsFromFrontMm : group.zOffsetsFromRearMm;
+      const useBottom = group.yOffsetsFromBottomMm !== undefined;
+      const yOffsets = useBottom ? group.yOffsetsFromBottomMm : group.yOffsetsFromTopMm;
+
+      group.seams.forEach((seam, seamIdx) => {
+        const receiver = panels.get(seam.receiverPanelId);
+        const edge = panels.get(seam.edgePanelId);
+        req(receiver && edge, `unknown seam panel ${seam.receiverPanelId} or ${seam.edgePanelId}`);
+        const frame = resolveParallelSeamFrame(receiver, edge);
+        const panelIds = panelOrder === 'edge-first'
+          ? [edge.identity, receiver.identity]
+          : [receiver.identity, edge.identity];
+
+        let siteCounter = 0;
+        for (const yOff of yOffsets) {
+          const u = useBottom ? frame.minU + yOff : frame.maxU - yOff;
+          req(u > frame.minU + EPS && u < frame.maxU - EPS,
+            `parallel joinery transverse offset ${yOff} mm falls outside [${frame.minU}, ${frame.maxU}]`);
+          for (const zOff of zOffsets) {
+            siteCounter++;
+            const z = useFront
+              ? (frontPlusZ ? frame.maxZ - zOff : frame.minZ + zOff)
+              : (frontPlusZ ? frame.minZ + zOff : frame.maxZ - zOff);
+            req(z > frame.minZ + EPS && z < frame.maxZ - EPS,
+              `parallel joinery Z offset ${zOff} mm falls outside [${frame.minZ}, ${frame.maxZ}]`);
+
+            const position = [0, 0, r3(z)];
+            position[frame.n] = r3(frame.seamPlaneCoord);
+            position[frame.transAxis] = r3(u);
+
+            const bores = group.localBores.map(b => {
+              const bz = r3(z + (b.alongSeamMm ?? 0) * (frontPlusZ ? -1 : 1));
+              const bu = r3(u + (b.alongTransverseMm ?? 0));
+              req(bz - b.d / 2 >= frame.minZ - EPS && bz + b.d / 2 <= frame.maxZ + EPS,
+                'parallel joinery bore exceeds Z overlap bounds');
+              req(bu - b.d / 2 >= frame.minU - EPS && bu + b.d / 2 <= frame.maxU + EPS,
+                'parallel joinery bore exceeds transverse overlap bounds');
+
+              const at = [0, 0, bz];
+              const axis = [0, 0, 0];
+              at[frame.transAxis] = bu;
+              if (b.target === 'receiver') {
+                if (b.fromFace === 'opposite' || b.fromFace === 'receiverOpposite') {
+                  at[frame.n] = r3(frame.receiverOppositeCoord);
+                  axis[frame.n] = frame.faceSign;
+                } else {
+                  at[frame.n] = r3(frame.seamPlaneCoord);
+                  axis[frame.n] = -frame.faceSign;
+                }
+              } else {
+                if (b.fromFace === 'opposite') {
+                  at[frame.n] = r3(frame.edgeOppositeCoord);
+                  axis[frame.n] = -frame.faceSign;
+                } else {
+                  at[frame.n] = r3(frame.seamPlaneCoord);
+                  axis[frame.n] = frame.faceSign;
+                }
+              }
+
+              return {
+                panelId: b.target === 'receiver' ? receiver.identity : edge.identity,
+                at,
+                axis,
+                d: b.d,
+                t: b.t,
+                drillMode: b.drillMode,
+                ...(b.calculatedDrillMode !== undefined ? { calculatedDrillMode: b.calculatedDrillMode } : {}),
+                ...(b.edgeOpen !== undefined ? { edgeOpen: b.edgeOpen } : {})
+              };
+            });
+
+            if (group.assembly !== 'composite' && bores[0].panelId !== panelIds[0]) {
+              const primaryIdx = bores.findIndex(h => h.panelId === panelIds[0]);
+              req(primaryIdx > 0, 'missing primary bore for panel1');
+              const [primary] = bores.splice(primaryIdx, 1);
+              bores.unshift(primary);
+            }
+
+            sites.push({
+              id: `${group.idPrefix}_s${seamIdx + 1}_${siteCounter}`,
+              catalogId: group.catalogId,
+              sha256: group.sha256,
+              kind: group.kind,
+              ...(group.assembly ? { assembly: group.assembly } : {}),
+              ...(group.requiredMemberPatterns ? { requiredMemberPatterns: structuredClone(group.requiredMemberPatterns) } : {}),
+              meshPolicy: group.meshPolicy,
+              datumMode: group.datumMode,
+              panelIds,
+              position,
+              ...(group.rotationAngle !== undefined ? { rotationAngle: group.rotationAngle } : {}),
+              bores
+            });
+          }
+        }
+      });
+      continue;
+    }
+
+    const useFront = group.zOffsetsFromFrontMm !== undefined;
+    const useRear = group.zOffsetsFromRearMm !== undefined;
+    const useStart = group.seamOffsetsFromStartMm !== undefined;
+    const offsets = useFront ? group.zOffsetsFromFrontMm
+      : useRear ? group.zOffsetsFromRearMm
+      : useStart ? group.seamOffsetsFromStartMm : group.seamOffsetsFromEndMm;
 
     group.seams.forEach((seam, seamIdx) => {
       const receiver = panels.get(seam.receiverPanelId);
@@ -197,30 +376,39 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
       req(receiver && edge, `unknown seam panel ${seam.receiverPanelId} or ${seam.edgePanelId}`);
       const edgeFaceMode = seam.edgeFace ?? group.edgeFace ?? 'mid';
       const frame = resolveSeamFrame(receiver, edge, edgeFaceMode);
+      if (useFront || useRear) {
+        req(frame.seamAxis === 2, 'zOffsets require a seam running along world Z');
+      } else {
+        req(frame.seamAxis !== 2, 'use zOffsetsFromFrontMm/zOffsetsFromRearMm for Z-axis seams');
+      }
 
       const panelIds = panelOrder === 'edge-first'
         ? [edge.identity, receiver.identity]
         : [receiver.identity, edge.identity];
 
       offsets.forEach((offsetMm, offIdx) => {
-        const z = useFront
-          ? (frontPlusZ ? frame.seamMaxZ - offsetMm : frame.seamMinZ + offsetMm)
-          : (frontPlusZ ? frame.seamMinZ + offsetMm : frame.seamMaxZ - offsetMm);
-        req(z > frame.seamMinZ + EPS && z < frame.seamMaxZ - EPS,
-          `joinery Z offset ${offsetMm} mm falls outside seam [${frame.seamMinZ}, ${frame.seamMaxZ}]`);
+        const seamCoord = (useFront || useRear)
+          ? (useFront
+            ? (frontPlusZ ? frame.seamMaxZ - offsetMm : frame.seamMinZ + offsetMm)
+            : (frontPlusZ ? frame.seamMinZ + offsetMm : frame.seamMaxZ - offsetMm))
+          : (useStart ? frame.seamMin + offsetMm : frame.seamMax - offsetMm);
+        req(seamCoord > frame.seamMin + EPS && seamCoord < frame.seamMax - EPS,
+          `joinery offset ${offsetMm} mm falls outside seam [${frame.seamMin}, ${frame.seamMax}]`);
 
-        const position = [0, 0, r3(z)];
+        const position = [0, 0, 0];
         position[frame.n] = r3(frame.seamPlaneCoord);
         position[frame.t] = r3(frame.mountCoord);
+        position[frame.seamAxis] = r3(seamCoord);
 
         const bores = group.localBores.map(b => {
-          const seamDelta = (b.alongSeamMm ?? 0) * (frontPlusZ ? -1 : 1);
-          const bz = r3(z + seamDelta);
+          const seamDelta = (b.alongSeamMm ?? 0) * (frame.seamAxis === 2 && frontPlusZ ? -1 : 1);
+          const bz = r3(seamCoord + seamDelta);
           req(bz - b.d / 2 >= frame.seamMinZ - EPS && bz + b.d / 2 <= frame.seamMaxZ + EPS,
             'joinery bore exceeds seam Z bounds');
 
-          const at = [0, 0, bz];
+          const at = [0, 0, 0];
           const axis = [0, 0, 0];
+          at[frame.seamAxis] = bz;
           const tCoord = b.alongThicknessMm !== undefined
             ? frame.mountCoord + b.alongThicknessMm * frame.thicknessDir
             : frame.edgeMid;

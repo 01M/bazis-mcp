@@ -21,11 +21,15 @@ const site=z.strictObject({height:length,source:evidence,commonDatum:z.boolean()
 const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
   checks:unique(chain).optional(),
   cabinet:z.strictObject({shelfThicknessMm:cabinetSpecSchema.shape.shelfThicknessMm,
+    plinth:cabinetSpecSchema.shape.plinth,
     back:cabinetSpecSchema.shape.back,doors:cabinetSpecSchema.shape.doors,
     drawers:cabinetSpecSchema.shape.drawers,
-    panelThicknessMm:z.number().int().positive(),shelfCount:z.number().int().nonnegative(),
+    sections:cabinetSpecSchema.shape.sections,
+    panelThicknessMm:z.number().int().positive(),shelfCount:z.number().int().nonnegative().optional(),
     clearHeights:z.array(length).min(1).max(33).optional(),
-    depthMm:z.number().int().positive(),front:z.strictObject({thickness:length,gap:mm,source:evidence}).optional()}).optional()};
+    depthMm:z.number().int().positive(),front:z.strictObject({thickness:length,gap:mm,source:evidence}).optional()})
+    .refine(c=>(c.sections===undefined)!==(c.shelfCount===undefined),'Specify either shelfCount or sections, not both')
+    .refine(c=>!(c.sections&&c.clearHeights),'Use per-section clearHeights inside sections').optional()};
 const exclusive=l=>[l.bays,l.reserve,l.cabinet,l.modules].filter(Boolean).length<=1;
 const unit=z.strictObject({id,width:length,...treatment}).refine(exclusive);
 const level=z.strictObject({id,height:length,...treatment,modules:unique(unit).optional()}).refine(exclusive);
@@ -88,7 +92,8 @@ export function planMeasured(input){
         check(l.cabinet.depthMm*1000<=depth,key+' exceeds available depth');
         const {front,clearHeights,...body}=l.cabinet;
         const offset=measuredFrontOffsetUm(body,depth,front,key);
-        const overlayDrawer=body.drawers?.find(d=>d.front?.mode==='overlay')?.front??null;
+        const allDrawers=[...(body.drawers??[]),...(body.sections??[]).flatMap(s=>s.drawers??[])];
+        const overlayDrawer=allDrawers.find(d=>d.front?.mode==='overlay')?.front??null;
         const doorMeta=body.doors==='overlay-double16'?{thicknessMm:16,gapMm:2}:body.doors
           ?{thicknessMm:body.doors.thicknessMm,gapMm:body.doors.gapMm??2}
           :overlayDrawer?{thicknessMm:overlayDrawer.thicknessMm,gapMm:overlayDrawer.gapMm??2}:null;
@@ -104,7 +109,7 @@ export function planMeasured(input){
           const shelves=plan.panels.filter(p=>p.role==='shelf').sort((a,b)=>a.originMm.y-b.originMm.y);
           check(clearHeights.length===shelves.length+1,key+' opening count mismatch');
           const t=body.panelThicknessMm*1000;
-          let cursor=t;
+          let cursor=(body.plinth?.heightMm??0)*1000+t;
           for(const [i,shelf] of shelves.entries()){
             cursor+=clearHeights[i];
             shelfY.set(shelf.id,(y+cursor)/1000);

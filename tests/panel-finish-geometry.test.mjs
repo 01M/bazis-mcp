@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   resolveVeneeredThickness,
+  verifyGrooveMesh,
   verifyMitreBevelMesh,
   verifyMirroredBevelSeparation
 } from '../scripts/panel-finish-geometry.mjs';
@@ -173,5 +174,67 @@ test('property: all four bevel sides and veneer offsets pass intact and fail on 
     });
     assert.equal(bad.ok, false);
     assert.ok(bad.issues.some(i => i.code === 'UNCUT_BEVEL_CORNER'));
+  });
+});
+
+function grooveFloorMesh({ w, h, t, g, coreOffsetZMm = 0, omitCorner = false, intrude = false, shortFloor = false }) {
+  const lenAxis = g.axis;
+  const crossAxis = 1 - g.axis;
+  const c0 = g.centerMm - g.widthMm / 2;
+  const c1 = g.centerMm + g.widthMm / 2;
+  const l0 = g.startMm;
+  const l1 = shortFloor ? (g.startMm + g.endMm) / 2 : g.endMm;
+  const floorZ = (g.highFace ? t - g.depthMm : g.depthMm) - coreOffsetZMm;
+  const pt = (cross, len, z) => {
+    const v = [0, 0, z];
+    v[crossAxis] = cross;
+    v[lenAxis] = len;
+    return v;
+  };
+  const tris = [
+    pt(c0, l0, floorZ), pt(c1, l0, floorZ), pt(c1, l1, floorZ),
+    ...(omitCorner
+      ? [pt(c0, l0, floorZ), pt(c1, l1, floorZ), pt(c0 + 0.5, l1 - 0.5, floorZ)]
+      : [pt(c0, l0, floorZ), pt(c1, l1, floorZ), pt(c0, l1, floorZ)])
+  ];
+  if (intrude) {
+    const midZ = (g.highFace ? t - g.depthMm / 2 : g.depthMm / 2) - coreOffsetZMm;
+    tris.push(pt(g.centerMm, (l0 + l1) / 2, midZ), pt(c0, l0, floorZ), pt(c1, l0, floorZ));
+  }
+  return tris;
+}
+
+test('verifyGrooveMesh accepts intact rectangular groove floors and rejects cavity intrusion, short area and missing corner', () => {
+  const g = { axis: 1, centerMm: 22, startMm: 10, endMm: 780, widthMm: 4, depthMm: 8, highFace: true };
+  const ok = verifyGrooveMesh(grooveFloorMesh({ w: 380, h: 800, t: 16, g }), { sizeMm: [380, 800, 16], grooves: [g] });
+  assert.equal(ok.ok, true);
+
+  const intr = verifyGrooveMesh(grooveFloorMesh({ w: 380, h: 800, t: 16, g, intrude: true }), { sizeMm: [380, 800, 16], grooves: [g] });
+  assert.equal(intr.ok, false);
+  assert.ok(intr.issues.some(i => i.code === 'UNCUT_GROOVE_CAVITY'));
+
+  const area = verifyGrooveMesh(grooveFloorMesh({ w: 380, h: 800, t: 16, g, shortFloor: true }), { sizeMm: [380, 800, 16], grooves: [g] });
+  assert.equal(area.ok, false);
+  assert.ok(area.issues.some(i => i.code === 'INCOMPLETE_GROOVE_FLOOR_AREA'));
+
+  const corner = verifyGrooveMesh(grooveFloorMesh({ w: 380, h: 800, t: 16, g, omitCorner: true }), { sizeMm: [380, 800, 16], grooves: [g] });
+  assert.equal(corner.ok, false);
+  assert.ok(corner.issues.some(i => i.code === 'MISSING_GROOVE_FLOOR_CORNER'));
+});
+
+test('property: verifyGrooveMesh checks arbitrary axes, faces and depths while catching cavity intrusions', () => {
+  property('grooved-mesh-prism', 40, r => {
+    const w = r.int(200, 1200), h = r.int(200, 2200), t = r.pick([16, 18, 22, 25]);
+    const axis = r.pick([0, 1]);
+    const crossSpan = axis === 0 ? h : w;
+    const lenSpan = axis === 0 ? w : h;
+    const widthMm = r.pick([4, 4.5, 6, 8]);
+    const depthMm = r.int(4, t - 4);
+    const centerMm = r.int(12, Math.min(40, crossSpan - 12));
+    const startMm = r.pick([0, 8, 12]);
+    const endMm = lenSpan - startMm;
+    const g = { axis, centerMm, startMm, endMm, widthMm, depthMm, highFace: r.pick([false, true]) };
+    assert.equal(verifyGrooveMesh(grooveFloorMesh({ w, h, t, g }), { sizeMm: [w, h, t], grooves: [g] }).ok, true);
+    assert.equal(verifyGrooveMesh(grooveFloorMesh({ w, h, t, g, intrude: true }), { sizeMm: [w, h, t], grooves: [g] }).ok, false);
   });
 });

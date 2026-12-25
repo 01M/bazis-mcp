@@ -336,3 +336,98 @@ test('property: section openings partition exact carcass space and every unresol
     assert.throws(()=>planCabinet({...input,widthMm:W+1}),CabinetGeometryError);
   });
 });
+
+test('plinth, grooved back and multi-section shared carcass with doors and drawers compose cleanly', () => {
+  // 1) Plinth (both between-sides and under-sides) + grooved back + overlay doors.
+  const specPlinthGroove = {
+    widthMm: 800, heightMm: 900, depthMm: 450, panelThicknessMm: 16, shelfCount: 1,
+    plinth: { heightMm: 100, frontInsetMm: 50, thicknessMm: 16, sideMode: 'between-sides' },
+    back: { mode: 'grooved', thicknessMm: 4, rearOffsetMm: 16, grooveDepthMm: 8, grooveWidthMm: 4.5, clearanceMm: 1 },
+    doors: { mode: 'overlay-double', thicknessMm: 18, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2 }
+  };
+  const plan = planCabinet(specPlinthGroove);
+  assert.equal(plan.backGrooves.length, 4);
+  assert.equal(plan.exclusions.includes('plinth'), false);
+  assert.equal(plan.exclusions.includes('back grooves'), false);
+  const bottom = plan.panels.find(p => p.id === 'bottom');
+  const plinth = plan.panels.find(p => p.id === 'plinth');
+  const back = plan.panels.find(p => p.id === 'back');
+  const shelf = plan.panels.find(p => p.id === 'shelf-1');
+  const doorL = plan.panels.find(p => p.id === 'door-left');
+  assert.deepEqual(bottom.originMm, { x: 16, y: 100, z: 0 });
+  assert.deepEqual(plinth.originMm, { x: 16, y: 0, z: 50 });
+  assert.deepEqual(plinth.sizeMm, { x: 768, y: 100, z: 16 });
+  // Groove Z: 450 - 16 - 4.5 = 429.5 .. 434; backZ centered = 429.75; usableDepth = 429.5
+  assert.equal(shelf.sizeMm.z, 429.5);
+  assert.equal(back.originMm.x, 16 - 8 + 1);
+  assert.equal(back.originMm.y, 100 + 16 - 8 + 1);
+  assert.equal(back.originMm.z, 429.75);
+  assert.equal(back.sizeMm.x, 768 + 14);
+  assert.equal(back.sizeMm.y, (900 - 100 - 32) + 14);
+  // Doors cover above plinth: y = 102, height = 800 - 4 = 796.
+  assert.equal(doorL.originMm.y, 102);
+  assert.equal(doorL.sizeMm.y, 796);
+
+  // Under-sides plinth raises sides to Y = 100 and spans full width.
+  const underPlan = planCabinet({ ...specPlinthGroove, plinth: { heightMm: 100, frontInsetMm: 50, sideMode: 'under-sides' } });
+  assert.equal(underPlan.panels.find(p => p.id === 'side-left').originMm.y, 100);
+  assert.equal(underPlan.panels.find(p => p.id === 'side-left').sizeMm.y, 800);
+  assert.equal(underPlan.panels.find(p => p.id === 'plinth').sizeMm.x, 800);
+
+  // Reject unsafe groove wall (< 4 mm remaining), unsafe rear lip (< 4 mm), or clearance >= grooveDepth.
+  assert.throws(() => planCabinet({
+    ...specPlinthGroove,
+    back: { mode: 'grooved', thicknessMm: 4, rearOffsetMm: 16, grooveDepthMm: 13 }
+  }), /at least 4 mm remaining panel wall/);
+  assert.throws(() => planCabinet({
+    ...specPlinthGroove,
+    back: { mode: 'grooved', thicknessMm: 4, rearOffsetMm: 3, grooveDepthMm: 8 }
+  }), /at least 4 mm rear lip/);
+  assert.throws(() => planCabinet({
+    ...specPlinthGroove,
+    back: { mode: 'grooved', thicknessMm: 4, rearOffsetMm: 16, grooveDepthMm: 8, clearanceMm: 8 }
+  }), /strictly smaller than groove depth/);
+
+  // 2) Shared-carcass multi-section cabinet with plinth, grooved back, per-section clearHeights and per-section MOVENTO drawer!
+  const sectioned = planCabinet({
+    widthMm: 1048, heightMm: 900, depthMm: 450, panelThicknessMm: 16,
+    plinth: { heightMm: 100, frontInsetMm: 50 },
+    back: { mode: 'grooved', thicknessMm: 4, rearOffsetMm: 16, grooveDepthMm: 8 },
+    sections: [
+      { id: 'left', openingWidthMm: 500, shelfCount: 2, clearHeights: [240, 240, 256] },
+      {
+        id: 'right', openingWidthMm: 500, shelfCount: 1, clearHeights: [450, 302],
+        drawers: [{
+          id: 'drw1', runner: 'blum-movento-760h', nominalLengthMm: 350,
+          boxBottomYmm: 130, boxHeightMm: 150, sideThicknessMm: 16, frontBackThicknessMm: 16,
+          bottomThicknessMm: 16, bottomRecessMm: 13, boxFrontZmm: 22,
+          front: { mode: 'inset', bottomYmm: 120, heightMm: 180, thicknessMm: 18, gapMm: 2, perimeterGapMm: 1.5 }
+        }]
+      }
+    ]
+  });
+  const part1 = sectioned.panels.find(p => p.id === 'partition-1');
+  assert.deepEqual(part1.originMm, { x: 516, y: 116, z: 0 });
+  assert.deepEqual(part1.sizeMm, { x: 16, y: 768, z: 430 });
+  const drwSideL = sectioned.panels.find(p => p.id === 'drw1-side-left');
+  // Right section starts at X = 532, openingWidth = 500, SKW = 458, outerW = 490, sideClear = 5 -> X = 537.
+  assert.equal(drwSideL.originMm.x, 537);
+  assert.equal(sectioned.panels.find(p => p.id === 'section-left-shelf-1').originMm.y, 116 + 240);
+  // Drawer exceeding usable depth before grooved back must fail closed.
+  assert.throws(() => planCabinet({
+    widthMm: 1048, heightMm: 900, depthMm: 380, panelThicknessMm: 16,
+    plinth: { heightMm: 100, frontInsetMm: 50 },
+    back: { mode: 'grooved', thicknessMm: 4, rearOffsetMm: 16, grooveDepthMm: 8 },
+    sections: [
+      { id: 'left', openingWidthMm: 500, shelfCount: 0 },
+      {
+        id: 'right', openingWidthMm: 500, shelfCount: 0,
+        drawers: [{
+          id: 'drw1', runner: 'blum-movento-760h', nominalLengthMm: 350,
+          boxBottomYmm: 130, boxHeightMm: 150, sideThicknessMm: 16, frontBackThicknessMm: 16,
+          bottomThicknessMm: 16, bottomRecessMm: 13, boxFrontZmm: 22
+        }]
+      }
+    ]
+  }), /exceeds available cabinet depth/);
+});

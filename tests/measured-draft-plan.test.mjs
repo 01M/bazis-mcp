@@ -750,3 +750,135 @@ test('compileMeasuredDraftRecipe rejects MOVENTO 760H drawer finished sides exce
   );
   assert.equal(ok.recipe.assemblies[0].panels.find(p => p.panelId === 'drw1-side-left').finishedThicknessMm, 16);
 });
+
+test('plinth and grooved back enforce wall thickness, groove containment, bottom elevation and groove mesh readback', () => {
+  const buildGrooveMeshLocal = (sizeMm, groove, intrude = false) => {
+    const lenAxis = groove.axis, crossAxis = 1 - groove.axis;
+    const c0 = groove.centerMm - groove.widthMm / 2, c1 = groove.centerMm + groove.widthMm / 2;
+    const l0 = groove.startMm, l1 = groove.endMm;
+    const floorZ = groove.highFace ? sizeMm[2] - groove.depthMm : groove.depthMm;
+    const pt = (cross, len, z) => { const v = [0, 0, z]; v[crossAxis] = cross; v[lenAxis] = len; return v; };
+    const tris = [
+      pt(c0, l0, floorZ), pt(c1, l0, floorZ), pt(c1, l1, floorZ),
+      pt(c0, l0, floorZ), pt(c1, l1, floorZ), pt(c0, l1, floorZ)
+    ];
+    if (intrude) {
+      const midZ = groove.highFace ? sizeMm[2] - groove.depthMm / 2 : groove.depthMm / 2;
+      tris.push(pt(groove.centerMm, (l0 + l1) / 2, midZ), pt(c0, l0, floorZ), pt(c1, l0, floorZ));
+    }
+    return tris;
+  };
+
+  // Pure source-only transfer fixture (no dist/cabinet-plan import): 600x900x400 with 100mm plinth + 4mm grooved back.
+  const t = 16, W = 600, H = 900, D = 400, plinthH = 100, gD = 8, gW = 4, rearOff = 16;
+  const gMaxZ = D - rearOff, gMinZ = gMaxZ - gW; // 380..384
+  const entry = {
+    id: 'r1/cab',
+    spec: {
+      widthMm: W, heightMm: H, depthMm: D, panelThicknessMm: t, shelfCount: 0,
+      plinth: { heightMm: plinthH, frontInsetMm: 50, thicknessMm: t, sideMode: 'between-sides' },
+      back: { mode: 'grooved', thicknessMm: 4, rearOffsetMm: rearOff, grooveDepthMm: gD, grooveWidthMm: gW }
+    },
+    layout: {
+      blockOriginMm: [0, 0, 0],
+      placements: [
+        {
+          panelId: 'side-left', faceSizeMm: [D, H, t], ownerOriginMm: [t, 0, 0],
+          localX: [0, 0, 1], localY: [0, 1, 0], localZ: [-1, 0, 0],
+          worldMinMm: [0, 0, 0], worldMaxMm: [t, H, D], frontPlaneZ: 0,
+          grooves: [{ name: 'Паз под заднюю стенку', sign: 'П4x8', widthMm: gW, depthMm: gD, rearOffsetMm: rearOff, stopped: true,
+            worldMinMm: [t - gD, plinthH + t - gD, gMinZ], worldMaxMm: [t, H - t + gD, gMaxZ] }]
+        },
+        {
+          panelId: 'side-right', faceSizeMm: [D, H, t], ownerOriginMm: [W, 0, 0],
+          localX: [0, 0, 1], localY: [0, 1, 0], localZ: [-1, 0, 0],
+          worldMinMm: [W - t, 0, 0], worldMaxMm: [W, H, D], frontPlaneZ: 0,
+          grooves: [{ name: 'Паз под заднюю стенку', sign: 'П4x8', widthMm: gW, depthMm: gD, rearOffsetMm: rearOff, stopped: true,
+            worldMinMm: [W - t, plinthH + t - gD, gMinZ], worldMaxMm: [W - t + gD, H - t + gD, gMaxZ] }]
+        },
+        {
+          panelId: 'bottom', faceSizeMm: [W - 2 * t, D, t], ownerOriginMm: [t, plinthH, D],
+          localX: [1, 0, 0], localY: [0, 0, -1], localZ: [0, 1, 0],
+          worldMinMm: [t, plinthH, 0], worldMaxMm: [W - t, plinthH + t, D], frontPlaneZ: 0,
+          grooves: [{ name: 'Паз под заднюю стенку', sign: 'П4x8', widthMm: gW, depthMm: gD, rearOffsetMm: rearOff, stopped: false,
+            worldMinMm: [t, plinthH + t - gD, gMinZ], worldMaxMm: [W - t, plinthH + t, gMaxZ] }]
+        },
+        {
+          panelId: 'top', faceSizeMm: [W - 2 * t, D, t], ownerOriginMm: [t, H - t, D],
+          localX: [1, 0, 0], localY: [0, 0, -1], localZ: [0, 1, 0],
+          worldMinMm: [t, H - t, 0], worldMaxMm: [W - t, H, D], frontPlaneZ: 0,
+          grooves: [{ name: 'Паз под заднюю стенку', sign: 'П4x8', widthMm: gW, depthMm: gD, rearOffsetMm: rearOff, stopped: false,
+            worldMinMm: [t, H - t, gMinZ], worldMaxMm: [W - t, H - t + gD, gMaxZ] }]
+        },
+        {
+          panelId: 'plinth', faceSizeMm: [W - 2 * t, plinthH, t], ownerOriginMm: [t, 0, 50],
+          localX: [1, 0, 0], localY: [0, 1, 0], localZ: [0, 0, 1],
+          worldMinMm: [t, 0, 50], worldMaxMm: [W - t, plinthH, 50 + t], frontPlaneZ: 50
+        },
+        {
+          panelId: 'back', faceSizeMm: [W - 2 * t + 2 * gD, H - plinthH - 2 * t + 2 * gD, 4],
+          ownerOriginMm: [t - gD, plinthH + t - gD, gMinZ],
+          localX: [1, 0, 0], localY: [0, 1, 0], localZ: [0, 0, 1],
+          worldMinMm: [t - gD, plinthH + t - gD, gMinZ],
+          worldMaxMm: [W - t + gD, H - t + gD, gMaxZ], frontPlaneZ: gMinZ
+        }
+      ]
+    }
+  };
+
+  const { recipe } = compileMeasuredDraftRecipe(
+    { source: 'plinth+grooved', width: W, height: H, depth: D, transfer: [entry] },
+    { frontFacing: '+Z', edgeBand: null }
+  );
+  assert.equal(recipe.totals.grooves, 4);
+
+  // Verify readback passes with valid groove floor meshes and fails closed on uncut cavity!
+  const snap = exactSnapshotFromRecipe(recipe);
+  for (const p of snap.assemblies[0].panels) {
+    const exp = recipe.assemblies[0].panels.find(e => e.identity === p.identity);
+    if (exp.grooves?.length) {
+      p.cuts = exp.grooves.length;
+      p.cutDetails = exp.grooves.map(g => ({ cutType: 2, name: g.name, sign: g.sign, trajectorySegments: 1, contourSegments: 4 }));
+      p.bevelVertices = buildGrooveMeshLocal(exp.faceSizeMm, exp.grooves[0], false);
+    }
+  }
+  const okVerdict = verifyMeasuredDraftReadback(recipe, snap);
+  assert.equal(okVerdict.ok, true, JSON.stringify(okVerdict.issues));
+
+  const uncutSnap = structuredClone(snap);
+  const sl = uncutSnap.assemblies[0].panels.find(p => p.identity === 'r1/cab/side-left');
+  const slExp = recipe.assemblies[0].panels.find(p => p.identity === 'r1/cab/side-left');
+  sl.bevelVertices = buildGrooveMeshLocal(slExp.faceSizeMm, slExp.grooves[0], true);
+  const uncutVerdict = verifyMeasuredDraftReadback(recipe, uncutSnap);
+  assert.equal(uncutVerdict.ok, false);
+  assert.ok(uncutVerdict.issues.some(i => i.code === 'GROOVE_MESH_INVALID'));
+
+  // Remaining wall < 4 mm (13 mm deep groove in 16 mm panel -> 3 mm wall) MUST fail closed!
+  const deepGroove = structuredClone(entry);
+  deepGroove.layout.placements[0].grooves[0].depthMm = 13;
+  deepGroove.layout.placements[0].grooves[0].worldMinMm[0] = t - 13;
+  assert.throws(() => compileMeasuredDraftRecipe(
+    { source: 'too-deep-groove', width: W, height: H, depth: D, transfer: [deepGroove] },
+    { frontFacing: '+Z', edgeBand: null }
+  ), /less than 4 mm remaining panel wall/);
+
+  // Back protruding outside groove depth (overlap outside groove box) MUST fail closed!
+  const protrudeBack = structuredClone(entry);
+  protrudeBack.layout.placements[5].worldMinMm[0] = t - gD - 2;
+  protrudeBack.layout.placements[5].ownerOriginMm[0] = t - gD - 2;
+  protrudeBack.layout.placements[5].faceSizeMm[0] += 2;
+  assert.throws(() => compileMeasuredDraftRecipe(
+    { source: 'protrude-back', width: W, height: H, depth: D, transfer: [protrudeBack] },
+    { frontFacing: '+Z', edgeBand: null }
+  ), /Panel overlap/);
+
+  // Tampering bottom panel to drop into plinth zone MUST fail validateMeasuredDraftRecipe!
+  const droppedBottom = structuredClone(recipe);
+  const botP = droppedBottom.assemblies[0].panels.find(p => p.panelId === 'bottom');
+  botP.worldMinMm[1] -= 10;
+  botP.worldMaxMm[1] -= 10;
+  botP.panelOriginMm[1] -= 10;
+  botP.grooves[0].worldMinMm[1] -= 10;
+  botP.grooves[0].worldMaxMm[1] -= 10;
+  assert.throws(() => validateMeasuredDraftRecipe(droppedBottom), /Bottom panel not elevated above plinth/);
+});

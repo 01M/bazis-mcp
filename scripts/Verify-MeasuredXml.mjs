@@ -26,13 +26,14 @@ export function parseMeasuredBazisXml(xmlText) {
   let curEdge = null;
   let curHole = null;
   let curPlastic = null;
+  let curGroove = null;
   let text = '';
 
   parser.on('opentag', tag => {
     stack.push(tag.name);
     text = '';
     if (tag.name === 'Объект') {
-      const obj = { fields: {}, mat: {}, bands: [], holes: [], plastics: [], edgeSlot: null };
+      const obj = { fields: {}, mat: {}, bands: [], holes: [], plastics: [], grooves: [], edgeSlot: null };
       objStack.push(obj);
       allObjects.push(obj);
     } else if (/^СписокКромок[1-4]$/.test(tag.name) && objStack.length) {
@@ -43,6 +44,8 @@ export function parseMeasuredBazisXml(xmlText) {
       curHole = {};
     } else if (tag.name === 'ОблицовкаПласти' && objStack.length) {
       curPlastic = {};
+    } else if (tag.name === 'Паз' && objStack.length && stack[stack.length - 2] === 'СписокПазов') {
+      curGroove = {};
     }
   });
 
@@ -94,6 +97,21 @@ export function parseMeasuredBazisXml(xmlText) {
       } else {
         curPlastic[tag.name] = val;
       }
+    } else if (curGroove) {
+      if (tag.name === 'Паз') {
+        cur.grooves.push({
+          type: curGroove['Тип'] ?? '',
+          name: curGroove['Название'] ?? '',
+          sign: curGroove['Обозначение'] ?? '',
+          quantity: parseNum(curGroove['Количество'] || '1'),
+          lengthMm: parseNum(curGroove['Длина']),
+          widthMm: parseNum(curGroove['Ширина']),
+          depthMm: parseNum(curGroove['Глубина'])
+        });
+        curGroove = null;
+      } else {
+        curGroove[tag.name] = val;
+      }
     } else if (/^СписокКромок[1-4]$/.test(tag.name) && cur) {
       cur.edgeSlot = null;
     } else if (cur && stack[stack.length - 2] === 'Объект' && val) {
@@ -127,7 +145,8 @@ export function parseMeasuredBazisXml(xmlText) {
         thicknessMm: parseNum(o.fields['ОбщаяТолщина'] ?? o.fields['Толщина']),
         bands: o.bands,
         plastics: o.plastics,
-        holes: o.holes
+        holes: o.holes,
+        grooves: o.grooves
       });
     } else if (type && (o.fields['Наименование'] || o.fields['Код'] || o.mat['Код'])) {
       hardware.push({

@@ -292,7 +292,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
 
   function mountMode(f) {
     if (typeof f.datumMode==='string') return f.datumMode;
-    const matches = ['face','faceButt','faceFace','faceEdge'].filter(k=>fastenerOperations.datumMode[k]===f.datumMode);
+    const matches = ['face','faceButt','faceFace','faceEdge','parallelFaces'].filter(k=>fastenerOperations.datumMode[k]===f.datumMode);
     check(matches.length===1, 'Unknown or ambiguous support datum: '+f.id);
     return matches[0];
   }
@@ -695,6 +695,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
           faceButt: fastenerOperations.datumMode.faceButt ?? null,
           faceFace: fastenerOperations.datumMode.faceFace ?? null,
           faceEdge: fastenerOperations.datumMode.faceEdge ?? null,
+          parallelFaces: fastenerOperations.datumMode.parallelFaces ?? null,
           box: fastenerOperations.datumMode.box ?? null
         },
         observedFittings: fittings.map(({ vertices, ...meta }) => ({
@@ -875,6 +876,34 @@ function runMeasuredDraftBuild(grant, ioOverride) {
             if (dir * (cut.high ? 1 : -1) < 0) profile.reverse();
             for (let k = 0; k < 3; k++) {
               const a = profile[k], b = profile[(k + 1) % 3];
+              c.Contour.AddLine(a[0], a[1], b[0], b[1]);
+            }
+          }
+          panel.Build();
+        }
+
+        if (p.grooves?.length) {
+          for (const g of p.grooves) {
+            const c = panelOperations.AddCut(panel, panelOperations.cutType.freeForm, g.name, g.sign);
+            check(c && c.Trajectory && c.Contour, 'Native AddCut groove failed on ' + p.identity);
+            const gOverrun = 1;
+            const s0 = g.stopped ? g.startMm : g.startMm - gOverrun;
+            const s1 = g.stopped ? g.endMm : g.endMm + gOverrun;
+            if (g.axis === 0) c.Trajectory.AddLine(s0, g.centerMm, s1, g.centerMm);
+            else c.Trajectory.AddLine(g.centerMm, s0, g.centerMm, s1);
+            const hw = g.widthMm / 2;
+            const gt = p.finishedThicknessMm;
+            const gZOff = p.coreOffsetZMm;
+            const v0 = g.highFace ? (gt - g.depthMm - gZOff) : (-gZOff - gOverrun);
+            const v1 = g.highFace ? (gt - gZOff + gOverrun) : (g.depthMm - gZOff);
+            const rect = [
+              [-hw, v0],
+              [hw, v0],
+              [hw, v1],
+              [-hw, v1]
+            ];
+            for (let k = 0; k < 4; k++) {
+              const a = rect[k], b = rect[(k + 1) % 4];
               c.Contour.AddLine(a[0], a[1], b[0], b[1]);
             }
           }

@@ -7,12 +7,23 @@ const defaultSpec = Object.freeze({ widthMm: 800, heightMm: 720, depthMm: 560,
 export function cabinetProbeLayout(spec = defaultSpec) {
   const plan = planCabinet(spec);
   const blockOriginMm = [1000, 0, 0]; // Separate from the original fixture panel.
+  const groovesByPanel = new Map();
+  for (const g of plan.backGrooves ?? []) {
+    const list = groovesByPanel.get(g.panelId) ?? [];
+    list.push({
+      ...g,
+      worldMinMm: [g.worldMinMm[0] + blockOriginMm[0], g.worldMinMm[1], g.worldMinMm[2]],
+      worldMaxMm: [g.worldMaxMm[0] + blockOriginMm[0], g.worldMaxMm[1], g.worldMaxMm[2]]
+    });
+    groovesByPanel.set(g.panelId, list);
+  }
   const placements = plan.panels.map(part => {
     const { x, y, z } = part.originMm;
     const { x: dx, y: dy, z: dz } = part.sizeMm;
     const side = part.role === 'side' || part.role === 'partition' || part.role === 'drawer-side';
-    const vertical = part.role === 'door' || part.role === 'back' ||
+    const vertical = part.role === 'door' || part.role === 'back' || part.role === 'plinth' ||
       part.role === 'drawer-front' || part.role === 'drawer-back' || part.role === 'drawer-facade';
+    const grooves = groovesByPanel.get(part.id);
     return {
       panelId: part.id,
       faceSizeMm: side ? [dz, dy, dx] : vertical ? [dx,dy,dz] : [dx, dz, dy],
@@ -23,7 +34,8 @@ export function cabinetProbeLayout(spec = defaultSpec) {
       ...(vertical ? {vertical:true} : {}),
       worldMinMm: [x + blockOriginMm[0], y, z],
       worldMaxMm: [x + dx + blockOriginMm[0], y + dy, z + dz],
-      frontPlaneZ: z
+      frontPlaneZ: z,
+      ...(grooves?.length ? { grooves } : {})
     };
   });
   return { stage: 'nominal-geometry-only', spec, plan, blockOriginMm, placements };

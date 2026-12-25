@@ -19,8 +19,9 @@ function doorFrontUm(doors) {
   throw Error('Invalid doors specification');
 }
 
-function drawerOverlayFrontUm(drawers) {
-  if (!Array.isArray(drawers)) return null;
+function drawerOverlayFrontUm(body) {
+  const drawers = [...(body.drawers ?? []), ...(body.sections ?? []).flatMap(s => s?.drawers ?? [])];
+  if (!drawers.length) return null;
   let found = null;
   for (const dr of drawers) {
     if (dr?.front?.mode !== 'overlay') continue;
@@ -38,7 +39,7 @@ export function measuredFrontOffsetUm(body, depth, front, key) {
   const offset = depth - um(body.depthMm) - um(rear);
   if (offset < 0) throw Error(key+' exceeds available depth');
   const doorsFront = doorFrontUm(body.doors);
-  const drawerFront = drawerOverlayFrontUm(body.drawers);
+  const drawerFront = drawerOverlayFrontUm(body);
   if (doorsFront && drawerFront) throw Error(key+' cannot combine doors and overlay drawer fronts');
   const panelFront = doorsFront ?? drawerFront;
   if (front && panelFront && (front.thickness !== panelFront.thickness || front.gap !== panelFront.gap))
@@ -52,7 +53,9 @@ export function measuredFrontOffsetUm(body, depth, front, key) {
 // Keep the lab probe's integer allocator intact. Resolve measured shelves from
 // the top face, independently of the bottom-up elevation calculation.
 export function placeMeasuredCarcass(nominal,originMm,openingsUm){
-  const {heightMm,panelThicknessMm,shelfCount}=nominal.spec;
+  const {heightMm,panelThicknessMm,shelfCount,plinth,sections}=nominal.spec;
+  const plinthUm=um(plinth?.heightMm??0);
+  const shelfTUm=um(nominal.spec.shelfThicknessMm??panelThicknessMm);
   const blockOriginMm=vector(originMm).map(n=>n/1000);
   const shift=vector(originMm).map((n,i)=>n-um(nominal.blockOriginMm[i]));
   const shelfY=new Map();
@@ -61,10 +64,23 @@ export function placeMeasuredCarcass(nominal,originMm,openingsUm){
       throw Error('Invalid clear opening sequence');
     let cursor=um(heightMm)-um(panelThicknessMm);
     for(let i=shelfCount;i>0;i--){
-      cursor-=openingsUm[i]+um(nominal.spec.shelfThicknessMm??panelThicknessMm);
+      cursor-=openingsUm[i]+shelfTUm;
       shelfY.set('shelf-'+i,cursor);
     }
-    if(cursor!==openingsUm[0]+um(panelThicknessMm))throw Error('Shelf chain does not close');
+    if(cursor!==openingsUm[0]+plinthUm+um(panelThicknessMm))throw Error('Shelf chain does not close');
+  }
+  if(Array.isArray(sections)){
+    for(const s of sections){
+      if(!Array.isArray(s.clearHeights))continue;
+      if(s.clearHeights.length!==s.shelfCount+1)throw Error('Invalid section clear opening sequence');
+      let cursor=um(heightMm)-um(panelThicknessMm);
+      for(let i=s.shelfCount;i>0;i--){
+        cursor-=um(s.clearHeights[i])+shelfTUm;
+        const shelf=nominal.placements.find(p=>p.panelId==='section-'+s.id+'-shelf-'+i);
+        if(!shelf||um(shelf.ownerOriginMm[1])!==cursor)throw Error('Section shelf chain does not close');
+      }
+      if(cursor!==um(s.clearHeights[0])+plinthUm+um(panelThicknessMm))throw Error('Section shelf chain does not close');
+    }
   }
   const placements=nominal.placements.map(p=>{
     const owner=vector(p.ownerOriginMm),delta=shift.slice();
@@ -76,7 +92,10 @@ export function placeMeasuredCarcass(nominal,originMm,openingsUm){
     }
     const translate=a=>vector(a).map((n,i)=>(n+delta[i])/1000);
     return {...p,ownerOriginMm:owner.map(n=>n/1000),worldMinMm:translate(p.worldMinMm),
-      worldMaxMm:translate(p.worldMaxMm),frontPlaneZ:(um(p.frontPlaneZ)+shift[2])/1000};
+      worldMaxMm:translate(p.worldMaxMm),frontPlaneZ:(um(p.frontPlaneZ)+shift[2])/1000,
+      ...(Array.isArray(p.grooves)?{grooves:p.grooves.map(g=>({
+        ...g,worldMinMm:translate(g.worldMinMm),worldMaxMm:translate(g.worldMaxMm)
+      }))}:{})};
   });
   if(shelfY.size)throw Error('Missing shelf identity');
   return {blockOriginMm,placements};

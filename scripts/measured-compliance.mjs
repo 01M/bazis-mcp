@@ -37,7 +37,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
       const coreMm = positive(p.faceSizeMm[2], 'panel coreMm');
       const id = assembly.id + '/' + p.panelId;
       panels.push({ id, lengthMm, widthMm, coreMm, edgeBanded: false });
-      if (p.panelId.startsWith('shelf-')) {
+      if (p.panelId.startsWith('shelf-') || /^section-[a-z][a-z0-9-]{0,15}-shelf-\d+$/.test(p.panelId)) {
         shelves.push({ id, coreMm, spanMm: lengthMm });
       }
     }

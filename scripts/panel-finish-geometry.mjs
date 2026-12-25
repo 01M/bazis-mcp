@@ -148,6 +148,113 @@ export function verifyMitreBevelMesh(vertices, {
   return { ok: issues.length === 0, checks, issues };
 }
 
+// Verify straight rectangular face grooves (such as rear HDF back grooves) on a
+// panel's local triangle mesh: confirms floor plane coverage and rejects any
+// solid mesh vertex intruding strictly inside the open groove cavity.
+export function verifyGrooveMesh(vertices, {
+  sizeMm,
+  grooves,
+  coreOffsetZMm = 0,
+  toleranceMm = 0.01
+}) {
+  if (!Array.isArray(vertices) || !vertices.length || vertices.length % 3) {
+    throw new RangeError('Expected nonempty triangle vertex list');
+  }
+  const size = vector(sizeMm);
+  if (size.some(x => x <= 0)) throw new RangeError('Expected positive panel dimensions');
+  if (!Array.isArray(grooves) || !grooves.length) throw new RangeError('Expected nonempty groove list');
+  if (!Number.isFinite(coreOffsetZMm) || coreOffsetZMm < 0) {
+    throw new RangeError('Expected non-negative core Z offset');
+  }
+  if (!Number.isFinite(toleranceMm) || toleranceMm <= 0) {
+    throw new RangeError('Expected positive tolerance');
+  }
+
+  const pts = vertices.map(raw => {
+    const p = vector(raw);
+    return [p[0], p[1], p[2] + coreOffsetZMm];
+  });
+  const t = size[2];
+  const issues = [];
+  const checks = [];
+
+  for (const [grooveIndex, g] of grooves.entries()) {
+    if (!g || (g.axis !== 0 && g.axis !== 1) || typeof g.highFace !== 'boolean' ||
+        !Number.isFinite(g.centerMm) || !Number.isFinite(g.startMm) || !Number.isFinite(g.endMm) ||
+        !Number.isFinite(g.widthMm) || !Number.isFinite(g.depthMm) ||
+        g.widthMm <= 0 || g.depthMm <= 0 || g.endMm <= g.startMm) {
+      throw new TypeError('Invalid groove specification');
+    }
+    const lenAxis = g.axis;
+    const crossAxis = 1 - g.axis;
+    const minCross = g.centerMm - g.widthMm / 2;
+    const maxCross = g.centerMm + g.widthMm / 2;
+    const minLen = g.startMm;
+    const maxLen = g.endMm;
+    const floorZ = g.highFace ? t - g.depthMm : g.depthMm;
+    const openZ = g.highFace ? t : 0;
+    const cavMinZ = Math.min(openZ, floorZ);
+    const cavMaxZ = Math.max(openZ, floorZ);
+
+    let intrusionCount = 0;
+    for (const pt of pts) {
+      if (pt[crossAxis] > minCross + toleranceMm && pt[crossAxis] < maxCross - toleranceMm &&
+          pt[lenAxis] > minLen + toleranceMm && pt[lenAxis] < maxLen - toleranceMm &&
+          pt[2] > cavMinZ + toleranceMm && pt[2] < cavMaxZ - toleranceMm) {
+        intrusionCount++;
+      }
+    }
+    if (intrusionCount > 0) {
+      issues.push({ code: 'UNCUT_GROOVE_CAVITY', grooveIndex, intrusionCount });
+    }
+
+    let floorAreaMm2 = 0;
+    const floorPts = [];
+    for (let i = 0; i < pts.length; i += 3) {
+      const tri = [pts[i], pts[i + 1], pts[i + 2]];
+      if (tri.every(pt =>
+        Math.abs(pt[2] - floorZ) <= toleranceMm &&
+        pt[crossAxis] >= minCross - toleranceMm && pt[crossAxis] <= maxCross + toleranceMm &&
+        pt[lenAxis] >= minLen - toleranceMm && pt[lenAxis] <= maxLen + toleranceMm
+      )) {
+        const [a, b, c] = tri;
+        floorAreaMm2 += Math.abs(
+          (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+        ) / 2;
+        for (const pt of tri) floorPts.push(pt);
+      }
+    }
+    const expectedAreaMm2 = (maxLen - minLen) * g.widthMm;
+    const areaTol = Math.max(toleranceMm * (maxLen - minLen), 0.1);
+    if (Math.abs(floorAreaMm2 - expectedAreaMm2) > areaTol) {
+      issues.push({
+        code: 'INCOMPLETE_GROOVE_FLOOR_AREA',
+        grooveIndex,
+        floorAreaMm2,
+        expectedAreaMm2
+      });
+    }
+
+    let missingCorner = false;
+    for (const cPos of [minCross, maxCross]) {
+      for (const lPos of [minLen, maxLen]) {
+        if (!floorPts.some(pt =>
+          Math.abs(pt[crossAxis] - cPos) <= toleranceMm && Math.abs(pt[lenAxis] - lPos) <= toleranceMm
+        )) {
+          missingCorner = true;
+        }
+      }
+    }
+    if (missingCorner) {
+      issues.push({ code: 'MISSING_GROOVE_FLOOR_CORNER', grooveIndex });
+    }
+
+    checks.push({ grooveIndex, floorZ, floorAreaMm2, expectedAreaMm2, intrusionCount });
+  }
+
+  return { ok: issues.length === 0, checks, issues };
+}
+
 function panelRecord(p) {
   if (!p || typeof p.id !== 'string' || !p.id ||
       typeof p.artPos !== 'string' || !Number.isInteger(p.frontFace) ||

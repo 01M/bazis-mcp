@@ -120,6 +120,48 @@ function matchVeneers(expectedPlastics, actualPlastics) {
   return { ok: true };
 }
 
+function matchGrooves(expectedGrooves, expectedMitreCuts, actualGrooves) {
+  const expanded = [];
+  for (const row of actualGrooves ?? []) {
+    const qty = row.quantity === undefined || Number.isNaN(row.quantity) ? 1 : Number(row.quantity);
+    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 64) {
+      return { ok: false, reason: `invalid XML groove quantity ${row.quantity}` };
+    }
+    for (let k = 0; k < qty; k++) expanded.push(row);
+  }
+  const remaining = expanded.slice();
+  for (const mc of expectedMitreCuts ?? []) {
+    const idx = remaining.findIndex(g =>
+      (mc.sign && String(g.sign ?? '').trim() === mc.sign) ||
+      (mc.name && String(g.name ?? '').trim() === mc.name)
+    );
+    if (idx >= 0) remaining.splice(idx, 1);
+  }
+  if (expectedGrooves.length !== remaining.length) {
+    return { ok: false, reason: `groove count ${remaining.length} !== ${expectedGrooves.length}` };
+  }
+  const used = new Array(remaining.length).fill(false);
+  for (const exp of expectedGrooves) {
+    const expLen = Math.round((exp.endMm - exp.startMm) * 1000) / 1000;
+    const idx = remaining.findIndex((act, i) => {
+      if (used[i]) return false;
+      const signOrNameOk =
+        (exp.sign && String(act.sign ?? '').trim() === exp.sign) ||
+        (exp.name && String(act.name ?? '').trim() === exp.name);
+      if (!signOrNameOk) return false;
+      const lenOk = Math.abs(num(act.lengthMm) - expLen) <= 0.05;
+      const wOk = Math.abs(num(act.widthMm) - exp.widthMm) <= 0.05;
+      const dOk = Math.abs(num(act.depthMm) - exp.depthMm) <= 0.05;
+      return lenOk && wOk && dOk;
+    });
+    if (idx < 0) {
+      return { ok: false, reason: `missing expected groove ${exp.sign || exp.name} ${expLen}x${exp.widthMm}x${exp.depthMm}` };
+    }
+    used[idx] = true;
+  }
+  return { ok: true };
+}
+
 function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false) {
   const mismatches = [];
   if (!ignoreNames && expected.name !== xmlPanel.name) {
@@ -148,6 +190,8 @@ function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false) {
   if (!veneerCheck.ok) mismatches.push(veneerCheck.reason);
   const boreCheck = matchBores(expected.bores, xmlPanel.holes ?? []);
   if (!boreCheck.ok) mismatches.push(boreCheck.reason);
+  const grooveCheck = matchGrooves(expected.grooves ?? [], expected.mitreCuts ?? [], xmlPanel.grooves ?? []);
+  if (!grooveCheck.ok) mismatches.push(grooveCheck.reason);
   return mismatches;
 }
 
@@ -189,6 +233,8 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
         cutWidthMm,
         bands: p.bands ?? [],
         plastics: p.plastics ?? [],
+        grooves: p.grooves ?? [],
+        mitreCuts: p.mitreCuts ?? [],
         bores: projectPanelBores(p, asm.blockOriginMm, recipe.fittings)
       });
     }
@@ -332,6 +378,9 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   const totalXmlBores = expandedXmlPanels.reduce((s, p) => s + (p.holes?.length ?? 0), 0);
   const totalExpectedBands = expectedPanels.reduce((s, p) => s + p.bands.length, 0);
   const totalXmlBands = expandedXmlPanels.reduce((s, p) => s + (p.bands?.length ?? 0), 0);
+  const totalExpectedGrooves = expectedPanels.reduce((s, p) => s + p.grooves.length, 0);
+  const totalXmlGrooves = expandedXmlPanels.reduce((s, p) =>
+    s + (p.grooves ?? []).reduce((acc, g) => acc + (Number.isSafeInteger(Number(g.quantity)) && Number(g.quantity) > 0 ? Number(g.quantity) : 1), 0), 0);
 
   return {
     ok: issues.length === 0,
@@ -343,6 +392,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       xmlBands: totalXmlBands,
       expectedBores: totalExpectedBores,
       xmlBores: totalXmlBores,
+      ...(totalExpectedGrooves > 0 || totalXmlGrooves > 0 ? { expectedGrooves: totalExpectedGrooves, xmlGrooves: totalXmlGrooves } : {}),
       rigidHardware: observedRigidFasteners,
       zeroWidthProfiles: zeroWidthProfiles.length,
       possibleDuplicates: possibleDuplicates.length

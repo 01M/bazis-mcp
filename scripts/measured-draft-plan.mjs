@@ -5,6 +5,7 @@ import { validateFittingLayout, verifyFittingEvidence } from './measured-fitting
 import { compileCarcassJoinery } from './measured-joinery.mjs';
 import {
   resolveVeneeredThickness,
+  verifyGrooveMesh,
   verifyMirroredBevelSeparation,
   verifyMitreBevelMesh
 } from './panel-finish-geometry.mjs';
@@ -26,6 +27,94 @@ const MAX_ASSEMBLIES = 64;
 const MAX_TOTAL_PANELS = 512;
 const SLIDE_SALON_TYPES = new Set(['box', 'doorSlideLeft', 'doorSlideRight']);
 const ROTATE_SALON_TYPES = new Set(['doorLeft', 'doorRight', 'doorFlap', 'doorLift']);
+const isShelfPanelId = id => id.startsWith('shelf-') || /^section-[a-z][a-z0-9-]{0,15}-shelf-\d+$/.test(id);
+
+function isGroovedBackOverlap(a, b) {
+  const checkOrder = (backBox, hostBox) => {
+    if (backBox.panelId !== 'back' || backBox.asmId !== hostBox.asmId) return false;
+    if (!Array.isArray(hostBox.grooves) || hostBox.grooves.length === 0) return false;
+    const interMin = [0, 1, 2].map(k => Math.max(backBox.min[k], hostBox.min[k]));
+    const interMax = [0, 1, 2].map(k => Math.min(backBox.max[k], hostBox.max[k]));
+    return hostBox.grooves.some(g =>
+      [0, 1, 2].every(k =>
+        interMin[k] >= g.worldMinMm[k] - COORD_EPS &&
+        interMax[k] <= g.worldMaxMm[k] + COORD_EPS
+      )
+    );
+  };
+  return checkOrder(a, b) || checkOrder(b, a);
+}
+
+function compilePanelGroove(rawGroove, {
+  blockOriginUm, panelOriginUm, localX, localY, localZ,
+  faceSizeUm, finishedUm, coreOffsetZMm, frontPlusZ, projectDepthUm
+}) {
+  let gMinUm = toVecUm(rawGroove.worldMinMm);
+  let gMaxUm = toVecUm(rawGroove.worldMaxMm);
+  if (frontPlusZ) {
+    const minZ = projectDepthUm - gMaxUm[2];
+    const maxZ = projectDepthUm - gMinUm[2];
+    gMinUm = [gMinUm[0], gMinUm[1], minZ];
+    gMaxUm = [gMaxUm[0], gMaxUm[1], maxZ];
+  }
+  const worldMinMm = fromVecUm(gMinUm);
+  const worldMaxMm = fromVecUm(gMaxUm);
+  const origin = [0, 1, 2].map(k => (blockOriginUm[k] + panelOriginUm[k]) / 1000);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const lMin = [Infinity, Infinity, Infinity];
+  const lMax = [-Infinity, -Infinity, -Infinity];
+  for (const wx of [worldMinMm[0], worldMaxMm[0]]) {
+    for (const wy of [worldMinMm[1], worldMaxMm[1]]) {
+      for (const wz of [worldMinMm[2], worldMaxMm[2]]) {
+        const rel = [wx - origin[0], wy - origin[1], wz - origin[2]];
+        const coords = [dot(rel, localX), dot(rel, localY), dot(rel, localZ)];
+        for (let k = 0; k < 3; k++) {
+          if (coords[k] < lMin[k]) lMin[k] = coords[k];
+          if (coords[k] > lMax[k]) lMax[k] = coords[k];
+        }
+      }
+    }
+  }
+  const finishedMm = finishedUm / 1000;
+  const zLow = -coreOffsetZMm;
+  const zHigh = finishedMm - coreOffsetZMm;
+  const depthMm = Math.round((lMax[2] - lMin[2]) * 1000) / 1000;
+  const fromLow = near(lMin[2], zLow);
+  const fromHigh = near(lMax[2], zHigh);
+  check(fromLow !== fromHigh && near(depthMm, rawGroove.depthMm),
+    'Groove must enter exactly one panel face with declared depth');
+  check(finishedMm - depthMm >= 4 - COORD_EPS,
+    'Groove leaves less than 4 mm remaining panel wall');
+  const spanX = Math.round((lMax[0] - lMin[0]) * 1000) / 1000;
+  const spanY = Math.round((lMax[1] - lMin[1]) * 1000) / 1000;
+  const widthAlongX = near(spanX, rawGroove.widthMm) && spanY > rawGroove.widthMm + COORD_EPS;
+  const widthAlongY = near(spanY, rawGroove.widthMm) && spanX > rawGroove.widthMm + COORD_EPS;
+  check(widthAlongX !== widthAlongY, 'Groove cross-section width/length orientation ambiguous');
+  const axis = widthAlongX ? 1 : 0;
+  const cross = 1 - axis;
+  const centerMm = Math.round(((lMin[cross] + lMax[cross]) / 2) * 1000) / 1000;
+  const startMm = Math.round(lMin[axis] * 1000) / 1000;
+  const endMm = Math.round(lMax[axis] * 1000) / 1000;
+  const faceW = faceSizeUm[0] / 1000;
+  const faceH = faceSizeUm[1] / 1000;
+  check(lMin[0] >= -COORD_EPS && lMax[0] <= faceW + COORD_EPS &&
+    lMin[1] >= -COORD_EPS && lMax[1] <= faceH + COORD_EPS && endMm > startMm,
+    'Groove bounds exceed panel face');
+  return {
+    name: rawGroove.name,
+    sign: rawGroove.sign,
+    axis,
+    centerMm,
+    startMm,
+    endMm,
+    widthMm: rawGroove.widthMm,
+    depthMm,
+    highFace: fromHigh,
+    stopped: Boolean(rawGroove.stopped),
+    worldMinMm,
+    worldMaxMm
+  };
+}
 
 function check(ok, message) {
   if (!ok) throw new Error(message);
@@ -414,6 +503,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   let totalBandLengthUm = 0;
   let totalVeneers = 0;
   let totalMitreCuts = 0;
+  let totalGrooves = 0;
   let totalCurvedPanels = 0;
   let totalAnimatedBlocks = 0;
 
@@ -455,7 +545,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       let worldMaxUm = toVecUm(raw.worldMaxMm);
       let frontPlaneUm = toUm(raw.frontPlaneZ, { allowZero: true, allowNegative: true });
 
-      const isRemovableShelf = raw.panelId.startsWith('shelf-');
+      const isRemovableShelf = isShelfPanelId(raw.panelId);
       let appliedSideGapMm = 0;
       if (isRemovableShelf && shelfGapUm > 0) {
         check(raw.localX[0] === 1 && raw.localX[1] === 0 && raw.localX[2] === 0,
@@ -681,6 +771,29 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       const worldMinMm = fromVecUm(worldMinUm);
       const worldMaxMm = fromVecUm(worldMaxUm);
 
+      const panelGrooves = [];
+      if (Array.isArray(raw.grooves) && raw.grooves.length > 0) {
+        check(raw.panelId !== 'back', `Groove forbidden on rear panel: ${identity}`);
+        check(panelMitreCuts.length === 0, `Groove cannot combine with mitre cuts: ${identity}`);
+        check(!compiledCurve, `Groove cannot combine with curved panel: ${identity}`);
+        check(!layers && !veneerCfg, `Groove cannot combine with face veneers or layers: ${identity}`);
+        for (const rg of raw.grooves) {
+          panelGrooves.push(compilePanelGroove(rg, {
+            blockOriginUm,
+            panelOriginUm,
+            localX: raw.localX,
+            localY: raw.localY,
+            localZ: raw.localZ,
+            faceSizeUm,
+            finishedUm,
+            coreOffsetZMm: thicknessInfo.coreOffsetZMm,
+            frontPlusZ,
+            projectDepthUm
+          }));
+          totalGrooves++;
+        }
+      }
+
       const panelSpec = {
         panelId: raw.panelId,
         identity,
@@ -705,11 +818,16 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         bands,
         plastics,
         ...(panelMitreCuts.length > 0 ? { mitreCuts: panelMitreCuts } : {}),
+        ...(panelGrooves.length > 0 ? { grooves: panelGrooves } : {}),
         ...(compiledCurve ? { curve: compiledCurve } : {})
       };
 
       panels.push(panelSpec);
-      allWorldBoxes.push({ identity, min: worldMinMm, max: worldMaxMm });
+      allWorldBoxes.push({
+        identity, asmId: entry.id, panelId: raw.panelId,
+        min: worldMinMm, max: worldMaxMm,
+        ...(panelGrooves.length > 0 ? { grooves: panelGrooves } : {})
+      });
       totalPanels++;
       check(totalPanels <= MAX_TOTAL_PANELS, `Recipe exceeds maximum panel limit (${MAX_TOTAL_PANELS})`);
 
@@ -752,8 +870,12 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         });
       }
     }
-    if (Array.isArray(entry.spec?.drawers)) {
-      for (const dr of entry.spec.drawers) {
+    const entryDrawers = [
+      ...(Array.isArray(entry.spec?.drawers) ? entry.spec.drawers : []),
+      ...(Array.isArray(entry.spec?.sections) ? entry.spec.sections.flatMap(s => s.drawers ?? []) : [])
+    ];
+    if (entryDrawers.length > 0) {
+      for (const dr of entryDrawers) {
         if (dr?.runner === 'blum-movento-760h') {
           for (const sideSuffix of [`${dr.id}-side-left`, `${dr.id}-side-right`]) {
             const sidePanel = panels.find(p => p.panelId === sideSuffix);
@@ -775,8 +897,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
     const animatedBlocks = [];
     if (animateOpenings) {
-      if (Array.isArray(entry.spec?.drawers)) {
-        for (const dr of entry.spec.drawers) {
+      if (entryDrawers.length > 0) {
+        for (const dr of entryDrawers) {
           const panelIdentities = panels
             .filter(p => p.panelId.startsWith(`${dr.id}-`))
             .map(p => p.identity);
@@ -836,7 +958,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       const a = allWorldBoxes[i];
       const b = allWorldBoxes[j];
       const overlap = boxesOverlapStrictly(a.min, a.max, b.min, b.max);
-      if (overlap) {
+      if (overlap && !isGroovedBackOverlap(a, b)) {
         throw new Error(
           `Panel overlap between ${a.identity} and ${b.identity} (${overlap.map(v => v.toFixed(3)).join('x')} mm)`
         );
@@ -895,6 +1017,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       totalBandLengthMm: totalBandLengthUm / 1000,
       veneers: totalVeneers,
       ...(totalMitreCuts ? { mitreCuts: totalMitreCuts } : {}),
+      ...(totalGrooves ? { grooves: totalGrooves } : {}),
       ...(totalCurvedPanels ? { curvedPanels: totalCurvedPanels } : {}),
       ...(totalAnimatedBlocks ? { animatedBlocks: totalAnimatedBlocks } : {}),
       ...(fittings.length ? {fittings:fittings.length} : {}),
@@ -1000,34 +1123,118 @@ function normalizeDoorSpec(doors) {
 
 function verifyCarcassOptions(asm, frontPlusZ = false) {
   const s = asm.spec;
-  if (!s || (s.back === undefined && s.shelfThicknessMm === undefined && s.doors === undefined)) return;
+  if (!s || (s.back === undefined && s.shelfThicknessMm === undefined && s.doors === undefined &&
+      s.plinth === undefined && s.sections === undefined)) return;
   const rear = s.back === 'overlay6' ? { mode: 'overlay', thicknessMm: 6 } : s.back;
   const inset = rear?.mode === 'inset';
-  const shelves = asm.panels.filter(p => p.panelId.startsWith('shelf-'));
+  const grooved = rear?.mode === 'grooved';
+  const plinth = s.plinth ?? null;
+  const plinthH = plinth?.heightMm ?? 0;
+  const plinthT = plinth ? (plinth.thicknessMm ?? s.panelThicknessMm) : 0;
+  const plinthSideMode = plinth?.sideMode ?? 'between-sides';
+  const shelves = asm.panels.filter(p => isShelfPanelId(p.panelId));
   const backs = asm.panels.filter(p => p.panelId === 'back');
   const doors = asm.panels.filter(p => p.panelId.startsWith('door-'));
+  const plinths = asm.panels.filter(p => p.panelId === 'plinth');
+  const partitions = asm.panels.filter(p => p.panelId.startsWith('partition-'));
   const doorCfg = normalizeDoorSpec(s.doors);
-  check(backs.length === Number(!!rear) && shelves.length === s.shelfCount, 'Missing or duplicate rear/shelf');
+  const expectedShelfCount = Array.isArray(s.sections)
+    ? s.sections.reduce((sum, sec) => sum + sec.shelfCount, 0)
+    : s.shelfCount;
+  check(backs.length === Number(!!rear) && shelves.length === expectedShelfCount, 'Missing or duplicate rear/shelf');
+  check(plinths.length === Number(!!plinth), 'Missing or duplicate plinth');
+  check(partitions.length === (Array.isArray(s.sections) ? s.sections.length - 1 : 0), 'Missing or duplicate partitions');
   check(doors.length === (doorCfg ? (doorCfg.mode === 'overlay-double' ? 2 : 1) : 0),
     'Missing or duplicate door panels');
+  const usableDepth = grooved
+    ? Math.round((s.depthMm - rear.rearOffsetMm - (rear.grooveWidthMm ?? rear.thicknessMm)) * 1000) / 1000
+    : inset ? s.depthMm - rear.thicknessMm : s.depthMm;
+
+  if (plinth) {
+    check(Number.isSafeInteger(plinthH) && plinthH >= 10 && plinthH <= 500 &&
+      Number.isFinite(plinth.frontInsetMm) && plinth.frontInsetMm >= 0 &&
+      plinth.frontInsetMm + plinthT <= s.depthMm + COORD_EPS, 'Invalid plinth specification');
+    const px = plinthSideMode === 'under-sides' ? 0 : s.panelThicknessMm;
+    const pw = plinthSideMode === 'under-sides' ? s.widthMm : s.widthMm - 2 * s.panelThicknessMm;
+    const pz = frontPlusZ ? s.depthMm - plinth.frontInsetMm - plinthT : plinth.frontInsetMm;
+    const pMin = [px, 0, pz].map((v, i) => v + asm.blockOriginMm[i]);
+    const pSize = [pw, plinthH, plinthT];
+    check(equalVec(plinths[0].faceSizeMm, pSize) && equalVec(plinths[0].worldMinMm, pMin) &&
+      equalVec(plinths[0].worldMaxMm, pMin.map((v, i) => v + pSize[i])), 'Incorrect plinth placement');
+    const bottom = asm.panels.find(p => p.panelId === 'bottom');
+    const sideLeft = asm.panels.find(p => p.panelId === 'side-left');
+    const sideRight = asm.panels.find(p => p.panelId === 'side-right');
+    const sideStartY = plinthSideMode === 'under-sides' ? plinthH : 0;
+    check(bottom && near(bottom.worldMinMm[1], asm.blockOriginMm[1] + plinthH), 'Bottom panel not elevated above plinth');
+    check(sideLeft && sideRight &&
+      near(sideLeft.worldMinMm[1], asm.blockOriginMm[1] + sideStartY) &&
+      near(sideRight.worldMinMm[1], asm.blockOriginMm[1] + sideStartY), 'Side panel plinth elevation mismatch');
+  }
+
   if (rear) {
-    check((inset || rear.mode === 'overlay') && Number.isSafeInteger(rear.thicknessMm) &&
-      rear.thicknessMm > 0 && (!inset || rear.thicknessMm < s.depthMm), 'Invalid rear specification');
-    const margin = rear.perimeterInsetMm;
-    check(margin === undefined || (!inset && Number.isFinite(margin) && margin >= 0 &&
-      margin <= 20 && margin < s.panelThicknessMm && Math.round(margin*1000)/1000 === margin),
-      'Invalid overlay back perimeter inset');
-    const t = inset ? s.panelThicknessMm : margin ?? 0;
-    const rearZ = frontPlusZ ? (inset ? 0 : -rear.thicknessMm) : s.depthMm - (inset ? rear.thicknessMm : 0);
-    const min = [t, t, rearZ];
-    const size = [s.widthMm - 2*t, s.heightMm - 2*t, rear.thicknessMm];
-    const expected = min.map((v, i) => v + asm.blockOriginMm[i]);
-    check(equalVec(backs[0].faceSizeMm, size) && equalVec(backs[0].worldMinMm, expected) &&
-      equalVec(backs[0].worldMaxMm, expected.map((v,i) => v + size[i])), 'Incorrect rear placement');
+    if (grooved) {
+      const grooveW = rear.grooveWidthMm ?? rear.thicknessMm;
+      const grooveD = rear.grooveDepthMm;
+      const clear = rear.clearanceMm ?? 0;
+      check(Number.isSafeInteger(rear.thicknessMm) && rear.thicknessMm >= 3 && rear.thicknessMm <= 16 &&
+        grooveW >= rear.thicknessMm - COORD_EPS && grooveW <= rear.thicknessMm + 2 + COORD_EPS &&
+        grooveD >= 2 - COORD_EPS && s.panelThicknessMm - grooveD >= 4 - COORD_EPS &&
+        rear.rearOffsetMm >= 4 - COORD_EPS && clear >= 0 && clear < grooveD - COORD_EPS &&
+        usableDepth > COORD_EPS, 'Invalid grooved rear specification');
+      const grooveMinZ = frontPlusZ
+        ? rear.rearOffsetMm
+        : s.depthMm - rear.rearOffsetMm - grooveW;
+      const rearZ = Math.round((grooveMinZ + (grooveW - rear.thicknessMm) / 2) * 1000) / 1000;
+      const bx = s.panelThicknessMm - grooveD + clear;
+      const by = plinthH + s.panelThicknessMm - grooveD + clear;
+      const bw = Math.round((s.widthMm - 2 * s.panelThicknessMm + 2 * (grooveD - clear)) * 1000) / 1000;
+      const bh = Math.round((s.heightMm - plinthH - 2 * s.panelThicknessMm + 2 * (grooveD - clear)) * 1000) / 1000;
+      const expected = [bx, by, rearZ].map((v, i) => v + asm.blockOriginMm[i]);
+      const size = [bw, bh, rear.thicknessMm];
+      check(equalVec(backs[0].faceSizeMm, size) && equalVec(backs[0].worldMinMm, expected) &&
+        equalVec(backs[0].worldMaxMm, expected.map((v, i) => v + size[i])), 'Incorrect grooved rear placement');
+      for (const hostId of ['side-left', 'side-right', 'bottom', 'top']) {
+        const host = asm.panels.find(p => p.panelId === hostId);
+        check(host && Array.isArray(host.grooves) && host.grooves.length === 1 &&
+          near(host.grooves[0].widthMm, grooveW) && near(host.grooves[0].depthMm, grooveD),
+          'Missing or mismatched rear groove on ' + hostId);
+      }
+    } else {
+      check((inset || rear.mode === 'overlay') && Number.isSafeInteger(rear.thicknessMm) &&
+        rear.thicknessMm > 0 && (!inset || rear.thicknessMm < s.depthMm), 'Invalid rear specification');
+      const margin = rear.perimeterInsetMm;
+      check(margin === undefined || (!inset && Number.isFinite(margin) && margin >= 0 &&
+        margin <= 20 && margin < s.panelThicknessMm && Math.round(margin*1000)/1000 === margin),
+        'Invalid overlay back perimeter inset');
+      const t = inset ? s.panelThicknessMm : margin ?? 0;
+      const rearZ = frontPlusZ ? (inset ? 0 : -rear.thicknessMm) : s.depthMm - (inset ? rear.thicknessMm : 0);
+      const min = [t, plinthH + t, rearZ];
+      const size = [s.widthMm - 2*t, s.heightMm - plinthH - 2*t, rear.thicknessMm];
+      const expected = min.map((v, i) => v + asm.blockOriginMm[i]);
+      check(equalVec(backs[0].faceSizeMm, size) && equalVec(backs[0].worldMinMm, expected) &&
+        equalVec(backs[0].worldMaxMm, expected.map((v,i) => v + size[i])), 'Incorrect rear placement');
+    }
   }
   for (const p of shelves) {
     check(p.finishedThicknessMm === (s.shelfThicknessMm ?? s.panelThicknessMm), 'Incorrect shelf thickness');
-    check(p.faceSizeMm[1] === s.depthMm - (inset ? rear.thicknessMm : 0), 'Incorrect shelf depth');
+  }
+  if (Array.isArray(s.sections)) {
+    for (const part of partitions) {
+      check(near(part.faceSizeMm[0], usableDepth) && near(part.faceSizeMm[1], s.heightMm - plinthH - 2 * s.panelThicknessMm),
+        'Incorrect partition dimensions');
+    }
+    for (const sec of s.sections) {
+      const secDepth = Math.round((usableDepth - (sec.shelfFrontInsetMm ?? 0)) * 1000) / 1000;
+      const secShelves = shelves.filter(p => p.panelId.startsWith(`section-${sec.id}-shelf-`));
+      check(secShelves.length === sec.shelfCount, 'Missing or duplicate section shelf');
+      for (const p of secShelves) {
+        check(near(p.faceSizeMm[1], secDepth), 'Incorrect shelf depth');
+      }
+    }
+  } else {
+    for (const p of shelves) {
+      check(near(p.faceSizeMm[1], usableDepth), 'Incorrect shelf depth');
+    }
   }
   if (doorCfg) {
     const perimUm = toUm(doorCfg.perimeterGapMm, { allowZero: true });
@@ -1036,7 +1243,9 @@ function verifyCarcassOptions(asm, frontPlusZ = false) {
     const thicknessUm = toUm(doorCfg.thicknessMm, { allowZero: false });
     const widthUm = toUm(s.widthMm, { allowZero: false });
     const heightUm = toUm(s.heightMm, { allowZero: false });
-    const doorHeightUm = heightUm - 2 * perimUm;
+    const plinthUm = toUm(plinthH, { allowZero: true });
+    const doorBottomYUm = plinthUm + perimUm;
+    const doorHeightUm = heightUm - plinthUm - 2 * perimUm;
     const frontZUm = frontPlusZ ? toUm(s.depthMm, { allowZero: false }) + standOffUm : -(standOffUm + thicknessUm);
     const expectedDoors = [];
     if (doorCfg.mode === 'overlay-double') {
@@ -1044,14 +1253,14 @@ function verifyCarcassOptions(asm, frontPlusZ = false) {
       const leftUm = doorCfg.legacy ? Math.floor(spanUm / 2000) * 1000 : Math.floor(spanUm / 2);
       const rightUm = spanUm - leftUm;
       expectedDoors.push(
-        { id: 'door-left', min: [perimUm, perimUm, frontZUm], size: [leftUm, doorHeightUm, thicknessUm] },
-        { id: 'door-right', min: [perimUm + leftUm + centerUm, perimUm, frontZUm], size: [rightUm, doorHeightUm, thicknessUm] }
+        { id: 'door-left', min: [perimUm, doorBottomYUm, frontZUm], size: [leftUm, doorHeightUm, thicknessUm] },
+        { id: 'door-right', min: [perimUm + leftUm + centerUm, doorBottomYUm, frontZUm], size: [rightUm, doorHeightUm, thicknessUm] }
       );
     } else {
       const id = doorCfg.mode === 'overlay-single-left' ? 'door-left' : 'door-right';
       expectedDoors.push({
         id,
-        min: [perimUm, perimUm, frontZUm],
+        min: [perimUm, doorBottomYUm, frontZUm],
         size: [widthUm - 2 * perimUm, doorHeightUm, thicknessUm]
       });
     }
@@ -1112,6 +1321,7 @@ export function validateMeasuredDraftRecipe(recipe) {
   let bandLengthUm = 0;
   let veneersCount = 0;
   let mitreCutsCount = 0;
+  let groovesCount = 0;
   let curvedPanelsCount = 0;
   let animatedBlocksCount = 0;
 
@@ -1235,7 +1445,34 @@ export function validateMeasuredDraftRecipe(recipe) {
         }
       }
 
-      boxes.push({ identity: p.identity, min: p.worldMinMm, max: p.worldMaxMm });
+      const panelGrooves = p.grooves === undefined ? [] : p.grooves;
+      check(Array.isArray(panelGrooves), 'Invalid grooves array on ' + p.identity);
+      if (panelGrooves.length > 0) {
+        check(p.panelId !== 'back' && !panelCuts.length && !p.curve && !p.plastics.length,
+          'Groove conflicts with rear, bevel, curve or face layers on ' + p.identity);
+        for (const g of panelGrooves) {
+          check(g && (g.axis === 0 || g.axis === 1) && typeof g.highFace === 'boolean' &&
+            typeof g.stopped === 'boolean' && typeof g.name === 'string' && g.name.length > 0 &&
+            typeof g.sign === 'string' && g.sign.length > 0 &&
+            Number.isFinite(g.centerMm) && Number.isFinite(g.startMm) && Number.isFinite(g.endMm) &&
+            g.endMm > g.startMm && Number.isFinite(g.widthMm) && g.widthMm > 0 &&
+            Number.isFinite(g.depthMm) && g.depthMm >= 2 - COORD_EPS &&
+            p.finishedThicknessMm - g.depthMm >= 4 - COORD_EPS &&
+            Array.isArray(g.worldMinMm) && g.worldMinMm.length === 3 &&
+            Array.isArray(g.worldMaxMm) && g.worldMaxMm.length === 3 &&
+            [0, 1, 2].every(k => g.worldMaxMm[k] > g.worldMinMm[k] &&
+              g.worldMinMm[k] >= p.worldMinMm[k] - COORD_EPS &&
+              g.worldMaxMm[k] <= p.worldMaxMm[k] + COORD_EPS),
+            'Invalid panel groove in recipe on ' + p.identity);
+          groovesCount++;
+        }
+      }
+
+      boxes.push({
+        identity: p.identity, asmId: asm.id, panelId: p.panelId,
+        min: p.worldMinMm, max: p.worldMaxMm,
+        ...(panelGrooves.length > 0 ? { grooves: panelGrooves } : {})
+      });
       panelsCount++;
     }
 
@@ -1290,7 +1527,8 @@ export function validateMeasuredDraftRecipe(recipe) {
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       const overlap = boxesOverlapStrictly(boxes[i].min, boxes[i].max, boxes[j].min, boxes[j].max);
-      check(!overlap, `Recipe overlap between ${boxes[i].identity} and ${boxes[j].identity}`);
+      check(!overlap || isGroovedBackOverlap(boxes[i], boxes[j]),
+        `Recipe overlap between ${boxes[i].identity} and ${boxes[j].identity}`);
     }
   }
 
@@ -1304,6 +1542,7 @@ export function validateMeasuredDraftRecipe(recipe) {
   check(recipe.totals &&
     (recipe.totals.fittings ?? 0) === fittings.length &&
     (recipe.totals.mitreCuts ?? 0) === mitreCutsCount &&
+    (recipe.totals.grooves ?? 0) === groovesCount &&
     (recipe.totals.curvedPanels ?? 0) === (recipe.panelLab ? 0 : curvedPanelsCount) &&
     (recipe.totals.animatedBlocks ?? 0) === animatedBlocksCount &&
     recipe.totals.assemblies === recipe.assemblies.length &&
@@ -1598,7 +1837,9 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
           actualMax: act.boundsMaxMm
         });
       }
-      const expectedCutCount = exp.mitreCuts?.length ?? 0;
+      const expectedMitreCount = exp.mitreCuts?.length ?? 0;
+      const expectedGrooveCount = exp.grooves?.length ?? 0;
+      const expectedCutCount = expectedMitreCount + expectedGrooveCount;
       if (act.bent !== bentLab || act.cuts !== expectedCutCount || act.contourSegments !== (exp.curve?.kind==='round'?5:4)) {
         fail('PANEL_TOPOLOGY_MISMATCH', {
           identity: exp.identity,
@@ -1615,12 +1856,12 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
           actual: act.frontFace
         });
       }
-      if (expectedCutCount > 0) {
+      if (expectedMitreCount > 0) {
         const cutDetails = Array.isArray(act.cutDetails) ? act.cutDetails : [];
-        if (cutDetails.length !== expectedCutCount) {
-          fail('MITRE_CUT_COUNT_MISMATCH', { identity: exp.identity, expected: expectedCutCount, actual: cutDetails.length });
+        if (cutDetails.length !== expectedMitreCount) {
+          fail('MITRE_CUT_COUNT_MISMATCH', { identity: exp.identity, expected: expectedMitreCount, actual: cutDetails.length });
         } else {
-          for (let i = 0; i < expectedCutCount; i++) {
+          for (let i = 0; i < expectedMitreCount; i++) {
             const ec = exp.mitreCuts[i];
             const ac = cutDetails[i];
             if (!ac || ac.sign !== ec.sign || ac.trajectorySegments !== 1 || ac.contourSegments !== 3) {
@@ -1639,6 +1880,31 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
           }
         } catch (err) {
           fail('MITRE_BEVEL_MESH_INVALID', { identity: exp.identity, message: err.message });
+        }
+      } else if (expectedGrooveCount > 0) {
+        const cutDetails = Array.isArray(act.cutDetails) ? act.cutDetails : [];
+        if (cutDetails.length !== expectedGrooveCount) {
+          fail('GROOVE_CUT_COUNT_MISMATCH', { identity: exp.identity, expected: expectedGrooveCount, actual: cutDetails.length });
+        } else {
+          for (let i = 0; i < expectedGrooveCount; i++) {
+            const eg = exp.grooves[i];
+            const ac = cutDetails[i];
+            if (!ac || ac.sign !== eg.sign || ac.name !== eg.name || ac.trajectorySegments !== 1 || ac.contourSegments !== 4) {
+              fail('GROOVE_CUT_DATA_MISMATCH', { identity: exp.identity, expected: eg, actual: ac });
+            }
+          }
+        }
+        try {
+          const grooveVerdict = verifyGrooveMesh(act.bevelVertices, {
+            sizeMm: exp.faceSizeMm,
+            grooves: exp.grooves,
+            coreOffsetZMm: exp.coreOffsetZMm
+          });
+          if (!grooveVerdict.ok) {
+            fail('GROOVE_MESH_INVALID', { identity: exp.identity, issues: grooveVerdict.issues });
+          }
+        } catch (err) {
+          fail('GROOVE_MESH_INVALID', { identity: exp.identity, message: err.message });
         }
       }
       if (requirePositions && (typeof act.articlePosition !== 'string' || act.articlePosition.trim().length === 0)) {

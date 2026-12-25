@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {planMeasured} from '../scripts/measured-design.mjs';
+import {parseMeasuredBazisXml} from '../scripts/Verify-MeasuredXml.mjs';
+import {verifyMeasuredXmlAgainstRecipe} from '../scripts/measured-xml-verify.mjs';
 
 const sample=()=>({width:800,height:500,depth:340,source:'synthetic',
   runs:[{id:'a',width:200,levels:[{id:'base',height:500,reserve:true}]},
@@ -307,4 +309,79 @@ test('parametric MOVENTO drawers generate five non-overlapping box panels, facad
   }]}]});
   assert.equal(compileMeasuredDraftRecipe(planMeasured(insetCab(1.5))).compliance.gostIssues.length,0);
   assert.ok(compileMeasuredDraftRecipe(planMeasured(insetCab(2.0))).compliance.gostIssues.some(i=>i.code==='OPENING_GAP_EXCEEDED'));
+});
+
+test('measured design compiles plinth, grooved back, multi-section partitions and verifies parsed XML СписокПазов', async () => {
+  const { compileMeasuredDraftRecipe } = await import('../scripts/measured-draft-plan.mjs');
+  const project = {
+    source: 'Package 1 sectioned plinth grooved cabinet',
+    width: 1048,
+    height: 900,
+    depth: 470,
+    runs: [{
+      id: 'r1',
+      width: 1048,
+      levels: [{
+        id: 'cab',
+        height: 900,
+        cabinet: {
+          panelThicknessMm: 16,
+          depthMm: 450,
+          plinth: { heightMm: 100, frontInsetMm: 50 },
+          back: { mode: 'grooved', thicknessMm: 4, rearOffsetMm: 16, grooveDepthMm: 8, sign: 'П4x8' },
+          doors: { mode: 'overlay-double', thicknessMm: 18, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2 },
+          sections: [
+            { id: 'left', openingWidthMm: 500, shelfCount: 2, clearHeights: [240, 240, 256] },
+            {
+              id: 'right', openingWidthMm: 500, shelfCount: 1, clearHeights: [450, 302],
+              drawers: [{
+                id: 'drw1', runner: 'blum-movento-760h', nominalLengthMm: 350,
+                boxBottomYmm: 130, boxHeightMm: 150, sideThicknessMm: 16, frontBackThicknessMm: 16,
+                bottomThicknessMm: 16, bottomRecessMm: 13, boxFrontZmm: 22
+              }]
+            }
+          ]
+        }
+      }]
+    }]
+  };
+
+  const plan = planMeasured(project);
+  const { recipe, compliance } = compileMeasuredDraftRecipe(plan, {
+    frontFacing: '+Z',
+    frontEdgeBand: null,
+    animateOpenings: true
+  });
+  assert.equal(compliance.ok, true, JSON.stringify(compliance.gostIssues));
+  assert.equal(recipe.totals.grooves, 4);
+  assert.equal(recipe.totals.animatedBlocks, 3); // 2 doors + 1 section drawer!
+
+  // Build genuine BAZIS XML containing <СписокПазов><Паз> for all 4 grooved carcass panels and parse via parseMeasuredBazisXml.
+  const panels = recipe.assemblies[0].panels;
+  const xmlRows = panels.map((p, idx) => {
+    const grooveXml = (p.grooves ?? []).map(g => {
+      const len = Math.round((g.endMm - g.startMm) * 1000) / 1000;
+      return `<Паз><Тип>Паз</Тип><Название>${g.name}</Название><Обозначение>${g.sign}</Обозначение><Количество>1</Количество><Длина>${len}</Длина><Ширина>${g.widthMm}</Ширина><Глубина>${g.depthMm}</Глубина></Паз>`;
+    }).join('');
+    return `<Объект>
+      <ТипОбъекта>Панель</ТипОбъекта>
+      <Наименование>${p.name}</Наименование>
+      <Позиция>${idx + 1}</Позиция>
+      <Количество>1</Количество>
+      <Длина_готовой_детали>${p.faceSizeMm[0]}</Длина_готовой_детали>
+      <Ширина_готовой_детали>${p.faceSizeMm[1]}</Ширина_готовой_детали>
+      <Длина_детали_без_облицовки>${p.faceSizeMm[0]}</Длина_детали_без_облицовки>
+      <Ширина_детали_без_облицовки>${p.faceSizeMm[1]}</Ширина_детали_без_облицовки>
+      <ОбщаяТолщина>${p.finishedThicknessMm}</ОбщаяТолщина>
+      <ОсновнойМатериал><Наименование>${p.material.split('\r')[0]}</Наименование></ОсновнойМатериал>
+      <СписокПазов>${grooveXml}</СписокПазов>
+    </Объект>`;
+  }).join('\n');
+  const rawXml = `<?xml version="1.0" encoding="UTF-8"?><Проект><Изделие><СписокЭлементов>${xmlRows}</СписокЭлементов></Изделие></Проект>`;
+  const parsed = parseMeasuredBazisXml(rawXml);
+  assert.equal(parsed.panels.filter(p => p.grooves.length === 1).length, 4);
+  const verdict = verifyMeasuredXmlAgainstRecipe(recipe, parsed);
+  assert.equal(verdict.ok, true, JSON.stringify(verdict.issues));
+  assert.equal(verdict.totals.expectedGrooves, 4);
+  assert.equal(verdict.totals.xmlGrooves, 4);
 });

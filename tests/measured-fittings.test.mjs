@@ -1033,3 +1033,88 @@ test('carcass connectors enforce drilling-only policy, through-bore thickness, p
   brkCutsForeign[0].vertices.push([30, 4, 145], [40, 4, 145], [35, 12, 155]);
   assert.throws(() => verifyFittingEvidence([bracket], assemblies, brkCutsForeign, brkCalc), /connector mesh cuts foreign panel/);
 });
+
+test('validateFittingLayout rejects bores intersecting rear grooves and accepts section shelves and parallelFaces', () => {
+  const mkPanel = (panelId, worldMinMm, worldMaxMm) => ({ panelId, worldMinMm, worldMaxMm });
+  const assemblies = [
+    {
+      id: 'm1/cab',
+      panels: [
+        {
+          ...mkPanel('side-left', [0, 0, 0], [16, 800, 380]),
+          identity: 'm1/cab/side-left',
+          grooves: [{ worldMinMm: [8, 8, 16], worldMaxMm: [16, 792, 20] }]
+        },
+        { ...mkPanel('side-right', [584, 0, 0], [600, 800, 380]), identity: 'm1/cab/side-right' },
+        { ...mkPanel('bottom', [16, 0, 0], [584, 16, 380]), identity: 'm1/cab/bottom' },
+        { ...mkPanel('section-left-shelf-1', [16, 350, 20], [292, 366, 380]), identity: 'm1/cab/section-left-shelf-1' }
+      ]
+    },
+    {
+      id: 'm2/cab',
+      panels: [
+        { ...mkPanel('side-left', [600, 0, 0], [616, 800, 380]), identity: 'm2/cab/side-left' }
+      ]
+    }
+  ];
+
+  // Clear bore away from Z=[16..20] groove passes.
+  const clearConn = {
+    id: 'pad-clear',
+    catalogId: 'pad',
+    sha256: 'a'.repeat(64),
+    kind: 'connector',
+    assembly: 'rigid',
+    meshPolicy: 'drilling-only',
+    datumMode: 'face',
+    rotationAngle: 0,
+    panelIds: ['m1/cab/side-left', 'm1/cab/bottom'],
+    position: [16, 8, 60],
+    bores: [
+      { panelId: 'm1/cab/side-left', at: [16, 8, 60], axis: [-1, 0, 0], d: 5, t: 11.5, drillMode: 2 },
+      { panelId: 'm1/cab/bottom', at: [16, 8, 60], axis: [1, 0, 0], d: 8, t: 30, drillMode: 2 }
+    ]
+  };
+  assert.equal(validateFittingLayout([clearConn], assemblies, { frontFacing: '+Z' }), 2);
+
+  // Bore at Z=18 drills directly through rear groove [8..16, 8..792, 16..20] -> MUST fail closed!
+  const hitGroove = structuredClone(clearConn);
+  hitGroove.position = [16, 10, 18];
+  hitGroove.bores[0].at = [16, 10, 18];
+  hitGroove.bores[1].at = [16, 10, 18];
+  assert.throws(() => validateFittingLayout([hitGroove], assemblies, { frontFacing: '+Z' }), /bore intersects panel groove/);
+
+  // Shelf support on section-<id>-shelf-<j> passes cleanly.
+  const secSupport = {
+    id: 'sup-sec-1',
+    catalogId: 'd5',
+    sha256: 'b'.repeat(64),
+    kind: 'shelfSupport',
+    meshPolicy: 'required',
+    datumMode: 'faceFace',
+    panelIds: ['m1/cab/side-left', 'm1/cab/section-left-shelf-1'],
+    position: [16, 350, 80],
+    bores: [
+      { panelId: 'm1/cab/side-left', at: [16, 345, 80], axis: [-1, 0, 0], d: 5, t: 9, drillMode: 2 }
+    ]
+  };
+  assert.equal(validateFittingLayout([secSupport], assemblies, { frontFacing: '+Z' }), 1);
+
+  // Inter-module parallelFaces connector between m1/cab/side-right and m2/cab/side-left passes cleanly.
+  const tie = {
+    id: 'tie-1',
+    catalogId: 'tie',
+    sha256: 'c'.repeat(64),
+    kind: 'connector',
+    assembly: 'rigid',
+    meshPolicy: 'drilling-only',
+    datumMode: 'parallelFaces',
+    panelIds: ['m1/cab/side-right', 'm2/cab/side-left'],
+    position: [600, 120, 80],
+    bores: [
+      { panelId: 'm1/cab/side-right', at: [584, 120, 80], axis: [1, 0, 0], d: 5, t: 16, drillMode: 1 },
+      { panelId: 'm2/cab/side-left', at: [600, 120, 80], axis: [1, 0, 0], d: 5, t: 16, drillMode: 1 }
+    ]
+  };
+  assert.equal(validateFittingLayout([tie], assemblies, { frontFacing: '+Z' }), 2);
+});

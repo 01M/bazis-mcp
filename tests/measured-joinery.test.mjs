@@ -325,3 +325,134 @@ test('property: carcass joinery mirrors left/right and bottom/top seams across a
     assert.throws(() => compileCarcassJoinery(assemblies, [bad], { frontFacing }));
   });
 });
+
+test('parallel inter-module joinery and Z-normal plinth joinery compile exact coordinates and reject out-of-bounds/non-mating', () => {
+  const mkPanel = (identity, panelId, min, max, lx, ly, lz) => ({
+    identity, panelId, worldMinMm: min, worldMaxMm: max, localX: lx, localY: ly, localZ: lz
+  });
+  const assemblies = [
+    {
+      id: 'left/cab',
+      panels: [
+        mkPanel('left/cab/side-left', 'side-left', [0, 0, 0], [16, 800, 380], [0, 0, 1], [0, 1, 0], [-1, 0, 0]),
+        mkPanel('left/cab/side-right', 'side-right', [584, 0, 0], [600, 800, 380], [0, 0, 1], [0, 1, 0], [-1, 0, 0]),
+        mkPanel('left/cab/bottom', 'bottom', [16, 100, 0], [584, 116, 380], [1, 0, 0], [0, 0, -1], [0, 1, 0]),
+        mkPanel('left/cab/plinth', 'plinth', [16, 0, 320], [584, 100, 336], [1, 0, 0], [0, 1, 0], [0, 0, 1])
+      ]
+    },
+    {
+      id: 'right/cab',
+      panels: [
+        mkPanel('right/cab/side-left', 'side-left', [600, 0, 0], [616, 800, 380], [0, 0, 1], [0, 1, 0], [-1, 0, 0]),
+        mkPanel('right/cab/side-right', 'side-right', [1184, 0, 0], [1200, 800, 380], [0, 0, 1], [0, 1, 0], [-1, 0, 0])
+      ]
+    }
+  ];
+
+  // 1) Parallel inter-module tie bolts (both forward left->right and reversed right->left!).
+  const parallelSpec = {
+    idPrefix: 'tie',
+    catalogId: 'sec_m4',
+    sha256: SHA_A,
+    kind: 'connector',
+    assembly: 'rigid',
+    requiredMemberPatterns: ['VC01FNL'],
+    meshPolicy: 'drilling-only',
+    jointType: 'parallel',
+    datumMode: 'parallelFaces',
+    seams: [
+      { receiverPanelId: 'left/cab/side-right', edgePanelId: 'right/cab/side-left' }
+    ],
+    yOffsetsFromBottomMm: [120, 680],
+    zOffsetsFromFrontMm: [50, 320],
+    localBores: [
+      { target: 'receiver', fromFace: 'opposite', d: 5, t: 16, drillMode: 1 },
+      { target: 'edge', fromFace: 'mating', d: 5, t: 16, drillMode: 1 }
+    ]
+  };
+  const tieSites = compileCarcassJoinery(assemblies, [parallelSpec], { frontFacing: '+Z' });
+  assert.equal(tieSites.length, 4);
+  assert.equal(validateFittingLayout(tieSites, assemblies, { frontFacing: '+Z' }), 8);
+  assert.deepEqual(tieSites[0].position, [600, 120, 330]);
+  assert.deepEqual(tieSites[0].bores[0], { panelId: 'left/cab/side-right', at: [584, 120, 330], axis: [1, 0, 0], d: 5, t: 16, drillMode: 1 });
+  assert.deepEqual(tieSites[0].bores[1], { panelId: 'right/cab/side-left', at: [600, 120, 330], axis: [1, 0, 0], d: 5, t: 16, drillMode: 1 });
+
+  // Reversed seam direction (right/side-left as receiver -> faceSign = -1) must flip both axes!
+  const revParallel = structuredClone(parallelSpec);
+  revParallel.seams = [{ receiverPanelId: 'right/cab/side-left', edgePanelId: 'left/cab/side-right' }];
+  const revSites = compileCarcassJoinery(assemblies, [revParallel], { frontFacing: '+Z' });
+  assert.equal(validateFittingLayout(revSites, assemblies, { frontFacing: '+Z' }), 8);
+  assert.deepEqual(revSites[0].bores[0], { panelId: 'right/cab/side-left', at: [616, 120, 330], axis: [-1, 0, 0], d: 5, t: 16, drillMode: 1 });
+  assert.deepEqual(revSites[0].bores[1], { panelId: 'left/cab/side-right', at: [600, 120, 330], axis: [-1, 0, 0], d: 5, t: 16, drillMode: 1 });
+
+  // Non-touching parallel panels (left/side-left vs right/side-right) MUST fail closed!
+  const nonMating = structuredClone(parallelSpec);
+  nonMating.seams = [{ receiverPanelId: 'left/cab/side-left', edgePanelId: 'right/cab/side-right' }];
+  assert.throws(() => compileCarcassJoinery(assemblies, [nonMating], { frontFacing: '+Z' }), /do not share a planar mating face/);
+
+  // Parallel bore exceeding Y or Z overlap bounds MUST fail closed!
+  const badY = structuredClone(parallelSpec);
+  badY.yOffsetsFromBottomMm = [1];
+  assert.throws(() => compileCarcassJoinery(assemblies, [badY], { frontFacing: '+Z' }), /exceeds transverse overlap bounds/);
+  const badZ = structuredClone(parallelSpec);
+  badZ.zOffsetsFromFrontMm = [1];
+  assert.throws(() => compileCarcassJoinery(assemblies, [badZ], { frontFacing: '+Z' }), /exceeds Z overlap bounds/);
+
+  // 2) Z-normal plinth joined perpendicularly to side-left (seam along Y via seamOffsetsFromStartMm)!
+  const plinthSideJoin = {
+    idPrefix: 'plinth_s',
+    catalogId: 'if_pad_16',
+    sha256: SHA_B,
+    kind: 'connector',
+    assembly: 'rigid',
+    meshPolicy: 'drilling-only',
+    datumMode: 'face',
+    rotationAngle: 0,
+    seams: [{ receiverPanelId: 'left/cab/side-left', edgePanelId: 'left/cab/plinth' }],
+    seamOffsetsFromStartMm: [50],
+    localBores: [
+      { target: 'receiver', fromFace: 'mating', d: 5, t: 11.5, drillMode: 2 },
+      { target: 'edge', fromFace: 'mating', d: 8, t: 30, drillMode: 2 }
+    ]
+  };
+  const plinthSites = compileCarcassJoinery(assemblies, [plinthSideJoin], { frontFacing: '+Z' });
+  assert.equal(plinthSites.length, 1);
+  assert.deepEqual(plinthSites[0].position, [16, 50, 328]);
+  assert.equal(validateFittingLayout(plinthSites, assemblies, { frontFacing: '+Z' }), 2);
+});
+
+test('property: parallel inter-module joinery ties arbitrary adjacent modules cleanly in +Z and -Z', () => {
+  property('parallel-intermodule-joinery', 32, r => {
+    const w1 = r.int(300, 900), w2 = r.int(300, 900), h = r.int(500, 2200), d = r.int(250, 600);
+    const t = r.pick([16, 18, 22]);
+    const frontFacing = r.pick(['+Z', '-Z']);
+    const swap = r.pick([false, true]);
+    const mk = (id, pid, min, max) => ({
+      identity: id, panelId: pid, worldMinMm: min, worldMaxMm: max,
+      localX: [0, 0, 1], localY: [0, 1, 0], localZ: [-1, 0, 0]
+    });
+    const assemblies = [
+      { id: 'a', panels: [mk('a/side-right', 'side-right', [w1 - t, 0, 0], [w1, h, d])] },
+      { id: 'b', panels: [mk('b/side-left', 'side-left', [w1, 0, 0], [w1 + t, h, d])] }
+    ];
+    const y1 = r.int(40, Math.floor(h / 2) - 20), y2 = r.int(Math.floor(h / 2) + 20, h - 40);
+    const z1 = r.int(35, Math.floor(d / 2) - 15), z2 = r.int(Math.floor(d / 2) + 15, d - 35);
+    const spec = {
+      idPrefix: 'p', catalogId: 'tie', sha256: SHA_A, kind: 'connector', assembly: 'rigid',
+      meshPolicy: 'drilling-only', jointType: 'parallel', datumMode: 'parallelFaces',
+      seams: [swap
+        ? { receiverPanelId: 'b/side-left', edgePanelId: 'a/side-right' }
+        : { receiverPanelId: 'a/side-right', edgePanelId: 'b/side-left' }],
+      yOffsetsFromBottomMm: [y1, y2],
+      zOffsetsFromFrontMm: [z1, z2],
+      localBores: [
+        { target: 'receiver', fromFace: 'opposite', d: 5, t, drillMode: 1 },
+        { target: 'edge', fromFace: 'mating', d: 5, t, drillMode: 1 }
+      ]
+    };
+    const sites = compileCarcassJoinery(assemblies, [spec], { frontFacing });
+    assert.equal(sites.length, 4);
+    assert.equal(validateFittingLayout(sites, assemblies, { frontFacing }), 8);
+    assert.equal(sites[0].bores[0].axis[0], swap ? -1 : 1);
+  });
+});
