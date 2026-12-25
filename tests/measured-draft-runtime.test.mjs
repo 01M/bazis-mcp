@@ -624,12 +624,25 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
       backVeneerMm() {
         return this.Plastics.Plastics.filter(pl => pl.Side === 1).reduce((s, pl) => s + pl.Thickness, 0);
       },
+      grooveBounds() {
+        let minX = 0, maxX = w, minY = 0, maxY = h;
+        for (const cut of this.Cuts.Cuts) {
+          if (cut.Contour.lines.length !== 4 || !cut.Trajectory.lines.length) continue;
+          const [x1, y1] = cut.Trajectory.lines[0];
+          if (x1 < minX) minX = x1;
+          if (x1 > maxX) maxX = x1;
+          if (y1 < minY) minY = y1;
+          if (y1 > maxY) maxY = y1;
+        }
+        return { minX, maxX, minY, maxY };
+      },
       get GSize() {
         if (this.Bent && this.TriLists.length) {
           const vs = this.TriLists.flatMap(l => l.Triangles.flatMap(t => [arr(t.Vertex1), arr(t.Vertex2), arr(t.Vertex3)]));
           return vec(...[0, 1, 2].map(k => Math.max(...vs.map(v => v[k])) - Math.min(...vs.map(v => v[k]))));
         }
-        return vec(w, h, this.Thickness + this.frontVeneerMm() + this.backVeneerMm());
+        const { minX, maxX, minY, maxY } = this.grooveBounds();
+        return vec(maxX - minX, maxY - minY, this.Thickness + this.frontVeneerMm() + this.backVeneerMm());
       },
       corners() {
         if (this.Bent && this.TriLists.length) {
@@ -639,7 +652,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         }
         const zLo = -this.backVeneerMm();
         const zHi = this.Thickness + this.frontVeneerMm();
-        return [0, w].flatMap(x => [0, h].flatMap(y => [zLo, zHi].map(z => arr(this.ToGlobal(vec(x, y, z))))));
+        const { minX, maxX, minY, maxY } = this.grooveBounds();
+        return [minX, maxX].flatMap(x => [minY, maxY].flatMap(y => [zLo, zHi].map(z => arr(this.ToGlobal(vec(x, y, z))))));
       },
       get GabMin() {
         const pts = this.corners();
@@ -2260,4 +2274,82 @@ test('measured draft runtime enforces resident host symbol guard and 60-minute r
   });
   assert.throws(() => overTtl.run(), /60-minute TTL/);
   assert.equal(overTtl.events.length, 0);
+});
+
+test('property: groove AddCut trajectories stay within panel bounds without expanding GSize or GabMin', () => {
+  property('groove-trajectory-bounds', 24, r => {
+    const W = r.int(400, 1100);
+    const H = r.int(500, 1200);
+    const D = r.int(300, 600);
+    const t = r.pick([16, 18, 22]);
+    const plinthH = r.pick([0, 80, 100]);
+    const gW = r.pick([4, 6]);
+    const gD = r.int(4, Math.min(10, t - 4));
+    const rearOff = r.int(8, 20);
+    const stoppedSides = r.pick([true, false]);
+    const gMinZ = D - rearOff - gW;
+    const gMaxZ = D - rearOff;
+    const sStartY = stoppedSides ? plinthH + t - gD : plinthH;
+    const sEndY = stoppedSides ? H - t + gD : H;
+    const transfer = [{
+      id: 'm1/cab',
+      spec: {
+        widthMm: W, heightMm: H, depthMm: D, panelThicknessMm: t, shelfCount: 0,
+        ...(plinthH ? { plinth: { heightMm: plinthH, frontInsetMm: 40 } } : {}),
+        back: { mode: 'grooved', thicknessMm: gW, rearOffsetMm: rearOff, grooveDepthMm: gD, grooveWidthMm: gW, clearanceMm: 0, stoppedSides }
+      },
+      layout: {
+        blockOriginMm: [0, 0, 0],
+        placements: [
+          {
+            panelId: 'side-left', faceSizeMm: [D, H, t], ownerOriginMm: [t, 0, 0],
+            localX: [0, 0, 1], localY: [0, 1, 0], localZ: [-1, 0, 0],
+            worldMinMm: [0, 0, 0], worldMaxMm: [t, H, D], frontPlaneZ: 0,
+            grooves: [{ name: 'Паз', sign: `П${gW}x${gD}`, widthMm: gW, depthMm: gD, rearOffsetMm: rearOff, stopped: stoppedSides,
+              worldMinMm: [t - gD, sStartY, gMinZ], worldMaxMm: [t, sEndY, gMaxZ] }]
+          },
+          {
+            panelId: 'side-right', faceSizeMm: [D, H, t], ownerOriginMm: [W, 0, 0],
+            localX: [0, 0, 1], localY: [0, 1, 0], localZ: [-1, 0, 0],
+            worldMinMm: [W - t, 0, 0], worldMaxMm: [W, H, D], frontPlaneZ: 0,
+            grooves: [{ name: 'Паз', sign: `П${gW}x${gD}`, widthMm: gW, depthMm: gD, rearOffsetMm: rearOff, stopped: stoppedSides,
+              worldMinMm: [W - t, sStartY, gMinZ], worldMaxMm: [W - t + gD, sEndY, gMaxZ] }]
+          },
+          {
+            panelId: 'bottom', faceSizeMm: [W - 2 * t, D, t], ownerOriginMm: [t, plinthH, D],
+            localX: [1, 0, 0], localY: [0, 0, -1], localZ: [0, 1, 0],
+            worldMinMm: [t, plinthH, 0], worldMaxMm: [W - t, plinthH + t, D], frontPlaneZ: 0,
+            grooves: [{ name: 'Паз', sign: `П${gW}x${gD}`, widthMm: gW, depthMm: gD, rearOffsetMm: rearOff, stopped: false,
+              worldMinMm: [t, plinthH + t - gD, gMinZ], worldMaxMm: [W - t, plinthH + t, gMaxZ] }]
+          },
+          {
+            panelId: 'top', faceSizeMm: [W - 2 * t, D, t], ownerOriginMm: [t, H - t, D],
+            localX: [1, 0, 0], localY: [0, 0, -1], localZ: [0, 1, 0],
+            worldMinMm: [t, H - t, 0], worldMaxMm: [W - t, H, D], frontPlaneZ: 0,
+            grooves: [{ name: 'Паз', sign: `П${gW}x${gD}`, widthMm: gW, depthMm: gD, rearOffsetMm: rearOff, stopped: false,
+              worldMinMm: [t, H - t, gMinZ], worldMaxMm: [W - t, H - t + gD, gMaxZ] }]
+          },
+          ...(plinthH ? [{
+            panelId: 'plinth', faceSizeMm: [W - 2 * t, plinthH, t], ownerOriginMm: [t, 0, 40],
+            localX: [1, 0, 0], localY: [0, 1, 0], localZ: [0, 0, 1],
+            worldMinMm: [t, 0, 40], worldMaxMm: [W - t, plinthH, 40 + t], frontPlaneZ: 40
+          }] : []),
+          {
+            panelId: 'back', faceSizeMm: [W - 2 * t + 2 * gD, H - plinthH - 2 * t + 2 * gD, gW],
+            ownerOriginMm: [t - gD, plinthH + t - gD, gMinZ],
+            localX: [1, 0, 0], localY: [0, 1, 0], localZ: [0, 0, 1],
+            worldMinMm: [t - gD, plinthH + t - gD, gMinZ],
+            worldMaxMm: [W - t + gD, H - t + gD, gMaxZ], frontPlaneZ: gMinZ
+          }
+        ]
+      }
+    }];
+    const { recipe } = compileMeasuredDraftRecipe(
+      { source: 'seeded groove trajectory', width: W, height: H, depth: D, transfer },
+      { frontEdgeBand: null, frontFacing: r.pick(['+Z', '-Z']) }
+    );
+    const receipt = createSyntheticBazisHarness({ recipe }).run();
+    assert.equal(receipt.status, 'MeasuredDraftReopened');
+    assert.equal(receipt.totals.grooves, 4);
+  });
 });

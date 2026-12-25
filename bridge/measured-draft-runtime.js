@@ -892,8 +892,9 @@ function runMeasuredDraftBuild(grant, ioOverride, residentAuthorized) {
             const c = panelOperations.AddCut(panel, panelOperations.cutType.freeForm, g.name, g.sign);
             check(c && c.Trajectory && c.Contour, 'Native AddCut groove failed on ' + p.identity);
             const gOverrun = 1;
-            const s0 = g.stopped ? g.startMm : g.startMm - gOverrun;
-            const s1 = g.stopped ? g.endMm : g.endMm + gOverrun;
+            // BAZIS API 9 expands panel GSize/GabMin if a freeForm groove trajectory starts outside [0, faceSize].
+            const s0 = g.startMm;
+            const s1 = g.endMm;
             if (g.axis === 0) c.Trajectory.AddLine(s0, g.centerMm, s1, g.centerMm);
             else c.Trajectory.AddLine(g.centerMm, s0, g.centerMm, s1);
             const hw = g.widthMm / 2;
