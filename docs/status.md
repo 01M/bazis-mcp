@@ -1,5 +1,9 @@
 # Current implementation and evidence
 
+## Stage 7.1/7.3 `faceEdge`, `edgeOpen`, auto `drillMode` & catalog-rig fix — 2026-12-25
+
+Integrated `14fac20` via [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51757314762). Both Windows Node `22.14.0` and `26` passed **492/492 tests, 0 skipped, and 183/183 source-only mutations**. Implemented offline: `datumMode: "faceEdge"` (`4`) mounting support for recessed door ejectors (`BLUM TIP-ON`), explicit opt-in `edgeOpen: true` single-edge keyhole pocket checks (for `FLIPPER 2574 20` `Ø15 × 12` pockets), strict `drillMode: 0` (`auto`) to `calculatedDrillMode` (`1 | 2`) resolution across fitting readback and production XML (`scripts/measured-xml-verify.mjs`), single-space manufacturer article codes in `requiredMemberPatterns` (`2574 20`, `2574 36`), compile-time `spec.drawers.runner === 'blum-movento-760h'` finished-side check fix in `scripts/measured-draft-plan.mjs`, and right-handed `+Z` horizontal/right-side panel basis fix plus `faceEdge`/`shelfSupportRight`/`ejectorEdge` probes in `bridge/catalog-inspect-runtime.js`. Live native runs for full-hardware bathroom cabinet (`70T3550` + `FLIPPER`), radius desk (`33 mm` stacks + `R1330` curve + `MOVENTO L=400`), and `faceEdge` / `TIP-ON` kit catalog probe remain pending; all four approval flags remain `false`.
+
 ## Stage 7.1 catalog inspection & Stage 7.3 workshop-catalog bath draft accepted — 2026-12-25
 
 Live BAZIS 2026.12.3 / Script API 9 runs at `24df3a0` ([Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51753688570): **487/487 tests, 0 skipped, 175/175 source-only mutations** on Node `22.14.0` and `26`) passed both checks:
