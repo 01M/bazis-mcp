@@ -1,5 +1,26 @@
 # Historical native bridge and laboratory observations
 
+## Stage 7.1 catalog inspection and Stage 7.3 workshop-catalog bath draft — 2026-12-25
+
+2026-12-25, BAZIS-Mebelshchik 2026.12.3 / Script API 9, exact CI-verified code revision `24df3a0` ([Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51753688570): 487/487 tests, 0 skipped, 175/175 source-only mutations on Node 22.14.0 and 26).
+
+### Read-only local catalog hardware inspection (`Inspect-Catalog.js`)
+
+Single read-only session on the pinned synthetic fixture (`status: "CatalogInspectCompleted"`, `anchorRestored: true`, zero `.b3d` commits or saves) captured live API 9 `fastenerOperations.datumMode` (`face=1`, `faceFace=2`, `faceButt=3`, `faceEdge=4`, `parallelFaces=5`, `box=6`, `joint=7`) and exact subtree/drilling evidence across six newly collected local workshop catalog files:
+
+- **Unsprung 110° overlay hinge (`70T3550.TLMB` + `173L6100`, `.fr3d`):** `datumMode: faceFace (2)`, `14` members, `11,604` triangles, `5/5` calculated blind bores (`Ø35 × 13 mm` cup + `2× Ø2 × 10 mm` door pilots + `2× Ø2 × 10 mm` side pilots) — ready for direct mounting in `+Z` measured drafts paired with magnetic push-to-open ejectors.
+- **`MOVENTO L=400 BLUMOTION 40 кг` (`760H4000S` + `2× T51.7601`, `.fr3d`):** `datumMode: box (6)`, `19` members including `1` elastic `frame`, `21,368` triangles, `4` blind `Ø2 × 10 mm` side bores (`Z = -37 / -293 mm`, `Y = +39 mm`), zero zero-width sync profiles.
+- **Composite `FLIPPER` shelf support (`2574 20` + `2574 36`, `.fr3d`):** `datumMode: faceFace (2)`, `3` members, `192` triangles, `Ø15 × 12 mm` (`drillMode: 2`) housing at `X = sideInner + 6.5 mm` and `Ø5 × 9 mm` (`drillMode: 0` auto) euroscrew pin at `Y = shelfBottom + 7 mm`; at `0 mm` shelf gap the `drillMode: 0` pin also calculated a shelf edge contact bore while the `1 mm` edge-overhanging Ø15 pocket requires explicit edge-open bore handling before production mounting.
+- **Recessed magnetic `K-PUSH TECH 20 мм` (`57004020IJ`, `.f3d`):** `datumMode: face (1)`, rigid (`208` triangles), `Ø10 × 50 mm` (`drillMode: 0`).
+- **Recessed `TIP-ON` door actuator (`.f3d`):** `datumMode: faceEdge (4)` — requires adding `faceEdge` mounting support before native edge mounting.
+- **Door straightener (`WS067.001.013`, `.f3d`):** `datumMode: face (1)`, rigid drilling-only (`0` triangles), fixed-length `2634 mm` groove (`Ø12`) + two `Ø35 × 12 mm` end cups at `±1257 mm` (explaining unmatched straightener definitions on shorter doors).
+
+### First workshop-catalog-bound Stage 7.3 reference build + closed XML
+
+Rebuilt the `1106 × 1205 × 220 mm` clearance variant of the bathroom cabinet (`16 mm` body, `22 mm` overlay double doors with corrected `2 mm` actuation standoff and `2 mm` perimeter/center gaps, `8 mm` overlay rear with `1 mm` perimeter inset, `+Z` face-forward, `comparePanelNames: false`, `2` animated doors, `0` bands/fittings) using 9/9 workshop material names validated offline against the private local `.FDB` catalog (`--material-catalog`, `sourceMode: "fdb-text-scan"`).
+
+`Review-MeasuredBatch.mjs --require-xml --strict-zero-width` passed with `allReopened: true`, `state: "reopened"`, `xmlChecked: true`, `zeroWidthProfiles: 0`, `MeasuredDraftReopened`, `anchorRestored: true`, `57,125`-byte candidate/published `.b3d` exact match, 9/9 cleared designations restored across all four `ArrangeObjects` phases (`ArtPos 1..4` cleanly grouped by geometry), and genuine closed XML matching 9/9 panels (`0` issues). Hardware mounting, shop blank allowances, enamel edge process confirmation and all four approval flags remain `false`.
+
 ## Synthetic panel lab accepted — 2026-12-25
 
 2026-12-25, BAZIS-Mebelshchik 2026.12.3 / Script API 9, exact revision `1308d6d` (code baseline `15f745a`, [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51014226890): 477/477 tests, 0 skipped, 163/163 source-only mutations on Node 22.14.0 and 26). A freshly prepared `--panel-lab` package passed `Review-MeasuredBatch.mjs` with `allReopened: true`, `state: "reopened"`, `status: "MeasuredDraftReopened"`, `anchorRestored: true` and unchanged pinned fixture digest.
