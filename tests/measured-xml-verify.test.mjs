@@ -279,3 +279,54 @@ test('property: measured XML production bijection holds across generated sizes a
     assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, drift, { receipt }).ok, false);
   });
 });
+
+test('XML verification accepts omitted depth on through bores, rejects missing blind depth, and enforces rigid hardware articles', () => {
+  const { recipe, xml } = makeSyntheticRecipeAndXml({ withHinges: false, withSupport: false });
+  const sideLeft = recipe.assemblies[0].panels[0];
+  recipe.fittings = [{
+    id: 'kon-1',
+    catalogId: 'kon',
+    sha256: 'c'.repeat(64),
+    kind: 'connector',
+    assembly: 'rigid',
+    requiredMemberPatterns: ['KON 7,0 x 50 IB'],
+    meshPolicy: 'drilling-only',
+    datumMode: 'faceButt',
+    panelIds: [sideLeft.identity, recipe.assemblies[0].panels[3].identity],
+    position: [16, 100, 150],
+    bores: [
+      { panelId: sideLeft.identity, at: [0, 100, 150], axis: [1, 0, 0], d: 8, t: 16, drillMode: 1 },
+      { panelId: sideLeft.identity, at: [16, 200, 150], axis: [-1, 0, 0], d: 8, t: 10, drillMode: 2 }
+    ]
+  }];
+  // Real BAZIS XML can omit <Глубина> on Сквозное (parsed as NaN) while keeping explicit depth on Глухое.
+  xml.panels[0].holes = [
+    { x: 130, y: 100, z: 16, d: 8, t: NaN, type: 'Сквозное', dx: 0, dy: 0, dz: -1 },
+    { x: 130, y: 200, z: 0, d: 8, t: 10, type: 'Глухое', dx: 0, dy: 0, dz: 1 }
+  ];
+  xml.hardware = [
+    { type: 'Фурнитура', code: 'KON 7,0 x 50 IB', name: 'Стяжка-евровинт Marcopol', quantity: 1 }
+  ];
+  // Strict pattern check passes for valid rigid article code (without comma: use '2 16230 10 BL').
+  recipe.fittings[0].requiredMemberPatterns = ['2 16230 10 BL'];
+  xml.hardware[0].code = '2 16230 10 BL';
+  const ok = verifyMeasuredXmlAgainstRecipe(recipe, xml);
+  assert.equal(ok.ok, true, JSON.stringify(ok.issues));
+
+  // Explicit wrong depth on through bore still fails closed!
+  const wrongThroughT = structuredClone(xml);
+  wrongThroughT.panels[0].holes[0].t = 12;
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, wrongThroughT).ok, false);
+
+  // Missing depth (NaN) on a blind bore MUST fail closed!
+  const missingBlindT = structuredClone(xml);
+  missingBlindT.panels[0].holes[1].t = NaN;
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, missingBlindT).ok, false);
+
+  // Missing rigid hardware article pattern MUST fail closed even when rigid total count matches!
+  const wrongRigidArt = structuredClone(xml);
+  wrongRigidArt.hardware[0].code = 'OTHER-999';
+  const artRes = verifyMeasuredXmlAgainstRecipe(recipe, wrongRigidArt);
+  assert.equal(artRes.ok, false);
+  assert.ok(artRes.issues.some(i => i.code === 'HARDWARE_PATTERN_COUNT_MISMATCH'));
+});

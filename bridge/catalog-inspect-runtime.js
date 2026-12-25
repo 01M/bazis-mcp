@@ -178,10 +178,26 @@ function runCatalogInspect(grant, ioOverride) {
             params.panel1 = sideLeft;
             params.panel2 = door;
             params.position = vec(item.position ?? [16, 100, 381]);
-          } else if (mode === 'shelfSupportRight') {
+          } else if (mode === 'shelfSupportRight' || mode === 'connectorRight') {
             params.panel1 = shelf;
             params.panel2 = sideRight;
             params.position = vec(item.position ?? [584, 400, 330]);
+          } else if (mode === 'connectorBottom') {
+            params.panel1 = bottom;
+            params.panel2 = sideLeft;
+            params.position = vec(item.position ?? [16, 16, 310]);
+          } else if (mode === 'connectorBottomRight') {
+            params.panel1 = bottom;
+            params.panel2 = sideRight;
+            params.position = vec(item.position ?? [584, 16, 310]);
+          } else if (mode === 'connectorTop') {
+            params.panel1 = top;
+            params.panel2 = sideLeft;
+            params.position = vec(item.position ?? [16, 784, 310]);
+          } else if (mode === 'connectorTopRight') {
+            params.panel1 = top;
+            params.panel2 = sideRight;
+            params.position = vec(item.position ?? [584, 784, 310]);
           } else if (mode === 'ejectorBottom') {
             params.panel1 = bottom;
             params.panel2 = door;
@@ -217,6 +233,18 @@ function runCatalogInspect(grant, ioOverride) {
             params.panel1 = door;
             params.panel2 = bottom;
             params.position = vec(item.position ?? [300, 8, 381]);
+          } else if (mode === 'connectorRight') {
+            params.panel1 = sideRight;
+            params.panel2 = shelf;
+            params.position = vec(item.position ?? [584, 408, 310]);
+          } else if (mode === 'connectorBottom') {
+            params.panel1 = sideLeft;
+            params.panel2 = bottom;
+            params.position = vec(item.position ?? [16, 8, 310]);
+          } else if (mode === 'connectorBottomRight') {
+            params.panel1 = sideRight;
+            params.panel2 = bottom;
+            params.position = vec(item.position ?? [584, 8, 310]);
           } else {
             params.panel1 = sideLeft;
             params.panel2 = shelf;
@@ -229,6 +257,18 @@ function runCatalogInspect(grant, ioOverride) {
           } else if (mode === 'ejectorEdge') {
             params.panel1 = bottom;
             params.position = vec(item.position ?? [300, 8, 380]);
+          } else if (mode === 'faceConnector') {
+            params.panel1 = sideLeft;
+            params.position = vec(item.position ?? [16, 408, 310]);
+          } else if (mode === 'faceConnectorRight') {
+            params.panel1 = sideRight;
+            params.position = vec(item.position ?? [584, 408, 310]);
+          } else if (mode === 'faceConnectorBottom') {
+            params.panel1 = sideLeft;
+            params.position = vec(item.position ?? [16, 8, 310]);
+          } else if (mode === 'faceConnectorBottomRight') {
+            params.panel1 = sideRight;
+            params.position = vec(item.position ?? [584, 8, 310]);
           } else {
             params.panel1 = top;
             params.position = vec(item.position ?? [300, 792, 380]);

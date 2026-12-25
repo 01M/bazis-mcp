@@ -2,6 +2,7 @@
 // universal measured-carcass native BAZIS drafts (suitable for source-only
 // mutation sandboxes). Never approves manufacturing blanks, hardware or site fit.
 import { validateFittingLayout, verifyFittingEvidence } from './measured-fittings.mjs';
+import { compileCarcassJoinery } from './measured-joinery.mjs';
 import {
   resolveVeneeredThickness,
   verifyMirroredBevelSeparation,
@@ -866,7 +867,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   );
 
   const rawFittings = plan.fittings === undefined ? [] : plan.fittings;
-  const fittings = frontPlusZ ? rawFittings.map(f => mirrorFittingToFrontPlusZ(f, plan.depth)) : rawFittings;
+  const mirroredFittings = frontPlusZ ? rawFittings.map(f => mirrorFittingToFrontPlusZ(f, plan.depth)) : rawFittings;
+  const joinerySpec = options.joinery ?? plan.joinery ?? null;
+  const joineryFittings = joinerySpec ? compileCarcassJoinery(assemblies, joinerySpec, { frontFacing }) : [];
+  const fittings = [...mirroredFittings, ...joineryFittings];
   const calculatedHoles = validateFittingLayout(fittings, assemblies, { frontFacing });
   const recipe = {
     ...(fittings.length ? {fittings} : {}),

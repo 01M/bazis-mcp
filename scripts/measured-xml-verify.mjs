@@ -57,8 +57,12 @@ function projectPanelBores(panel, blockOriginMm, fittings) {
 function holeMatches(expected, actual) {
   const samePos = near(expected.x, actual.x) && near(expected.y, actual.y) && near(expected.z, actual.z);
   const sameDir = near(expected.dx, actual.dx) && near(expected.dy, actual.dy) && near(expected.dz, actual.dz);
-  const sameSize = near(expected.d, actual.d) && near(expected.t, actual.t);
   const sameType = String(actual.type ?? '').trim() === expected.type;
+  const actualDepthMissing = actual.t === null || actual.t === undefined || Number.isNaN(actual.t);
+  const sameDepth = expected.type === 'Сквозное' && actualDepthMissing
+    ? true
+    : near(expected.t, actual.t);
+  const sameSize = near(expected.d, actual.d) && sameDepth;
   return samePos && sameDir && sameSize && sameType;
 }
 
@@ -256,17 +260,18 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     });
   }
 
-  // Verify composite requiredMemberPatterns totals and rigid fitting totals against XML hardware.
+  // Verify declared requiredMemberPatterns totals (composite & rigid) and rigid fitting totals against XML hardware.
   const expectedPatternTotals = new Map();
   let expectedRigidCount = 0;
   for (const f of recipe.fittings ?? []) {
-    if (f.assembly === 'composite' && Array.isArray(f.requiredMemberPatterns)) {
+    if (Array.isArray(f.requiredMemberPatterns)) {
       for (const entry of f.requiredMemberPatterns) {
         const pattern = typeof entry === 'string' ? entry : entry.pattern;
         const count = typeof entry === 'string' ? 1 : entry.count;
         expectedPatternTotals.set(pattern, (expectedPatternTotals.get(pattern) ?? 0) + count);
       }
-    } else if (f.assembly !== 'composite') {
+    }
+    if (f.assembly !== 'composite') {
       expectedRigidCount++;
     }
   }

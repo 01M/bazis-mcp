@@ -133,20 +133,30 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
   const moventoFilename=winPath.join(runDirectory,'movento350.fr3d');
   const flipperFilename=winPath.join(runDirectory,'flipper2574.fr3d');
   const tiponFilename=winPath.join(runDirectory,'tipon956a.fr3d');
+  const padFilename=winPath.join(runDirectory,'pad16.f3d');
+  const targetFilename=winPath.join(runDirectory,'targetj10.f3d');
   const flipperBytes=Buffer.from('FR3D FLIPPER 2574 synthetic');
   const tiponBytes=Buffer.from('FR3D TIPON 956A synthetic');
+  const padBytes=Buffer.from('F3D PAD 16mm synthetic');
+  const targetBytes=Buffer.from('F3D TARGET J10 16mm synthetic');
   const flipperPin=crypto.createHash('sha256').update(flipperBytes).digest('hex');
   const tiponPin=crypto.createHash('sha256').update(tiponBytes).digest('hex');
+  const padPin=crypto.createHash('sha256').update(padBytes).digest('hex');
+  const targetPin=crypto.createHash('sha256').update(targetBytes).digest('hex');
   const hasRigid=Boolean(recipe.fittings?.some(f=>f.catalogId==='demo'));
   const hasHinge=Boolean(recipe.fittings?.some(f=>f.catalogId==='hinge71b'));
   const hasMovento=Boolean(recipe.fittings?.some(f=>f.catalogId==='movento350'));
   const hasFlipper=Boolean(recipe.fittings?.some(f=>f.catalogId==='flipper2574'));
   const hasTipon=Boolean(recipe.fittings?.some(f=>f.catalogId==='tipon956a'));
+  const hasPad=Boolean(recipe.fittings?.some(f=>f.catalogId==='pad16'));
+  const hasTarget=Boolean(recipe.fittings?.some(f=>f.catalogId==='targetj10'));
   if (hasRigid) files.set(filename,fault==='changed-pin'?Buffer.from('changed catalog'):catalogBytes);
   if (hasHinge) files.set(hingeFilename,fault==='changed-pin'?Buffer.from('changed hinge'):compositeCatalogBytes);
   if (hasMovento) files.set(moventoFilename,fault==='changed-pin'?Buffer.from('changed movento'):moventoCatalogBytes);
   if (hasFlipper) files.set(flipperFilename,flipperBytes);
   if (hasTipon) files.set(tiponFilename,tiponBytes);
+  if (hasPad) files.set(padFilename,padBytes);
+  if (hasTarget) files.set(targetFilename,targetBytes);
   const datumMode={face:1,faceFace:7,faceButt:3,faceEdge:4,box:5};
   function fastener(parent,mode,properties=[],sitePos=null) {
     const support=mode===datumMode.face || mode===datumMode.faceFace;
@@ -258,6 +268,35 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
       });
     }
     return asm;
+  }
+
+  function rigidConnector(parent, site, properties = []) {
+    const pos = site.position;
+    const isPad = site.catalogId === 'pad16';
+    const name = isPad
+      ? (fault === 'pad-wrong-art' ? 'PAD unknown' : 'PAD Скрытая стяжка-шкант\r2 16230 10 BL')
+      : 'TARGET Стяжка винтовая J10\rTARGETJ10/P16/M6';
+    const holes = site.bores.map(b => ({
+      Position: vec(...b.at.map((v, i) => v - pos[i])),
+      Direction: vec(...b.axis),
+      Diameter: b.d,
+      Depth: b.t,
+      DrillMode: b.drillMode,
+      targetPanelId: b.panelId
+    }));
+    const tris = fault === 'connector-unexpected-mesh'
+      ? [{ Vertex1: vec(0, 0, 0), Vertex2: vec(1, 0, 0), Vertex3: vec(0, 1, 0) }]
+      : [];
+    return attach(parent, {
+      kind: 'fastener', UID: nextUid++, Owner: parent, List: false, Name: name,
+      DatumMode: datumMode[site.datumMode], siteId: site.id, sitePos: pos,
+      isJoineryRigid: true, properties: new Map(properties),
+      Holes: { Count: holes.length, Items: holes },
+      ToGlobal: p => vec(...add(pos, arr(p))),
+      GabMin: vec(...pos), GabMax: vec(...pos),
+      TriListsCount: tris.length ? 1 : 0, TriCount: () => tris.length,
+      TriLists: tris.length ? [{ Count: tris.length, Triangles: tris }] : []
+    });
   }
 
   function compositeGeneric(parent, site, properties = []) {
@@ -644,7 +683,9 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     return JSON.stringify({
       fittings:model.Objects.filter(o=>o.kind==='fastener'||o.kind==='furnAsm').map(o=>o.kind==='furnAsm'
         ? {kind:'furnAsm',properties:[...o.properties],siteId:o.siteId}
-        : {kind:'fastener',properties:[...o.properties],mode:o.DatumMode,sitePos:o.sitePos}),
+        : o.isJoineryRigid
+          ? {kind:'fastener',isJoineryRigid:true,properties:[...o.properties],siteId:o.siteId}
+          : {kind:'fastener',properties:[...o.properties],mode:o.DatumMode,sitePos:o.sitePos}),
       assemblies: model.Objects.filter(o=>o.kind==='block').map(b => ({
         name: b.Name,
         position: arr(b.Position),
@@ -744,6 +785,9 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         if (site.kind === 'runner') compositeMovento(root, site, f.properties, false);
         else if (site.catalogId === 'flipper2574' || site.catalogId === 'tipon956a') compositeGeneric(root, site, f.properties);
         else compositeHinge(root, site, f.properties);
+      } else if (f.isJoineryRigid) {
+        const site = recipe.fittings.find(s => s.id === f.siteId);
+        rigidConnector(root, site, f.properties);
       } else {
         fastener(root, f.mode, f.properties, f.sitePos);
       }
@@ -802,6 +846,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
   if (hasMovento) catalogEntries.push({catalogId:'movento350',filename:moventoFilename,bytes:moventoCatalogBytes.length,sha256:moventoPin});
   if (hasFlipper) catalogEntries.push({catalogId:'flipper2574',filename:flipperFilename,bytes:flipperBytes.length,sha256:flipperPin});
   if (hasTipon) catalogEntries.push({catalogId:'tipon956a',filename:tiponFilename,bytes:tiponBytes.length,sha256:tiponPin});
+  if (hasPad) catalogEntries.push({catalogId:'pad16',filename:padFilename,bytes:padBytes.length,sha256:padPin});
+  if (hasTarget) catalogEntries.push({catalogId:'targetj10',filename:targetFilename,bytes:targetBytes.length,sha256:targetPin});
   if (!catalogEntries.length) catalogEntries.push({catalogId:'demo',filename,bytes:catalogBytes.length,sha256:pin});
   const grant = {
     schemaVersion: 1,
@@ -904,8 +950,10 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         const isMoventoFile=file===moventoFilename;
         const isFlipperFile=file===flipperFilename;
         const isTiponFile=file===tiponFilename;
-        assert.ok(file===filename || isHingeFile || isMoventoFile || isFlipperFile || isTiponFile, 'Unexpected catalog file: ' + file);
-        const catId = isHingeFile ? 'hinge71b' : isMoventoFile ? 'movento350' : isFlipperFile ? 'flipper2574' : isTiponFile ? 'tipon956a' : 'demo';
+        const isPadFile=file===padFilename;
+        const isTargetFile=file===targetFilename;
+        assert.ok(file===filename || isHingeFile || isMoventoFile || isFlipperFile || isTiponFile || isPadFile || isTargetFile, 'Unexpected catalog file: ' + file);
+        const catId = isHingeFile ? 'hinge71b' : isMoventoFile ? 'movento350' : isFlipperFile ? 'flipper2574' : isTiponFile ? 'tipon956a' : isPadFile ? 'pad16' : isTargetFile ? 'targetj10' : 'demo';
         const site=recipe.fittings.find(f=>f.catalogId===catId);
         const spec=site.datumMode;
         const mode=typeof spec==='number'?spec:datumMode[spec];
@@ -918,6 +966,15 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         const isMoventoFile=info.FileName===moventoFilename;
         const isFlipperFile=info.FileName===flipperFilename;
         const isTiponFile=info.FileName===tiponFilename;
+        const isPadFile=info.FileName===padFilename;
+        const isTargetFile=info.FileName===targetFilename;
+        if (isPadFile || isTargetFile) {
+          const catId = isPadFile ? 'pad16' : 'targetj10';
+          const pArr = arr(params.position);
+          const site = recipe.fittings.find(f => f.catalogId === catId && f.position.every((v, i) => Math.abs(v - pArr[i]) < 0.001));
+          assert.ok(site, 'Matching joinery connector site not found: ' + catId);
+          return rigidConnector(params.furnOwner, site);
+        }
         if (isFlipperFile || isTiponFile) {
           assert.deepEqual(Object.keys(params).sort(), ['furnOwner', 'panel1', 'panel2', 'position']);
           const catId = isFlipperFile ? 'flipper2574' : 'tipon956a';
@@ -975,6 +1032,17 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
                 const hits=[];
                 const panelIdentity=o.properties.get(MEASURED_IDENTITY_KEY);
                 for (const f of mounted) {
+                  if (f.isJoineryRigid) {
+                    for (const h of f.Holes.Items) {
+                      if (h.targetPanelId !== panelIdentity) continue;
+                      const start = arr(f.ToGlobal(h.Position));
+                      const end = arr(f.ToGlobal(vec(...add(arr(h.Position), arr(h.Direction)))));
+                      hits.push({ Fastener: f, Body: o, Position: vec(...start),
+                        Direction: vec(...end.map((v, i) => v - start[i])),
+                        Diameter: h.Diameter, Depth: h.Depth, DrillMode: h.DrillMode });
+                    }
+                    continue;
+                  }
                   if (f.targetPanelId) {
                     if (f.targetPanelId===panelIdentity) {
                       for (const h of f.Holes.Items) {
@@ -1922,6 +1990,86 @@ test('composite FLIPPER (edgeOpen + auto drillMode) and faceEdge TIP-ON ejector 
   assert.equal(receipt.inspection.fittings.find(f => f.id === 'tipon-l1').resolvedDatumMode, 'faceEdge');
 
   for (const fault of ['auto-drill-unresolved', 'flipper-missing-art']) {
+    const fh = createSyntheticBazisHarness({ recipe, fault });
+    assert.throws(() => fh.run(), undefined, fault);
+    assert.equal(fh.files.has(fh.outputPath), false, fault);
+    assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified', fault);
+  }
+});
+
+test('compiled carcass joinery (PAD drilling-only + TARGET J10 cam+bolt) survives ArrangeObjects, commit and both native reloads', () => {
+  const padPin = crypto.createHash('sha256').update(Buffer.from('F3D PAD 16mm synthetic')).digest('hex');
+  const targetPin = crypto.createHash('sha256').update(Buffer.from('F3D TARGET J10 16mm synthetic')).digest('hex');
+  const cab = makeAssemblyTransfer({
+    id: 'a/b',
+    originMm: [0, 0, 0],
+    widthMm: 600,
+    heightMm: 800,
+    depthMm: 380,
+    panelThicknessMm: 16,
+    clearHeights: [376, 376],
+    back: { mode: 'inset', thicknessMm: 8 }
+  });
+  const joinery = [
+    {
+      idPrefix: 'pad_bot',
+      catalogId: 'pad16',
+      sha256: padPin,
+      kind: 'connector',
+      assembly: 'rigid',
+      requiredMemberPatterns: ['2 16230 10 BL'],
+      meshPolicy: 'drilling-only',
+      datumMode: 'face',
+      rotationAngle: 0,
+      panelOrder: 'receiver-first',
+      edgeFace: 'mid',
+      seams: [
+        { receiverPanelId: 'a/b/side-left', edgePanelId: 'a/b/bottom' },
+        { receiverPanelId: 'a/b/side-right', edgePanelId: 'a/b/bottom' }
+      ],
+      zOffsetsFromFrontMm: [50, 320],
+      localBores: [
+        { target: 'receiver', fromFace: 'mating', d: 5, t: 11.5, drillMode: 2 },
+        { target: 'edge', fromFace: 'mating', d: 8, t: 30, drillMode: 2 }
+      ]
+    },
+    {
+      idPrefix: 'tgt_top',
+      catalogId: 'targetj10',
+      sha256: targetPin,
+      kind: 'connector',
+      assembly: 'rigid',
+      requiredMemberPatterns: ['TARGETJ10/P16/M6'],
+      meshPolicy: 'drilling-only',
+      datumMode: 'faceFace',
+      panelOrder: 'edge-first',
+      edgeFace: 'inner',
+      seams: [
+        { receiverPanelId: 'a/b/side-left', edgePanelId: 'a/b/top' },
+        { receiverPanelId: 'a/b/side-right', edgePanelId: 'a/b/top' }
+      ],
+      zOffsetsFromFrontMm: [50, 320],
+      localBores: [
+        { target: 'edge', fromFace: 'mating', d: 10, t: 40, drillMode: 2 },
+        { target: 'edge', fromFace: 'edgeMountFace', alongEdgeMm: 20, d: 10, t: 8, drillMode: 2 },
+        { target: 'receiver', fromFace: 'mating', d: 8, t: 13, drillMode: 2 }
+      ]
+    }
+  ];
+  const { recipe } = compileMeasuredDraftRecipe(
+    { source: 'synthetic joined carcass', width: 600, height: 800, depth: 380, transfer: [cab], joinery },
+    { frontEdgeBand: null, frontFacing: '+Z' }
+  );
+  assert.equal(recipe.totals.fittings, 8);
+  assert.equal(recipe.totals.calculatedHoles, 20);
+  const h = createSyntheticBazisHarness({ recipe, clearOnCheck: true });
+  const receipt = h.run();
+  assert.equal(receipt.status, 'MeasuredDraftReopened');
+  assert.equal(receipt.anchorRestored, true);
+  assert.equal(receipt.totals.calculatedHoles, 20);
+  assert.equal(receipt.inspection.placement.every(p => p.physicalMeshVerified === false), true);
+
+  for (const fault of ['pad-wrong-art', 'connector-unexpected-mesh']) {
     const fh = createSyntheticBazisHarness({ recipe, fault });
     assert.throws(() => fh.run(), undefined, fault);
     assert.equal(fh.files.has(fh.outputPath), false, fault);

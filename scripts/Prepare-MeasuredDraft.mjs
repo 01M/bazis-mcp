@@ -21,6 +21,7 @@ function parseArgs(argv) {
     shopProfile: null,
     catalogManifest: null,
     materialCatalog: null,
+    joinery: null,
     fixture: null,
     material: null,
     veneer: null,
@@ -48,6 +49,7 @@ function parseArgs(argv) {
       case '--out': args.out = next(); break;
       case '--catalog-manifest': args.catalogManifest = next(); break;
       case '--material-catalog': args.materialCatalog = next(); break;
+      case '--joinery': args.joinery = next(); break;
       case '--shop-profile': args.shopProfile = next(); break;
       case '--fixture': args.fixture = next(); break;
       case '--material': args.material = next(); break;
@@ -153,6 +155,7 @@ const { recipe, compliance, kinematics } = lab ?? compileMeasuredDraftRecipe(pla
   projectId,
   ...(args.material ? { materialName: args.material } : {}),
   ...(args.panelMaterials ? { materialByPanel: readJson(args.panelMaterials) } : {}),
+  ...(args.joinery ? { joinery: readJson(args.joinery) } : {}),
   frontEdgeBand: frontEdgeBandOption,
   veneer: veneerOption,
   removableShelfSideGapMm: args.shelfGap,

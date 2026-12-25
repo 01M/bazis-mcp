@@ -35,6 +35,7 @@ export function loadMeasuredDraftSources() {
     meshSource: read('./mesh-collisions.mjs'),
     placementSource: read('./catalog-fitting-check.mjs'),
     fittingSource: read('./measured-fittings.mjs'),
+    joinerySource: read('./measured-joinery.mjs'),
     kinematicsSource: read('./opening-kinematics.mjs'),
     gostSource: read('./gost-rules.mjs'),
     finishSource: read('./panel-finish-geometry.mjs'),
@@ -46,7 +47,7 @@ export function loadMeasuredDraftSources() {
 
 export function bundleMeasuredDraftScript({
   curveSource, curveSpecSource,
-  meshSource, placementSource, fittingSource, kinematicsSource,
+  meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
   gostSource,
   finishSource,
   complianceSource,
@@ -62,6 +63,7 @@ export function bundleMeasuredDraftScript({
   const implementationSha256 = sha256(JSON.stringify([
     ['curves',toLf(curveSource)], ['curveSpec',toLf(curveSpecSource)],
     ['mesh',toLf(meshSource)], ['placement',toLf(placementSource)], ['fittings',toLf(fittingSource)],
+    ['joinery',toLf(joinerySource)],
     ['kinematics', toLf(kinematicsSource)],
     ['gost', toLf(gostSource)],
     ['finish', toLf(finishSource)],
@@ -77,6 +79,8 @@ export function bundleMeasuredDraftScript({
     '  const verifyCatalogFittingPlacement = (() => {',stripEsmSyntax(placementSource),'return verifyCatalogFittingPlacement; })();',
     '  const {validateFittingLayout,resolveFittingMesh,verifyFittingEvidence} = (() => {',
     stripEsmSyntax(fittingSource),'return {validateFittingLayout,resolveFittingMesh,verifyFittingEvidence}; })();',
+    '  const {validateJoinerySpec,compileCarcassJoinery} = (() => {',
+    stripEsmSyntax(joinerySource),'return {validateJoinerySpec,compileCarcassJoinery}; })();',
     '  const {analyzeOpeningKinematics} = (() => {',
     stripEsmSyntax(kinematicsSource),'return {analyzeOpeningKinematics}; })();',
     '  const __finish = (() => {',

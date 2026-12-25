@@ -43,14 +43,17 @@ test('read-only catalog inspector probes local .f3d/.fr3d assets without saving 
         { catalogId: 'flipper_r', filename: flipperFile, probeMode: 'shelfSupportRight' },
         { catalogId: 'tipon_edge', filename: tipOnFile, probeMode: 'auto' },
         { catalogId: 'tipon_single', filename: tipOnFile, probeMode: 'faceEdgeSingle' },
-        { catalogId: 'kpush', filename: kpushFile, probeMode: 'ejectorEdge' }
+        { catalogId: 'kpush', filename: kpushFile, probeMode: 'ejectorEdge' },
+        { catalogId: 'conn_bot', filename: flipperFile, probeMode: 'connectorBottom' },
+        { catalogId: 'conn_top_r', filename: flipperFile, probeMode: 'connectorTopRight' },
+        { catalogId: 'face_conn_br', filename: kpushFile, probeMode: 'faceConnectorBottomRight' }
       ],
       fixtureBytes,
       expectedFixture: fixturePin,
       expiresMinutes: 120
     });
 
-    assert.equal(manifest.itemCount, 5);
+    assert.equal(manifest.itemCount, 8);
     assert.equal(manifest.engineeringApproved, false);
     assert.equal(manifest.productionApproved, false);
     assert.ok(fs.existsSync(manifest.scriptPath));
@@ -69,7 +72,10 @@ test('read-only catalog inspector probes local .f3d/.fr3d assets without saving 
         { catalogId: 'flipper_r', filename: flipperFile, bytes: fs.statSync(flipperFile).size, sha256: manifest.items[1].sha256, probeMode: 'shelfSupportRight' },
         { catalogId: 'tipon_edge', filename: tipOnFile, bytes: fs.statSync(tipOnFile).size, sha256: manifest.items[2].sha256, probeMode: 'auto' },
         { catalogId: 'tipon_single', filename: tipOnFile, bytes: fs.statSync(tipOnFile).size, sha256: manifest.items[3].sha256, probeMode: 'faceEdgeSingle' },
-        { catalogId: 'kpush', filename: kpushFile, bytes: fs.statSync(kpushFile).size, sha256: manifest.items[4].sha256, probeMode: 'ejectorEdge' }
+        { catalogId: 'kpush', filename: kpushFile, bytes: fs.statSync(kpushFile).size, sha256: manifest.items[4].sha256, probeMode: 'ejectorEdge' },
+        { catalogId: 'conn_bot', filename: flipperFile, bytes: fs.statSync(flipperFile).size, sha256: manifest.items[5].sha256, probeMode: 'connectorBottom' },
+        { catalogId: 'conn_top_r', filename: flipperFile, bytes: fs.statSync(flipperFile).size, sha256: manifest.items[6].sha256, probeMode: 'connectorTopRight' },
+        { catalogId: 'face_conn_br', filename: kpushFile, bytes: fs.statSync(kpushFile).size, sha256: manifest.items[7].sha256, probeMode: 'faceConnectorBottomRight' }
       ]
     };
 
@@ -252,7 +258,7 @@ test('read-only catalog inspector probes local .f3d/.fr3d assets without saving 
     assert.deepEqual(rigBounds.shelf, { min: [16, 400, 0], max: [584, 416, 380] });
     assert.deepEqual(rigBounds.top, { min: [16, 784, 0], max: [584, 800, 380] });
     assert.deepEqual(rigBounds.door, { min: [2, 2, 382], max: [598, 798, 404] });
-    assert.equal(report.results.length, 5);
+    assert.equal(report.results.length, 8);
     assert.equal(report.results[0].ok, true);
     assert.equal(report.results[0].datumModeName, 'faceFace');
     assert.equal(report.results[0].isList, true);
@@ -269,6 +275,14 @@ test('read-only catalog inspector probes local .f3d/.fr3d assets without saving 
     assert.equal(report.results[4].ok, true);
     assert.equal(report.results[4].datumModeName, 'face');
     assert.equal(mountCalls[4].p1, 'rig-bottom');
+    assert.equal(report.results[5].ok, true);
+    assert.equal(mountCalls[5].p1, 'rig-bottom');
+    assert.equal(mountCalls[5].p2, 'rig-side-left');
+    assert.equal(report.results[6].ok, true);
+    assert.equal(mountCalls[6].p1, 'rig-top');
+    assert.equal(mountCalls[6].p2, 'rig-side-right');
+    assert.equal(report.results[7].ok, true);
+    assert.equal(mountCalls[7].p1, 'rig-side-right');
     assert.ok(fs.existsSync(path.join(outDir, 'catalog-inspect.json')));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

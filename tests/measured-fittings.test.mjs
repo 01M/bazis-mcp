@@ -870,3 +870,166 @@ test('property: ejector definitionStandoffMm tracks arbitrary valid actuation ga
     assert.throws(() => verifyFittingEvidence([kit], assemblies, badDef, calc), /native hole mismatch/);
   });
 });
+
+test('carcass connectors enforce drilling-only policy, through-bore thickness, perpendicular cam intersections, rigid patterns and multi-axis meshes', () => {
+  const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
+  const assemblies = [{
+    panels: [
+      panel('side-left', [0, 0, 8], [16, 800, 388]),
+      panel('bottom', [16, 0, 8], [584, 16, 388]),
+      panel('shelf-1', [16, 400, 8], [584, 416, 388])
+    ]
+  }];
+
+  // 1. Rigid drilling-only PAD connector with rigid requiredMemberPatterns.
+  const pad = {
+    id: 'pad-1',
+    catalogId: 'pad',
+    sha256: 'a'.repeat(64),
+    kind: 'connector',
+    assembly: 'rigid',
+    requiredMemberPatterns: ['2 16230 10 BL'],
+    meshPolicy: 'drilling-only',
+    datumMode: 'face',
+    rotationAngle: 0,
+    panelIds: ['a/side-left', 'a/bottom'],
+    position: [16, 8, 310],
+    bores: [
+      { panelId: 'a/side-left', at: [16, 8, 310], axis: [-1, 0, 0], d: 5, t: 11.5, drillMode: 2 },
+      { panelId: 'a/bottom', at: [16, 8, 310], axis: [1, 0, 0], d: 8, t: 30, drillMode: 2 }
+    ]
+  };
+  assert.equal(validateFittingLayout([pad], assemblies, { frontFacing: '+Z' }), 2);
+  const padActual = [{
+    id: 'pad-1',
+    datumMode: 'face',
+    name: 'PAD Скрытая стяжка-шкант\r2 16230 10 BL',
+    definitions: structuredClone(pad.bores),
+    vertices: [],
+    frame: 'none'
+  }];
+  const padCalc = pad.bores.map(b => ({ ...b, fittingId: 'pad-1' }));
+  assert.equal(verifyFittingEvidence([pad], assemblies, padActual, padCalc)[0].physicalMeshVerified, false);
+
+  // Unexpected non-empty mesh on drilling-only connector must fail closed.
+  const padWithMesh = structuredClone(padActual);
+  padWithMesh[0].vertices = [[10, 8, 310], [12, 9, 310], [11, 7, 310]];
+  padWithMesh[0].frame = 'local';
+  assert.throws(() => verifyFittingEvidence([pad], assemblies, padWithMesh, padCalc), /unexpected connector mesh/);
+
+  // Rigid article pattern mismatch must fail closed.
+  const padWrongArt = structuredClone(padActual);
+  padWrongArt[0].name = 'PAD unknown';
+  assert.throws(() => verifyFittingEvidence([pad], assemblies, padWrongArt, padCalc), /required member pattern/);
+
+  // Composite connector cannot use drilling-only meshPolicy.
+  const badCompDrillOnly = { ...structuredClone(pad), assembly: 'composite' };
+  assert.throws(() => validateFittingLayout([badCompDrillOnly], assemblies, { frontFacing: '+Z' }), /invalid mesh policy/);
+
+  // Rigid fitting cannot request pattern count > 1.
+  const badRigidCount = { ...structuredClone(pad), requiredMemberPatterns: [{ pattern: '2 16230 10 BL', count: 2 }] };
+  assert.throws(() => validateFittingLayout([badRigidCount], assemblies, { frontFacing: '+Z' }), /invalid requiredMemberPatterns/);
+
+  // 2. Through-bore (drillMode: 1) must match exact panel thickness (16 mm passes, 12 mm fails).
+  const kon = {
+    id: 'kon-1',
+    catalogId: 'kon',
+    sha256: 'b'.repeat(64),
+    kind: 'connector',
+    assembly: 'rigid',
+    meshPolicy: 'drilling-only',
+    datumMode: 'faceButt',
+    panelIds: ['a/side-left', 'a/bottom'],
+    position: [16, 8, 250],
+    bores: [
+      { panelId: 'a/side-left', at: [0, 8, 250], axis: [1, 0, 0], d: 8, t: 16, drillMode: 1 },
+      { panelId: 'a/bottom', at: [16, 8, 250], axis: [1, 0, 0], d: 5, t: 37, drillMode: 2 }
+    ]
+  };
+  assert.equal(validateFittingLayout([kon], assemblies, { frontFacing: '+Z' }), 2);
+  const shallowThrough = structuredClone(kon);
+  shallowThrough.bores[0].t = 12;
+  assert.throws(() => validateFittingLayout([shallowThrough], assemblies, { frontFacing: '+Z' }), /through bore depth must match panel thickness/);
+
+  // 3. Perpendicular cam + bolt bores inside ONE connector (TARGET J10 / Rastex) pass; parallel or cross-fitting fail!
+  const target = {
+    id: 'tgt-1',
+    catalogId: 'tgt',
+    sha256: 'c'.repeat(64),
+    kind: 'connector',
+    assembly: 'rigid',
+    requiredMemberPatterns: ['TARGETJ10/P16/M6'],
+    meshPolicy: 'drilling-only',
+    datumMode: 'faceFace',
+    panelIds: ['a/shelf-1', 'a/side-left'],
+    position: [16, 400, 310],
+    bores: [
+      { panelId: 'a/shelf-1', at: [16, 408, 310], axis: [1, 0, 0], d: 10, t: 40, drillMode: 2 },
+      { panelId: 'a/shelf-1', at: [36, 400, 310], axis: [0, 1, 0], d: 10, t: 8, drillMode: 2 },
+      { panelId: 'a/side-left', at: [16, 408, 310], axis: [-1, 0, 0], d: 8, t: 13, drillMode: 2 }
+    ]
+  };
+  assert.equal(validateFittingLayout([target], assemblies, { frontFacing: '+Z' }), 3);
+
+  // Parallel overlapping bores inside same connector must still fail closed.
+  const parallelOverlap = structuredClone(target);
+  parallelOverlap.bores[1] = { panelId: 'a/shelf-1', at: [16, 408, 312], axis: [1, 0, 0], d: 10, t: 30, drillMode: 2 };
+  assert.throws(() => validateFittingLayout([parallelOverlap], assemblies, { frontFacing: '+Z' }), /overlapping bores/);
+
+  // Perpendicular overlapping bores from TWO DIFFERENT connectors must fail closed.
+  const secondConn = {
+    ...structuredClone(target),
+    id: 'tgt-2',
+    bores: [
+      { panelId: 'a/shelf-1', at: [36, 400, 310], axis: [0, 1, 0], d: 10, t: 8, drillMode: 2 },
+      { panelId: 'a/side-left', at: [16, 408, 250], axis: [-1, 0, 0], d: 8, t: 13, drillMode: 2 }
+    ]
+  };
+  const firstOnlyEdge = structuredClone(target);
+  firstOnlyEdge.bores.splice(1, 1);
+  assert.throws(() => validateFittingLayout([firstOnlyEdge, secondConn], assemblies, { frontFacing: '+Z' }), /overlapping bores/);
+
+  // 4. Multi-axis rigid connector with physical mesh (corner bracket 40x40x20): checks drilled panels + foreign panels!
+  const bracket = {
+    id: 'brk-1',
+    catalogId: 'brk',
+    sha256: 'd'.repeat(64),
+    kind: 'connector',
+    assembly: 'rigid',
+    requiredMemberPatterns: ['3147'],
+    meshPolicy: 'required',
+    datumMode: 'faceFace',
+    panelIds: ['a/shelf-1', 'a/side-left'],
+    position: [16, 400, 150],
+    bores: [
+      { panelId: 'a/shelf-1', at: [33, 400, 150], axis: [0, 1, 0], d: 2.5, t: 2.5, drillMode: 2 },
+      { panelId: 'a/side-left', at: [16, 383, 150], axis: [-1, 0, 0], d: 2.5, t: 2.5, drillMode: 2 }
+    ]
+  };
+  assert.equal(validateFittingLayout([bracket], assemblies, { frontFacing: '+Z' }), 2);
+  const brkActual = [{
+    id: 'brk-1',
+    datumMode: 'faceFace',
+    name: 'Уголок 40х40х20\r3147',
+    definitions: structuredClone(bracket.bores),
+    frame: 'local',
+    vertices: [
+      // Body clear in corner [18..50, 365..398, 145..155]
+      [18, 370, 145], [50, 370, 145], [18, 398, 155],
+      // Screw pin strictly inside side-left bore [13.5..16, 383, 150]
+      [14, 383, 149.5], [16, 383, 150.5], [14, 383.5, 150]
+    ]
+  }];
+  const brkCalc = bracket.bores.map(b => ({ ...b, fittingId: 'brk-1' }));
+  assert.equal(verifyFittingEvidence([bracket], assemblies, brkActual, brkCalc)[0].physicalMeshVerified, true);
+
+  // Cutting mating panel outside bores fails closed.
+  const brkCutsSide = structuredClone(brkActual);
+  brkCutsSide[0].vertices.push([8, 370, 145], [12, 370, 145], [10, 375, 155]);
+  assert.throws(() => verifyFittingEvidence([bracket], assemblies, brkCutsSide, brkCalc), /outside bore/);
+
+  // Cutting foreign bottom panel fails closed.
+  const brkCutsForeign = structuredClone(brkActual);
+  brkCutsForeign[0].vertices.push([30, 4, 145], [40, 4, 145], [35, 12, 155]);
+  assert.throws(() => verifyFittingEvidence([bracket], assemblies, brkCutsForeign, brkCalc), /connector mesh cuts foreign panel/);
+});

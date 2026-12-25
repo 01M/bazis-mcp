@@ -1,4 +1,5 @@
 import {validateFittingIntent} from './measured-fittings.mjs';
+import {validateJoinerySpec} from './measured-joinery.mjs';
 import {z} from 'zod';
 import {cabinetSpecSchema} from '../dist/cabinet-plan.js';
 import {cabinetProbeLayout} from './cabinet-probe-layout.mjs';
@@ -41,6 +42,7 @@ const kinematicsSchema=z.strictObject({
   obstacles:z.array(kinObstacle).max(64).optional()
 });
 const schema=z.strictObject({fittings:z.array(z.unknown()).max(256).optional(),
+  joinery:z.array(z.unknown()).max(64).optional(),
   mitreCuts:z.array(z.unknown()).max(256).optional(),
   panelCurves:z.array(z.unknown()).max(64).optional(),
   kinematics:kinematicsSchema.optional(),
@@ -50,8 +52,9 @@ const vec=(x,y,z)=>({x:x/1000,y:y/1000,z:z/1000});
 const check=(ok,message)=>{if(!ok)throw Error(message)};
 
 export function planMeasured(input){
-  const {width,height,depth,source,runs,site,fittings,mitreCuts,panelCurves,kinematics}=schema.parse(input);
+  const {width,height,depth,source,runs,site,fittings,joinery,mitreCuts,panelCurves,kinematics}=schema.parse(input);
   if(fittings)validateFittingIntent(fittings);
+  if(joinery)validateJoinerySpec(joinery);
   const boxes=[],openings=[],unresolved=[],constraints=[],transfer=[];
   if(site){
     const gap=site.height-height;
@@ -157,5 +160,5 @@ export function planMeasured(input){
   check(x===width,'width residual mm '+(width-x)/1000);
   return {source,width:width/1000,height:height/1000,depth:depth/1000,
     frame:'mm, lower left rear, +Z toward viewer',boxes,openings,unresolved,
-    constraints,transfer,...(fittings?.length?{fittings}:{}),...(mitreCuts?.length?{mitreCuts}:{}),...(panelCurves?.length?{panelCurves}:{}),...(kinematics?{kinematics}:{}),nativeBuildReady:false,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false};
+    constraints,transfer,...(fittings?.length?{fittings}:{}),...(joinery?.length?{joinery}:{}),...(mitreCuts?.length?{mitreCuts}:{}),...(panelCurves?.length?{panelCurves}:{}),...(kinematics?{kinematics}:{}),nativeBuildReady:false,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false};
 }

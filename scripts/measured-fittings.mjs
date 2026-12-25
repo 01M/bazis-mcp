@@ -40,19 +40,20 @@ export function validateFittingIntent(fittings) {
       else requireFit(false, 'mechanism allowed only on hinge or ejector');
     }
     if (f.requiredMemberPatterns !== undefined) {
-      requireFit(composite && Array.isArray(f.requiredMemberPatterns) &&
+      requireFit(Array.isArray(f.requiredMemberPatterns) &&
         f.requiredMemberPatterns.length >= 1 && f.requiredMemberPatterns.length <= 16, 'invalid requiredMemberPatterns');
       const seenPat = new Set();
       for (const entry of f.requiredMemberPatterns) {
         const pat = typeof entry === 'string' ? entry : entry?.pattern;
         const cnt = typeof entry === 'string' ? 1 : entry?.count;
         if (typeof entry !== 'string') fields(entry, ['pattern', 'count']);
-        requireFit(typeof pat === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9._ -]{0,30}[A-Za-z0-9._-])?$/.test(pat) &&
-          !pat.includes('  ') && Number.isSafeInteger(cnt) && cnt >= 1 && cnt <= 16 && !seenPat.has(pat), 'invalid requiredMemberPatterns');
+        requireFit(typeof pat === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9._ \/-]{0,30}[A-Za-z0-9._\/-])?$/.test(pat) &&
+          !pat.includes('  ') && Number.isSafeInteger(cnt) && cnt >= 1 && cnt <= 16 &&
+          (composite || cnt === 1) && !seenPat.has(pat), 'invalid requiredMemberPatterns');
         seenPat.add(pat);
       }
     }
-    requireFit(f.meshPolicy === 'required' || (f.kind === 'dowel' && f.meshPolicy === 'drilling-only'), 'invalid mesh policy');
+    requireFit(f.meshPolicy === 'required' || (!composite && (f.kind === 'dowel' || f.kind === 'connector') && f.meshPolicy === 'drilling-only'), 'invalid mesh policy');
     // Older support probes recorded FindDatumMode numerically, without the enum name.
     const pinnedMode = f.kind==='shelfSupport' && Number.isSafeInteger(f.datumMode) && f.datumMode>=0;
     const pinnedHingeMode = f.kind==='hinge' && Number.isSafeInteger(f.datumMode) && f.datumMode>=0;
@@ -247,12 +248,20 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
       }
       if ((b.calculatedDrillMode ?? b.drillMode) === 2) {
         requireFit(b.t < max[axis] - min[axis] - eps, 'blind bore penetrates opposite face');
+      } else if ((b.calculatedDrillMode ?? b.drillMode) === 1) {
+        requireFit(near(b.t, max[axis] - min[axis]), 'through bore depth must match panel thickness');
       }
-      // Conservative exclusion of intersecting bore envelopes.
+      // Conservative exclusion of intersecting bore envelopes, permitting perpendicular
+      // bores of one connector (e.g. cam/screw housing + mating bolt bore) inside the same panel.
       const prior = occupied.get(b.panelId) ?? [];
-      requireFit(!prior.some(q=>lo.every((v,i)=>v<q.hi[i] && hi[i]>q.lo[i])), 'overlapping bores');
-      prior.push({lo,hi});
-      occupied.set(b.panelId,prior);
+      requireFit(!prior.some(q => {
+        if (!lo.every((v, i) => v < q.hi[i] && hi[i] > q.lo[i])) return false;
+        const perpSameConnector = f.kind === 'connector' && q.fittingId === f.id &&
+          (b.axis[0] * q.axis[0] + b.axis[1] * q.axis[1] + b.axis[2] * q.axis[2]) === 0;
+        return !perpSameConnector;
+      }), 'overlapping bores');
+      prior.push({ fittingId: f.id, axis: b.axis, lo, hi });
+      occupied.set(b.panelId, prior);
       count++;
     }
   }
@@ -306,6 +315,12 @@ function boreMatches(a,b,expectedDrillMode=b.drillMode) {
   return same(a.at,b.at) && same(a.axis,b.axis) && near(a.d,b.d) && near(a.t,b.t) && a.drillMode === expectedDrillMode;
 }
 
+function articlePatternRegex(pattern) {
+  const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp('\\b' + escaped + '\\b');
+  return re;
+}
+
 export function verifyFittingEvidence(fittings, assemblies, actual, calculated) {
   requireFit(Array.isArray(actual) && actual.length===fittings.length && Array.isArray(calculated), 'inventory mismatch');
   const panels = new Map(assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
@@ -325,14 +340,20 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
         for (const entry of f.requiredMemberPatterns) {
           const pattern = typeof entry === 'string' ? entry : entry.pattern;
           const expectedCount = typeof entry === 'string' ? 1 : entry.count;
-          const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const re = new RegExp('\\b' + escaped + '\\b');
+          const re = articlePatternRegex(pattern);
           requireFit(item.members.filter(m => re.test(m.name)).length === expectedCount,
             'required member pattern mismatch ' + f.id + ' ' + pattern);
         }
       }
     } else {
       requireFit(item.assembly === undefined || item.assembly === 'rigid', 'unexpected composite fitting ' + f.id);
+      if (f.requiredMemberPatterns) {
+        for (const entry of f.requiredMemberPatterns) {
+          const pattern = typeof entry === 'string' ? entry : entry.pattern;
+          const re = articlePatternRegex(pattern);
+          requireFit(re.test(String(item.name ?? '')), 'required member pattern mismatch ' + f.id + ' ' + pattern);
+        }
+      }
     }
     const definitions = item.definitions.slice();
     let nativeHole;
@@ -356,7 +377,8 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
     const {vertices,frame} = item;
     requireFit(Array.isArray(vertices), 'missing mesh evidence');
     if (f.meshPolicy==='drilling-only') {
-      requireFit(f.kind==='dowel' && vertices.length===0 && frame==='none', 'unexpected dowel mesh');
+      requireFit((f.kind==='dowel' || f.kind==='connector') && !composite && vertices.length===0 && frame==='none',
+        f.kind==='dowel' ? 'unexpected dowel mesh' : 'unexpected connector mesh');
       return {id:f.id,physicalMeshVerified:false};
     }
     const toleranceMm = item.float32Source === true ? 1e-4 : 0;
@@ -379,9 +401,12 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
       if (!holes.length) foreignPanels.push(panel);
       else requireFit(meshPanelCollisions(vertices,{...panel,holes,toleranceMm}).length===0, 'mesh cuts panel outside bore');
     }
-    if (f.kind==='ejector') {
+    const multiAxisConnector = f.kind === 'connector' &&
+      f.bores.some(b => Math.abs(b.axis[0] * f.bores[0].axis[0] + b.axis[1] * f.bores[0].axis[1] + b.axis[2] * f.bores[0].axis[2]) < 1 - eps);
+    if (f.kind==='ejector' || multiAxisConnector) {
       for (const panel of foreignPanels) {
-        requireFit(meshPanelCollisions(vertices,{...panel,toleranceMm}).length===0, 'ejector mesh cuts foreign panel ' + f.id + ' ' + panel.id);
+        requireFit(meshPanelCollisions(vertices,{...panel,toleranceMm}).length===0,
+          (f.kind==='ejector' ? 'ejector' : 'connector') + ' mesh cuts foreign panel ' + f.id + ' ' + panel.id);
       }
       return {id:f.id,physicalMeshVerified:true,frame,toleranceMm};
     }
