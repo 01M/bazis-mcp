@@ -6,6 +6,15 @@ import { CabinetGeometryError, cabinetSpecSchema, planCabinet } from './cabinet-
 import { DrawerGeometryError, drawerSpecSchema, planDrawer } from './drawer-plan.js';
 import { FurnitureIntentError, furnitureIntentSchema, planFurnitureIntent } from './furniture-plan.js';
 import { ProductionRulesError, productionRulesInputSchema, checkProductionRules } from './production-rules.js';
+import {
+  MeasuredToolError,
+  measuredProjectPlanInputSchema,
+  measuredDraftPrepareInputSchema,
+  measuredXmlVerifyInputSchema,
+  planMeasuredProject,
+  prepareMeasuredDraft,
+  verifyMeasuredXml
+} from './measured-tools.js';
 
 const empty = z.strictObject({});
 const modelContext = z.string().regex(/^[0-9a-f]{64}$/);
@@ -131,6 +140,45 @@ export function createServer(callBridge = createBridgeClient()) {
       if (!(error instanceof ProductionRulesError)) throw error;
       return { isError: true, content: [{ type: 'text',
         text: JSON.stringify({ code: 'INVALID_PRODUCTION_RULES_INPUT', message: error.message }) }] };
+    }
+  });
+  server.registerTool('bazis_plan_measured_project', {
+    description: 'Offline universal measured-project compiler: runs planMeasured, carcass/section/plinth/grooved-back/joinery compilation, GOST and optional shop ProductionProfile compliance, opening kinematics and optional in-memory workshop material catalog validation. Purely read-only: never touches files, never launches BAZIS, and keeps all four approval flags false.',
+    inputSchema: measuredProjectPlanInputSchema,
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+  }, async (args): Promise<CallToolResult> => {
+    try {
+      return { content: [{ type: 'text', text: JSON.stringify(await planMeasuredProject(args)) }] };
+    } catch (error) {
+      if (!(error instanceof MeasuredToolError)) throw error;
+      return { isError: true, content: [{ type: 'text',
+        text: JSON.stringify({ code: error.code, message: error.message }) }] };
+    }
+  });
+  server.registerTool('bazis_prepare_measured_draft', {
+    description: 'Scoped local laboratory preparation of a syntax-verified native BAZIS Script API 9 measured draft inside a fresh LOCALAPPDATA\\BazisMcpLab\\measured-<32hex> directory using only the exact pinned synthetic fixture. Requires authorizeLocalLabWrite=true; supports optional joinery, in-memory materialCatalog, SHA-256-pinned .f3d/.fr3d catalogManifest and resident=true mode for Resident Host dispatch. Never writes customer paths, never launches BAZIS and keeps all four approval flags false.',
+    inputSchema: measuredDraftPrepareInputSchema,
+    annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false }
+  }, async (args): Promise<CallToolResult> => {
+    try {
+      return { content: [{ type: 'text', text: JSON.stringify(await prepareMeasuredDraft(args)) }] };
+    } catch (error) {
+      if (!(error instanceof MeasuredToolError)) throw error;
+      return { isError: true, content: [{ type: 'text',
+        text: JSON.stringify({ code: error.code, message: error.message }) }] };
+    }
+  });
+  server.registerTool('bazis_verify_measured_xml', {
+    description: 'Offline production XML verifier for a compiled measured-draft recipe: parses UTF-8 BAZIS specification XML and independently verifies panels, cut sizes, edge bands, veneers, calculated bores, panel grooves, hardware article counts, double-counting and optional strict zero-width profiles. Purely read-only and keeps all four approval flags false.',
+    inputSchema: measuredXmlVerifyInputSchema,
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+  }, async (args): Promise<CallToolResult> => {
+    try {
+      return { content: [{ type: 'text', text: JSON.stringify(await verifyMeasuredXml(args)) }] };
+    } catch (error) {
+      if (!(error instanceof MeasuredToolError)) throw error;
+      return { isError: true, content: [{ type: 'text',
+        text: JSON.stringify({ code: error.code, message: error.message }) }] };
     }
   });
   return server;

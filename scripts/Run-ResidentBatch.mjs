@@ -25,10 +25,13 @@ async function preflight(id){
   ready.scriptSha256===verifyResidentSource(host,hm,revision)&&
   !['request.json','stop.json','host-stopped.json','batch-stopped.json'].some(n=>fs.existsSync(path.join(host,n))),
   'Host not eligible for next request.');
- check(!['worker-attempted','host-claimed','host-request.json','host-started.json','host-complete.json','resident-result.json','host-failure.json']
+ check(!['worker-attempted','draft-attempted','host-claimed','host-request.json','host-started.json','host-complete.json','resident-result.json','host-failure.json']
    .some(n=>fs.existsSync(path.join(dir,n))), 'Prepared worker consumed or uncertain.');
  if(id.startsWith('extension-probe-')){
   const {verifyPreparedExtension}=await import('./section-extension-artifact.mjs');verifyPreparedExtension(lab,dir,revision,{unconsumed:true});return;
+ }
+ if(id.startsWith('measured-')){
+  const {verifyPreparedMeasuredDraft}=await import('./measured-resident-artifact.mjs');verifyPreparedMeasuredDraft(lab,dir,revision,{unconsumed:true});return;
  }
  const s=json(path.join(dir,'session.json')),grantBytes=read(path.join(dir,'grant.json'),128*1024*1024,{singleLink:true}),
   grant=JSON.parse(grantBytes.toString('utf8'));
@@ -76,10 +79,12 @@ async function run(id){
  });
  check(result.code===0&&!result.signal,'Resident session failed or uncertain; stop batch.');
  const receipt=json(path.join(dir,'resident-result.json')),native=json(path.join(dir,'host-complete.json'));
- const extension=id.startsWith('extension-probe-');
+ const extension=id.startsWith('extension-probe-'),measured=id.startsWith('measured-');
  check((extension?receipt.status==='ResidentPrivateExtensionVerified'&&receipt.extensionId===id&&receipt.privateEvidenceVerified===true&&receipt.published===false:
+  measured?receipt.status==='ResidentMeasuredDraftVerified'&&receipt.measuredId===id&&receipt.independentReadbackVerified===true&&
+   receipt.engineeringApproved===false&&receipt.productionApproved===false&&receipt.manufacturingBlankSizesVerified===false&&receipt.attachmentVerified===false:
   receipt.status==='ResidentSessionVerified'&&receipt.workerId===id)&&receipt.anchorRestored===true&&
-  (extension?native.extensionId:native.workerId)===id&&native.revision===revision&&native.anchorRestored===true&&
+  (extension?native.extensionId:measured?native.measuredId:native.workerId)===id&&native.revision===revision&&native.anchorRestored===true&&
   !fs.existsSync(path.join(host,'request.json')),'Incomplete native anchor restoration.');
  completed.push(id);active=null;phase='preflight';
  return receipt;

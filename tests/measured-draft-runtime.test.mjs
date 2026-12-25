@@ -106,7 +106,7 @@ function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelT
   };
 }
 
-function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roundStepsBefore = 11, roundStepsAfter = 7, clearDesignationsOnArrange = true, clearOnCheck = false, expiresMinutes = 30 }) {
+function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roundStepsBefore = 11, roundStepsAfter = 7, clearDesignationsOnArrange = true, clearOnCheck = false, expiresMinutes = 30, residentHostActive = false, residentAuthorized = false }) {
   const sources = loadMeasuredDraftSources();
   const runDirectory = 'C:\\Lab\\BazisMcpLab\\measured-' + 'b'.repeat(32);
   const startModelPath = winPath.join(runDirectory, 'Start-MeasuredDraft.b3d');
@@ -1203,8 +1203,9 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
   };
 
   vm.runInNewContext(bundled.script, ctx, { filename: 'Build-MeasuredDraft.js' });
+  if (residentHostActive) ctx[Symbol.for('bazis-mcp.resident-host')] = true;
   return {
-    run: () => ctx.runMeasuredDraftBuild(grant),
+    run: () => ctx.runMeasuredDraftBuild(grant, undefined, residentAuthorized),
     files,
     reports,
     events,
@@ -2200,4 +2201,63 @@ test('plinth, grooved back (AddCut freeForm 4-segment) and parallelFaces inter-m
   assert.throws(() => fh.run(), /GROOVE_MESH_INVALID/);
   assert.equal(fh.files.has(fh.outputPath), false);
   assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified');
+});
+
+test('measured draft runtime enforces resident host symbol guard and 60-minute resident TTL', () => {
+  const { recipe } = compileMeasuredDraftRecipe({
+    source: 'synthetic resident guard',
+    width: 600,
+    height: 800,
+    depth: 400,
+    transfer: [makeAssemblyTransfer({
+      id: 'left/low',
+      originMm: [0, 0, 0],
+      widthMm: 600,
+      heightMm: 800,
+      depthMm: 400,
+      panelThicknessMm: 16,
+      clearHeights: [376, 376]
+    })]
+  }, { frontEdgeBand: null });
+
+  // Resident authorization inside active host with <= 60-minute TTL succeeds
+  const ok = createSyntheticBazisHarness({
+    recipe,
+    residentHostActive: true,
+    residentAuthorized: true,
+    expiresMinutes: 60
+  });
+  const receipt = ok.run();
+  assert.equal(receipt.status, 'MeasuredDraftReopened');
+  assert.equal(receipt.anchorRestored, true);
+
+  // Resident authorization WITHOUT active host symbol fails closed before native edits
+  const noHost = createSyntheticBazisHarness({
+    recipe,
+    residentHostActive: false,
+    residentAuthorized: true,
+    expiresMinutes: 30
+  });
+  assert.throws(() => noHost.run(), /authorization does not match host context/);
+  assert.equal(noHost.events.length, 0);
+
+  // Standalone execution INSIDE active resident host fails closed before native edits
+  const standaloneInHost = createSyntheticBazisHarness({
+    recipe,
+    residentHostActive: true,
+    residentAuthorized: false,
+    expiresMinutes: 30
+  });
+  assert.throws(() => standaloneInHost.run(), /authorization does not match host context/);
+  assert.equal(standaloneInHost.events.length, 0);
+
+  // Resident execution refuses > 60-minute TTL (even though standalone allows up to 480)
+  const overTtl = createSyntheticBazisHarness({
+    recipe,
+    residentHostActive: true,
+    residentAuthorized: true,
+    expiresMinutes: 61
+  });
+  assert.throws(() => overTtl.run(), /60-minute TTL/);
+  assert.equal(overTtl.events.length, 0);
 });

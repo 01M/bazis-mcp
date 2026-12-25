@@ -36,7 +36,7 @@ function startResidentHost(config){
     check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot open the private host anchor.');
     bytes(config.anchor,config.file);
   }
-  let active=false,stopped=false,timer,pendingExtension=null,activeWorker=null,abortBridge=null;
+  let active=false,stopped=false,timer,pendingExtension=null,pendingMeasured=null,activeWorker=null,abortBridge=null;
   // A prepared grant does not authorize dispatch after the controller's deadline.
   function notRevoked(){
     check(!fs.existsSync(path.join(dir,'batch-stopped.json')),'Resident controller stopped; host reuse forbidden.');
@@ -120,6 +120,77 @@ function startResidentHost(config){
     write(path.join(wd,'host-complete.json'),expected);
     fs.unlinkSync(request);pendingExtension=null;active=false;
   }
+  // This route runs only compiled-in universal measured-draft code. The exact
+  // data grant is verified independently by the local controller before and after.
+  function startMeasuredDraft(r,wd){
+    const m=json(path.join(wd,'manifest.json')),grantData=read(path.join(wd,'measured-grant.json'),128*1024*1024);
+    const g=JSON.parse(grantData.toString('utf8')),receiptPath=path.join(wd,'receipt.json'),candidate=path.join(wd,'candidate.b3d'),exportDir=path.join(wd,'export');
+    check(m.schemaVersion===1&&m.resident===true&&m.revision===config.revision&&m.projectId===r.measuredId&&
+      Object.hasOwn(config.fingerprints,'measured')&&m.implementationSha256===config.fingerprints.measured&&
+      m.grantSha256===r.grantSha256&&digest(grantData)===r.grantSha256&&
+      m.engineeringApproved===false&&m.productionApproved===false&&m.manufacturingBlankSizesVerified===false&&m.attachmentVerified===false&&
+      g.schemaVersion===1&&g.mode==='measured-carcass-draft'&&g.recipe?.projectId===r.measuredId&&
+      same(m.runDirectory,wd)&&same(g.runDirectory,wd)&&
+      same(m.startModelPath,path.join(wd,'Start-MeasuredDraft.b3d'))&&same(g.startModelPath,m.startModelPath)&&
+      same(m.outputPath,path.join(exportDir,r.measuredId+'.b3d'))&&same(g.outputPath,m.outputPath)&&
+      Number.isSafeInteger(g.expiresAt)&&m.expiresAt===g.expiresAt&&g.expiresAt>Date.now()&&g.expiresAt<=Date.now()+3600000&&
+      !['draft-attempted','host-claimed','host-request.json','host-native-complete.json','host-measured-acceptance.json','host-measured-rejected.json','host-complete.json','receipt.json','failure.json','candidate.b3d','export'].some(n=>fs.existsSync(path.join(wd,n))),
+      'Invalid or consumed measured draft grant.');
+    const verifyInputs=()=>{
+      check(bytes(g.startModelPath,g.fixture).subarray(0,4).toString('ascii')==='BZ85','Wrong measured draft fixture format.');
+      if(Array.isArray(g.catalog)){
+        for(const item of g.catalog)bytes(item.filename,{bytes:item.bytes,sha256:item.sha256});
+      }
+    };
+    verifyInputs();
+    claim(r,wd);
+    active=true;
+    check(modelIOOperations.LoadModelFromFile(g.startModelPath)&&same(currentFileData.filename,g.startModelPath),'Cannot open measured draft start model.');
+    admissionOpen(r);
+    runMeasuredDraftBuild(g,undefined,true);
+    notRevoked();
+    const receiptData=read(receiptPath,256*1024*1024),draftReceipt=JSON.parse(receiptData.toString('utf8'));
+    check(draftReceipt.status==='MeasuredDraftReopened'&&draftReceipt.projectId===r.measuredId&&draftReceipt.anchorRestored===true&&
+      draftReceipt.engineeringApproved===false&&draftReceipt.productionApproved===false&&
+      draftReceipt.manufacturingBlankSizesVerified===false&&draftReceipt.attachmentVerified===false&&
+      same(draftReceipt.outputPath,g.outputPath)&&same(currentFileData.filename,g.startModelPath),
+      'Measured draft failed or uncertain.');
+    verifyInputs();
+    check(bytes(candidate,draftReceipt.file).subarray(0,4).toString('ascii')==='BZ85','Invalid measured draft candidate B3D.');
+    check(bytes(g.outputPath,draftReceipt.file).subarray(0,4).toString('ascii')==='BZ85','Invalid measured draft output B3D.');
+    bytes(config.anchor,config.file);
+    check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot restore anchor after measured draft.');
+    bytes(config.anchor,config.file);
+    const measuredNativeReceipt={measuredId:r.measuredId,revision:config.revision,grantSha256:r.grantSha256,
+      receiptSha256:digest(receiptData),candidateFile:draftReceipt.file,outputFile:draftReceipt.file,anchorRestored:true};
+    pendingMeasured={directory:wd,request:r,receipt:measuredNativeReceipt,outputPath:g.outputPath,deadline:Date.now()+180000,verifyInputs};
+    notRevoked();
+    write(path.join(wd,'host-native-complete.json'),measuredNativeReceipt);
+  }
+  function completeMeasuredDraft(){
+    const p=pendingMeasured,wd=p.directory,a=path.join(wd,'host-measured-acceptance.json');
+    check(same(currentFileData.filename,config.anchor)&&Date.now()<p.deadline&&
+      !fs.existsSync(path.join(wd,'host-measured-rejected.json'))&&!fs.existsSync(path.join(dir,'batch-stopped.json')),
+      'Measured draft acceptance unavailable; host reuse forbidden.');
+    if(!fs.existsSync(a))return;
+    if(fs.statSync(a).nlink===2)return;
+    const acc=json(a),r=json(request),expected=p.receipt;
+    check(Object.keys(acc).length===11&&acc.measuredId===expected.measuredId&&acc.revision===expected.revision&&
+      acc.grantSha256===expected.grantSha256&&acc.receiptSha256===expected.receiptSha256&&
+      acc.candidateSha256===expected.candidateFile.sha256&&acc.outputSha256===expected.outputFile.sha256&&
+      acc.independentReadbackVerified===true&&
+      acc.engineeringApproved===false&&acc.productionApproved===false&&
+      acc.manufacturingBlankSizesVerified===false&&acc.attachmentVerified===false&&
+      Object.keys(r).length===4&&r.startBefore===p.request.startBefore&&r.measuredId===p.request.measuredId&&r.hostScriptSha256===scriptHash&&r.grantSha256===p.request.grantSha256&&
+      digest(read(path.join(wd,'receipt.json'),256*1024*1024))===expected.receiptSha256&&
+      digest(read(path.join(wd,'measured-grant.json'),128*1024*1024))===expected.grantSha256,
+      'Independent measured draft acceptance differs; host reuse forbidden.');
+    p.verifyInputs();bytes(path.join(wd,'candidate.b3d'),expected.candidateFile);bytes(p.outputPath,expected.outputFile);bytes(config.anchor,config.file);
+    notRevoked();
+    check(Date.now()<p.deadline&&!fs.existsSync(path.join(wd,'host-measured-rejected.json')),'Measured draft acceptance revoked before completion.');
+    write(path.join(wd,'host-complete.json'),expected);
+    fs.unlinkSync(request);pendingMeasured=null;active=false;
+  }
   // Controller acknowledgement is a local, exact request-bound admission,
   // not a remote grant. Once acknowledged, normal jobs may outlive the startup deadline.
   function acknowledged(r,wd){
@@ -150,6 +221,7 @@ function startResidentHost(config){
     let workerDir;
     try{
       if(pendingExtension){workerDir=pendingExtension.directory;completeExtension();return;}
+      if(pendingMeasured){workerDir=pendingMeasured.directory;completeMeasuredDraft();return;}
       if(active){
         if(activeWorker){workerDir=activeWorker.wd;workerAuthorized(activeWorker.r,workerDir);}
         return;
@@ -172,6 +244,12 @@ function startResidentHost(config){
           /^[a-f0-9]{64}$/.test(r.grantSha256??'')&&r.hostScriptSha256===scriptHash&&digest(read(manifest.ScriptPath,16*1024*1024))===scriptHash,
           'Host extension request identity differs.');
         workerDir=path.join(lab,r.extensionId);canonical(workerDir);startExtension(r,workerDir);return;
+      }
+      if(Object.hasOwn(r,'measuredId')){
+        check(Object.keys(r).length===4&&typeof r.measuredId==='string'&&/^measured-[a-f0-9]{32}$/.test(r.measuredId)&&
+          /^[a-f0-9]{64}$/.test(r.grantSha256??'')&&r.hostScriptSha256===scriptHash&&digest(read(manifest.ScriptPath,16*1024*1024))===scriptHash,
+          'Host measured draft request identity differs.');
+        workerDir=path.join(lab,r.measuredId);canonical(workerDir);startMeasuredDraft(r,workerDir);return;
       }
       check(Object.keys(r).length===3&&typeof r.workerId==='string'&&/^movento-worker-[a-f0-9]{32}$/.test(r.workerId)&&
         r.hostScriptSha256===scriptHash&&digest(read(manifest.ScriptPath,16*1024*1024))===scriptHash,

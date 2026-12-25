@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {prepareWorkerBundle,bundleResidentHost,currentCleanRevision} from './product-worker-bundle.mjs';
+import {loadMeasuredDraftSources,bundleMeasuredDraftLibrary} from './measured-draft-bundle.mjs';
 
 export const check=(ok,message)=>{if(!ok)throw Error(message);};
 export const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
@@ -57,10 +58,14 @@ export function hostScriptVariants(script){
 }
 export function residentHostSource(dir,file,revision,allowEmptyStartup=false){
   const model=path.join(dir,'anchor.b3d');
-  const fingerprints=Object.fromEntries([['movento',{}],['hinged',{family:'hinged'}],['project',{mode:'project'}]]
-    .map(([family,grant])=>[family,prepareWorkerBundle({...workerSources(grant),grant:{}},revision).session.ImplementationSha256]));
+  const measured=bundleMeasuredDraftLibrary(loadMeasuredDraftSources());
+  const fingerprints={
+    ...Object.fromEntries([['movento',{}],['hinged',{family:'hinged'}],['project',{mode:'project'}]]
+      .map(([family,grant])=>[family,prepareWorkerBundle({...workerSources(grant),grant:{}},revision).session.ImplementationSha256])),
+    measured:measured.implementationSha256
+  };
   const config={directory:dir,anchor:model,file,revision,fingerprints,allowEmptyStartup:allowEmptyStartup===true};
-  return bundleResidentHost({...workerSources({all:true}),extensionRuntime:source('../bridge/section-extension.js')},source('../bridge/resident-host.js'),config);
+  return bundleResidentHost({...workerSources({all:true}),extensionRuntime:source('../bridge/section-extension.js'),measuredRuntime:measured.code},source('../bridge/resident-host.js'),config);
 }
 export function prepareResidentHost(dir,data,revision=currentCleanRevision(),allowEmptyStartup=false){
   const model=path.join(dir,'anchor.b3d'),scriptPath=path.join(dir,'host.js'),file=fileEvidence(data);

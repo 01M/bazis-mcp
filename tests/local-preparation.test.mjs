@@ -61,6 +61,11 @@ test('resident host and prepared data are revision-bound and include only truste
      assert.equal(g.provenance.implementationSha256,session.ImplementationSha256);
      assert.ok(script.includes(session.ImplementationSha256));
    }
+   const {loadMeasuredDraftSources,bundleMeasuredDraftLibrary}=await import('../scripts/measured-draft-bundle.mjs');
+   const measuredLib=bundleMeasuredDraftLibrary(loadMeasuredDraftSources());
+   assert.ok(script.includes(measuredLib.implementationSha256));
+   assert.ok(script.includes('function runMeasuredDraftBuild('));
+   assert.ok(!script.includes('const measuredDraftGrant = null; // BAZIS_MEASURED_DRAFT_GRANT'));
  }finally{f.close();}
 });
 

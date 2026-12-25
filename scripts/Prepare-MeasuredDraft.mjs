@@ -12,6 +12,7 @@ import {
   compileMeasuredDraftRecipe
 } from './measured-draft-plan.mjs';
 import { prepareMeasuredDraftDirectory } from './measured-draft-bundle.mjs';
+import { currentCleanRevision } from './product-worker-bundle.mjs';
 import { validateRecipeMaterialsAgainstCatalog } from './workshop-catalog.mjs';
 
 function parseArgs(argv) {
@@ -34,7 +35,8 @@ function parseArgs(argv) {
     groupByGeometry: false,
     animate: false,
     frontFacing: '+Z',
-    allowComplianceWarnings: false
+    allowComplianceWarnings: false,
+    resident: false
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -66,19 +68,20 @@ function parseArgs(argv) {
       case '--front-plus-z': args.frontFacing = '+Z'; break;
       case '--front-minus-z': args.frontFacing = '-Z'; break;
       case '--allow-compliance-warnings': args.allowComplianceWarnings = true; break;
+      case '--resident': args.resident = true; break;
       default:
         throw new Error('Unknown argument: ' + flag);
     }
   }
-  if(args.panelLab && argv.some((s,i)=>!['--panel-lab','--out','--fixture','--expires-minutes'].includes(s)
+  if(args.panelLab && argv.some((s,i)=>!['--panel-lab','--out','--fixture','--expires-minutes','--resident'].includes(s)
       && !['--out','--fixture','--expires-minutes'].includes(argv[i-1])))
-    throw Error('Panel lab accepts only --out, --fixture and --expires-minutes');
-  if ((!args.input && !args.panelLab) || !args.out) {
+    throw Error('Panel lab accepts only --out, --fixture, --expires-minutes and --resident');
+  if ((!args.input && !args.panelLab) || (!args.out && !args.resident)) {
     throw new Error(
-      'Usage: node scripts/Prepare-MeasuredDraft.mjs (--input <MEASURED_JSON> | --panel-lab) --out <NEW_PRIVATE_DIR> ' +
+      'Usage: node scripts/Prepare-MeasuredDraft.mjs (--input <MEASURED_JSON> | --panel-lab) (--out <NEW_PRIVATE_DIR> | --resident) ' +
       '[--shop-profile <SHOP_JSON>] [--catalog-manifest <CATALOG_JSON>] [--fixture <PINNED_FIXTURE_B3D>] [--material <NAME>] ' +
       '[--panel-materials <JSON>] [--veneer <MM>] [--veneer-material <NAME>] [--band <MM>|--no-band] [--shelf-gap <MM>] ' +
-      '[--group-by-geometry] [--animate] [--front-plus-z|--front-minus-z] [--expires-minutes <1..480>] [--allow-compliance-warnings]'
+      '[--group-by-geometry] [--animate] [--front-plus-z|--front-minus-z] [--expires-minutes <1..480>] [--allow-compliance-warnings] [--resident]'
     );
   }
   return args;
@@ -132,7 +135,26 @@ function findPinnedSyntheticFixture(explicitPath) {
 
 const args = parseArgs(process.argv.slice(2));
 const shopProfile = args.shopProfile ? readJson(args.shopProfile) : null;
-const projectId = 'measured-' + crypto.randomUUID().replaceAll('-', '');
+let outDir = args.out;
+let projectId = 'measured-' + crypto.randomUUID().replaceAll('-', '');
+let revision = null;
+if (args.resident) {
+  const localAppData = process.env.LOCALAPPDATA;
+  if (!localAppData) throw new Error('Resident mode requires LOCALAPPDATA\\BazisMcpLab.');
+  const labDir = path.resolve(localAppData, 'BazisMcpLab');
+  if (outDir) {
+    const resolved = path.resolve(outDir);
+    const base = path.basename(resolved);
+    if (path.dirname(resolved).toLowerCase() !== labDir.toLowerCase() || !/^measured-[a-f0-9]{32}$/.test(base)) {
+      throw new Error('Resident --out must be a direct LOCALAPPDATA\\BazisMcpLab\\measured-<32hex> child.');
+    }
+    projectId = base;
+    outDir = resolved;
+  } else {
+    outDir = path.join(labDir, projectId);
+  }
+  revision = currentCleanRevision();
+}
 const lab = args.panelLab ? compilePanelLab(projectId) : null;
 const plan = lab?.plan ?? planMeasured(readJson(args.input));
 
@@ -170,7 +192,7 @@ const materialCatalogReport = args.materialCatalog
   ? validateRecipeMaterialsAgainstCatalog(recipe, readJson(args.materialCatalog))
   : null;
 const manifest = prepareMeasuredDraftDirectory({
-  outDir: args.out,
+  outDir,
   catalogManifest: args.catalogManifest ? readJson(args.catalogManifest) : [],
   plan,
   recipe,
@@ -180,7 +202,9 @@ const manifest = prepareMeasuredDraftDirectory({
   fixtureBytes,
   expectedFixture: PINNED_SYNTHETIC_FIXTURE,
   expiresMinutes: args.expiresMinutes,
-  complianceOverride: args.allowComplianceWarnings
+  complianceOverride: args.allowComplianceWarnings,
+  resident: args.resident,
+  revision
 });
 
 console.log(JSON.stringify(manifest, null, 2));

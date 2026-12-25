@@ -11,6 +11,7 @@ import {
 } from './measured-draft-plan.mjs';
 
 const GRANT_MARKER = 'const measuredDraftGrant = null; // BAZIS_MEASURED_DRAFT_GRANT';
+const STANDALONE_ENTRY = '\n(() => {\n  const measuredDraftGrant = null; // BAZIS_MEASURED_DRAFT_GRANT';
 
 function toLf(text) {
   if (typeof text !== 'string') throw new TypeError('Expected string source');
@@ -45,15 +46,14 @@ export function loadMeasuredDraftSources() {
   };
 }
 
-export function bundleMeasuredDraftScript({
+function buildMeasuredDraftCore({
   curveSource, curveSpecSource,
   meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
   gostSource,
   finishSource,
   complianceSource,
   planSource,
-  runtimeSource,
-  grant
+  runtimeSource
 }) {
   const normalizedRuntime = toLf(runtimeSource);
   if (normalizedRuntime.split(GRANT_MARKER).length !== 2) {
@@ -103,6 +103,36 @@ export function bundleMeasuredDraftScript({
     '  return { buildCurvedPanel, inspectCurvedPanel, isLabRoundCommit, isRoundCommitTransition, resolveFittingMesh, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
     '})();'
   ].join('\n');
+
+  return { normalizedRuntime, planBundle, implementationSha256 };
+}
+
+export function bundleMeasuredDraftLibrary(sources) {
+  const { normalizedRuntime, planBundle, implementationSha256 } = buildMeasuredDraftCore(sources);
+  const entry = normalizedRuntime.lastIndexOf(STANDALONE_ENTRY);
+  if (entry <= 0 || normalizedRuntime.indexOf(STANDALONE_ENTRY) !== entry) {
+    throw new Error('Missing or ambiguous measured draft standalone entry.');
+  }
+  const code = `${planBundle}\n${normalizedRuntime.slice(0, entry)}\n`;
+  new vm.Script(code, { filename: 'MeasuredDraftLibrary.js' });
+  return { code, implementationSha256 };
+}
+
+export function bundleMeasuredDraftScript({
+  curveSource, curveSpecSource,
+  meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
+  gostSource,
+  finishSource,
+  complianceSource,
+  planSource,
+  runtimeSource,
+  grant
+}) {
+  const { normalizedRuntime, planBundle, implementationSha256 } = buildMeasuredDraftCore({
+    curveSource, curveSpecSource,
+    meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
+    gostSource, finishSource, complianceSource, planSource, runtimeSource
+  });
 
   const injectedRuntime = normalizedRuntime.replace(
     GRANT_MARKER,
@@ -167,6 +197,8 @@ export function prepareMeasuredDraftDirectory({
   expectedFixture = PINNED_SYNTHETIC_FIXTURE,
   expiresMinutes = 60,
   complianceOverride = false,
+  resident = false,
+  revision = null,
   sources = loadMeasuredDraftSources()
 }) {
   validateMeasuredDraftRecipe(recipe);
@@ -181,6 +213,17 @@ export function prepareMeasuredDraftDirectory({
   }
   if (!Number.isInteger(expiresMinutes) || expiresMinutes < 1 || expiresMinutes > 480) {
     throw new Error('expiresMinutes must be an integer between 1 and 480.');
+  }
+  if (resident === true) {
+    if (typeof revision !== 'string' || !/^[a-f0-9]{40}$/.test(revision)) {
+      throw new Error('Resident measured draft requires a clean 40-hex Git revision.');
+    }
+    if (expiresMinutes > 60) {
+      throw new Error('Resident measured draft expiresMinutes must be between 1 and 60.');
+    }
+    if (!/^measured-[a-f0-9]{32}$/.test(recipe.projectId)) {
+      throw new Error('Resident measured draft requires projectId matching measured-<32hex>.');
+    }
   }
   if (!compliance || typeof compliance !== 'object') {
     throw new Error('Missing compliance report.');
@@ -202,6 +245,9 @@ export function prepareMeasuredDraftDirectory({
 
   const catalog = pinMeasuredCatalog(recipe.fittings ?? [],catalogManifest);
   const resolvedOut = path.resolve(outDir);
+  if (resident === true && path.basename(resolvedOut).toLowerCase() !== recipe.projectId.toLowerCase()) {
+    throw new Error('Resident measured draft directory basename must match recipe.projectId.');
+  }
   const parent = path.dirname(resolvedOut);
   assertCanonical(parent);
   fs.mkdirSync(resolvedOut);
@@ -226,9 +272,13 @@ export function prepareMeasuredDraftDirectory({
   };
 
   const bundled = bundleMeasuredDraftScript({ ...sources, grant });
+  const grantText = resident === true ? JSON.stringify(grant) : null;
 
   fs.writeFileSync(startModelPath, fixtureBytes, { flag: 'wx' });
   fs.writeFileSync(scriptPath, bundled.script, { flag: 'wx' });
+  if (grantText !== null) {
+    fs.writeFileSync(path.join(resolvedOut, 'measured-grant.json'), grantText, { flag: 'wx' });
+  }
   fs.writeFileSync(path.join(resolvedOut, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
   fs.writeFileSync(path.join(resolvedOut, 'compliance-report.json'), JSON.stringify(compliance, null, 2), { flag: 'wx' });
   if (kinematics) {
@@ -241,6 +291,11 @@ export function prepareMeasuredDraftDirectory({
 
   const manifest = {
     schemaVersion: 1,
+    ...(resident === true ? {
+      resident: true,
+      revision,
+      grantSha256: sha256(grantText)
+    } : {}),
     projectId: recipe.projectId,
     runDirectory: resolvedOut,
     startModelPath,

@@ -10,18 +10,18 @@ import {currentCleanRevision} from './product-worker-bundle.mjs';
 import {describeWorkerFailure} from './worker-artifact-evidence.mjs';
 import {verifyResidentSource} from './resident-source-evidence.mjs';
 const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),host=path.resolve(process.argv[2]),dir=path.resolve(process.argv[3]);
-const revision=currentCleanRevision(),id=path.basename(dir),extension=/^extension-probe-[a-f0-9]{32}$/.test(id);
+const revision=currentCleanRevision(),id=path.basename(dir),extension=/^extension-probe-[a-f0-9]{32}$/.test(id),measured=/^measured-[a-f0-9]{32}$/.test(id);
 canonical(host);canonical(dir);
 check(process.platform==='win32'&&same(path.dirname(host),lab)&&/^host-[a-f0-9]{32}$/.test(path.basename(host))&&
-  same(path.dirname(dir),lab)&&(extension||/^movento-worker-[a-f0-9]{32}$/.test(id)),'Invalid resident session paths.');
+  same(path.dirname(dir),lab)&&(extension||measured||/^movento-worker-[a-f0-9]{32}$/.test(id)),'Invalid resident session paths.');
 const json=f=>JSON.parse(read(f,128*1024*1024,{singleLink:true}).toString('utf8'));
-const hm=json(path.join(host,'host.json')),session=json(path.join(dir,extension?'probe.json':'session.json'));
+const hm=json(path.join(host,'host.json')),session=json(path.join(dir,extension?'probe.json':measured?'manifest.json':'session.json'));
 const request=path.join(host,'request.json'),started=path.join(dir,'host-started.json'),complete=path.join(dir,'host-complete.json');
 check(hm.Revision===revision&&json(path.join(host,'host-ready.json')).revision===revision&&
-  session.Revision===revision&&same(hm.ScriptPath,path.join(host,'host.js'))&&
+  (measured?session.revision:session.Revision)===revision&&same(hm.ScriptPath,path.join(host,'host.js'))&&
   !fs.existsSync(path.join(host,'host-stopped.json'))&&!fs.existsSync(path.join(host,'stop.json'))&&
   !fs.existsSync(path.join(host,'batch-stopped.json'))&&
-  !fs.existsSync(path.join(dir,'worker-attempted'))&&!fs.existsSync(path.join(dir,'host-claimed')),
+  !fs.existsSync(path.join(dir,'worker-attempted'))&&!fs.existsSync(path.join(dir,'draft-attempted'))&&!fs.existsSync(path.join(dir,'host-claimed')),
   'Host or worker is stale, consumed or stopped.');
 async function waitFor(f,ms,absoluteDeadline=Date.now()+ms){
   const end=absoluteDeadline;
@@ -29,7 +29,7 @@ async function waitFor(f,ms,absoluteDeadline=Date.now()+ms){
     if(fs.existsSync(path.join(dir,'host-failure.json'))||fs.existsSync(path.join(host,'host-stopped.json')))throw Error('Resident host stopped; inspect private failure report.');
     if(fs.existsSync(f)){
       let r;try{r=json(f);}catch(error){if(!(error instanceof SyntaxError))throw error;}
-      if(r){check((extension?r.extensionId:r.workerId)===id&&r.revision===revision,'Wrong resident response.');return r;}
+      if(r){check((extension?r.extensionId:measured?r.measuredId:r.workerId)===id&&r.revision===revision,'Wrong resident response.');return r;}
     }
     await delay(250);
   }
@@ -39,14 +39,17 @@ let stage='verify-host-source',submitted=false;
 try{
   const hostScriptSha256=verifyResidentSource(host,hm,revision),ready=json(path.join(host,'host-ready.json'));
   check(ready.sourceVerificationRequired===true&&ready.scriptSha256===hostScriptSha256,'Host ready digest differs from independently verified source.');
-  const adapter=extension?await import('./section-extension-artifact.mjs'):null;
-  const prepared=extension?adapter.verifyPreparedExtension(lab,dir,revision,{unconsumed:true}):null;
+  const adapter=extension?await import('./section-extension-artifact.mjs'):measured?await import('./measured-resident-artifact.mjs'):null;
+  const prepared=extension?adapter.verifyPreparedExtension(lab,dir,revision,{unconsumed:true}):
+    measured?adapter.verifyPreparedMeasuredDraft(lab,dir,revision,{unconsumed:true}):null;
   stage='publish-request';
   // Exclusive publication of a complete request: link a private temporary file,
   // then unlink its original name. The host never sees partially written JSON.
   const pending=path.join(dir,'host-request.json');
   const startBefore=Date.now()+30000;
-  write(pending,extension?{extensionId:id,hostScriptSha256,grantSha256:prepared.m.GrantSha256,startBefore}:{workerId:id,hostScriptSha256,startBefore});fs.linkSync(pending,request);submitted=true;fs.unlinkSync(pending);
+  write(pending,extension?{extensionId:id,hostScriptSha256,grantSha256:prepared.m.GrantSha256,startBefore}:
+    measured?{measuredId:id,hostScriptSha256,grantSha256:prepared.grantSha256,startBefore}:
+    {workerId:id,hostScriptSha256,startBefore});fs.linkSync(pending,request);submitted=true;fs.unlinkSync(pending);
   if(extension){
     stage='wait-native-extension';
     const native=await waitFor(path.join(dir,'host-native-complete.json'),900000);
@@ -57,6 +60,19 @@ try{
     const receipt={extensionId:id,revision,grantSha256:result.grantSha256,reportSha256:result.reportSha256,
       candidateSha256:result.candidateSha256,privateEvidenceVerified:true,published:false};
     const tmp=path.join(dir,'host-extension-acceptance.pending'),final=path.join(dir,'host-extension-acceptance.json');
+    write(tmp,receipt);fs.linkSync(tmp,final);fs.unlinkSync(tmp);
+  }else if(measured){
+    stage='wait-native-measured';
+    const native=await waitFor(path.join(dir,'host-native-complete.json'),900000);
+    stage='independent-measured-acceptance';
+    const result=adapter.verifyMeasuredDraftArtifact(lab,dir,revision);
+    check(native.anchorRestored===true&&native.grantSha256===result.grantSha256&&native.receiptSha256===result.receiptSha256&&
+      native.candidateFile?.sha256===result.candidateSha256&&native.outputFile?.sha256===result.outputSha256,
+      'Native measured draft receipt differs from independent verification.');
+    const receipt={measuredId:id,revision,grantSha256:result.grantSha256,receiptSha256:result.receiptSha256,
+      candidateSha256:result.candidateSha256,outputSha256:result.outputSha256,independentReadbackVerified:true,
+      engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false};
+    const tmp=path.join(dir,'host-measured-acceptance.pending'),final=path.join(dir,'host-measured-acceptance.json');
     write(tmp,receipt);fs.linkSync(tmp,final);fs.unlinkSync(tmp);
   }else{
     stage='wait-native-ready';
@@ -78,6 +94,8 @@ try{
   while(fs.existsSync(request)&&Date.now()<end)await delay(100);
   check(!fs.existsSync(request),'Host request cleanup uncertain.');
   const summary=extension?{status:'ResidentPrivateExtensionVerified',extensionId:id,anchorRestored:true,privateEvidenceVerified:true,published:false}:
+    measured?{status:'ResidentMeasuredDraftVerified',measuredId:id,anchorRestored:true,independentReadbackVerified:true,
+      engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false}:
     {status:'ResidentSessionVerified',workerId:id,anchorRestored:true};
   write(path.join(dir,'resident-result.json'),summary);
   console.log(JSON.stringify(summary));
@@ -89,7 +107,8 @@ try{
     try{write(path.join(host,'batch-stopped.json'),{workerId:id,revision,retryAllowed:false});}catch{}
   }
   if(extension&&submitted)try{write(path.join(dir,'host-extension-rejected.json'),{extensionId:id,revision,retryAllowed:false});}catch{}
-  const summary={status:'ResidentSessionFailedOrUncertain',...(extension?{extensionId:id}:{workerId:id,evidence:describeWorkerFailure(lab,dir)}),stage,message:String(error.message).slice(0,500),retryAllowed:false};
+  if(measured&&submitted)try{write(path.join(dir,'host-measured-rejected.json'),{measuredId:id,revision,retryAllowed:false});}catch{}
+  const summary={status:'ResidentSessionFailedOrUncertain',...(extension?{extensionId:id}:measured?{measuredId:id}:{workerId:id,evidence:describeWorkerFailure(lab,dir)}),stage,message:String(error.message).slice(0,500),retryAllowed:false};
   try{write(path.join(dir,'resident-result.json'),summary);}catch{}
   console.error(JSON.stringify(summary));process.exitCode=1;
 }

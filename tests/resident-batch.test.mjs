@@ -46,3 +46,26 @@ test('mixed resident batch counts private extensions separately and rejects clai
  await assert.rejects(executeResidentBatch(ids,{preflight:()=>{},run:i=>{calls.push(i);return i===extension?{...good,published:true}:receipt(i);}}));
  assert.deepEqual(calls,ids.slice(0,2));
 });
+
+test('mixed resident batch counts measured drafts separately and rejects unverified readback or non-false approvals',async()=>{
+ const m1='measured-'+'b'.repeat(32),m2='measured-'+'c'.repeat(32),ids=[id(1),m1,m2];
+ const good=mid=>({status:'ResidentMeasuredDraftVerified',measuredId:mid,anchorRestored:true,independentReadbackVerified:true,
+  engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false});
+ const result=await executeResidentBatch(ids,{preflight:()=>{},run:i=>i.startsWith('measured-')?good(i):receipt(i)});
+ assert.equal(result.verifiedWorkers,1);assert.equal(result.verifiedJobs,2);
+ assert.equal(result.verifiedMeasuredDrafts,2);assert.deepEqual(result.measuredDrafts,[m1,m2]);
+ for(const badPatch of [
+  {independentReadbackVerified:false},
+  {engineeringApproved:true},
+  {productionApproved:true},
+  {manufacturingBlankSizesVerified:true},
+  {attachmentVerified:true}
+ ]){
+  const calls=[];
+  await assert.rejects(executeResidentBatch(ids,{preflight:()=>{},run:i=>{
+   calls.push(i);
+   return i===m1?{...good(m1),...badPatch}:i===m2?good(m2):receipt(i);
+  }}));
+  assert.deepEqual(calls,[id(1),m1]);
+ }
+});

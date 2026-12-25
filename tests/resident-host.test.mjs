@@ -18,8 +18,8 @@ function fixture(start='anchor',editor=x=>x){
  put(anchor,data);put(script,trusted);
  json(p.join(dir,'host.json'),{RunDirectory:dir,ModelPath:anchor,ScriptPath:script,Revision:revision,ScriptSha256:sha(files.get(script)),EditorScriptSha256:hostScriptVariants(trusted),LaunchEmptyAuthorized:start!=='anchor'});
  put(script,editor(trusted));
- const config={directory:dir,anchor,file,revision,fingerprints:{movento:fingerprint,hinged:fingerprint,project:fingerprint},allowEmptyStartup:start!=='anchor'};
- const native=start==='anchor'?{filename:anchor}:{filename:start==='foreign'?'C:\\Customer\\order.b3d':'',model:{Count:start==='nonempty'?1:0}};let tick,continued=0,cancelled=0,links=1,now=Date.now(),afterLoad=()=>{},deferReady=false,aborted=0;
+ const config={directory:dir,anchor,file,revision,fingerprints:{movento:fingerprint,hinged:fingerprint,project:fingerprint,measured:fingerprint},allowEmptyStartup:start!=='anchor'};
+ const native=start==='anchor'?{filename:anchor}:{filename:start==='foreign'?'C:\\Customer\\order.b3d':'',model:{Count:start==='nonempty'?1:0}};let tick,continued=0,cancelled=0,links=1,now=Date.now(),afterLoad=()=>{},deferReady=false,aborted=0,measuredReceiptPatch={};
  const fake={existsSync:f=>files.has(f)||folders.has(f),lstatSync:()=>({isSymbolicLink:()=>false}),realpathSync:f=>f,
    statSync:f=>({isFile:()=>files.has(f),size:files.get(f)?.length,nlink:f===p.join(dir,'request.json')?links:1}),
    readFileSync:f=>{if(!files.has(f))throw Error('missing '+f);return files.get(f);},
@@ -34,6 +34,17 @@ function fixture(start='anchor',editor=x=>x){
    runNativeSectionExtension(g,authorized){assert.equal(authorized,true);assert.equal(native.filename,g.base.path);
     put(p.join(g.directory,'candidate.b3d'),'BZ85 private extension');const b=files.get(p.join(g.directory,'candidate.b3d'));
     json(p.join(g.directory,'report.json'),{status:'SectionExtensionCompleted',restored:true,nativeMountVerified:true,published:false,candidateFile:{bytes:b.length,sha256:sha(b)}});},
+   runMeasuredDraftBuild(g,ioOverride,authorized){assert.equal(ioOverride,undefined);assert.equal(authorized,true);
+    assert.equal(native.filename,g.startModelPath);
+    put(p.join(g.runDirectory,'draft-attempted'),'1');
+    const out=Buffer.from('BZ85 measured draft '+g.recipe.projectId);
+    put(p.join(g.runDirectory,'candidate.b3d'),out);
+    folders.add(p.dirname(g.outputPath));
+    put(g.outputPath,out);
+    json(p.join(g.runDirectory,'receipt.json'),{schemaVersion:1,status:'MeasuredDraftReopened',projectId:g.recipe.projectId,
+      outputPath:g.outputPath,file:{bytes:out.length,sha256:sha(out)},anchorRestored:true,
+      engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false,
+      ...measuredReceiptPatch});},
    startBazisBridge(options){bridges.push(options);options.onAbortReady(()=>{aborted++;});if(!deferReady)options.onReady();}};
  vm.runInNewContext(workerCode+'\n'+hostCode,ctx);ctx.startResidentHost(config);
  function request(letter,patch={}){
@@ -70,7 +81,30 @@ function fixture(start='anchor',editor=x=>x){
    json(p.join(r.wd,'host-extension-acceptance.json'),{extensionId:r.id,revision,grantSha256:n.grantSha256,reportSha256:n.reportSha256,
     candidateSha256:n.candidateFile.sha256,privateEvidenceVerified:true,published:false,...patch});
  }
- return {dir,anchor,native,calls,bridges,files,get,put,json,request,finish,extension,acceptExtension,run:()=>tick?.(),links:n=>{links=n;},
+ function measured(letter,patch={}){
+   const id='measured-'+letter.repeat(32),wd=p.join(lab,id),startModelPath=p.join(wd,'Start-MeasuredDraft.b3d'),
+     outputPath=p.join(wd,'export',id+'.b3d'),fixtureData=Buffer.from('BZ85 synthetic fixture');
+   folders.add(wd);put(startModelPath,fixtureData);
+   const fixturePin={bytes:fixtureData.length,sha256:sha(fixtureData)},expiresAt=patch.expiresAt??(now+60000);
+   const grant={schemaVersion:1,mode:'measured-carcass-draft',runDirectory:wd,startModelPath,outputPath,fixture:fixturePin,
+     expiresAt,recipe:{projectId:id},...(patch.grant??{})};
+   json(p.join(wd,'measured-grant.json'),grant);
+   const grantSha256=sha(files.get(p.join(wd,'measured-grant.json')));
+   json(p.join(wd,'manifest.json'),{schemaVersion:1,resident:true,revision,projectId:id,runDirectory:wd,startModelPath,
+     outputPath,fixture:fixturePin,implementationSha256:fingerprint,grantSha256,expiresAt,
+     engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false,
+     ...(patch.manifest??{})});
+   json(p.join(dir,'request.json'),{measuredId:id,hostScriptSha256:sha(files.get(script)),grantSha256:patch.requestGrantSha256??grantSha256,startBefore:now+30000});
+   return {id,wd,startModelPath,outputPath};
+ }
+ function acceptMeasured(r,patch={}){
+   const n=get(p.join(r.wd,'host-native-complete.json'));
+   json(p.join(r.wd,'host-measured-acceptance.json'),{measuredId:r.id,revision,grantSha256:n.grantSha256,receiptSha256:n.receiptSha256,
+     candidateSha256:n.candidateFile.sha256,outputSha256:n.outputFile.sha256,independentReadbackVerified:true,
+     engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false,...patch});
+ }
+ return {dir,anchor,native,calls,bridges,files,get,put,json,request,finish,extension,acceptExtension,measured,acceptMeasured,
+   patchMeasuredReceipt:o=>{measuredReceiptPatch=o;},run:()=>tick?.(),links:n=>{links=n;},
    advance:ms=>{now+=ms;},afterLoad:f=>{afterLoad=f;},acknowledge,deferReady:()=>{deferReady=true;},aborted:()=>aborted,facts:()=>({continued,cancelled})};
 }
 test('resident host consumes two distinct local sessions, automatically restores the anchor and never executes worker files',()=>{
@@ -266,4 +300,114 @@ test('controller revocation during native anchor restoration prevents completion
   assert.equal(f.files.has(p.join(r.wd,'host-complete.json')),false,route);
   if(route==='extension')assert.equal(f.files.has(p.join(r.wd,'host-native-complete.json')),false);
  }
+});
+
+test('resident measured draft requires independent readback acceptance before reusing restored anchor and mixes cleanly with workers',()=>{
+ const f=fixture();
+ for(const letter of ['c','d']){
+  const m=f.measured(letter);
+  f.links(2);f.run();assert.equal(f.native.filename,f.anchor);
+  f.links(1);f.run();
+  assert.equal(f.bridges.length,0);assert.equal(f.native.filename,f.anchor);
+  assert.ok(f.files.has(p.join(f.dir,'request.json')));
+  assert.equal(f.get(p.join(m.wd,'host-native-complete.json')).measuredId,m.id);
+  f.run();assert.equal(f.files.has(p.join(m.wd,'host-complete.json')),false);
+  f.acceptMeasured(m);f.run();
+  assert.equal(f.files.has(p.join(f.dir,'request.json')),false);
+  assert.equal(f.get(p.join(m.wd,'host-complete.json')).anchorRestored,true);
+ }
+ const w=f.request('e');f.run();f.finish(w);assert.equal(f.native.filename,f.anchor);
+ assert.equal(f.calls.length,6);assert.deepEqual(f.facts(),{continued:1,cancelled:0});
+});
+
+test('resident measured draft fails closed on wrong fingerprint, changed grant, non-false approval, tampered output, missing readback flag or rejection',()=>{
+ for(const fault of ['fingerprint','grant','manifest-approval','expired-ttl','receipt-approval','candidate','output','receipt','readback-flag','acceptance-approval','rejected']){
+  const f=fixture();
+  const patch=fault==='fingerprint'?{manifest:{implementationSha256:'e'.repeat(64)}}
+   :fault==='manifest-approval'?{manifest:{engineeringApproved:true}}
+   :fault==='expired-ttl'?{expiresAt:Date.now()+3600001}
+   :{};
+  if(fault==='receipt-approval')f.patchMeasuredReceipt({productionApproved:true});
+  const m=f.measured('c',patch);
+  if(fault==='grant'){
+   const raw=f.files.get(p.join(m.wd,'measured-grant.json')).toString('utf8');
+   f.put(p.join(m.wd,'measured-grant.json'),raw+' ');
+  }
+  f.run();
+  if(['fingerprint','grant','manifest-approval','expired-ttl'].includes(fault)){
+   assert.equal(f.calls.length,0,fault);
+  }else if(fault!=='receipt-approval'){
+   f.acceptMeasured(m,fault==='readback-flag'?{independentReadbackVerified:false}
+    :fault==='acceptance-approval'?{attachmentVerified:true}:{});
+   if(fault==='candidate')f.put(p.join(m.wd,'candidate.b3d'),'BZ85 tampered');
+   if(fault==='output')f.put(m.outputPath,'BZ85 tampered');
+   if(fault==='receipt')f.put(p.join(m.wd,'receipt.json'),'{}');
+   if(fault==='rejected')f.json(p.join(m.wd,'host-measured-rejected.json'),{retryAllowed:false});
+   f.run();
+  }
+  assert.equal(f.facts().cancelled,1,fault);
+  assert.equal(f.files.has(p.join(m.wd,'host-complete.json')),false,fault);
+  assert.ok(f.files.has(p.join(f.dir,'request.json')),fault);
+ }
+});
+
+test('resident measured draft respects admission deadline, cancellation fence and post-restore revocation',()=>{
+ for(const fault of ['expired','cancelled','revoked','after-load']){
+  const f=fixture(),m=f.measured('c');
+  if(fault==='expired')f.advance(30000);
+  if(fault==='cancelled')f.put(p.join(m.wd,'host-claimed'),'cancelled');
+  if(fault==='revoked')f.json(p.join(f.dir,'batch-stopped.json'),{retryAllowed:false});
+  if(fault==='after-load')f.afterLoad(()=>f.advance(30000));
+  f.run();
+  assert.equal(f.calls.length,fault==='after-load'?1:0,fault);
+  assert.equal(f.files.has(p.join(m.wd,'candidate.b3d')),false,fault);
+  assert.equal(f.facts().cancelled,1,fault);
+  assert.ok(f.files.has(p.join(f.dir,'request.json')),fault);
+ }
+ // Controller revocation during anchor restoration after measured build must block host-native-complete.json
+ const f=fixture(),m=f.measured('d');
+ f.afterLoad(()=>{if(f.native.filename===f.anchor)f.json(p.join(f.dir,'batch-stopped.json'),{retryAllowed:false});});
+ f.run();
+ assert.equal(f.native.filename,f.anchor);
+ assert.equal(f.facts().cancelled,1);
+ assert.equal(f.files.has(p.join(m.wd,'host-native-complete.json')),false);
+ assert.equal(f.files.has(p.join(m.wd,'host-complete.json')),false);
+ assert.ok(f.files.has(p.join(f.dir,'request.json')));
+});
+
+test('property: resident measured drafts and workers restore anchor cleanly or stop at first unverified receipt',()=>{
+ property('resident-measured-sequence',48,r=>{
+  const f=fixture(),letters=r.shuffle('cdef0123456789'.split('')).slice(0,r.int(1,5)),stop=r.int(0,letters.length);
+  let completed=0;
+  for(const [i,letter] of letters.entries()){
+   const isMeasured=r.pick([true,false]);
+   if(isMeasured){
+    const m=f.measured(letter);
+    f.run();assert.equal(f.native.filename,f.anchor);
+    if(i===stop){
+     f.acceptMeasured(m,r.pick([{independentReadbackVerified:false},{engineeringApproved:true}]));
+     f.run();
+     assert.equal(f.facts().cancelled,1);
+     assert.equal(f.files.has(p.join(m.wd,'host-complete.json')),false);
+     break;
+    }
+    f.acceptMeasured(m);f.run();
+    assert.equal(f.get(p.join(m.wd,'host-complete.json')).anchorRestored,true);
+    assert.equal(f.files.has(p.join(f.dir,'request.json')),false);
+    completed++;
+   }else{
+    const req=f.request(letter);
+    f.run();
+    const ok=i!==stop;
+    f.finish(req,ok);
+    if(!ok){
+     assert.equal(f.facts().cancelled,1);
+     assert.equal(f.files.has(p.join(req.wd,'host-complete.json')),false);
+     break;
+    }
+    completed++;
+   }
+  }
+  assert.equal(completed,stop);
+ });
 });

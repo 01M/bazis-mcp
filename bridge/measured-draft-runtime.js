@@ -8,7 +8,7 @@
  *   - exclusive publication, final published reload and pinned anchor restore.
  * Never claims engineering approval, manufacturing blank verification or hardware fit.
  */
-function runMeasuredDraftBuild(grant, ioOverride) {
+function runMeasuredDraftBuild(grant, ioOverride, residentAuthorized) {
   'use strict';
   const fs = require('fs');
   const path = require('path').win32;
@@ -69,9 +69,14 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       'Measured draft builder requires Windows BAZIS Script API 9.');
     check(grant.allowActiveBridge === true || !globalThis[Symbol.for('bazis-mcp.bridge')],
       'Stop the read-only bridge before running a standalone draft build.');
+    check(Boolean(globalThis[Symbol.for('bazis-mcp.resident-host')]) === (residentAuthorized === true),
+      'Measured draft runtime authorization does not match host context.');
     const now = Date.now();
     check(Number.isSafeInteger(grant.expiresAt) && grant.expiresAt > now && grant.expiresAt <= now + MAX_TTL_MS,
       'Measured draft authorization expired or exceeds TTL bound.');
+    if (residentAuthorized === true) {
+      check(grant.expiresAt <= now + 3600000, 'Resident measured draft exceeds 60-minute TTL bound.');
+    }
     check(typeof grant.runDirectory === 'string' && typeof grant.startModelPath === 'string' &&
       typeof grant.outputPath === 'string' && grant.fixture &&
       Number.isSafeInteger(grant.fixture.bytes) && typeof grant.fixture.sha256 === 'string',
