@@ -22,7 +22,7 @@ export function validateFittingIntent(fittings) {
   requireFit(Array.isArray(fittings) && fittings.length <= 256, 'invalid fitting list');
   const ids = new Set(), pins = new Map();
   for (const f of fittings) {
-    fields(f,['id','catalogId','sha256','kind','assembly','requiredMemberPatterns','meshPolicy','datumMode','panelIds','position','rotationAngle','boxSize','rotate180Y','bores']);
+    fields(f,['id','catalogId','sha256','kind','assembly','mechanism','requiredMemberPatterns','meshPolicy','datumMode','panelIds','position','rotationAngle','boxSize','rotate180Y','bores']);
     requireFit(validId(f.id) && !ids.has(f.id) && validId(f.catalogId), 'invalid or duplicate ID');
     ids.add(f.id);
     requireFit(typeof f.sha256 === 'string' && /^[0-9a-f]{64}$/.test(f.sha256) &&
@@ -30,10 +30,15 @@ export function validateFittingIntent(fittings) {
     pins.set(f.catalogId,f.sha256);
     const composite = f.assembly === 'composite';
     requireFit(f.assembly === undefined || f.assembly === 'rigid' || composite, 'unsupported assembly');
-    requireFit(['shelfSupport','connector','dowel','hinge','runner'].includes(f.kind), 'unsupported kind');
+    requireFit(['shelfSupport','connector','dowel','hinge','runner','ejector'].includes(f.kind), 'unsupported kind');
     if (f.kind === 'hinge') requireFit(composite, 'hinge requires composite assembly');
     if (f.kind === 'runner') requireFit(composite && f.datumMode === 'box', 'runner requires composite box assembly');
-    if (composite) requireFit(['hinge','connector','runner'].includes(f.kind), 'composite supports hinge, connector or runner only');
+    if (composite) requireFit(['hinge','connector','runner','shelfSupport','ejector'].includes(f.kind), 'composite supports hinge, connector, runner, shelfSupport or ejector only');
+    if (f.mechanism !== undefined) {
+      if (f.kind === 'hinge') requireFit(f.mechanism === 'sprung' || f.mechanism === 'unsprung', 'invalid hinge mechanism');
+      else if (f.kind === 'ejector') requireFit(f.mechanism === 'magnetic' || f.mechanism === 'buffer', 'invalid ejector mechanism');
+      else requireFit(false, 'mechanism allowed only on hinge or ejector');
+    }
     if (f.requiredMemberPatterns !== undefined) {
       requireFit(composite && Array.isArray(f.requiredMemberPatterns) &&
         f.requiredMemberPatterns.length >= 1 && f.requiredMemberPatterns.length <= 16, 'invalid requiredMemberPatterns');
@@ -53,6 +58,7 @@ export function validateFittingIntent(fittings) {
     const pinnedHingeMode = f.kind==='hinge' && Number.isSafeInteger(f.datumMode) && f.datumMode>=0;
     requireFit((pinnedMode || pinnedHingeMode || ['faceButt','faceFace','face','box'].includes(f.datumMode)) && triple(f.position), 'unsupported datum');
     if (f.kind === 'hinge') requireFit(f.datumMode === 'faceFace' || pinnedHingeMode, 'hinge requires faceFace datum');
+    if (f.kind === 'ejector') requireFit(['face','faceButt','faceFace'].includes(f.datumMode), 'ejector requires face, faceButt or faceFace datum');
     requireFit(pinnedMode ? f.rotationAngle===0 :
       f.datumMode === 'face' ? Number.isFinite(f.rotationAngle) : f.rotationAngle === undefined, 'rotationAngle');
     requireFit(f.datumMode === 'box' ? triple(f.boxSize) && f.boxSize.every(v=>v>0) : f.boxSize === undefined, 'boxSize');
@@ -69,7 +75,9 @@ export function validateFittingIntent(fittings) {
         Number.isFinite(b.d) && b.d>0 && Number.isFinite(b.t) && b.t>0 &&
         Number.isSafeInteger(b.drillMode) && b.drillMode>=0, 'invalid bore');
     }
-    if (composite) {
+    if (f.kind === 'ejector') {
+      requireFit(f.bores.some(b=>b.panelId === f.panelIds[0]), 'ejector requires bore on body panel');
+    } else if (composite) {
       requireFit(f.bores.some(b=>b.panelId === f.panelIds[0]) && f.bores.some(b=>b.panelId === f.panelIds[1]),
         'composite fitting requires bores on both mating panels');
     } else {
@@ -82,11 +90,67 @@ export function validateFittingIntent(fittings) {
 
 function supportGap(f, panels) {
   const [side,shelf] = f.panelIds.map(id=>panels.get(id));
-  const b = f.bores[0];
+  const b = f.assembly === 'composite'
+    ? f.bores.find(h => h.panelId === f.panelIds[0])
+    : f.bores[0];
+  requireFit(Boolean(b), 'invalid shelf support');
   const gap = b.axis[0] === -1 ? shelf.worldMinMm[0]-side.worldMaxMm[0] : side.worldMinMm[0]-shelf.worldMaxMm[0];
-  requireFit(shelf.panelId.startsWith('shelf-') && Math.abs(b.axis[0]) === 1 && gap >= 0 &&
-    b.at[1] <= shelf.worldMinMm[1] && b.at[2] >= shelf.worldMinMm[2] && b.at[2] <= shelf.worldMaxMm[2], 'invalid shelf support');
-  return gap;
+  const yOk = f.assembly === 'composite'
+    ? b.at[1] >= shelf.worldMinMm[1] - 20 - eps && b.at[1] <= shelf.worldMaxMm[1] + eps
+    : b.at[1] <= shelf.worldMinMm[1];
+  requireFit(shelf.panelId.startsWith('shelf-') && Math.abs(b.axis[0]) === 1 && gap >= -eps && yOk &&
+    b.at[2] >= shelf.worldMinMm[2] - eps && b.at[2] <= shelf.worldMaxMm[2] + eps, 'invalid shelf support');
+  return Math.max(0, gap);
+}
+
+function validateEjectorPair(f, panels) {
+  const [body, door] = f.panelIds.map(id => panels.get(id));
+  requireFit(door.panelId.startsWith('door-') && !body.panelId.startsWith('door-'), 'invalid ejector panels');
+  const doorOnPlusZ = door.worldMinMm[2] >= body.worldMaxMm[2] - eps;
+  const standOff = doorOnPlusZ
+    ? door.worldMinMm[2] - body.worldMaxMm[2]
+    : body.worldMinMm[2] - door.worldMaxMm[2];
+  requireFit(standOff >= 1.5 - eps && standOff <= 10 + eps, 'ejector requires >= 1.5 mm front actuation gap');
+  const zLo = doorOnPlusZ ? body.worldMinMm[2] : door.worldMinMm[2];
+  const zHi = doorOnPlusZ ? door.worldMaxMm[2] : body.worldMaxMm[2];
+  requireFit(f.position[2] >= zLo - eps && f.position[2] <= zHi + eps, 'invalid ejector mount position');
+}
+
+function isSprungHinge(f) {
+  if (f.mechanism === 'sprung') return true;
+  if (f.mechanism === 'unsprung') return false;
+  return (f.requiredMemberPatterns ?? []).some(entry => {
+    const pat = typeof entry === 'string' ? entry : entry.pattern;
+    return /^71B\d/i.test(pat);
+  });
+}
+
+function validateHardwareCompatibility(fittings, panels) {
+  const magneticDoors = new Set();
+  for (const f of fittings) {
+    if (f.kind === 'ejector' && f.mechanism === 'magnetic') {
+      magneticDoors.add(f.panelIds[1]);
+    }
+  }
+  for (const f of fittings) {
+    if (f.kind === 'hinge' && magneticDoors.has(f.panelIds[1]) && isSprungHinge(f)) {
+      requireFit(false, 'magnetic ejector conflicts with sprung hinge on ' + f.panelIds[1]);
+    }
+    if (f.kind === 'runner') {
+      const isMovento = (f.requiredMemberPatterns ?? []).some(entry => {
+        const pat = typeof entry === 'string' ? entry : entry.pattern;
+        return /^760H/i.test(pat);
+      });
+      if (isMovento) {
+        for (const pid of f.panelIds) {
+          const p = panels.get(pid);
+          if (!p || !(p.panelId.endsWith('-side-left') || p.panelId.endsWith('-side-right'))) continue;
+          const sideT = p.worldMaxMm[0] - p.worldMinMm[0];
+          requireFit(sideT <= 16 + eps, 'MOVENTO drawer finished side exceeds 16 mm maximum: ' + pid);
+        }
+      }
+    }
+  }
 }
 
 function validateHingePair(f, panels) {
@@ -140,6 +204,7 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
     if (f.kind === 'shelfSupport') supportGap(f,panels);
     else if (f.kind === 'hinge') validateHingePair(f,panels);
     else if (f.kind === 'runner') validateRunnerBox(f,panels,frontPlusZ);
+    else if (f.kind === 'ejector') validateEjectorPair(f,panels);
     else {
       const [a,b] = f.panelIds.map(id=>panels.get(id));
       const overlap = a.worldMinMm.map((v,i)=>Math.min(a.worldMaxMm[i],b.worldMaxMm[i])-Math.max(v,b.worldMinMm[i]));
@@ -169,6 +234,7 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
       count++;
     }
   }
+  validateHardwareCompatibility(fittings, panels);
   return count;
 }
 
@@ -282,6 +348,12 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
       const holes = f.bores.filter(b=>b.panelId===id).map(b=>({...b,entry:b.at}));
       if (!holes.length) foreignPanels.push(panel);
       else requireFit(meshPanelCollisions(vertices,{...panel,holes,toleranceMm}).length===0, 'mesh cuts panel outside bore');
+    }
+    if (f.kind==='ejector') {
+      for (const panel of foreignPanels) {
+        requireFit(meshPanelCollisions(vertices,{...panel,toleranceMm}).length===0, 'ejector mesh cuts foreign panel ' + f.id + ' ' + panel.id);
+      }
+      return {id:f.id,physicalMeshVerified:true,frame,toleranceMm};
     }
     const gap = f.kind==='shelfSupport' ? supportGap(f,panels) : null;
     const result = verifyCatalogFittingPlacement({vertices,nativeHole,expectedBore:f.bores[0],

@@ -96,7 +96,7 @@ export function bundleMeasuredDraftScript({
     '  const { resolveVeneeredThickness, verifyMitreBevelMesh, verifyMirroredBevelSeparation } = __finish;',
     '  const { evaluateMeasuredCompliance } = __compliance;',
     stripEsmSyntax(planSource),
-    '  return { buildCurvedPanel, inspectCurvedPanel, isLabRoundCommit, resolveFittingMesh, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
+    '  return { buildCurvedPanel, inspectCurvedPanel, isLabRoundCommit, isRoundCommitTransition, resolveFittingMesh, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
     '})();'
   ].join('\n');
 
@@ -157,6 +157,7 @@ export function prepareMeasuredDraftDirectory({
   recipe,
   compliance,
   kinematics = null,
+  materialCatalogReport = null,
   fixtureBytes,
   catalogManifest = [],
   expectedFixture = PINNED_SYNTHETIC_FIXTURE,
@@ -184,6 +185,15 @@ export function prepareMeasuredDraftDirectory({
     throw new Error(
       `Compliance failed (${compliance.gostIssues?.length ?? 0} GOST issues, ${compliance.shopIssues?.length ?? 0} shop issues). Fix issues or explicitly pass --allow-compliance-warnings.`
     );
+  }
+  if (materialCatalogReport) {
+    if (materialCatalogReport.ok !== true) {
+      const sample = (materialCatalogReport.issues ?? []).slice(0, 5)
+        .map(i => `${i.code}:${i.targetId}(${i.material})`).join(', ');
+      throw new Error(
+        `Workshop material catalog check failed (${materialCatalogReport.issues?.length ?? 0} issues: ${sample}).`
+      );
+    }
   }
 
   const catalog = pinMeasuredCatalog(recipe.fittings ?? [],catalogManifest);
@@ -220,6 +230,9 @@ export function prepareMeasuredDraftDirectory({
   if (kinematics) {
     fs.writeFileSync(path.join(resolvedOut, 'kinematics-report.json'), JSON.stringify(kinematics, null, 2), { flag: 'wx' });
   }
+  if (materialCatalogReport) {
+    fs.writeFileSync(path.join(resolvedOut, 'material-catalog-report.json'), JSON.stringify(materialCatalogReport, null, 2), { flag: 'wx' });
+  }
   fs.writeFileSync(path.join(resolvedOut, 'recipe.json'), JSON.stringify(recipe, null, 2), { flag: 'wx' });
 
   const manifest = {
@@ -240,6 +253,10 @@ export function prepareMeasuredDraftDirectory({
     ...(kinematics ? {
       kinematicsOk: kinematics.ok,
       kinematicsConflictCount: kinematics.conflicts?.length ?? 0
+    } : {}),
+    ...(materialCatalogReport ? {
+      materialCatalogOk: materialCatalogReport.ok,
+      materialCatalogSourceMode: materialCatalogReport.sourceMode
     } : {}),
     totals: recipe.totals,
     unresolved: recipe.unresolved,

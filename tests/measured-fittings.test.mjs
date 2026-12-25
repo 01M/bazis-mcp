@@ -376,3 +376,179 @@ test('property: MOVENTO box-mode runners validate variable opening widths and re
     assert.throws(badLock.verify, /required member pattern/);
   });
 });
+
+test('composite FLIPPER shelf support validates mid-shelf pin, two-panel bores, patterns and foreign collisions', () => {
+  const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
+  const assemblies = [{
+    panels: [
+      panel('side-left', [0, 0, 8], [16, 1205, 198]),
+      panel('shelf-1', [16, 457, 8], [1090, 473, 198]),
+      panel('bottom', [16, 0, 8], [1090, 16, 198])
+    ]
+  }];
+  const flipperSite = {
+    id: 'flipper-1',
+    catalogId: 'flipper',
+    sha256: 'f'.repeat(64),
+    kind: 'shelfSupport',
+    assembly: 'composite',
+    requiredMemberPatterns: ['FLIPPER'],
+    meshPolicy: 'required',
+    datumMode: 'faceFace',
+    panelIds: ['a/side-left', 'a/shelf-1'],
+    position: [16, 457, 150],
+    bores: [
+      { panelId: 'a/side-left', at: [16, 464, 150], axis: [-1, 0, 0], d: 5, t: 13, drillMode: 2 },
+      { panelId: 'a/shelf-1', at: [24, 457, 150], axis: [0, 1, 0], d: 15, t: 11, drillMode: 2 }
+    ]
+  };
+  const actual = {
+    id: 'flipper-1',
+    assembly: 'composite',
+    datumMode: 'faceFace',
+    members: [
+      { parentIndex: null, name: 'Сборка полкодержателя + шток евровинт', kind: 'assembly', carrier: false, boreCount: 0 },
+      { parentIndex: 0, name: 'FLIPPER Корпус', kind: 'fastener', carrier: true, boreCount: 1 },
+      { parentIndex: 0, name: 'Шток евровинт', kind: 'fastener', carrier: true, boreCount: 1 }
+    ],
+    carrierCount: 2,
+    definitions: structuredClone(flipperSite.bores),
+    frame: 'local',
+    float32Source: true,
+    vertices: [[18, 460, 148], [26, 460, 148], [22, 466, 152]]
+  };
+  const holes = flipperSite.bores.map(b => ({ ...b, fittingId: 'flipper-1' }));
+  assert.equal(validateFittingLayout([flipperSite], assemblies, { frontFacing: '+Z' }), 2);
+  const res = verifyFittingEvidence([flipperSite], assemblies, [actual], holes);
+  assert.equal(res[0].assembly, 'composite');
+  assert.equal(res[0].physicalMeshVerified, true);
+
+  // Missing shelf bore must fail closed.
+  const noShelfBore = structuredClone(flipperSite);
+  noShelfBore.bores.pop();
+  assert.throws(() => validateFittingLayout([noShelfBore], assemblies, { frontFacing: '+Z' }), /both mating panels/);
+
+  // Foreign panel collision must fail closed.
+  const badMesh = structuredClone(actual);
+  badMesh.vertices = [[100, 4, 50], [120, 4, 50], [110, 12, 60]];
+  assert.throws(() => verifyFittingEvidence([flipperSite], assemblies, [badMesh], holes), /composite mesh cuts foreign panel/);
+});
+
+test('door ejector and hardware compatibility gate block sprung-hinge magnet conflicts, zero actuation gap and thick MOVENTO sides', () => {
+  const makeDoorScene = ({ standOff = 2, hingeMechanism, hingePattern = '70T3550', ejectorMechanism = 'magnetic' }) => {
+    const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
+    const assemblies = [{
+      panels: [
+        panel('side-left', [0, 0, 8], [16, 1205, 198]),
+        panel('top', [16, 1189, 8], [1090, 1205, 198]),
+        panel('door-left', [2, 2, 198 + standOff], [551.5, 1203, 220 + standOff])
+      ]
+    }];
+    const hinge = {
+      id: 'hinge-1',
+      catalogId: 'hinge',
+      sha256: 'a'.repeat(64),
+      kind: 'hinge',
+      assembly: 'composite',
+      ...(hingeMechanism ? { mechanism: hingeMechanism } : {}),
+      requiredMemberPatterns: [hingePattern, '173L6100'],
+      meshPolicy: 'required',
+      datumMode: 'faceFace',
+      panelIds: ['a/side-left', 'a/door-left'],
+      position: [16, 100, 198 + standOff],
+      bores: [
+        { panelId: 'a/door-left', at: [24.5, 100, 198 + standOff], axis: [0, 0, 1], d: 35, t: 13, drillMode: 2 },
+        { panelId: 'a/side-left', at: [16, 100, 161], axis: [-1, 0, 0], d: 3, t: 2, drillMode: 2 }
+      ]
+    };
+    const ejector = {
+      id: 'tipon-1',
+      catalogId: 'tipon',
+      sha256: 'b'.repeat(64),
+      kind: 'ejector',
+      assembly: 'rigid',
+      mechanism: ejectorMechanism,
+      meshPolicy: 'required',
+      datumMode: 'face',
+      rotationAngle: 0,
+      panelIds: ['a/top', 'a/door-left'],
+      position: [520, 1197, 198],
+      bores: [
+        { panelId: 'a/top', at: [520, 1197, 198], axis: [0, 0, -1], d: 10, t: 76, drillMode: 2 }
+      ]
+    };
+    return { assemblies, fittings: [hinge, ejector] };
+  };
+
+  // Valid BLUM TIP-ON pairing: unsprung hinge + magnetic ejector + 2 mm standoff gap.
+  const ok = makeDoorScene({ standOff: 2, hingeMechanism: 'unsprung', hingePattern: '70T3550', ejectorMechanism: 'magnetic' });
+  assert.equal(validateFittingLayout(ok.fittings, ok.assemblies, { frontFacing: '+Z' }), 3);
+
+  // Buffer ejector (e.g. K-PUSH TECH rubber buffer) + sprung hinge + 2 mm gap is compatible.
+  const okBuffer = makeDoorScene({ standOff: 2, hingeMechanism: 'sprung', hingePattern: '71B3550', ejectorMechanism: 'buffer' });
+  assert.equal(validateFittingLayout(okBuffer.fittings, okBuffer.assemblies, { frontFacing: '+Z' }), 3);
+
+  // Magnetic TIP-ON + 71B3550 sprung hinge (even with mechanism omitted) must fail closed!
+  const badSprungAuto = makeDoorScene({ standOff: 2, hingePattern: '71B3550', ejectorMechanism: 'magnetic' });
+  assert.throws(() => validateFittingLayout(badSprungAuto.fittings, badSprungAuto.assemblies, { frontFacing: '+Z' }), /magnetic ejector conflicts with sprung hinge/);
+
+  // Explicit sprung hinge + magnetic ejector must fail closed!
+  const badSprungExplicit = makeDoorScene({ standOff: 2, hingeMechanism: 'sprung', hingePattern: 'CUSTOM', ejectorMechanism: 'magnetic' });
+  assert.throws(() => validateFittingLayout(badSprungExplicit.fittings, badSprungExplicit.assemblies, { frontFacing: '+Z' }), /magnetic ejector conflicts with sprung hinge/);
+
+  // Zero (or < 1.5 mm) front standoff gap with door ejector must fail closed!
+  const badZeroGap = makeDoorScene({ standOff: 0, hingeMechanism: 'unsprung', hingePattern: '70T3550', ejectorMechanism: 'magnetic' });
+  assert.throws(() => validateFittingLayout(badZeroGap.fittings, badZeroGap.assemblies, { frontFacing: '+Z' }), /1\.5 mm front actuation gap/);
+
+  // MOVENTO 760H runner with 17 mm finished drawer side must fail closed; 16 mm passes!
+  const movOk = moventoSetup(568, 350);
+  movOk.assemblies[0].panels.push(
+    { panelId: 'd1-side-left', identity: 'a/d1-side-left', worldMinMm: [21, 30, 20], worldMaxMm: [37, 170, 360] },
+    { panelId: 'd1-side-right', identity: 'a/d1-side-right', worldMinMm: [563, 30, 20], worldMaxMm: [579, 170, 360] }
+  );
+  movOk.site.panelIds.push('a/d1-side-left', 'a/d1-side-right');
+  assert.equal(movOk.validate(), 8);
+
+  const movThick = structuredClone({ site: movOk.site, assemblies: movOk.assemblies });
+  movThick.assemblies[0].panels[5].worldMaxMm[0] = 38; // 17 mm veneered side!
+  assert.throws(() => validateFittingLayout([movThick.site], movThick.assemblies), /exceeds 16 mm/);
+});
+
+test('property: hardware compatibility gate enforces actuation gap, magnet-spring pairing and MOVENTO side thickness', () => {
+  property('hardware-compatibility-gate', 32, r => {
+    const gap = r.pick([0, 0.5, 1.0, 1.4, 1.5, 2.0, 3.0]);
+    const sprung = r.pick([true, false]);
+    const magnetic = r.pick([true, false]);
+    const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
+    const assemblies = [{
+      panels: [
+        panel('side-left', [0, 0, 8], [16, 1205, 198]),
+        panel('top', [16, 1189, 8], [1090, 1205, 198]),
+        panel('door-left', [2, 2, 198 + gap], [551.5, 1203, 220 + gap])
+      ]
+    }];
+    const fittings = [
+      {
+        id: 'h1', catalogId: 'h', sha256: 'a'.repeat(64), kind: 'hinge', assembly: 'composite',
+        mechanism: sprung ? 'sprung' : 'unsprung',
+        requiredMemberPatterns: [sprung ? '71B3550' : '70T3550'],
+        meshPolicy: 'required', datumMode: 'faceFace',
+        panelIds: ['a/side-left', 'a/door-left'], position: [16, 100, 198 + gap],
+        bores: [
+          { panelId: 'a/door-left', at: [24.5, 100, 198 + gap], axis: [0, 0, 1], d: 35, t: 13, drillMode: 2 },
+          { panelId: 'a/side-left', at: [16, 100, 161], axis: [-1, 0, 0], d: 3, t: 2, drillMode: 2 }
+        ]
+      },
+      {
+        id: 'e1', catalogId: 'e', sha256: 'b'.repeat(64), kind: 'ejector', assembly: 'rigid',
+        mechanism: magnetic ? 'magnetic' : 'buffer',
+        meshPolicy: 'required', datumMode: 'face', rotationAngle: 0,
+        panelIds: ['a/top', 'a/door-left'], position: [520, 1197, 198],
+        bores: [{ panelId: 'a/top', at: [520, 1197, 198], axis: [0, 0, -1], d: 10, t: 76, drillMode: 2 }]
+      }
+    ];
+    const shouldPass = gap >= 1.5 && !(magnetic && sprung);
+    if (shouldPass) assert.equal(validateFittingLayout(fittings, assemblies, { frontFacing: '+Z' }), 3);
+    else assert.throws(() => validateFittingLayout(fittings, assemblies, { frontFacing: '+Z' }));
+  });
+});

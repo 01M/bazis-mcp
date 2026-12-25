@@ -12,6 +12,7 @@ import {
   compileMeasuredDraftRecipe
 } from './measured-draft-plan.mjs';
 import { prepareMeasuredDraftDirectory } from './measured-draft-bundle.mjs';
+import { validateRecipeMaterialsAgainstCatalog } from './workshop-catalog.mjs';
 
 function parseArgs(argv) {
   const args = {
@@ -19,6 +20,7 @@ function parseArgs(argv) {
     out: null,
     shopProfile: null,
     catalogManifest: null,
+    materialCatalog: null,
     fixture: null,
     material: null,
     veneer: null,
@@ -45,6 +47,7 @@ function parseArgs(argv) {
       case '--input': args.input = next(); break;
       case '--out': args.out = next(); break;
       case '--catalog-manifest': args.catalogManifest = next(); break;
+      case '--material-catalog': args.materialCatalog = next(); break;
       case '--shop-profile': args.shopProfile = next(); break;
       case '--fixture': args.fixture = next(); break;
       case '--material': args.material = next(); break;
@@ -160,6 +163,9 @@ const { recipe, compliance, kinematics } = lab ?? compileMeasuredDraftRecipe(pla
 });
 
 const fixtureBytes = findPinnedSyntheticFixture(args.fixture);
+const materialCatalogReport = args.materialCatalog
+  ? validateRecipeMaterialsAgainstCatalog(recipe, readJson(args.materialCatalog))
+  : null;
 const manifest = prepareMeasuredDraftDirectory({
   outDir: args.out,
   catalogManifest: args.catalogManifest ? readJson(args.catalogManifest) : [],
@@ -167,6 +173,7 @@ const manifest = prepareMeasuredDraftDirectory({
   recipe,
   compliance,
   kinematics: kinematics ?? null,
+  materialCatalogReport,
   fixtureBytes,
   expectedFixture: PINNED_SYNTHETIC_FIXTURE,
   expiresMinutes: args.expiresMinutes,

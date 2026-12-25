@@ -106,7 +106,7 @@ function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelT
   };
 }
 
-function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, clearDesignationsOnArrange = true, clearOnCheck = false, expiresMinutes = 30 }) {
+function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roundStepsBefore = 11, roundStepsAfter = 7, clearDesignationsOnArrange = true, clearOnCheck = false, expiresMinutes = 30 }) {
   const sources = loadMeasuredDraftSources();
   const runDirectory = 'C:\\Lab\\BazisMcpLab\\measured-' + 'b'.repeat(32);
   const startModelPath = winPath.join(runDirectory, 'Start-MeasuredDraft.b3d');
@@ -309,6 +309,73 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, clea
     return obj;
   }
 
+  function make2dContour() {
+    const objs = [];
+    return {
+      Objects: objs,
+      get Count() { return objs.length; },
+      Clear() { objs.length = 0; },
+      AddLine(x1, y1, x2, y2) {
+        objs.push({
+          type: 'line', a: [x1, y1], b: [x2, y2],
+          IsLine: () => true, IsArc: () => false,
+          AsLine: () => ({ Pos1: { x: x1, y: y1 }, Pos2: { x: x2, y: y2 } })
+        });
+      },
+      AddArc(Pos1, Pos2, Center, ArcDir) {
+        objs.push({
+          type: 'arc', a: [Pos1.x, Pos1.y], b: [Pos2.x, Pos2.y], c: [Center.x, Center.y], ccw: ArcDir,
+          IsLine: () => false, IsArc: () => true,
+          AsArc: () => ({ Pos1: { x: Pos1.x, y: Pos1.y }, Pos2: { x: Pos2.x, y: Pos2.y }, Center: { x: Center.x, y: Center.y }, ArcDir })
+        });
+      }
+    };
+  }
+
+  function makeRoundTris(w, h, r, t, steps) {
+    const low = [[0, 0, 0], [w, 0, 0]];
+    for (let i = 0; i <= steps; i++) {
+      const a = i / steps * Math.PI / 2;
+      low.push([w - r + r * Math.cos(a), h - r + r * Math.sin(a), 0]);
+    }
+    low.push([0, h, 0]);
+    const high = low.map(([x, y]) => [x, y, t]);
+    const tris = [];
+    for (let i = 0; i < low.length; i++) {
+      const j = (i + 1) % low.length;
+      tris.push(
+        { Vertex1: vec(...low[i]), Vertex2: vec(...low[j]), Vertex3: vec(...high[i]) },
+        { Vertex1: vec(...high[i]), Vertex2: vec(...low[j]), Vertex3: vec(...high[j]) }
+      );
+      if (i && j) {
+        tris.push(
+          { Vertex1: vec(...low[0]), Vertex2: vec(...low[j]), Vertex3: vec(...low[i]) },
+          { Vertex1: vec(...high[0]), Vertex2: vec(...high[i]), Vertex3: vec(...high[j]) }
+        );
+      }
+    }
+    return tris;
+  }
+
+  function makeBendTris(w, h, r, t, ccw) {
+    const sign = ccw ? 1 : -1;
+    const sweep = w / r;
+    const pts = [];
+    for (const y of [0, h]) {
+      for (const rad of [r, r - t]) {
+        for (const a of [0, sweep * 0.25, sweep * 0.5, sweep * 0.75, sweep]) {
+          pts.push(vec(rad * Math.sin(a), y, sign * (r - rad * Math.cos(a))));
+        }
+      }
+    }
+    while (pts.length % 3 !== 0) pts.push(vec(pts[0].x, pts[0].y, pts[0].z));
+    const tris = [];
+    for (let i = 0; i < pts.length; i += 3) {
+      tris.push({ Vertex1: pts[i], Vertex2: pts[i + 1], Vertex3: pts[i + 2] });
+    }
+    return tris;
+  }
+
   function makePanel(w, h, coreT, parent, uid = nextUid++) {
     const o = {
       kind: 'panel',
@@ -324,7 +391,17 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, clea
       Thickness: coreT,
       TextureOrientation: 0,
       FrontFace: 0,
-      Bent: false,
+      _bent: false,
+      get Bent() { return this._bent; },
+      set Bent(v) {
+        if (v && (!this.BentContour || this.BentContour.Count !== 1)) {
+          throw new Error('Bent contour is not assigned');
+        }
+        this._bent = Boolean(v);
+      },
+      BentDirection: 0,
+      BentContour: make2dContour(),
+      _roundSteps: roundStepsBefore,
       Cuts: {
         Cuts: [],
         get Count() { return this.Cuts.length; }
@@ -345,6 +422,21 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, clea
         this.axes = [cross(arr(yVec), arr(zVec)), arr(yVec), arr(zVec)];
       },
       Build() {
+        if (this.Bent && this.BentContour.Count === 1) {
+          const arc = this.BentContour.Objects[0].AsArc();
+          const r = Math.hypot(arc.Pos1.x - arc.Center.x, arc.Pos1.y - arc.Center.y);
+          const tris = makeBendTris(w, h, r, this.Thickness, arc.ArcDir);
+          this.TriLists = [{ Count: tris.length, Triangles: tris }];
+          return;
+        }
+        const arcObj = this.Contour?.Objects.find(e => e.IsArc?.());
+        if (arcObj) {
+          const arc = arcObj.AsArc();
+          const r = Math.hypot(arc.Pos1.x - arc.Center.x, arc.Pos1.y - arc.Center.y);
+          const tris = makeRoundTris(w, h, r, this.Thickness, this._roundSteps);
+          this.TriLists = [{ Count: tris.length, Triangles: tris }];
+          return;
+        }
         if (!this.Cuts.Cuts.length) {
           this.TriLists = [];
           return;
@@ -412,9 +504,18 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, clea
         return this.Plastics.Plastics.filter(pl => pl.Side === 1).reduce((s, pl) => s + pl.Thickness, 0);
       },
       get GSize() {
+        if (this.Bent && this.TriLists.length) {
+          const vs = this.TriLists.flatMap(l => l.Triangles.flatMap(t => [arr(t.Vertex1), arr(t.Vertex2), arr(t.Vertex3)]));
+          return vec(...[0, 1, 2].map(k => Math.max(...vs.map(v => v[k])) - Math.min(...vs.map(v => v[k]))));
+        }
         return vec(w, h, this.Thickness + this.frontVeneerMm() + this.backVeneerMm());
       },
       corners() {
+        if (this.Bent && this.TriLists.length) {
+          return this.TriLists.flatMap(l => l.Triangles.flatMap(t =>
+            [t.Vertex1, t.Vertex2, t.Vertex3].map(v => arr(this.ToGlobal(v)))
+          ));
+        }
         const zLo = -this.backVeneerMm();
         const zHi = this.Thickness + this.frontVeneerMm();
         return [0, w].flatMap(x => [0, h].flatMap(y => [zLo, zHi].map(z => arr(this.ToGlobal(vec(x, y, z))))));
@@ -429,16 +530,10 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, clea
       }
     };
     const pts = [[0, 0], [w, 0], [w, h], [0, h]];
-    o.Contour = {
-      Count: 4,
-      Objects: pts.map((pt, i) => ({
-        IsLine: () => true,
-        AsLine: () => ({
-          Pos1: { x: pt[0], y: pt[1] },
-          Pos2: { x: pts[(i + 1) % 4][0], y: pts[(i + 1) % 4][1] }
-        })
-      }))
-    };
+    o.Contour = make2dContour();
+    for (let i = 0; i < 4; i++) {
+      o.Contour.AddLine(pts[i][0], pts[i][1], pts[(i + 1) % 4][0], pts[(i + 1) % 4][1]);
+    }
     return attach(parent, o);
   }
 
@@ -461,12 +556,21 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, clea
       artPos: o.ArtPos,
       material: o.MaterialName,
       coreThickness: o.Thickness,
-      w: arr(o.GSize)[0],
-      h: arr(o.GSize)[1],
+      w: o.Bent ? Math.max(...o.Contour.Objects.flatMap(e => [e.a[0], e.b[0]])) : arr(o.GSize)[0],
+      h: o.Bent ? Math.max(...o.Contour.Objects.flatMap(e => [e.a[1], e.b[1]])) : arr(o.GSize)[1],
       position: arr(o.Position),
       axes: o.axes,
       textureOrientation: o.TextureOrientation,
       frontFace: o.FrontFace,
+      bent: o.Bent,
+      bentDirection: o.BentDirection,
+      roundSteps: o._roundSteps,
+      contour: o.Contour.Objects.map(e => e.type === 'arc'
+        ? { type: 'arc', a: e.a, b: e.b, c: e.c, ccw: e.ccw }
+        : { type: 'line', a: e.a, b: e.b }),
+      bendPath: o.BentContour.Objects.map(e => e.type === 'arc'
+        ? { type: 'arc', a: e.a, b: e.b, c: e.c, ccw: e.ccw }
+        : { type: 'line', a: e.a, b: e.b }),
       properties: [...o.properties],
       bands: o.Butts.Butts,
       plastics: o.Plastics.Plastics,
@@ -519,6 +623,25 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, clea
     o.TextureOrientation = p.textureOrientation;
     o.FrontFace = p.frontFace;
     o.properties = new Map(p.properties);
+    o._roundSteps = p.roundSteps ?? roundStepsBefore;
+    if (Array.isArray(p.contour) && p.contour.length) {
+      o.Contour.Clear();
+      for (const seg of p.contour) {
+        if (seg.type === 'arc') o.Contour.AddArc({ x: seg.a[0], y: seg.a[1] }, { x: seg.b[0], y: seg.b[1] }, { x: seg.c[0], y: seg.c[1] }, seg.ccw);
+        else o.Contour.AddLine(seg.a[0], seg.a[1], seg.b[0], seg.b[1]);
+      }
+    }
+    if (Array.isArray(p.bendPath) && p.bendPath.length) {
+      o.BentContour.Clear();
+      for (const seg of p.bendPath) {
+        if (seg.type === 'arc') o.BentContour.AddArc({ x: seg.a[0], y: seg.a[1] }, { x: seg.b[0], y: seg.b[1] }, { x: seg.c[0], y: seg.c[1] }, seg.ccw);
+        else o.BentContour.AddLine(seg.a[0], seg.a[1], seg.b[0], seg.b[1]);
+      }
+    }
+    if (p.bent) {
+      o.Bent = true;
+      o.BentDirection = p.bentDirection ?? 0;
+    }
     o.Butts.Butts = structuredClone(p.bands);
     o.Plastics.Plastics = structuredClone(p.plastics);
     o.Cuts.Cuts = (p.cuts ?? []).map(c => ({
@@ -644,6 +767,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, clea
     Date,
     currentFileData: nativeDoc,
     apiVersion: { GetRealScriptApiVersion: () => 9 },
+    geometry2d: { VectorMake: (x, y) => ({ x, y }), NewContour: () => make2dContour() },
     geometry3d: { VectorMake: vec },
     objectTypeChecker: {
       ObjectIsFastener: o=>o.kind==='fastener',
@@ -846,6 +970,16 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, clea
         events.push('commit:' + label);
         if (fault === 'commit-corrupt' && nativeDoc.model.Objects[0]?.Objects[0]) {
           nativeDoc.model.Objects[0].Objects[0].Position.y += commitShift;
+        }
+        if (fault === 'round-commit-retessellate') {
+          for (const b of nativeDoc.model.Objects.filter(o => o.kind === 'block')) {
+            for (const p of b.Objects.filter(o => o.kind === 'panel')) {
+              if (p.Contour.Objects.some(e => e.IsArc?.())) {
+                p._roundSteps = roundStepsAfter;
+                p.Build();
+              }
+            }
+          }
         }
       }
     },
@@ -1583,4 +1717,66 @@ test('native BAZIS +Z face-forward orientation places fronts at +Z, unrotates MO
   const sideSnap = receipt.inspection.assemblies[0].panels.find(p => p.identity === 'left/side-left');
   assert.equal(sideSnap.bands.length, 1);
   assert.equal(sideSnap.bands[0].edge, 'front');
+});
+
+test('general curved panels with CW bend and round fillet retessellation survive ArrangeObjects, commit and both native reloads', () => {
+  const plan = {
+    source: 'synthetic general curved native runtime',
+    width: 1500,
+    height: 900,
+    depth: 500,
+    panelCurves: [
+      { panelId: 'a/b/bend-cw', kind: 'bend', radiusMm: 1500, ccw: false, direction: 0 },
+      { panelId: 'a/b/round-top', kind: 'round', radiusMm: 80 }
+    ],
+    transfer: [{
+      id: 'a/b',
+      spec: { depthMm: 400 },
+      layout: {
+        blockOriginMm: [100, 50, 20],
+        placements: [
+          {
+            panelId: 'bend-cw',
+            faceSizeMm: [930.537, 800, 16],
+            ownerOriginMm: [0, 0, 0],
+            localX: [1, 0, 0], localY: [0, 1, 0], localZ: [0, 0, 1],
+            worldMinMm: [100, 50, 20], worldMaxMm: [1030.537, 850, 36], frontPlaneZ: 20
+          },
+          {
+            panelId: 'round-top',
+            faceSizeMm: [400, 300, 16],
+            ownerOriginMm: [1000, 0, 300],
+            localX: [1, 0, 0], localY: [0, 0, -1], localZ: [0, 1, 0],
+            worldMinMm: [1100, 50, 20], worldMaxMm: [1500, 66, 320], frontPlaneZ: 20
+          }
+        ]
+      }
+    }]
+  };
+  const { recipe } = compileMeasuredDraftRecipe(plan, {
+    projectId: 'measured-' + 'e'.repeat(32),
+    frontEdgeBand: null,
+    frontFacing: '+Z'
+  });
+  assert.equal(recipe.panelLab, undefined);
+  assert.equal(recipe.totals.curvedPanels, 2);
+
+  const h = createSyntheticBazisHarness({
+    recipe,
+    fault: 'round-commit-retessellate',
+    roundStepsBefore: 11,
+    roundStepsAfter: 7,
+    clearOnCheck: true
+  });
+  const receipt = h.run();
+  assert.equal(receipt.status, 'MeasuredDraftReopened');
+  assert.equal(receipt.anchorRestored, true);
+  assert.ok(receipt.roundCommit);
+  const beforeRound = receipt.roundCommit.before.assemblies[0].panels.find(p => p.identity === 'a/b/round-top');
+  const afterRound = receipt.roundCommit.after.assemblies[0].panels.find(p => p.identity === 'a/b/round-top');
+  assert.equal(beforeRound.curveEvidence.triangles, 56);
+  assert.equal(afterRound.curveEvidence.triangles, 40);
+  const finalBend = receipt.inspection.assemblies[0].panels.find(p => p.identity === 'a/b/bend-cw');
+  assert.equal(finalBend.bent, true);
+  assert.equal(finalBend.curveEvidence.bend.path[0].ccw, false);
 });

@@ -240,6 +240,53 @@ function normalizeMitreCutsInput(rawCuts) {
   return byPanel;
 }
 
+function normalizePanelCurvesInput(rawCurves) {
+  if (rawCurves === undefined || rawCurves === null) return new Map();
+  check(Array.isArray(rawCurves) && rawCurves.length <= 64, 'Invalid panelCurves list');
+  const byPanel = new Map();
+  for (const c of rawCurves) {
+    check(c && typeof c === 'object' && !Array.isArray(c), 'Invalid panel curve entry');
+    const keys = Object.keys(c);
+    check(keys.every(k => ['panelId', 'kind', 'radiusMm', 'ccw', 'direction'].includes(k)),
+      'Unexpected panel curve field');
+    check(typeof c.panelId === 'string' && c.panelId.trim().length > 0, 'Invalid panel curve panelId');
+    check(!byPanel.has(c.panelId), 'Duplicate panel curve on ' + c.panelId);
+    check(c.kind === 'bend' || c.kind === 'round', 'Unsupported panel curve kind on ' + c.panelId);
+    const radiusUm = toUm(c.radiusMm, { allowZero: false });
+    if (c.kind === 'bend') {
+      const ccw = c.ccw === undefined ? true : c.ccw;
+      const direction = c.direction === undefined ? 0 : c.direction;
+      check(typeof ccw === 'boolean' && direction === 0, 'Invalid bend curve options on ' + c.panelId);
+      byPanel.set(c.panelId, { kind: 'bend', radiusMm: radiusUm / 1000, ccw, direction });
+    } else {
+      check(c.ccw === undefined && c.direction === undefined, 'Unexpected bend option on round curve ' + c.panelId);
+      byPanel.set(c.panelId, { kind: 'round', radiusMm: radiusUm / 1000 });
+    }
+  }
+  return byPanel;
+}
+
+function validateGeneralPanelCurve(p, curve) {
+  check(curve && typeof curve === 'object' && !Array.isArray(curve), 'Invalid panel curve');
+  const allowedKeys = curve.kind === 'bend'
+    ? ['id', 'kind', 'widthMm', 'heightMm', 'thicknessMm', 'radiusMm', 'ccw', 'direction']
+    : ['id', 'kind', 'widthMm', 'heightMm', 'thicknessMm', 'radiusMm'];
+  check(Object.keys(curve).every(k => allowedKeys.includes(k)), 'Unexpected panel curve field in recipe');
+  check(curve.id === p.panelId && (curve.kind === 'bend' || curve.kind === 'round'), 'Invalid panel curve identity or kind');
+  check(near(curve.widthMm, p.faceSizeMm[0]) && near(curve.heightMm, p.faceSizeMm[1]) &&
+    near(curve.thicknessMm, p.coreThicknessMm), 'Panel curve dimensions mismatch');
+  check(Number.isFinite(curve.radiusMm) && curve.radiusMm >= 1 && curve.radiusMm <= 10000, 'Invalid panel curve radius');
+  if (curve.kind === 'bend') {
+    check(curve.radiusMm > curve.thicknessMm && curve.widthMm / curve.radiusMm < Math.PI &&
+      typeof curve.ccw === 'boolean' && curve.direction === 0, 'Invalid bend curve geometry');
+  } else {
+    check(curve.radiusMm < Math.min(curve.widthMm, curve.heightMm), 'Round fillet radius exceeds panel dimensions');
+  }
+  check(p.panelId !== 'back', 'Curved rear panel is not supported');
+  check(!p.mitreCuts?.length && !p.bands?.length && !p.plastics?.length,
+    'Curved panel cannot combine mitre cuts, edge bands or face layers');
+}
+
 function cutHitsFrontEdge(raw, cut, frontPlusZ = false) {
   // Check whether the edge defined by (cut.axis, cut.max) lies on raw.frontPlaneZ.
   const zAxis = cut.axis === 0 ? raw.localX[2] : raw.localY[2];
@@ -358,12 +405,15 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
   const mitreCutsByPanel = normalizeMitreCutsInput(options.mitreCuts ?? plan.mitreCuts);
   const consumedMitrePanels = new Set();
+  const panelCurvesByPanel = normalizePanelCurvesInput(options.panelCurves ?? plan.panelCurves);
+  const consumedCurvePanels = new Set();
 
   let totalPanels = 0;
   let totalBands = 0;
   let totalBandLengthUm = 0;
   let totalVeneers = 0;
   let totalMitreCuts = 0;
+  let totalCurvedPanels = 0;
   let totalAnimatedBlocks = 0;
 
   for (const [asmIndex, entry] of plan.transfer.entries()) {
@@ -510,12 +560,50 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         totalMitreCuts += panelMitreCuts.length;
       }
 
+      const rawCurve = panelCurvesByPanel.get(identity) ?? null;
+      let compiledCurve = null;
+      if (rawCurve) {
+        check(raw.panelId !== 'back', `Panel curve forbidden on rear panel: ${identity}`);
+        check(panelMitreCuts.length === 0, `Panel curve cannot combine with mitre cuts: ${identity}`);
+        check(!layers && !veneerCfg, `Panel curve cannot combine with face veneers or layers: ${identity}`);
+        const wMm = faceSizeUm[0] / 1000;
+        const hMm = faceSizeUm[1] / 1000;
+        const tMm = thicknessInfo.coreMm;
+        if (rawCurve.kind === 'bend') {
+          check(rawCurve.radiusMm > tMm && wMm / rawCurve.radiusMm < Math.PI,
+            `Invalid bend radius/sweep on ${identity}`);
+          compiledCurve = {
+            id: raw.panelId,
+            kind: 'bend',
+            widthMm: wMm,
+            heightMm: hMm,
+            thicknessMm: tMm,
+            radiusMm: rawCurve.radiusMm,
+            ccw: rawCurve.ccw,
+            direction: rawCurve.direction
+          };
+        } else {
+          check(rawCurve.radiusMm < Math.min(wMm, hMm), `Round fillet radius exceeds panel dimensions on ${identity}`);
+          compiledCurve = {
+            id: raw.panelId,
+            kind: 'round',
+            widthMm: wMm,
+            heightMm: hMm,
+            thicknessMm: tMm,
+            radiusMm: rawCurve.radiusMm
+          };
+        }
+        consumedCurvePanels.add(identity);
+        totalCurvedPanels++;
+      }
+
       const isSide = raw.localZ[0] !== 0;
       const isVerticalFront = raw.localZ[2] !== 0;
       const frontBevelled = panelMitreCuts.some(c => cutHitsFrontEdge(raw, c, frontPlusZ));
       const bands = [];
       if (bandCfg && (isDoor || isDrawerFacade)) {
         check(panelMitreCuts.length === 0, `Mitre cut on 4-side banded front requires unbanded edge config: ${identity}`);
+        check(!compiledCurve, `Curved front panel requires unbanded edge config: ${identity}`);
         for (const edge of ['left', 'right', 'bottom', 'top']) {
           const bandLengthUm = edge === 'left' || edge === 'right' ? faceSizeUm[1] : faceSizeUm[0];
           bands.push({
@@ -530,7 +618,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           totalBands++;
           totalBandLengthUm += bandLengthUm;
         }
-      } else if (bandCfg && raw.panelId !== 'back' && !isDrawerBox && !isVerticalFront && !frontBevelled) {
+      } else if (bandCfg && raw.panelId !== 'back' && !isDrawerBox && !isVerticalFront && !frontBevelled && !compiledCurve) {
         const bandLengthUm = isSide ? faceSizeUm[1] : faceSizeUm[0];
         bands.push({
           edge: 'front',
@@ -615,7 +703,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         appliedSideGapMm,
         bands,
         plastics,
-        ...(panelMitreCuts.length > 0 ? { mitreCuts: panelMitreCuts } : {})
+        ...(panelMitreCuts.length > 0 ? { mitreCuts: panelMitreCuts } : {}),
+        ...(compiledCurve ? { curve: compiledCurve } : {})
       };
 
       panels.push(panelSpec);
@@ -664,6 +753,15 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     }
     if (Array.isArray(entry.spec?.drawers)) {
       for (const dr of entry.spec.drawers) {
+        if (dr?.system === 'blum-movento-760h') {
+          for (const sideSuffix of [`${dr.id}-side-left`, `${dr.id}-side-right`]) {
+            const sidePanel = panels.find(p => p.panelId === sideSuffix);
+            if (sidePanel) {
+              check(sidePanel.finishedThicknessMm <= 16 + COORD_EPS,
+                `MOVENTO 760H drawer finished side exceeds 16 mm maximum: ${sidePanel.identity}`);
+            }
+          }
+        }
         if (!dr?.front) continue;
         const inset = dr.front.mode === 'inset';
         extraOpeningGapsForGost.push({
@@ -728,6 +826,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   }
 
   check(consumedMitrePanels.size === mitreCutsByPanel.size, 'Mitre cut references unknown panel');
+  check(consumedCurvePanels.size === panelCurvesByPanel.size, 'Panel curve references unknown panel');
   const mirroredBevelPairs = buildMirroredBevelPairs(assemblies);
 
   // Global collision gate across ALL panels in ALL assemblies.
@@ -792,6 +891,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       totalBandLengthMm: totalBandLengthUm / 1000,
       veneers: totalVeneers,
       ...(totalMitreCuts ? { mitreCuts: totalMitreCuts } : {}),
+      ...(totalCurvedPanels ? { curvedPanels: totalCurvedPanels } : {}),
       ...(totalAnimatedBlocks ? { animatedBlocks: totalAnimatedBlocks } : {}),
       ...(fittings.length ? {fittings:fittings.length} : {}),
       calculatedHoles
@@ -1008,6 +1108,7 @@ export function validateMeasuredDraftRecipe(recipe) {
   let bandLengthUm = 0;
   let veneersCount = 0;
   let mitreCutsCount = 0;
+  let curvedPanelsCount = 0;
   let animatedBlocksCount = 0;
 
   for (const asm of recipe.assemblies) {
@@ -1037,7 +1138,10 @@ export function validateMeasuredDraftRecipe(recipe) {
           equalVec(p.localX,[1,0,0]) && equalVec(p.localY,[0,1,0]) &&
           equalVec(p.worldMinMm,[i*500,0,0]) && equalVec(p.faceSizeMm,[300,200,[16,16,33,17][i]]) &&
           p.coreThicknessMm===16,'Unexpected panel lab geometry');
-      }else check(p.curve===undefined,'Curved panels require isolated panel lab');
+      }else if(p.curve!==undefined){
+        validateGeneralPanelCurve(p,p.curve);
+        curvedPanelsCount++;
+      }
 
       const widthUm = toUm(p.faceSizeMm?.[0], { allowZero: false });
       const heightUm = toUm(p.faceSizeMm?.[1], { allowZero: false });
@@ -1196,6 +1300,7 @@ export function validateMeasuredDraftRecipe(recipe) {
   check(recipe.totals &&
     (recipe.totals.fittings ?? 0) === fittings.length &&
     (recipe.totals.mitreCuts ?? 0) === mitreCutsCount &&
+    (recipe.totals.curvedPanels ?? 0) === (recipe.panelLab ? 0 : curvedPanelsCount) &&
     (recipe.totals.animatedBlocks ?? 0) === animatedBlocksCount &&
     recipe.totals.assemblies === recipe.assemblies.length &&
     recipe.totals.panels === panelsCount &&
@@ -1208,19 +1313,23 @@ export function validateMeasuredDraftRecipe(recipe) {
   return true;
 }
 
-// Fixed +Z geometry-only lab. Validate the actual local mesh, including the
-// two possible thickness directions relative to the API's development arc.
-// The isolated R60 specimen has two observed uniform quarter-circle grids.
-// Check the entire oriented prism on each grid, including every cap and wall.
+// Validate the actual local mesh, including both thickness directions and both
+// CW/CCW bend arcs relative to the API's development arc.
+// For quarter-circle round prisms, verify the entire oriented closed manifold on
+// its exact uniform arc grid, including every cap and wall.
 function checkRoundPrism({widthMm:w,heightMm:h,radiusMm:r,thicknessMm:t},vs) {
-  const steps=vs.length===192?13:9;
+  check(Array.isArray(vs)&&vs.length>0&&vs.length%3===0,'Unexpected fillet resolution');
+  const triCount=vs.length/3;
+  check((triCount+4)%4===0,'Unexpected fillet resolution');
+  const n=(triCount+4)/4;
+  const steps=n-4;
+  check(Number.isInteger(steps)&&steps>=4&&steps<=256,'Unexpected fillet resolution');
   const ring=[[0,0],[w,0]];
   for(let i=0;i<=steps;i++){
     const angle=Math.PI*i/(2*steps);
     ring.push([w-r+r*Math.cos(angle),h-r+r*Math.sin(angle)]);
   }
   ring.push([0,h]);
-  const n=ring.length;
   check(vs.length===3*(4*n-4),'Unexpected fillet resolution');
   const ids=vs.map(([x,y,z])=>{
     const j=ring.findIndex(([u,v])=>Math.hypot(x-u,y-v)<=1e-9);
@@ -1263,19 +1372,66 @@ export function isLabRoundCommit(recipe,before,after) {
   return JSON.stringify(projected)===JSON.stringify(after);
 }
 
-function checkLabMesh(exp,act) {
+export function isRoundCommitTransition(recipe,before,after) {
+  if(recipe.panelLab)return isLabRoundCommit(recipe,before,after);
+  if(!before||!after||!Array.isArray(before.assemblies)||!Array.isArray(after.assemblies))return false;
+  const roundIds=new Set(
+    recipe.assemblies.flatMap(a=>a.panels.filter(p=>p.curve?.kind==='round').map(p=>p.identity))
+  );
+  if(roundIds.size===0)return false;
+  if(!verifyMeasuredDraftReadback(recipe,before).ok||!verifyMeasuredDraftReadback(recipe,after).ok)return false;
+  const projected=JSON.parse(JSON.stringify(before));
+  let transitioned=0;
+  for(let i=0;i<projected.assemblies.length;i++){
+    const aPanels=projected.assemblies[i]?.panels??[];
+    const bPanels=after.assemblies[i]?.panels??[];
+    if(aPanels.length!==bPanels.length)return false;
+    for(let j=0;j<aPanels.length;j++){
+      const ap=aPanels[j],bp=bPanels[j];
+      if(!roundIds.has(ap.identity)||ap.identity!==bp.identity)continue;
+      const ta=ap.curveEvidence?.triangles,tb=bp.curveEvidence?.triangles;
+      if(ta===tb)continue;
+      if(!(Number.isSafeInteger(ta)&&Number.isSafeInteger(tb)&&ta>tb))return false;
+      ap.curveEvidence.triangles=tb;
+      ap.curveVertices=bp.curveVertices;
+      transitioned++;
+    }
+  }
+  return transitioned>0&&JSON.stringify(projected)===JSON.stringify(after);
+}
+
+function projectLocalBoxToWorld(localMin,localMax,blockOriginMm,panelOriginMm,localX,localY,localZ) {
+  const wMin=[Infinity,Infinity,Infinity],wMax=[-Infinity,-Infinity,-Infinity];
+  for(const lx of [localMin[0],localMax[0]]){
+    for(const ly of [localMin[1],localMax[1]]){
+      for(const lz of [localMin[2],localMax[2]]){
+        for(let axis=0;axis<3;axis++){
+          const coord=blockOriginMm[axis]+panelOriginMm[axis]+
+            lx*localX[axis]+ly*localY[axis]+lz*localZ[axis];
+          if(coord<wMin[axis])wMin[axis]=coord;
+          if(coord>wMax[axis])wMax[axis]=coord;
+        }
+      }
+    }
+  }
+  return {wMin,wMax};
+}
+
+function checkLabMesh(exp,act,blockOriginMm=[0,0,0]) {
   const c=exp.curve, vs=act.curveVertices;
   verifyCurveEvidence(c,act.curveEvidence);
   check(Array.isArray(vs)&&vs.length===3*act.curveEvidence.triangles,'Curve mesh inventory');
   const min=[Infinity,Infinity,Infinity], max=[-Infinity,-Infinity,-Infinity];
   const {widthMm:w,heightMm:h,radiusMm:r,thicknessMm:t}=c;
+  const sign=c.kind==='bend'?(c.ccw?1:-1):1;
   let low=Infinity,high=-Infinity;
   for(const v of vs){
     check(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite),'Invalid curve vertex');
     for(let i=0;i<3;i++){min[i]=Math.min(min[i],v[i]);max[i]=Math.max(max[i],v[i]);}
     const [x,y,z]=v;
     if(c.kind==='bend'){
-      const radius=Math.hypot(x,r-z), s=r*Math.atan2(x,r-z);
+      const radCoord=r-sign*z;
+      const radius=Math.hypot(x,radCoord), s=r*Math.atan2(x,radCoord);
       check(s>=-COORD_EPS&&s<=w+COORD_EPS,'Bent mesh outside arc');
       low=Math.min(low,radius);
       high=Math.max(high,radius);
@@ -1284,23 +1440,29 @@ function checkLabMesh(exp,act) {
     }
   }
   if(c.kind==='bend'){
+    const sweep=w/r;
     check(near(high-low,t)&&(near(low,r)||near(high,r)),'Bent mesh thickness');
     for(const radius of [low,high]){
       for(const y of [0,h]){
-        const rim=vs.filter(v=>near(v[1],y)&&near(Math.hypot(v[0],r-v[2]),radius));
-        check(rim.some(v=>near(v[0],0))&&rim.some(v=>near(v[0],radius*Math.sin(w/r)))&&
-          rim.some(v=>v[0]>COORD_EPS&&v[0]<radius*Math.sin(w/r)-COORD_EPS),'Missing bent rim');
+        const rim=vs.filter(v=>near(v[1],y)&&near(Math.hypot(v[0],r-sign*v[2]),radius));
+        const endX=radius*Math.sin(sweep);
+        const endZ=sign*(r-radius*Math.cos(sweep));
+        check(rim.some(v=>near(v[0],0))&&rim.some(v=>near(v[0],endX)&&near(v[2],endZ))&&
+          rim.some(v=>{const s=r*Math.atan2(v[0],r-sign*v[2]);return s>COORD_EPS&&s<w-COORD_EPS;}),'Missing bent rim');
       }
     }
-    check(equalVec(min,[0,0,r-high])&&equalVec(max,[high*Math.sin(w/r),h,r-low*Math.cos(w/r)]),
-      'Bent mesh endpoints');
+    const maxX=high*(sweep>=Math.PI/2?1:Math.sin(sweep));
+    const cosEnd=Math.cos(sweep);
+    const expMin=sign===1?[0,0,r-high]:[0,0,(cosEnd>=0?low:high)*cosEnd-r];
+    const expMax=sign===1?[maxX,h,r-(cosEnd>=0?low:high)*cosEnd]:[maxX,h,high-r];
+    check(equalVec(min,expMin)&&equalVec(max,expMax),'Bent mesh endpoints');
   }else{
     checkRoundPrism(c,vs);
     check(equalVec(min,[0,0,0])&&equalVec(max,[w,h,t])&&vs.some(([x,y])=>
       x>w-r+COORD_EPS&&y>h-r+COORD_EPS&&near(Math.hypot(x-w+r,y-h+r),r)),'Missing round mesh');
   }
-  const world=v=>v.map((x,i)=>x+exp.panelOriginMm[i]);
-  check(equalVec(act.boundsMinMm,world(min))&&equalVec(act.boundsMaxMm,world(max))&&
+  const {wMin,wMax}=projectLocalBoxToWorld(min,max,blockOriginMm,exp.panelOriginMm,exp.localX,exp.localY,exp.localZ);
+  check(equalVec(act.boundsMinMm,wMin)&&equalVec(act.boundsMaxMm,wMax)&&
     equalVec(act.finishedSizeMm,max.map((x,i)=>x-min[i])),'Curve mesh bounds');
 }
 
@@ -1413,7 +1575,7 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
         });
       }
       if(exp.curve){
-        try{checkLabMesh(exp,act);}
+        try{checkLabMesh(exp,act,expectedAsm.blockOriginMm);}
         catch(error){fail('CURVE_EVIDENCE_MISMATCH',{identity:exp.identity,message:error.message});}
       }
       const bentLab=exp.curve?.kind==='bend';

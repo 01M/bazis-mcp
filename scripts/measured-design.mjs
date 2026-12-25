@@ -42,6 +42,7 @@ const kinematicsSchema=z.strictObject({
 });
 const schema=z.strictObject({fittings:z.array(z.unknown()).max(256).optional(),
   mitreCuts:z.array(z.unknown()).max(256).optional(),
+  panelCurves:z.array(z.unknown()).max(64).optional(),
   kinematics:kinematicsSchema.optional(),
   width:length,height:length,depth:length,source:z.string().trim().min(1).max(2048),
   site:site.optional(),runs:unique(z.strictObject({id,width:length,levels:unique(level)}))});
@@ -49,7 +50,7 @@ const vec=(x,y,z)=>({x:x/1000,y:y/1000,z:z/1000});
 const check=(ok,message)=>{if(!ok)throw Error(message)};
 
 export function planMeasured(input){
-  const {width,height,depth,source,runs,site,fittings,mitreCuts,kinematics}=schema.parse(input);
+  const {width,height,depth,source,runs,site,fittings,mitreCuts,panelCurves,kinematics}=schema.parse(input);
   if(fittings)validateFittingIntent(fittings);
   const boxes=[],openings=[],unresolved=[],constraints=[],transfer=[];
   if(site){
@@ -156,5 +157,5 @@ export function planMeasured(input){
   check(x===width,'width residual mm '+(width-x)/1000);
   return {source,width:width/1000,height:height/1000,depth:depth/1000,
     frame:'mm, lower left rear, +Z toward viewer',boxes,openings,unresolved,
-    constraints,transfer,...(fittings?.length?{fittings}:{}),...(mitreCuts?.length?{mitreCuts}:{}),...(kinematics?{kinematics}:{}),nativeBuildReady:false,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false};
+    constraints,transfer,...(fittings?.length?{fittings}:{}),...(mitreCuts?.length?{mitreCuts}:{}),...(panelCurves?.length?{panelCurves}:{}),...(kinematics?{kinematics}:{}),nativeBuildReady:false,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false};
 }

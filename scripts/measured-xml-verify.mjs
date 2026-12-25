@@ -152,6 +152,9 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   if (!recipe || !Array.isArray(recipe.assemblies)) {
     throw new TypeError('Expected compiled measured-draft recipe');
   }
+  if (recipe.assemblies.some(a => (a.panels ?? []).some(p => p.curve !== undefined))) {
+    throw new Error('Curved panel XML verification requires observed native curved XML semantics');
+  }
   if (!parsedXml || !Array.isArray(parsedXml.panels) || !Array.isArray(parsedXml.hardware)) {
     throw new TypeError('Expected parsed BAZIS XML object with panels and hardware arrays');
   }

@@ -563,8 +563,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
         seenUids.add(childUid);
         allPanels.push(child);
         const identity = objectData.GetObjectUserProperties(child).get(IDENTITY_KEY) ?? null;
-        const curve = grant.recipe.panelLab
-          ? grant.recipe.assemblies[0].panels.find(p=>p.identity===identity)?.curve : null;
+        const curve = recipeCurveByIdentity.get(identity) ?? null;
 
         const segments = [];
         for (let s = 0; s < child.Contour.Count; s++) {
@@ -750,6 +749,12 @@ function runMeasuredDraftBuild(grant, ioOverride) {
   verifyEnvironmentAndGrant();
   verifyActiveDocument(grant.startModelPath);
   verifyFileMatches(grant.startModelPath, grant.fixture);
+  const recipeCurveByIdentity = new Map();
+  for (const asm of grant.recipe.assemblies) {
+    for (const p of asm.panels) {
+      if (p.curve) recipeCurveByIdentity.set(p.identity, p.curve);
+    }
+  }
 
   const dir = grant.runDirectory;
   const candidatePath = path.join(dir, 'candidate.b3d');
@@ -808,7 +813,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       }
 
       for (const p of asm.panels) {
-        if(grant.recipe.panelLab) lastPanelDiagnostic = {identity:p.identity,phase:'create-panel'};
+        if(grant.recipe.panelLab || p.curve) lastPanelDiagnostic = {identity:p.identity,phase:'create-panel'};
         const matKey = p.material + '::' + String(p.coreThicknessMm);
         if (activeMaterialKey !== matKey) {
           materialData.SetupActiveMaterial(p.material, p.coreThicknessMm, 0);
@@ -945,8 +950,8 @@ function runMeasuredDraftBuild(grant, ioOverride) {
     function checkStable(snapshot, message, reloadLabel) {
       const actualJson = JSON.stringify(snapshot);
       const unchanged = actualJson === expectedSnapshotJson;
-      if (!unchanged && stage === 'commit' && grant.recipe.panelLab &&
-          measuredDraftPlan.isLabRoundCommit(grant.recipe, JSON.parse(expectedSnapshotJson), snapshot)) {
+      if (!unchanged && stage === 'commit' &&
+          measuredDraftPlan.isRoundCommitTransition(grant.recipe, JSON.parse(expectedSnapshotJson), snapshot)) {
         roundCommit = { before: JSON.parse(expectedSnapshotJson), after: JSON.parse(actualJson) };
         expectedSnapshotJson = actualJson;
         return;
@@ -954,7 +959,7 @@ function runMeasuredDraftBuild(grant, ioOverride) {
       if (!unchanged) {
         snapshotMismatch = { stage, message };
         // Keep the exact serialized values independent of native wrappers and recovery.
-        if (grant.recipe.panelLab || expectedSnapshotJson.length + actualJson.length <= 2000000) {
+        if (grant.recipe.panelLab || recipeCurveByIdentity.size > 0 || expectedSnapshotJson.length + actualJson.length <= 2000000) {
           snapshotMismatch.before = JSON.parse(expectedSnapshotJson);
           snapshotMismatch.after = JSON.parse(actualJson);
         }

@@ -7,7 +7,7 @@ import {canonical,check,fileEvidence,hash,read} from './local-preparation.mjs';
 import {verifyFormatting} from './resident-source-evidence.mjs';
 import {bundleMeasuredDraftScript,loadMeasuredDraftSources,pinMeasuredCatalog} from './measured-draft-bundle.mjs';
 import {MEASURED_IDENTITY_KEY,PINNED_SYNTHETIC_FIXTURE,validateMeasuredDraftRecipe,
-  isLabRoundCommit,verifyMeasuredDraftReadback} from './measured-draft-plan.mjs';
+  isRoundCommitTransition,verifyMeasuredDraftReadback} from './measured-draft-plan.mjs';
 import {parseMeasuredBazisXml} from './Verify-MeasuredXml.mjs';
 import {verifyMeasuredXmlAgainstRecipe} from './measured-xml-verify.mjs';
 
@@ -116,7 +116,7 @@ function inspect(input,options,seen){
     stage='readback';
     if(receipt.roundCommit){
       const {before,after}=receipt.roundCommit;
-      check(isLabRoundCommit(recipe,before,after)&&JSON.stringify(after)===JSON.stringify(receipt.inspection),
+      check(isRoundCommitTransition(recipe,before,after)&&JSON.stringify(after)===JSON.stringify(receipt.inspection),
         'Unverified fillet transition');
     }
     const verdict=verifyMeasuredDraftReadback(recipe,receipt.inspection);
