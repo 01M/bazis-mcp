@@ -1,5 +1,9 @@
 # Current implementation and evidence
 
+## Synthetic panel lab accepted — 2026-12-25
+
+Fresh `--panel-lab` run at `1308d6d` (code baseline `15f745a`, [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51014226890): 477/477 tests, 0 skipped, 163/163 source-only mutations on Node 22.14.0 and 26) passed BAZIS 2026.12.3 / Script API 9 and `Review-MeasuredBatch.mjs` (`allReopened: true`, `MeasuredDraftReopened`, `anchorRestored: true`, `9,735`-byte candidate/published `.b3d` exact match). All four synthetic diagnostic panels (`R600` bent `652` tris, `R60` fillet with verified `64 → 48` commit retessellation and exact post-reload persistence, `33 mm` double-core + dual-veneer stack, and `17 mm` leather surrogate) survived `ArrangeObjects` (4/4 designations restored across all four phases), save and both native reloads; do not repeat `--panel-lab`. Real material DB binding, blank/bending allowances, hardware mounting and all four approvals remain `false`. See [panel lab evidence](archive/native-results.md#synthetic-panel-lab-accepted--2026-12-25).
+
 ## Stage 7.1 and 7.2 — 2026-12-22
 
 Revision `15f745a` passed [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51013802468) on Node 22.14.0 and 26. Each passed 477/477 tests, zero skipped and 163/163 source-only mutations including `round-commit-skip-topology`. Bundled offline replay recognized the captured transition. New package syntax, deferred entrypoint and preflight passed. Native persistence is pending.

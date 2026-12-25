@@ -1,5 +1,18 @@
 # Historical native bridge and laboratory observations
 
+## Synthetic panel lab accepted — 2026-12-25
+
+2026-12-25, BAZIS-Mebelshchik 2026.12.3 / Script API 9, exact revision `1308d6d` (code baseline `15f745a`, [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51014226890): 477/477 tests, 0 skipped, 163/163 source-only mutations on Node 22.14.0 and 26). A freshly prepared `--panel-lab` package passed `Review-MeasuredBatch.mjs` with `allReopened: true`, `state: "reopened"`, `status: "MeasuredDraftReopened"`, `anchorRestored: true` and unchanged pinned fixture digest.
+
+All four synthetic panels (`0` bands, `4` coating/core layers, `0` calculated bores) passed construction, all four `ArrangeObjects` phases (`allObjects` + three `check` calls, restoring 4/4 cleared designations each with stable `ArtPos 1..4`), `CommitCurrentChanges`, candidate save and reload, exclusive publication (`9,735` bytes, candidate and published `.b3d` byte-for-byte identical and matching `receipt.file` SHA-256), and final reload:
+
+- **`probe/bend` (`ArtPos 1`):** R600 bent panel (`300 × 200 mm` developed, `16 mm` core, single directed arc path, `direction: 0`, `652` triangles, finished bounds `287.655 × 200 × 87.492 mm`).
+- **`probe/round` (`ArtPos 4`):** R60 corner-fillet panel (`300 × 200 × 16 mm`, `5` contour segments). `roundCommit` confirmed the exact R60 retessellation during `CommitCurrentChanges` (`64 → 48` triangles, 13 → 9 uniform arc segments, `isLabRoundCommit: true`) and exact subsequent persistence (`roundCommit.after === receipt.inspection`) across save and both native reloads.
+- **`probe/stack` (`ArtPos 2`):** `300 × 200 × 33 mm` multi-layer panel (`16 mm` core + `16 mm` side-1 layer + `0.5 mm` side-0 and `0.5 mm` side-1 outer veneer layers, core-outward order preserved).
+- **`probe/leather` (`ArtPos 3`):** `300 × 200 × 17 mm` panel (`16 mm` core + `1 mm` side-0 coating layer).
+
+As in prior runs, BAZIS reformatted the executed JS copy on disk; `Review-MeasuredBatch.mjs` reconstructed the trusted bundle from `1308d6d` and verified syntax/token equivalence (`verifyFormatting`; exact executed byte identity remains unproven). No XML was exported (panel lab excludes XML). Synthetic diagnostic materials only — do not repeat this four-panel lab. Real material DB binding, production allowances, bend tooling radii, hardware mounts and all four approval flags remain `false`.
+
 ## Round panel commit
 
 The four-panel lab at `8c2332c` stopped after commit. Both private snapshots passed independent readback. The only JSON changes were the R60 mesh vertices and triangle count (64 to 48). Its directed analytic contour stayed identical. The uniform quarter-circle grids used 13 and 9 segments respectively, with maximum planar vertex error below 0.000000001 mm against their own grids. Offline replay verified outward orientation, adjacent walls, opposite edge pairing and no duplicate directed edges on both prisms. The R600 bend and layered panels were unchanged. Recovery and fixture digest verified, no candidate or publication. Repeat only with the corrected synthetic package to test persistence.
