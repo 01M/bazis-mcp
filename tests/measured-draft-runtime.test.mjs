@@ -276,15 +276,21 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     const gMax = [0, 1, 2].map(i => Math.max(...worldVerts.map(v => v[i])));
     const tris = [{ Vertex1: vec(...meshVerts[0]), Vertex2: vec(...meshVerts[1]), Vertex3: vec(...meshVerts[2]) }];
     for (const [k, b] of site.bores.entries()) {
-      const rel = b.at.map((v, i) => v - pos[i]);
+      const defAt = b.definitionStandoffMm !== undefined
+        ? b.at.map((v, i) => v - b.definitionStandoffMm * b.axis[i])
+        : b.at;
+      const defT = b.definitionStandoffMm !== undefined ? b.t + b.definitionStandoffMm : b.t;
+      const rel = defAt.map((v, i) => v - pos[i]);
       const name = isFlipper
         ? (k === 0 ? 'Шток евровинт\r2574 36' : (fault === 'flipper-missing-art' ? 'FLIPPER unknown' : 'FLIPPER прозрачный\r2574 20'))
         : 'TIP-ON ДЛИННЫЙ\r956A1002 TIP-ON';
       attach(asm, {
         kind: 'fastener', UID: nextUid++, Owner: asm, List: false, Name: name,
         targetPanelId: b.panelId, properties: new Map(),
+        clippedAt: b.definitionStandoffMm !== undefined ? b.at : null,
+        clippedT: b.definitionStandoffMm !== undefined ? b.t : null,
         resolvedDrillMode: fault === 'auto-drill-unresolved' ? b.drillMode : (b.calculatedDrillMode ?? b.drillMode),
-        Holes: { Count: 1, Items: [{ Position: vec(...rel), Direction: vec(...b.axis), Diameter: b.d, Depth: b.t, DrillMode: b.drillMode }] },
+        Holes: { Count: 1, Items: [{ Position: vec(...rel), Direction: vec(...b.axis), Diameter: b.d, Depth: defT, DrillMode: b.drillMode }] },
         ToGlobal: p => asm.ToGlobal(p), GabMin: vec(...gMin), GabMax: vec(...gMax),
         TriListsCount: k === 0 ? 1 : 0, TriCount: () => (k === 0 ? 1 : 0),
         TriLists: k === 0 ? [{ Count: 1, Triangles: tris }] : []
@@ -974,8 +980,9 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
                       for (const h of f.Holes.Items) {
                         const start=arr(f.ToGlobal(h.Position));
                         const end=arr(f.ToGlobal(vec(...add(arr(h.Position),arr(h.Direction)))));
-                        hits.push({Fastener:f,Body:o,Position:vec(...start),
-                          Direction:vec(...end.map((v,i)=>v-start[i])),Diameter:h.Diameter,Depth:h.Depth,
+                        hits.push({Fastener:f,Body:o,Position:vec(...(f.clippedAt ?? start)),
+                          Direction:vec(...end.map((v,i)=>v-start[i])),Diameter:h.Diameter,
+                          Depth:f.clippedT ?? h.Depth,
                           DrillMode:f.resolvedDrillMode ?? h.DrillMode});
                       }
                     }
@@ -1898,7 +1905,7 @@ test('composite FLIPPER (edgeOpen + auto drillMode) and faceEdge TIP-ON ejector 
       panelIds: ['a/b/bottom', 'a/b/door-left'],
       position: [503, 8, 24],
       bores: [
-        { panelId: 'a/b/bottom', at: [503, 8, 24], axis: [0, 0, 1], d: 10, t: 76, drillMode: 2 }
+        { panelId: 'a/b/bottom', at: [503, 9, 24], axis: [0, 0, 1], d: 10, t: 74, drillMode: 2, definitionStandoffMm: 2 }
       ]
     }
   ];

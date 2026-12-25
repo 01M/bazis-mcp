@@ -63,19 +63,21 @@ export function validateFittingIntent(fittings) {
       f.datumMode === 'face' ? Number.isFinite(f.rotationAngle) : f.rotationAngle === undefined, 'rotationAngle');
     requireFit(f.datumMode === 'box' ? triple(f.boxSize) && f.boxSize.every(v=>v>0) : f.boxSize === undefined, 'boxSize');
     requireFit(f.rotate180Y === undefined || (f.kind === 'runner' && f.datumMode === 'box' && typeof f.rotate180Y === 'boolean'), 'rotate180Y');
-    const maxPanels = f.kind === 'runner' ? 6 : 2;
+    const maxPanels = f.kind === 'runner' ? 7 : 2;
     requireFit(Array.isArray(f.panelIds) && f.panelIds.length >= 2 && f.panelIds.length <= maxPanels &&
       f.panelIds.every(p=>typeof p === 'string' && p.length) &&
       new Set(f.panelIds).size === f.panelIds.length, 'expected distinct panel identities');
     requireFit(Array.isArray(f.bores) && f.bores.length > 0 && f.bores.length <= 32, 'missing bores');
     for (const b of f.bores) {
-      fields(b,['panelId','at','axis','d','t','drillMode','calculatedDrillMode','edgeOpen']);
+      fields(b,['panelId','at','axis','d','t','drillMode','calculatedDrillMode','edgeOpen','definitionStandoffMm']);
       requireFit(f.panelIds.includes(b.panelId) && triple(b.at) && triple(b.axis) &&
         b.axis.every(v=>[-1,0,1].includes(v)) && Math.hypot(...b.axis) === 1 &&
         Number.isFinite(b.d) && b.d>0 && Number.isFinite(b.t) && b.t>0 &&
         Number.isSafeInteger(b.drillMode) && b.drillMode>=0 &&
         (b.calculatedDrillMode === undefined || (b.drillMode === 0 && (b.calculatedDrillMode === 1 || b.calculatedDrillMode === 2))) &&
-        (b.edgeOpen === undefined || typeof b.edgeOpen === 'boolean'), 'invalid bore');
+        (b.edgeOpen === undefined || typeof b.edgeOpen === 'boolean') &&
+        (b.definitionStandoffMm === undefined || (f.kind === 'ejector' && Number.isFinite(b.definitionStandoffMm) &&
+          b.definitionStandoffMm > 0 && b.definitionStandoffMm <= 10)), 'invalid bore');
     }
     if (f.kind === 'ejector') {
       requireFit(f.bores.some(b=>b.panelId === f.panelIds[0]), 'ejector requires bore on body panel');
@@ -113,6 +115,11 @@ function validateEjectorPair(f, panels) {
     ? door.worldMinMm[2] - body.worldMaxMm[2]
     : body.worldMinMm[2] - door.worldMaxMm[2];
   requireFit(standOff >= 1.5 - eps && standOff <= 10 + eps, 'ejector requires >= 1.5 mm front actuation gap');
+  for (const b of f.bores) {
+    if (b.definitionStandoffMm !== undefined) {
+      requireFit(near(b.definitionStandoffMm, standOff), 'ejector definitionStandoffMm must match front actuation gap');
+    }
+  }
   const zLo = doorOnPlusZ ? body.worldMinMm[2] : door.worldMinMm[2];
   const zHi = doorOnPlusZ ? door.worldMaxMm[2] : body.worldMaxMm[2];
   requireFit(f.position[2] >= zLo - eps && f.position[2] <= zHi + eps, 'invalid ejector mount position');
@@ -330,7 +337,14 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
     const definitions = item.definitions.slice();
     let nativeHole;
     for (const b of f.bores) {
-      const index = definitions.findIndex(h=>boreMatches(h,b,b.drillMode));
+      const defBore = b.definitionStandoffMm !== undefined
+        ? {
+            ...b,
+            at: b.at.map((v, i) => v - b.definitionStandoffMm * b.axis[i]),
+            t: b.t + b.definitionStandoffMm
+          }
+        : b;
+      const index = definitions.findIndex(h=>boreMatches(h,defBore,b.drillMode));
       requireFit(index>=0, 'native hole mismatch ' + f.id);
       const [definition] = definitions.splice(index,1);
       nativeHole ??= definition;

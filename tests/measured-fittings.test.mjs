@@ -752,3 +752,121 @@ test('property: edge-open shelf pockets and auto-resolved drillModes validate ge
     assert.throws(() => validateFittingLayout([bad], assemblies, { frontFacing: '+Z' }));
   });
 });
+
+test('composite TIP-ON kit definitionStandoffMm clips across actuation gap and 7-panel MOVENTO covers full drawer box', () => {
+  const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
+  const assemblies = [{
+    panels: [
+      panel('side-left', [0, 0, 8], [16, 1205, 196]),
+      panel('bottom', [16, 0, 8], [1090, 16, 196]),
+      panel('door-left', [2, 2, 198], [552, 1203, 220])
+    ]
+  }];
+  const tipOnKit = {
+    id: 'tipon-kit-1',
+    catalogId: 'tipon_kit',
+    sha256: 'd'.repeat(64),
+    kind: 'ejector',
+    assembly: 'composite',
+    mechanism: 'magnetic',
+    requiredMemberPatterns: ['956A1002', '955.1008'],
+    meshPolicy: 'required',
+    datumMode: 'faceFace',
+    panelIds: ['a/bottom', 'a/door-left'],
+    position: [503, 8, 197],
+    bores: [
+      { panelId: 'a/bottom', at: [503, 9, 196], axis: [0, 0, -1], d: 10, t: 74, drillMode: 2, definitionStandoffMm: 2 }
+    ]
+  };
+  assert.equal(validateFittingLayout([tipOnKit], assemblies, { frontFacing: '+Z' }), 1);
+
+  const actual = [{
+    id: 'tipon-kit-1',
+    assembly: 'composite',
+    datumMode: 'faceFace',
+    members: [
+      { parentIndex: null, name: 'TIP-ON усиленный + планка', kind: 'assembly', carrier: false, boreCount: 0 },
+      { parentIndex: 0, name: 'TIP-ON ДЛИННЫЙ\r956A1002 TIP-ON', kind: 'fastener', carrier: false, boreCount: 0 },
+      { parentIndex: 0, name: 'TIP-ON пластина\r955.1008 HPL', kind: 'fastener', carrier: false, boreCount: 0 },
+      { parentIndex: 0, name: 'Отверстие глухое_d10x76 мм.', kind: 'fastener', carrier: true, boreCount: 1 }
+    ],
+    carrierCount: 1,
+    definitions: [{ at: [503, 9, 198], axis: [0, 0, -1], d: 10, t: 76, drillMode: 2 }],
+    frame: 'local',
+    float32Source: true,
+    vertices: [[500, 4, 124], [506, 4, 124], [503, 14, 198]]
+  }];
+  const calculated = [{ panelId: 'a/bottom', fittingId: 'tipon-kit-1', at: [503, 9, 196], axis: [0, 0, -1], d: 10, t: 74, drillMode: 2 }];
+  assert.equal(verifyFittingEvidence([tipOnKit], assemblies, actual, calculated)[0].physicalMeshVerified, true);
+
+  // Wrong definitionStandoffMm (3 != actual 2 mm door standoff) must fail layout validation.
+  const badGap = structuredClone(tipOnKit);
+  badGap.bores[0].definitionStandoffMm = 3;
+  assert.throws(() => validateFittingLayout([badGap], assemblies, { frontFacing: '+Z' }), /definitionStandoffMm must match/);
+
+  // Unshifted definition (at Z=196, t=74 instead of Z=198, t=76) must fail evidence verification.
+  const unshiftedDef = structuredClone(actual);
+  unshiftedDef[0].definitions[0] = { at: [503, 9, 196], axis: [0, 0, -1], d: 10, t: 74, drillMode: 2 };
+  assert.throws(() => verifyFittingEvidence([tipOnKit], assemblies, unshiftedDef, calculated), /native hole mismatch/);
+
+  // Non-ejector fitting cannot specify definitionStandoffMm.
+  const nonEjector = setup();
+  nonEjector.site.bores[0].definitionStandoffMm = 2;
+  assert.throws(nonEjector.validate, /invalid bore/);
+
+  // MOVENTO runner supports all 7 mating panels (2 cabinet sides + 5 drawer box panels), rejects 8.
+  const mov7 = moventoSetup(568, 350);
+  mov7.assemblies[0].panels.push(
+    { panelId: 'd1-side-left', identity: 'a/d1-side-left', worldMinMm: [21, 30, 20], worldMaxMm: [37, 170, 360] },
+    { panelId: 'd1-side-right', identity: 'a/d1-side-right', worldMinMm: [563, 30, 20], worldMaxMm: [579, 170, 360] },
+    { panelId: 'd1-front', identity: 'a/d1-front', worldMinMm: [37, 59, 20], worldMaxMm: [563, 170, 36] }
+  );
+  mov7.site.panelIds.push('a/d1-side-left', 'a/d1-side-right', 'a/d1-front');
+  assert.equal(mov7.site.panelIds.length, 7);
+  assert.equal(mov7.validate(), 8);
+  assert.equal(mov7.verify()[0].physicalMeshVerified, true);
+
+  const mov8 = structuredClone({ site: mov7.site, assemblies: mov7.assemblies });
+  mov8.assemblies[0].panels.push({ panelId: 'd1-facade', identity: 'a/d1-facade', worldMinMm: [2, 2, 0], worldMaxMm: [598, 220, 18] });
+  mov8.site.panelIds.push('a/d1-facade');
+  assert.throws(() => validateFittingLayout([mov8.site], mov8.assemblies), /distinct panel identities/);
+});
+
+test('property: ejector definitionStandoffMm tracks arbitrary valid actuation gaps and rejects drift', () => {
+  property('ejector-definition-standoff', 24, r => {
+    const gap = r.pick([1.5, 2, 2.5, 3, 4]);
+    const x = r.int(100, 900);
+    const fullDepth = r.pick([50, 76]);
+    const calcDepth = fullDepth - gap;
+    const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
+    const assemblies = [{
+      panels: [
+        panel('bottom', [16, 0, 8], [1090, 16, 196]),
+        panel('door-left', [2, 2, 196 + gap], [552, 1203, 218 + gap])
+      ]
+    }];
+    const kit = {
+      id: 'ej', catalogId: 'ej', sha256: 'e'.repeat(64), kind: 'ejector', assembly: 'composite',
+      mechanism: 'magnetic', requiredMemberPatterns: ['956A1002'], meshPolicy: 'required',
+      datumMode: 'faceFace', panelIds: ['a/bottom', 'a/door-left'], position: [x, 8, 196 + gap / 2],
+      bores: [{ panelId: 'a/bottom', at: [x, 9, 196], axis: [0, 0, -1], d: 10, t: calcDepth, drillMode: 2, definitionStandoffMm: gap }]
+    };
+    assert.equal(validateFittingLayout([kit], assemblies, { frontFacing: '+Z' }), 1);
+    const actual = [{
+      id: 'ej', assembly: 'composite', datumMode: 'faceFace',
+      members: [
+        { parentIndex: null, name: 'TIP-ON kit', kind: 'assembly', carrier: false, boreCount: 0 },
+        { parentIndex: 0, name: '956A1002', kind: 'fastener', carrier: true, boreCount: 1 }
+      ],
+      carrierCount: 1,
+      definitions: [{ at: [x, 9, 196 + gap], axis: [0, 0, -1], d: 10, t: fullDepth, drillMode: 2 }],
+      frame: 'local', float32Source: true,
+      vertices: [[x - 3, 4, 196 - calcDepth], [x + 3, 4, 196 - calcDepth], [x, 14, 196 + gap]]
+    }];
+    const calc = [{ panelId: 'a/bottom', fittingId: 'ej', at: [x, 9, 196], axis: [0, 0, -1], d: 10, t: calcDepth, drillMode: 2 }];
+    assert.equal(verifyFittingEvidence([kit], assemblies, actual, calc)[0].physicalMeshVerified, true);
+    const badDef = structuredClone(actual);
+    badDef[0].definitions[0].t = calcDepth;
+    assert.throws(() => verifyFittingEvidence([kit], assemblies, badDef, calc), /native hole mismatch/);
+  });
+});
