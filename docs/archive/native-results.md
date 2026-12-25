@@ -1,5 +1,26 @@
 # Historical native bridge and laboratory observations
 
+## Package 1 live acceptance — plinth, 4-side grooved rear (`AddCut`), partition & closed XML (`a8080b1`) — 2026-12-25
+
+2026-12-25, BAZIS-Mebelshchik 2026.12.3 / Script API 9, exact CI-verified code revision `a8080b1` ([validation CI](https://github.com/01M/bazis-mcp/actions/runs/51824132071), [main CI](https://github.com/01M/bazis-mcp/actions/runs/51824542401): **520/520 tests, 0 skipped, 223/223 source-only mutations** on Windows Node `22.14.0` and `26`), built on top of Package 1 (`2e49725`) and Package 2 (`9832e03`, [validation CI](https://github.com/01M/bazis-mcp/actions/runs/51820324033), [main CI](https://github.com/01M/bazis-mcp/actions/runs/51822113257)).
+
+### Initial diagnostic at `9832e03` (`AddCut` groove trajectory overrun)
+
+First live launch on `9832e03` built all `16` panels, `17` fittings, `40` bores and all four `AddCut` groove meshes (`verifyGrooveMesh` passed on all four panels; confirmed `fastenerOperations.datumMode.parallelFaces === 5`), then failed closed at `pre-numbering-readback` on `bottom` and `top` (`GSize [969, 480, 16]` vs expected `[968, 480, 16]`, `GabMin.x = 15` vs `16`). Anchor restored (`reopened-anchor-verified`), no `.b3d` published. Root cause: setting `s0 = g.startMm - 1 = -1` on through-grooves (`stopped: false`) expanded BAZIS's native `GSize`/`GabMin` by `1 mm`. Fixed in `a8080b1` by passing exact `[g.startMm, g.endMm]` trajectories (matching the vendor SDK sample), with seeded property `groove-trajectory-bounds` and mutation `groove-trajectory-overrun`.
+
+### Accepted live model + strict closed XML (`a8080b1` + freeForm XML `<Тип>0</Тип>` rule)
+
+Two-section plinth credenza (`1000 × 900 × 480 mm`, `+Z` face-forward, `--no-band`, `--animate`, `--group-by-geometry`) on `16/16` real `.FDB`-validated enamel panels (`15× 16 mm` MDF enamel + `1× 4 mm` MDF enamel rear panel):
+
+- **Plinth (`100 mm`, `50 mm` setback, `between-sides`):** elevated `bottom` (`Y = 100..116`), full height closure.
+- **Grooved rear panel (`back.mode: "grooved"`, `4 mm`, `12 mm` rear lip, `8 mm` depth, `8 mm` remaining wall):** four native `panelOperations.AddCut(..., cutType.freeForm, 'Паз под заднюю стенку', 'П4x8')` grooves on `side-left` (`784 mm`, `120` tris), `side-right` (`784 mm`, `114` tris), `bottom` (`968 mm`, `135` tris) and `top` (`968 mm`, `135` tris), all passing `verifyGrooveMesh` across commit and both native reloads.
+- **Shared-carcass `sections` (`partition-1`):** `left` section (`476 mm`) with two shelves + `8×` composite `FLIPPER 2574 20 + 2574 36` (`physicalMeshVerified: true`, mounted against both `side-left` and `partition-1`); `right` section (`476 mm`) with upper shelf + animated `+400 mm` `MOVENTO L=400 BLUMOTION` (`760H4000S + 2× T51.7601`, `physicalMeshVerified: true`, `1.5 mm` GOST-compliant inset drawer gap).
+- **Carcass joinery (`--joinery`):** `4×` rigid `drilling-only` `PAD` (`2 16230 10 BL`) on elevated `bottom` seams + `4×` rigid `drilling-only` `TARGET J10` (`TARGETJ10/P16/M6`) on `top` seams (`17` total catalog fittings, `40/40` bores clear of all four grooves).
+
+Live run completed cleanly (`MeasuredDraftReopened`, `385,375`-byte candidate/published `.b3d` exact SHA-256 match, `16/16` designations restored across all four `ArrangeObjects` phases, `anchorRestored: true`). Closed XML (`export.xml`) proved that BAZIS 2026.12.3 exports `cutType.freeForm` grooves as `<СписокПазов><Паз>` with `<Тип>0</Тип>`, exact `<Название>`, `<Обозначение>`, `<Количество>1</Количество>` and exact `<Длина>` (`784` / `968`), while emitting `<Ширина>0</Ширина>` and `<Глубина>0</Глубина>`. With strict `<Тип>0</Тип>` + `0×0` + exact length/name/sign handling (preserving 3D width/depth verification via `verifyGrooveMesh`), `Review-MeasuredBatch.mjs --require-xml --strict-zero-width` and `Verify-MeasuredXml.mjs --strict-zero-width` passed (**`allReopened: true`, `state: "reopened"`, `xmlChecked: true`, `zeroWidthProfiles: 0`, `ok: true`**: `16/16` panels, `40/40` bores, `4/4` grooves, all 6 hardware article patterns exact: `8× 2574 20`, `8× 2574 36`, `1× 760H4000S`, `2× T51.7601`, `4× 2 16230 10 BL`, `4× TARGETJ10/P16/M6`, `0` issues, `0` duplicates).
+
+Do not repeat this accepted plinth + grooved-back + partition run. Live Resident Host `measured-*` dispatch, live `parallelFaces` inter-module tie probe (with a probed `.f3d` tie), confirmed workshop `shop-profile.json`, timed unseen customer order and all four approval flags remain `false`.
+
 ## Stage 7.4 carcass joinery & closed XML accepted — 2026-12-25
 
 2026-12-25, BAZIS-Mebelshchik 2026.12.3 / Script API 9, exact CI-verified code revision `3be2367` ([validation CI](https://github.com/01M/bazis-mcp/actions/runs/51771278942), [main CI](https://github.com/01M/bazis-mcp/actions/runs/51813078533): **499/499 tests, 0 skipped, 198/198 source-only mutations** on Windows Node `22.14.0` and `26`).

@@ -445,3 +445,84 @@ test('XML verification validates panel grooves (count, sign, length, width, dept
   extra.panels[1].grooves = [{ type: 'Паз', name: 'Лишний паз', sign: 'П4x8', quantity: 1, lengthMm: 568, widthMm: 4, depthMm: 8 }];
   assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, extra).ok, false);
 });
+
+test('XML verification accepts freeForm type=0 zero width/depth only with exact length/name/sign and rejects non-zero type or half-zero drift', () => {
+  property('xml-freeform-groove', 32, r => {
+    const startMm = r.int(0, 120);
+    const lenMm = r.int(200, 1200);
+    const widthMm = r.pick([4, 5, 6]);
+    const depthMm = r.int(5, 10);
+    const sign = `П${widthMm}x${depthMm}`;
+    const name = 'Паз под заднюю стенку';
+    const recipe = {
+      schemaVersion: 1,
+      projectId: 'measured-' + '8'.repeat(32),
+      frontFacing: '+Z',
+      assemblies: [{
+        id: 'r1/cab',
+        blockName: 'Measured r1/cab',
+        blockOriginMm: [0, 0, 0],
+        panels: [{
+          panelId: 'bottom',
+          identity: 'r1/cab/bottom',
+          name: 'bottom',
+          designation: 'MD.01.bottom',
+          material: 'МДФ 16 мм\rMDF16',
+          coreThicknessMm: 16,
+          finishedThicknessMm: 16,
+          coreOffsetZMm: 0,
+          faceSizeMm: [startMm + lenMm + 20, 400, 16],
+          panelOriginMm: [16, 100, 400],
+          localX: [1, 0, 0], localY: [0, 0, -1], localZ: [0, 1, 0],
+          worldMinMm: [16, 100, 0], worldMaxMm: [16 + startMm + lenMm + 20, 116, 400],
+          bands: [], plastics: [],
+          grooves: [{
+            name, sign, axis: 0, centerMm: 386, startMm, endMm: startMm + lenMm,
+            widthMm, depthMm, highFace: true, stopped: false,
+            worldMinMm: [16 + startMm, 116 - depthMm, 12],
+            worldMaxMm: [16 + startMm + lenMm, 116, 12 + widthMm]
+          }]
+        }]
+      }],
+      totals: { assemblies: 1, panels: 1, bands: 0, totalBandLengthMm: 0, veneers: 0, grooves: 1, calculatedHoles: 0 },
+      engineeringApproved: false, productionApproved: false,
+      manufacturingBlankSizesVerified: false, attachmentVerified: false, nativeVerified: false
+    };
+    const makeXml = groove => ({
+      panels: [{
+        name: 'bottom', position: '1', quantity: 1, material: 'МДФ 16 мм',
+        finishedLengthMm: startMm + lenMm + 20, finishedWidthMm: 400,
+        cutLengthMm: startMm + lenMm + 20, cutWidthMm: 400, thicknessMm: 16,
+        bands: [], plastics: [], holes: [],
+        grooves: [groove]
+      }],
+      hardware: [],
+      audit: { zeroWidth: [], possibleDuplicates: [] }
+    });
+
+    // Real BAZIS AddCut(cutType.freeForm) export: Тип=0, exact Длина/Название/Обозначение, Ширина=0, Глубина=0.
+    assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, makeXml({
+      type: '0', name, sign, quantity: 1, lengthMm: lenMm, widthMm: 0, depthMm: 0
+    })).ok, true);
+
+    // Non-freeForm type (e.g. '1' or 'Паз') with 0x0 width/depth MUST fail closed.
+    assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, makeXml({
+      type: r.pick(['1', 'Паз', '']), name, sign, quantity: 1, lengthMm: lenMm, widthMm: 0, depthMm: 0
+    })).ok, false);
+
+    // Length drift on type=0 MUST fail closed.
+    assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, makeXml({
+      type: '0', name, sign, quantity: 1, lengthMm: lenMm + 1, widthMm: 0, depthMm: 0
+    })).ok, false);
+
+    // Half-zero section (width=0 with wrong non-zero depth) MUST fail closed.
+    assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, makeXml({
+      type: '0', name, sign, quantity: 1, lengthMm: lenMm, widthMm: 0, depthMm: depthMm - 2
+    })).ok, false);
+
+    // Sign mismatch on type=0 MUST fail closed even when name matches.
+    assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, makeXml({
+      type: '0', name, sign: 'П9x9', quantity: 1, lengthMm: lenMm, widthMm: 0, depthMm: 0
+    })).ok, false);
+  });
+});

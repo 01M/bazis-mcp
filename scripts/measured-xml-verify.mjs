@@ -149,9 +149,15 @@ function matchGrooves(expectedGrooves, expectedMitreCuts, actualGrooves) {
         (exp.sign && String(act.sign ?? '').trim() === exp.sign) ||
         (exp.name && String(act.name ?? '').trim() === exp.name);
       if (!signOrNameOk) return false;
+      const isFreeFormZero =
+        String(act.type ?? '').trim() === '0' &&
+        num(act.widthMm) === 0 &&
+        num(act.depthMm) === 0 &&
+        (!exp.sign || String(act.sign ?? '').trim() === exp.sign) &&
+        (!exp.name || String(act.name ?? '').trim() === exp.name);
       const lenOk = Math.abs(num(act.lengthMm) - expLen) <= 0.05;
-      const wOk = Math.abs(num(act.widthMm) - exp.widthMm) <= 0.05;
-      const dOk = Math.abs(num(act.depthMm) - exp.depthMm) <= 0.05;
+      const wOk = isFreeFormZero || Math.abs(num(act.widthMm) - exp.widthMm) <= 0.05;
+      const dOk = isFreeFormZero || Math.abs(num(act.depthMm) - exp.depthMm) <= 0.05;
       return lenOk && wOk && dOk;
     });
     if (idx < 0) {
