@@ -1,5 +1,32 @@
 # Historical native bridge and laboratory observations
 
+## Stage 7.3 full-hardware bath, radius desk & catalog probes — 2026-12-25
+
+2026-12-25, BAZIS-Mebelshchik 2026.12.3 / Script API 9, exact CI-verified code revisions `14fac20` ([Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51757314762): 492/492 tests, 183/183 mutations) and `16e67ba` ([Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51760025678): 494/494 tests, 0 skipped, 186/186 source-only mutations on Windows Node `22.14.0` and `26`).
+
+### Fixed-rig catalog inspection (`Inspect-Catalog.js` at `14fac20`)
+
+Single read-only session (`CatalogInspectCompleted`, `anchorRestored: true`, zero `.b3d` writes) confirmed exact right-handed `+Z` rig bounds across all six panels (`side-left`, `side-right`, `bottom`, `shelf`, `top`, `door`) and `7/7` `ok: true` probes:
+
+- **Composite `FLIPPER` (`2574 20` + `2574 36`, `.fr3d`) left & right:** both mounted cleanly (`faceFace = 2`, `192` tris) and produced `2/2` calculated blind bores (`Ø5 × 9 mm` `drillMode: 0 → 2` on side + `Ø15 × 12 mm` `drillMode: 2` edge-open pocket at `sideInner ± 6.5 mm` on shelf underside).
+- **Composite `BLUM TIP-ON` door kits (`.fr3d`, long `956A1002 + 955.1008` and standard `956.1002 + 955.1008`):** mounted cleanly via `faceFace (2)` (`panel1 = bottom`, `panel2 = door`, `132` tris, `4` members). Live bore evidence showed the catalog definition (`Ø10 × 76 mm` / `Ø10 × 50 mm`) originates at the door rear face (`Z = 382`) and BAZIS clips it across the `2 mm` actuation air gap to `74 mm` / `48 mm` calculated depth entering the `bottom` front edge (`Z = 380`).
+- **Standalone `TIP-ON` (`.f3d`, `faceEdge = 4`):** mounted in both `panel1 + panel2` and single-panel modes (`96` tris, `0` hole carriers).
+- **Recessed `K-PUSH TECH 20 мм` (`57004020IJ`, `.f3d`, `face = 1`):** confirmed that `datumMode.face` always snaps to the panel's main plast face (`Y = 16`, drilling vertically through thickness) rather than a front butt edge.
+
+### Full-hardware Stage 7.3 bathroom cabinet + closed XML (`16e67ba`)
+
+Reconstructed the `1106 × 1205 × 220 mm` clearance bathroom cabinet (`9/9` real `.FDB`-validated enamel panels, `1 mm` overlay rear inset, `2 mm` actuation standoff, `+Z`, `comparePanelNames: false`, `2` animated doors) with **16 real catalog fittings** (`6×` unsprung BLUM `70T3550 + 173L6100` hinges with side pilots at `doorRearZ − 37 = 161 mm`, `8×` composite `FLIPPER 2574 20 + 2574 36` supports, and `2×` magnetic BLUM `TIP-ON 956A1002 + 955.1008` kits with `definitionStandoffMm: 2` clipped `76 → 74 mm` at `Y = 16 − 9 = 7 mm`), totaling **`48` calculated bores**.
+
+`Review-MeasuredBatch.mjs --require-xml --strict-zero-width` passed with **`allReopened: true`, `state: "reopened"`, `xmlChecked: true`, `zeroWidthProfiles: 0`**: `MeasuredDraftReopened`, `anchorRestored: true`, `1,639,199`-byte candidate/published `.b3d` exact SHA-256 match, `16/16` fittings `physicalMeshVerified: true` (`toleranceMm: 0.0001`), `9/9` designations restored across all four `ArrangeObjects` phases (`ArtPos 1..7`), and genuine closed XML matching **`9/9` panels, `48/48` bores, `6× 70T3550`, `6× 173L6100`, `8× 2574 20`, `8× 2574 36`, `2× 956A1002`, `2× 955.1008`, `0` issues, `0` zero-width profiles, `0` possible duplicates**.
+
+### Stage 7.3 radius desk (`33 mm` stacks + `R1330` curve + `MOVENTO L=400`, `16e67ba`)
+
+Built and reopened a two-assembly `1384 × 800 × 560 mm` radius desk reconstruction (`15/15` real `.FDB`-validated panels: `33 mm` double-core `16 + 16 + 0.5 × 2` oak-veneered desk carcass panels, `17 mm` oak-veneered shelf and inset drawer facade, compliant `16 mm` finished drawer box sides, `16` face layers total), **`MOVENTO L=400 BLUMOTION`** (`760H4000S + 2× T51.7601`, `19` members, `7` mating panels including `drw1-front`, `4/4` blind `Ø2 × 10 mm` side bores, animated `+400 mm` drawer slide), and the **first live-accepted non-lab general `panelCurves` bent panel** (`wing/low/side-right`, `R = 1330 mm` CCW, `280 × 767 × 16 mm` developed → `277.936 × 767 × 45.012 mm` bent, `652` triangles, `ArtPos 5` distinct from flat `ArtPos 7`).
+
+Receipt verified `MeasuredDraftReopened`, `anchorRestored: true`, `351,665`-byte `.b3d`, `physicalMeshVerified: true` on `MOVENTO`, `15/15` designations restored across all four `ArrangeObjects` phases and both native reloads. Inspection of the genuine closed XML export confirmed `33 mm` multi-layer `<ПорядокОблицовкиПласти>`, exact `4/4` side bores at `Z = ±16.5 mm`, clean `760H4000S` + `2× T51.7601` hardware counts with `0` zero-width profiles, and established live curved-panel XML behavior: BAZIS exports bent `TFurnPanel` objects as `<Панель>` rows with developed rectangular sizes (`280 × 767 × 16`, `<Прямоугольная>Y</Прямоугольная>`) and distinct `ArtPos`, **omitting bend radius `R1330` from XML** — validating the existing refusal to approve bent-panel manufacturing from XML alone.
+
+Do not repeat these accepted bath or desk reconstructions. Shop blank/enamel allowances, carcass joinery (euroscrews/dowels/Rastex), living-room scale-up, unseen timed customer order, and all four approval flags remain `false`.
+
 ## Stage 7.1 catalog inspection and Stage 7.3 workshop-catalog bath draft — 2026-12-25
 
 2026-12-25, BAZIS-Mebelshchik 2026.12.3 / Script API 9, exact CI-verified code revision `24df3a0` ([Windows CI](https://github.com/01M/bazis-mcp/actions/runs/51753688570): 487/487 tests, 0 skipped, 175/175 source-only mutations on Node 22.14.0 and 26).
