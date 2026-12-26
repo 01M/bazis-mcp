@@ -1,5 +1,7 @@
 # BAZIS MCP
 
+[![CI](https://github.com/01M/bazis-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/01M/bazis-mcp/actions/workflows/ci.yml)
+
 Local MCP integration and deterministic engineering toolkit for **BAZIS-Mebelshchik** (observed environment: BAZIS 2026.12.3, Script API 9, embedded Node 22.14.0).
 
 The goal is an AI-assisted furniture engineering workflow: move from measurements, sketches and customer requirements to editable native `.b3d` models, independent geometry/standards checks and verified production outputs — with final engineering release always approved by the human furniture engineer.
@@ -58,6 +60,23 @@ pwsh -NoProfile -File .\scripts\New-BridgeToken.ps1
 ```
 
 The bridge token is stored in the Windows user profile (`~/.bazis-mcp-token`), never in Git or MCP settings. CI runs `npm test` and `npm run test:mutations` on Windows Node `22.14.0` and `26` using synthetic fixtures only (never licensed BAZIS).
+
+### Universal measured-draft workflow (private scratch outside Git)
+
+```powershell
+# 1. Optional: export workshop .FDB material strings to a private JSON catalog
+node scripts/Export-WorkshopCatalog.mjs --fdb "C:\private\materials.fdb" --out "C:\private\workshop-materials.json"
+
+# 2. Prepare a locally authorized resident draft package (all private paths outside Git)
+node scripts/Prepare-MeasuredDraft.mjs --input "C:\private\order.json" --material-catalog "C:\private\workshop-materials.json" --catalog-manifest "C:\private\catalog.json" --joinery "C:\private\joinery.json" --animate --resident
+
+# 3. Launch one dedicated Resident Host manually on its anchor.b3d, then dispatch & verify
+node scripts/Prepare-ResidentHost.mjs --authorize
+node scripts/Run-ResidentBatch.mjs "<host-dir>" "<measured-id-1>" "<measured-id-2>"
+node scripts/Verify-MeasuredXml.mjs --recipe "<measured-dir>\recipe.json" --xml "<exported-closed.xml>" --receipt "<measured-dir>\receipt.json" --strict-zero-width
+```
+
+Full operator commands and safety rules: [docs/operator-guide.md](docs/operator-guide.md).
 
 ## MCP tool groups (25 tools)
 
