@@ -1,6 +1,12 @@
 # Development handoff
 
-## Next step — one grouped acceptance in BAZIS 2026.12.3
+## Next step — review closed XML evidence
+
+The [offline XML fix](https://github.com/01M/bazis-mcp/commit/e754d19e553e2812f62e58ba371560c60364c423) passed [Windows validation](docs/status.md#verified-offline-revisions). It checks coded wrappers against matched descendants and numbered edges against the stock frame. Keep operator results separate. All four approvals remain false.
+
+For an existing package, preserve its ID, files and markers. Check its revision before using the original `commands.review` with `--require-xml --strict-zero-width`. Empty-seed packages require the matching clean checkout. Stop on revision drift. The [standalone XML comparator](docs/measured-design.md#scope-of-the-measured-xml-and-catalog-checks) can diagnose XML separately but cannot establish a successful batch review. Require `allReopened: true`, every XML check and zero unexpected hardware rows before recording a batch result. Do not repeat native dispatch for an offline parser change.
+
+## Reference for a separately authorized new batch in BAZIS 2026.12.3
 
 Use a clean CI-verified checkout with dependencies installed. On a clean PC save one empty `.b3d` in BAZIS 2026.12.3 using **Файл → Создать → Модель → Сохранить** and close it. Keep it outside Git and the disposable lab. Set `BAZIS_EMPTY_SEED` to the file and `BAZIS_ACCEPTANCE` to the [private JSON inputs](docs/operator-guide.md#private-inputs). When preparation is authorized, run this one command in PowerShell 7.
 
@@ -12,7 +18,7 @@ Expect `ResidentAcceptancePrepared`, `startMode: "empty-seed"`, the current revi
 
 ## Scope and evidence
 
-The [validated implementation](https://github.com/01M/bazis-mcp/actions/runs/51996519464) is `381a251ce25e60b5154828cc52f9ac0ca1f496cc`. Both Windows jobs passed 876 tests with zero skips and killed 798 mutations. The empty-seed workflow has offline coverage only. See [validation evidence](docs/status.md#verified-offline-revisions). Use fresh IDs on the actual clean checkout. Neither the historical one-panel fixture nor a numbered host run is needed. Never delete earlier attempts to obtain a clean start. The next live gate is one grouped run with the same empty seed, both native reloads, both restorations and witnessed closed XML. All four approvals stay false.
+The [empty-seed baseline](https://github.com/01M/bazis-mcp/actions/runs/51996519464) is `381a251ce25e60b5154828cc52f9ac0ca1f496cc`. For any new authorized batch, use fresh IDs on the actual clean checkout. Neither the historical one-panel fixture nor a numbered host run is needed. Never delete earlier attempts to obtain a clean start. Preserve the same empty seed, both native reloads, both restorations and witnessed closed XML. All four approvals stay false.
 
 - Check both 400 × 350 mm openings through the 38 mm worktop and 16 mm roof, including reveal faces and absence of spanning triangles. Verify the niche fillers, both 90° hands, seam support, rotated MOVENTO pilots, hinge carriers, signed drawer travel and the whole and section lifts on their horizontal axes.
 - Check resized mounts, mixed section doors, frame samples, outlines, grain, edge indices and bores after numbering and both reloads. Match the single-edge controls to the numbered XML slots. Retain missing calibrations as open. Keep [the accepted F2b evidence](docs/archive/native-results.md#stage-6-f2b) and its two strict zero-width findings without repeating that run.
