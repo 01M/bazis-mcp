@@ -7,6 +7,8 @@ const scalar = new Set([
   'ОриентацияТекстуры', 'Название', 'Тип', 'Глубина', 'Диаметр',
   'ПозицияX', 'ПозицияY', 'ПозицияZ', 'НаправлениеX', 'НаправлениеY', 'НаправлениеZ'
 ]);
+// A container's element name is independent of its declared ТипОбъекта.
+const itemTags = new Set(['Объект', 'Блок', 'Сборка']);
 const groups = new Map([
   ['СписокКромок1', 'Кромка'], ['СписокКромок2', 'Кромка'],
   ['СписокКромок3', 'Кромка'], ['СписокКромок4', 'Кромка'],
@@ -97,9 +99,10 @@ export function specificationReader({ measured = false, identity = item => item.
     } else if (name === 'СписокЭлементов' && (parent?.product || parent?.item)) {
       node.items = setField(parent.fields, name, []);
     } else if (parent?.items) {
-      if (measured && name !== 'Объект') throw new Error('Unsupported XML item');
+      if (measured && !itemTags.has(name)) throw new Error('Unsupported XML item');
       node.item = true;
       node.fields = Object.create(null);
+      if (measured) node.fields.containerTag = name !== 'Объект';
       parent.items.push(node.fields);
     } else if (measured && parent?.item && name === 'ОсновнойМатериал') {
       node.fields = setField(parent.fields, name, Object.create(null));
@@ -109,14 +112,15 @@ export function specificationReader({ measured = false, identity = item => item.
       if (name !== groups.get(parent.name)) throw new Error('Unsupported XML list entry');
       node.fields = Object.create(null);
       parent.entries.push(node.fields);
-    } else if (measured && parent?.item && name.startsWith('СписокКромок')) {
+    } else if (measured && parent?.item && /^СписокКромок_?СМЧертеж$/.test(name)) {
       // Some exports contain an empty "СМЧертеж" list. Any data needs review.
+      setField(parent.fields, name, true);
       node.text = '';
       node.unsupported = true;
     } else if (parent?.fields && scalar.has(name)) {
       node.text = '';
-    } else if (measured && (/^(ОблицовкаПласти|СписокКромок)/.test(name) ||
-        ['Изделие', 'Объект', 'ТипОбъекта', 'СписокЭлементов', 'Пласть', 'Кромка',
+    } else if (measured && (itemTags.has(name) || /^(ОблицовкаПласти|СписокКромок)/.test(name) ||
+        ['Изделие', 'ОсновнойМатериал', 'ТипОбъекта', 'СписокЭлементов', 'Пласть', 'Кромка',
           'Отверстие', 'Паз', 'Отверстия', 'СписокПазов'].includes(name))) {
       throw new Error('Unsupported XML hierarchy: ' + name);
     }
@@ -180,7 +184,8 @@ export function specificationReader({ measured = false, identity = item => item.
             const item = { path, ownQuantity, parentMultiplier, quantity, hasChildren: children.length > 0,
               name: row.Наименование ?? '', position: row.Позиция ?? '' };
             if (type === 'Панель') panels.push({ ...item, ...panel(row) });
-            else hardware.push({ ...item, type, code: code ?? '', widthMm });
+            else hardware.push({ ...item, type, code: code ?? '', widthMm, containerTag:row.containerTag,
+              hasMainMaterial: Object.hasOwn(row, 'ОсновнойМатериал') });
           }
           if (children.length) visit(children, quantity, path);
         }

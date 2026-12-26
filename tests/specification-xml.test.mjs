@@ -1,26 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { property } from '../fixtures/property.mjs';
+import { readSpecificationRows as read, specificationObject as object } from '../fixtures/specification-xml.mjs';
 import { parseNum, specificationReader } from '../scripts/specification-xml.mjs';
 
-// Supply SAX events directly in the mutation sandbox. The companion integration
-// suite exercises the same callbacks through the real XML parser.
-function read(...rows) {
-  const reader = specificationReader({ measured: true });
-  function emit([name, ...content]) {
-    reader.opentag({ name });
-    for (const child of content) {
-      if (Array.isArray(child)) emit(child);
-      else reader.text(String(child));
-    }
-    reader.closetag({ name });
-  }
-  emit(['Проект', ['Изделие', ['СписокЭлементов', ...rows], ['Количество', 1]]]);
-  return reader.finish();
-}
+test('measured XML admits only native item tags under lists and preserves material presence', () => {
+  const wrap = (tag, qty, row) => [tag, ['ТипОбъекта', 'Блок'], ['СписокЭлементов', row], ['Количество', qty]];
+  const member = object('Сборка', 2, ['ОсновнойМатериал', ['Код', 'PIN']]);
+  const parsed = read(wrap('Блок', 1, wrap('Сборка', 3, member)));
+  assert.deepEqual(parsed.hardware.map(h => [h.path, h.type, h.hasMainMaterial, h.code, h.quantity]), [
+    [[0, 0], 'Блок', false, '', 1],
+    [[0, 0, 0], 'Блок', false, '', 3],
+    [[0, 0, 0, 0], 'Сборка', true, 'PIN', 6]
+  ]);
+  assert.equal(read(object('Блок', 1, ['ОсновнойМатериал'])).hardware[0].hasMainMaterial, true);
+  assert.throws(() => read(wrap('Фрагмент', 1, member)), /Unsupported XML item/);
+  for (const field of [['Блок'], ['Сборка'], ['СписокКромок5'], ['Лишнее', ['ОсновнойМатериал']]])
+    assert.throws(() => read(object('Блок', 1, field)), /Unsupported XML hierarchy/);
+  for (const field of [['Код', 'A'], ['ОсновнойМатериал'], ['СписокЭлементов'], ['СписокКромокСМЧертеж']])
+    assert.throws(() => read(['Сборка', ['ТипОбъекта', 'Блок'], ['Количество', 1], field, field]), /Duplicate XML/);
+  assert.throws(() => specificationReader({ measured: true }).doctype(), /doctype/);
 
-const object = (type, quantity, ...fields) =>
-  ['Объект', ['ТипОбъекта', type], ...fields, ['Количество', quantity]];
+  property('XML native container tags at arbitrary list depth', 24, ({ int, pick }) => {
+    const depth = int(1, 6), invalidAt = int(0, depth - 1);
+    let valid = member, invalid = member, quantity = 2;
+    for (let i = 0; i < depth; i++) {
+      const tag = pick(['Объект', 'Блок', 'Сборка']), qty = int(1, 4);
+      quantity *= qty;
+      valid = wrap(tag, qty, valid);
+      invalid = wrap(i === invalidAt ? tag + 'Х' : tag, qty, invalid);
+    }
+    const { hardware } = read(valid);
+    assert.equal(hardware.length, depth + 1);
+    assert.equal(hardware.at(-1).quantity, quantity);
+    assert.deepEqual(hardware.at(-1).path, Array(depth + 2).fill(0));
+    assert.throws(() => read(invalid), /Unsupported XML item/);
+  });
+});
 
 test('XML decimals and bore fields distinguish absent data from numeric zero', () => {
   for (const invalid of ['', '  ', undefined, null, false, NaN, Infinity, '0x10', '1,0.2', '2mm'])

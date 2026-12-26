@@ -564,10 +564,13 @@ test('numbered XML layers preserve side, order, article, texture and edge uncert
     }
     const check = () => verifyMeasuredXmlAgainstRecipe(recipe,xml);
     row.path = [0,2,1];
-    row.bands[0].slot = '3';
     assert.equal(check().ok,true);
     assert.equal(check().edgeSideStatus,'unmapped');
+    assert.deepEqual(check().edgeSlots[0],{path:[0,2,1],slots:[null]});
+    row.bands[0].slot = '3';
+    assert.equal(check().ok,false);
     assert.deepEqual(check().edgeSlots[0],{path:[0,2,1],slots:['3']});
+    delete row.bands[0].slot;
     const saved = structuredClone(row.plastics);
     for(const patch of [{side:1-side},{material:'other'},{code:'ELM'},{quantity:2},
       {texture:'Вертикальная'},{thicknessMm:thicknessMm+0.1},{layerIndex:1}]) {

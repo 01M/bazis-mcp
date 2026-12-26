@@ -72,7 +72,7 @@ const sampleRecipe = {
       material: 'МДФ тестовый 16 мм\rLAB-MDF16',
       faceSizeMm: [380, 450, 16],
       finishedThicknessMm: 16,
-      panelOriginMm: [16, 0, 20],
+      panelOriginMm: [16, 0, 20], frontPlaneZ: 20,
       localX: [0, 0, 1], localY: [0, 1, 0], localZ: [-1, 0, 0],
       bands: [{ edge: 'front', material: 'LAB PVC 1\rLAB-EDGE1', thicknessMm: 1, widthMm: 16, lengthMm: 450, clipPanel: true, sign: 'E1' }],
       plastics: []
@@ -92,6 +92,7 @@ test('parses BOM-prefixed BAZIS specification XML and verifies recipe via CLI', 
   assert.equal(parsed.audit.zeroWidth.length, 1);
   const verdict = verifyMeasuredXmlAgainstRecipe(sampleRecipe, parsed);
   assert.equal(verdict.ok, true);
+  assert.equal(verdict.edgeSideStatus, 'verified');
   assert.equal(verdict.totals.matchedPanels, 1);
   assert.equal(verdict.totals.xmlBores, 1);
 
@@ -114,7 +115,7 @@ test('parses BOM-prefixed BAZIS specification XML and verifies recipe via CLI', 
   }
 });
 
-test('measured SAX to verdict closes five counterexamples without inferring an edge side', () => {
+test('measured SAX to verdict checks material, bores, quantities, faces, edge sides and hardware', () => {
   const verify = text => verifyMeasuredXmlAgainstRecipe(sampleRecipe,parseMeasuredBazisXml(text));
   for (const article of ['LAB-MDF16', 'LAB-EDGE1']) {
     assert.equal(verify(sampleXml.replace(article, 'foreign')).ok, false);
@@ -135,7 +136,9 @@ test('measured SAX to verdict closes five counterexamples without inferring an e
   const extraFace = '<ОблицовкаПласти1><Пласть><Наименование>V</Наименование><Толщина>0.6</Толщина></Пласть></ОблицовкаПласти1>';
   assert.equal(verify(sampleXml.replace('<Отверстия>',extraFace+'<Отверстия>')).ok,false);
   const moved = verify(sampleXml.replaceAll('СписокКромок1','СписокКромок3'));
-  assert.equal(moved.edgeSideStatus,'unmapped');
+  assert.equal(moved.ok,false);
+  assert.equal(moved.edgeSideStatus,'mismatch');
+  assert.ok(moved.issues.some(i => i.code === 'BAND_SLOT_MISMATCH'));
   assert.equal(moved.edgeSlots[0].slots.length,1);
   assert.match(moved.edgeSlots[0].slots[0],/3$/);
   const extra = '<Объект><ТипОбъекта>Фурнитура</ТипОбъекта><Код>OTHER</Код><Количество>100</Количество></Объект>';

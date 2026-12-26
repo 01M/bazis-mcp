@@ -127,15 +127,15 @@ test('batch collection verifies independent readback, both digests and required 
 
 const closedXml='<Проект><Изделие><СписокЭлементов>'+
   ['side-left','side-right','bottom','top','shelf-1'].map((name,i)=>{
-    const [x,y,cutX,cutY,edge]=i<2?[390,810,389,810,810]:[618,390,618,389,618];
+    const [x,y,cutX,cutY,edge,slot]=i<2?[390,810,389,810,810,2]:[618,390,618,389,618,4];
     return '<Объект><ТипОбъекта>Панель</ТипОбъекта><Наименование>'+name+'</Наименование>'+
       '<Длина_детали_без_облицовки>'+cutX+'</Длина_детали_без_облицовки>'+
       '<Ширина_детали_без_облицовки>'+cutY+'</Ширина_детали_без_облицовки>'+
       '<Длина_готовой_детали>'+x+'</Длина_готовой_детали><Ширина_готовой_детали>'+y+'</Ширина_готовой_детали>'+
       '<ОбщаяТолщина>16</ОбщаяТолщина><Количество>1</Количество><Позиция>'+(i+1)+'</Позиция>'+
       '<ОсновнойМатериал><Наименование>МДФ тестовый 16 мм</Наименование><Код>LAB-MDF16</Код></ОсновнойМатериал>'+
-      '<СписокКромок1><Кромка><Наименование>LAB PVC 1</Наименование><ДлинаБезСвеса>'+edge+'</ДлинаБезСвеса>'+
-      '<Ширина>16</Ширина><Толщина>1</Толщина><Подрезать>Y</Подрезать></Кромка></СписокКромок1></Объект>';
+      '<СписокКромок'+slot+'><Кромка><Наименование>LAB PVC 1</Наименование><ДлинаБезСвеса>'+edge+'</ДлинаБезСвеса>'+
+      '<Ширина>16</Ширина><Толщина>1</Толщина><Подрезать>Y</Подрезать></Кромка></СписокКромок'+slot+'></Объект>';
   }).join('')+'</СписокЭлементов></Изделие></Проект>';
 
 test('one empty seed prepares standalone and resident orders through independent publication and closed XML',t=>{
@@ -256,7 +256,7 @@ test('required XML preserves the complete comparator report on success and misma
     assert.deepEqual(data,JSON.parse(JSON.stringify(expected)));
     assert.equal(data.ok,i===0);
     assert.equal(data.totals.xmlBands,5);
-    assert.equal(data.edgeSideStatus,'unmapped');
+    assert.equal(data.edgeSideStatus,i===0?'verified':'mismatch');
   }
   assert.deepEqual(dirs.map(dir=>fs.readdirSync(dir)),before);
   const explicit=path.join(path.dirname(a.dir),'secret-name');

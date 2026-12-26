@@ -31,6 +31,25 @@ const recipe = {
 };
 const pin = item('Фурнитура', '<Код>P<![CDATA[IN]]></Код>');
 
+test('SAX reads named block and assembly wrappers only inside item lists', () => {
+  const source = xml('<Блок><ТипОбъекта>Блок</ТипОбъекта><Количество>1</Количество><СписокЭлементов>' +
+    '<Сборка><ТипОбъекта>Блок</ТипОбъекта><Код>GROUP</Код><Позиция/><СписокЭлементов>' +
+    item('Сборка', '<ОсновнойМатериал><Код>PIN</Код></ОсновнойМатериал>') +
+    '</СписокЭлементов><Количество>2</Количество></Сборка></СписокЭлементов></Блок>');
+  const { hardware } = parseMeasuredBazisXml(source);
+  assert.deepEqual(hardware.map(h => [h.code, h.hasMainMaterial, h.quantity]),
+    [['', false, 1], ['GROUP', false, 2], ['PIN', true, 2]]);
+  const spec = {assemblies:[], fittings:[{assembly:'composite',requiredMemberPatterns:[{pattern:'PIN',count:2}]}]};
+  const check = text => verifyMeasuredXmlAgainstRecipe(spec, parseMeasuredBazisXml(text));
+  assert.deepEqual(check(source).issues, []);
+  for (const bad of [source.replace('<Позиция/>','<ОсновнойМатериал/>'),
+    source.replace('<Код>PIN</Код>', '<Код>OTHER</Код>')])
+    assert.ok(check(bad).issues.some(i => i.code === 'UNEXPECTED_HARDWARE'));
+  const unknown = source.replace('<Сборка>', '<Нечто>').replace('</Сборка>', '</Нечто>');
+  assert.throws(() => parseMeasuredBazisXml(unknown), /Unsupported XML item/);
+  assert.throws(() => parseMeasuredBazisXml(source.replace('</Блок>', '<Сборка/></Блок>')), /Unsupported XML hierarchy/);
+});
+
 test('real SAX events keep grouped paths and quantities consistent with the duplicate audit', () => {
   const profile = item('Профиль', '<Код>PIN</Код><Ширина>0,0</Ширина>');
   const source = xml(group(group(panel + pin + profile, 2), 3) + item('Фурнитура', ''));
@@ -82,6 +101,8 @@ test('SAX measured reader rejects malformed scope, quantities and unsupported fi
     xml(group(panel)).replace('Блок</ТипОбъекта>', 'Блок</ТипОбъекта>' + quantity(1)),
     xml(panel).replace('<ПозицияZ>0</ПозицияZ>', '<ПозицияZ>5</ПозицияZ><ПозицияZ>0</ПозицияZ>'),
     panelWith('<СписокКромокСМЧертеж><Кромка/></СписокКромокСМЧертеж>'),
+    panelWith('<СписокКромок_СМЧертеж>nonempty</СписокКромок_СМЧертеж>'),
+    panelWith('<СписокКромок5/>'),
     panelWith('<ОблицовкаПласти1/>'),
     panelWith('<ОблицовкаПласти3>' + first + '</ОблицовкаПласти3>'),
     panelWith('<ОблицовкаПласти2><Обёртка>' + first + '</Обёртка></ОблицовкаПласти2>')

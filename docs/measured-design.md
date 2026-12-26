@@ -24,7 +24,7 @@ This synthetic example has a flush grip. Plan it first at 110° with no stops to
 }
 ```
 
-Use `doors.mode = "overlay-lift"` on a cabinet or a particular section. A single leaf covers its actual overlay span, including its share of partition thickness. Keep a perimeter reveal and four finished edges. A centre gap, missing edge finish, overlapping drawer front, extra hinge or uncalibrated mounting on the lift is rejected. The role is `door`, the hinge side is `top`, and the ID is `door-top` or `door-top-<section>`. The dashed triangle points to the top edge on front views, including the local elevation on wing B. There is no horizontal swing arc. The closed XML check uses stock-local lengths, clipped blanks and all four edge bands. Native edge numbering remains uncalibrated.
+Use `doors.mode = "overlay-lift"` on a cabinet or a particular section. A single leaf covers its actual overlay span, including its share of partition thickness. Keep a perimeter reveal and four finished edges. A centre gap, missing edge finish, overlapping drawer front, extra hinge or uncalibrated mounting on the lift is rejected. The role is `door`, the hinge side is `top`, and the ID is `door-top` or `door-top-<section>`. The dashed triangle points to the top edge on front views, including the local elevation on wing B. There is no horizontal swing arc. The closed XML check uses stock-local lengths, clipped blanks and the [numbered slots](#scope-of-the-measured-xml-and-catalog-checks) of all four edge bands.
 
 ### Corner tiers
 
@@ -311,9 +311,24 @@ These checks establish offline consistency. Neither supplied offsets nor a previ
 
 Supplied numbering receipts must cover each project panel identity once. XML and drawings both check this constraint. A pinned core or edge article requires a matching code. Free-form mitres require matching sign, name and multiplicity. Their positive length and two zero profile dimensions provide declaration evidence only. XML does not certify the mitre geometry. Drawing stock rows retain article codes and band widths. The edge codes and drilling coordinates on rotated detail sheets follow the drawn axes.
 
-The parser accepts one product. An omitted product count is reported as `null`. Every object requires a positive integer count. A row retains its zero-based path, own count and the product of ancestor counts. An absent through-bore depth is allowed. Blank or malformed depths and missing zero coordinates fail. Ordered `Пласть` layers in `ОблицовкаПласти1/2` are compared per panel and side, including their material, declared article, gauge and specified texture. The edge inventory retains the numbered slots. `edgeSideStatus: "unmapped"` means that assigning those slots to the actual edges still needs native calibration.
+The measured reader accepts one product and only `Объект`, `Блок` and `Сборка` rows inside each `СписокЭлементов`. The row tag and `ТипОбъекта` are distinct. An omitted product count is reported as `null`. Each row requires a positive integer count and retains its zero-based path, own count and ancestor multiplier. Duplicate fields, misplaced rows and document type declarations fail. An absent through-bore depth is allowed. Blank or malformed depths and missing zero coordinates fail. Ordered `Пласть` layers in `ОблицовкаПласти1/2` are compared per panel and side, including their material, declared article, gauge and specified texture.
+
+For rectangular stock the measured XML comparison uses the following local sides.
+
+| XML group | Local side | Coordinate |
+| --- | --- | --- |
+| `СписокКромок1` | `left` | X = 0 |
+| `СписокКромок2` | `right` | X = finished length |
+| `СписокКромок3` | `top` | Y = finished width |
+| `СписокКромок4` | `bottom` | Y = 0 |
+
+For `front`, subtract the block and panel origins from `frontPlaneZ` along the front axis (world Z, or X on a quarter turn). The signed component of `localX` or `localY` projects this offset onto the stock. It must identify exactly one endpoint. A facing label alone cannot select a slot. Each strip must match the slot, material, article, dimensions and clipping in the same panel assignment. A displaced strip emits `BAND_SLOT_MISMATCH` with the panel identity, XML path, edge and expected and actual slots.
+
+With numbered strips, `edgeSideStatus` is `verified` for a complete panel match and `mismatch` otherwise. A missing slot in a numbered inventory fails. Legacy synthetic inventories without any slot fields retain all other comparisons and report `unmapped`. No bands on either side gives `not-applicable`. These results cover the XML comparison only.
 
 `hardwareInventory` distinguishes expected, auxiliary and unexpected quantities. Unknown or excess articles block the comparison. A rigid item without a pinned article consumes one explicit quantity allowance and leaves `hardwareIdentityStatus: "quantity-only"`. Structural containers, drilling markers and the scoped MOVENTO zero-width companion remain visible. Strict zero-width mode still blocks that companion.
+
+A coded wrapper of type `Блок`, `Сборка` or `Фрагмент` requires children, a blank position, no `ОсновнойМатериал` tag (even an empty tag disqualifies it) and a code distinct from the expected members. It becomes an auxiliary `container` only after a descendant in its own subtree consumes a positive quantity from `requiredMemberPatterns`. A sibling, service row, excess or quantity-only match cannot qualify it. The wrapper contributes no article quantity. Every child is checked independently and foreign rows still cause `UNEXPECTED_HARDWARE`.
 
 An unambiguous draft catalog lookup may succeed by name. Only `matchLevel: "exact"` verifies material names, explicit gauges and articles across every core, face and edge. `name-only` and `partial` return provisional reasons, `failed` blocks the check. The stricter checks have synthetic coverage. Historical exports have not been reaccepted on this revision.
 

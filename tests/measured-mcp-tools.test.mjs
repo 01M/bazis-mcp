@@ -109,8 +109,10 @@ function buildMatchingXml(recipe) {
       const bandOnY = band && Math.abs(band.lengthMm - widthMm) < 0.01 && Math.abs(band.lengthMm - lengthMm) > 0.01;
       const cutLengthMm = band && bandOnY ? lengthMm - band.thicknessMm : lengthMm;
       const cutWidthMm = band && !bandOnY ? widthMm - band.thicknessMm : widthMm;
+      // The +Z sample has a right edge on each upright and a bottom edge on each horizontal.
+      const slot = /^(side|partition)-/.test(p.panelId) ? 2 : 4;
       const bandsXml = band
-        ? `<СписокКромок1><Кромка><Наименование>${band.material}</Наименование><ДлинаБезСвеса>${band.lengthMm}</ДлинаБезСвеса><Ширина>${band.widthMm}</Ширина><Толщина>${band.thicknessMm}</Толщина><Подрезать>Y</Подрезать></Кромка></СписокКромок1>`
+        ? `<СписокКромок${slot}><Кромка><Наименование>${band.material}</Наименование><ДлинаБезСвеса>${band.lengthMm}</ДлинаБезСвеса><Ширина>${band.widthMm}</Ширина><Толщина>${band.thicknessMm}</Толщина><Подрезать>Y</Подрезать></Кромка></СписокКромок${slot}>`
         : '';
       const groovesXml = (p.grooves ?? []).length
         ? `<СписокПазов>${p.grooves.map(g => {
@@ -316,6 +318,7 @@ test('MCP stdio exposes measured planning, XML verification and scoped lab prepa
     assert.equal(xmlReply.result.isError ?? false, false, xmlReply.result.content[0].text);
     const verdict = JSON.parse(xmlReply.result.content[0].text);
     assert.equal(verdict.ok, true, JSON.stringify(verdict.issues));
+    assert.equal(verdict.edgeSideStatus, 'verified');
     assert.equal(verdict.totals.expectedGrooves, 4);
     assert.equal(verdict.totals.xmlGrooves, 4);
     assert.equal(verdict.engineeringApproved, false);

@@ -1,5 +1,13 @@
 # Historical defect property coverage
 
+## Measured XML containers and numbered edges
+
+- [Reader](../tests/specification-xml.test.mjs) and [SAX integration](../tests/specification-xml-saxes.test.mjs) reproduce nested `Блок` and `Сборка` rows around an `Объект`. `XML native container tags at arbitrary list depth` varies nesting and multipliers, then substitutes one unknown tag. Misplaced containers, hidden or duplicate material fields, unsupported edge lists and `DOCTYPE` must fail.
+- [Composite inventory](../tests/measured-xml-wrappers.test.mjs) puts a coded wrapper around one runner and two locks. `XML coded wrapper scope` varies container type, order, nesting and quantities. Matched members in sibling 10 cannot justify sibling 1. A material tag, a numbered wrapper, an empty group, a repeated member code, an anonymous allowance or only excess quantities cannot qualify a coded wrapper. Foreign children remain visible.
+- [Local slots](../tests/measured-xml-slots.test.mjs) use a square panel with four distinct articles in `numbered XML square edges`. Reordering bands must pass and swapping slot assignments must fail. `numbered XML front edge planes` checks side panels and shelves across ±Z and ±X, both turns, translated origins and variable dimensions. A missing slot, ambiguous axis, missing datum or interior plane fails. Completely unnumbered synthetic rows retain the material and dimensional checks.
+
+See [focused replay and mutation coverage](testing.md#measured-xml-containers-and-numbered-edges). These are offline regressions. A closed export needs its own review.
+
 ## Empty seed and clean lab
 
 - [Intake](../tests/empty-seed.test.mjs) rejects nonlocal paths, checkout ancestors, links, wrong lengths and high-bit lookalikes of `BZ85`. `binary-seed-pin` varies payloads and header bytes. `empty-seed-grant` varies the pin or checkout independently. Mixed declarations fail even when the bytes coincide.

@@ -1,5 +1,20 @@
 # Testing and evidence integrity
 
+## Measured XML containers and numbered edges
+
+Run the [XML regressions](historical-property-coverage.md#measured-xml-containers-and-numbered-edges) with synthetic data only.
+
+```powershell
+node --test tests/specification-xml.test.mjs tests/specification-xml-saxes.test.mjs tests/measured-xml-wrappers.test.mjs tests/measured-xml-slots.test.mjs tests/measured-xml-verify.test.mjs tests/measured-xml-cli.test.mjs tests/xml-scale.test.mjs
+node scripts/MutationIntegrity.mjs --check-targets
+npm test
+npm run test:mutations
+```
+
+The source-only tests feed SAX events from [synthetic rows](../fixtures/specification-xml.mjs) and verify the resulting inventory. The full suite also exercises the XML parser, CLI, batch reports and MCP. A valid numbered comparison needs a complete panel assignment. Moving an otherwise identical band to the opposite side must report `BAND_SLOT_MISMATCH`. With no XML to inspect, the grouped preparation rehearsal still reports `unmapped`.
+
+The 29 added mutations cover list scope and material presence (7), wrapper admission and descendant accounting (11), and slot assignment, projection and diagnostics (11). The [comparison rules](measured-design.md#scope-of-the-measured-xml-and-catalog-checks) leave all four approvals false. Review of an empty-seed package still requires its original clean revision. A standalone XML check cannot establish package provenance.
+
 ## Empty seed regression scope
 
 The [historical coverage map](historical-property-coverage.md#empty-seed-and-clean-lab) links the operator regressions. Run the following after building. Each test supplies isolated inputs. The grouped rehearsal writes one synthetic seed, exercises the same private JSON reader and creates its own lab. It retains no dispatchable output.
@@ -251,7 +266,7 @@ The measured runtime VM rejects a wrong execution route, ordinary bridge and pri
 | 3D mesh, bevels, grooves & kinematics | `verifyMitreBevelMesh`, `verifyMirroredBevelSeparation`, `verifyGrooveMesh`, `isRoundCommitTransition` (`panel-finish-geometry.mjs`) and simultaneous door/drawer sweep kinematics (`opening-kinematics.mjs`, `simplifiedPivotModel: true`). Pure geometry checks — not a BAZIS solid-kernel simulator. |
 | Stateful API 9 `MeasuredDraft` runtime | Bundled LF/CRLF `bridge/measured-draft-runtime.js` against a stateful synthetic API 9 test double covering empty starts, legacy fixture removal, `AddButt`, `AddPlastic`, `AddCut(freeForm)` bevel/groove trajectories, `panelCurves`, `TAnimBlock3D` animation, `ArrangeObjects` `UID -> Designation` restore, candidate/published reloads, anchor restoration and fault recovery. |
 | Resident Host, AST & mixed batches | `bridge/resident-host.js`, `scripts/resident-source-evidence.mjs`, `scripts/measured-resident-artifact.mjs`, `scripts/resident-batch.mjs`: TypeScript AST verification of reformatted `host.js` (including embedded `MeasuredDraft` library), `Symbol.for('bazis-mcp.resident-host')` & 60-min TTL guards, grant/fingerprint/output SHA-256 pinning, admission deadlines, post-restore revocation and all-four-`false` approval checks. |
-| Strict closed production XML | Zero-dependency `scripts/measured-xml-verify.mjs` + `saxes` CLI `Verify-MeasuredXml.mjs`: 1-to-1 panel bijection across ancestor quantities, clipped cut sizes, per-side face stacks, numbered edge slots with explicit unresolved orientation, unexpected hardware and local bore positions/directions/types (`Глухое`/`Сквозное`), `<СписокПазов><Паз>` (`freeForm` `<Тип>0</Тип>` exact length/name/sign), hardware article counts, zero-width profile & duplicate detection; plus P1 bound XML intake (`tests/p1-xml-*.test.mjs`). |
+| Strict closed production XML | The zero-dependency verifier and `saxes` CLI check one-to-one panel assignment across ancestor quantities, clipped cut sizes, per-side face stacks, [numbered edge slots and coded wrappers](#measured-xml-containers-and-numbered-edges), unexpected hardware, local bore positions/directions/types (`Глухое`/`Сквозное`), `<СписокПазов><Паз>` (`freeForm` `<Тип>0</Тип>` exact length/name/sign), hardware article counts, zero-width profiles and duplicates. P1 bound XML intake has separate tests in `tests/p1-xml-*.test.mjs`. |
 | MCP stdio & loopback HTTP transport | 29 MCP tools (`src/mcp-server.ts`, `src/measured-tools.ts`, `src/response-contract.ts`) with real stdio discovery and calls, plus loopback transport against a synthetic bridge, enforcing read-only defaults, path/scope containment, locally configured empty seed or pinned legacy fixture and `authorizeLocalLabWrite: true`. |
 | ESKD 2D drawing packs & DXF | Pure `measured-drawings-model.mjs`, separate independent verifier `measured-drawings-verify.mjs` and SVG/HTML/DXF renderer `measured-drawings-render.mjs`: GOST 2.302-68 scales, A3/A4 assembly album, BOM, deduplicated panel drilling cards, anti-collision dimension/label solver (`labelOverlaps: 0`, `outOfBounds: 0`), CLI & MCP `bazis_generate_measured_drawings`. |
 | Legacy compatibility workers | Retained MOVENTO, hinged width/depth, calibrated mixed composition, shared-carcass v3–v5, private `rear16` extension and PowerShell operator regressions (`MoventoBatch.ps1`, `operator-common.ps1`). |

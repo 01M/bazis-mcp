@@ -47,7 +47,7 @@ function expectedCutSizeMm(panel, quarterTurn) {
 
 // Specification rows describe stock. Cross-check a lift's local blank
 // against its finished world envelope before matching rows. Hinge motion
-// requires separate evidence. Numbered XML edge slots remain uncalibrated.
+// requires separate evidence.
 function liftStockMatches(p, quarterTurn) {
   const span = i => p.worldMaxMm?.[i] - p.worldMinMm?.[i];
   const width = span(quarterTurn ? 2 : 0), height = span(1), thickness = span(quarterTurn ? 0 : 2);
@@ -115,28 +115,57 @@ function matchBores(expectedBores, actualBores) {
   return { ok: true };
 }
 
+const edgeSlots = new Map([
+  ['left', 'СписокКромок1'], ['right', 'СписокКромок2'],
+  ['top', 'СписокКромок3'], ['bottom', 'СписокКромок4']
+]);
+
+// frontPlaneZ is a world datum, on X after a quarter turn. Project it onto
+// the signed stock axis and require an endpoint, never just the nearer side.
+function expectedBandSlot(edge, panel, assembly) {
+  if (edge !== 'front') return edgeSlots.get(edge) ?? null;
+  const axis = panel.frontAxis ?? (assembly.quarterTurn ? 0 : 2);
+  const x = panel.localX?.[axis], y = panel.localY?.[axis];
+  const block = assembly.blockOriginMm[axis], origin = panel.panelOriginMm[axis];
+  if ((axis !== 0 && axis !== 2) || (assembly.quarterTurn && axis !== 0) ||
+      panel.localZ[axis] !== 0 || !((Math.abs(x) === 1 && y === 0) || (x === 0 && Math.abs(y) === 1)) ||
+      ![x, y, block, origin, panel.frontPlaneZ].every(Number.isFinite)) return null;
+  const offset = (panel.frontPlaneZ - block - origin) * (x || y);
+  const span = panel.faceSizeMm[x ? 0 : 1];
+  const low = near(offset, 0), high = near(offset, span);
+  if (low === high || !Number.isFinite(span) || span <= 0) return null;
+  return edgeSlots.get(x ? (low ? 'left' : 'right') : (low ? 'bottom' : 'top'));
+}
+
+function sameBand(exp, act) {
+  return near(exp.thicknessMm, num(act.thicknessMm)) &&
+    near(exp.lengthMm, num(act.lengthMm)) &&
+    near(exp.widthMm, num(act.widthMm)) &&
+    Boolean(exp.clipPanel) === act.clipPanel &&
+    baseMaterial(exp.material) === baseMaterial(act.material) &&
+    articleMatches(exp.material, act.material, act.code);
+}
+
 function matchBands(expectedBands, actualBands) {
   if (expectedBands.length !== actualBands.length) {
     return { ok: false, reason: `band count ${actualBands.length} !== ${expectedBands.length}` };
   }
   if (expectedBands.length === 0) return { ok:true };
   const used = new Array(actualBands.length).fill(false);
+  let missing;
   for (const exp of expectedBands) {
-    const idx = actualBands.findIndex((act, i) =>
-      !used[i] &&
-      near(exp.thicknessMm, num(act.thicknessMm)) &&
-      near(exp.lengthMm, num(act.lengthMm)) &&
-      near(exp.widthMm, num(act.widthMm)) &&
-      Boolean(exp.clipPanel) === act.clipPanel &&
-      baseMaterial(exp.material) === baseMaterial(act.material) &&
-      articleMatches(exp.material, act.material, act.code)
-    );
-    if (idx < 0) {
-      return { ok: false, reason: `missing expected band ${exp.edge} len=${exp.lengthMm} t=${exp.thicknessMm}` };
-    }
-    used[idx] = true;
+    const idx = actualBands.findIndex((act, i) => !used[i] &&
+      exp.slot !== null && exp.slot === act.slot && sameBand(exp, act));
+    if (idx < 0) missing ??= exp;
+    else used[idx] = true;
   }
-  return { ok: true };
+  if (!missing) return { ok:true };
+  // Reserve the other correct sides before identifying the displaced strip.
+  const moved = actualBands.find((act, i) => !used[i] && sameBand(missing, act));
+  if (moved) return { ok:false,
+    wrongSlot:{ edge:missing.edge, expectedSlot:missing.slot, actualSlot:moved.slot ?? null },
+    reason:`band ${missing.edge} slot ${moved.slot ?? 'missing'} !== ${missing.slot ?? 'unresolved'}` };
+  return { ok:false, reason:`missing expected band ${missing.edge} len=${missing.lengthMm} t=${missing.thicknessMm}` };
 }
 
 function matchVeneers(expectedPlastics, actualPlastics) {
@@ -215,7 +244,7 @@ function matchGrooves(expectedGrooves, expectedMitreCuts, actualGrooves) {
   return { ok: true };
 }
 
-function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false) {
+function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false, issues) {
   const mismatches = [];
   if (!ignoreNames && expected.name !== xmlPanel.name) {
     mismatches.push(`name ${xmlPanel.name} !== ${expected.name}`);
@@ -242,6 +271,8 @@ function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false) {
   }
   const bandCheck = matchBands(expected.bands, xmlPanel.bands ?? []);
   if (!bandCheck.ok) mismatches.push(bandCheck.reason);
+  if (bandCheck.wrongSlot) issues?.push({ code:'BAND_SLOT_MISMATCH', identity:expected.identity,
+    path:xmlPanel.path, ...bandCheck.wrongSlot });
   const veneerCheck = matchVeneers(expected.plastics, xmlPanel.plastics ?? []);
   if (!veneerCheck.ok) mismatches.push(veneerCheck.reason);
   const boreCheck = matchBores(expected.bores, xmlPanel.holes ?? []);
@@ -296,12 +327,16 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
 
   const issues = [];
   const expectedPanels = [];
+  // Older synthetic inventories omit slots throughout. A partial omission
+  // in a numbered document must never switch off side matching.
+  const numbered = parsedXml.panels.some(row => row.bands?.some(b => b.slot !== undefined));
   const bores = indexBores(recipe.fittings);
   for (const asm of recipe.assemblies) {
     for (const p of asm.panels) {
       if (p.hingeSide === 'top' && !liftStockMatches(p, asm.quarterTurn))
         issues.push({code:'LIFT_STOCK_PROJECTION', identity:p.identity});
-      const [cutLengthMm, cutWidthMm] = expectedCutSizeMm(p, asm.quarterTurn);
+      const [cutLengthMm, cutWidthMm] = expectedCutSizeMm(p, asm.quarterTurn ?? (p.frontAxis === 0));
+      const bands = p.bands ?? [];
       expectedPanels.push({
         identity: p.identity,
         name: p.name,
@@ -312,7 +347,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
         finishedThicknessMm: p.finishedThicknessMm,
         cutLengthMm,
         cutWidthMm,
-        bands: p.bands ?? [],
+        bands: numbered ? bands.map(b => ({...b, slot:expectedBandSlot(b.edge, p, asm)})) : bands,
         plastics: p.plastics ?? [],
         grooves: p.grooves ?? [],
         mitreCuts: p.mitreCuts ?? [],
@@ -390,7 +425,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       code: 'PANEL_MISMATCH',
       identity: exp.identity,
       path: candidate?.path,
-      details: candidate ? comparePanel(exp, candidate, expArtPos, ignoreNames) : ['missing XML panel']
+      details: candidate ? comparePanel(exp, candidate, expArtPos, ignoreNames, issues) : ['missing XML panel']
     });
   }
 
@@ -422,6 +457,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     return { pattern, expectedCount, observedCount:0, re:new RegExp('(?:^|\\s)' + escaped + suffix + '(?=\\s|$)') };
   });
   const inventory = { expected: [], auxiliary: [], unexpected: [] };
+  const wrappers = [];
   let observedRigidFasteners = 0, anonymous = 0;
   let profileBudget = patterns.filter(p => /^760H\d+S$/.test(p.pattern))
     .reduce((n,p) => n + p.expectedCount, 0);
@@ -436,17 +472,25 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     }
     const rigid = item.type === 'Фурнитура';
     const matches = patterns.filter(p => p.re.test(label));
-    if (matches.length === 1 && (rigid || item.type === 'Сборка' || item.type === 'Профиль')) {
+    if (matches.length > 1) {
+      inventory.unexpected.push({...row, reason:'ambiguous'});
+    } else if (item.containerTag || item.hasChildren) {
+      // A wrapper is never a member, even when its code resembles a pin.
+      if (!item.hasChildren || !['Блок','Сборка','Фрагмент'].includes(item.type) ||
+          item.hasMainMaterial || matches.length || (code && item.position)) {
+        inventory.unexpected.push({...row, reason:'foreign'});
+      } else if (code) {
+        wrappers.push(row);
+      } else {
+        inventory.auxiliary.push({...row, reason:'container'});
+      }
+    } else if (matches.length === 1 && (rigid || item.type === 'Сборка' || item.type === 'Профиль')) {
       const match = matches[0];
       match.observedCount += q;
       if (rigid) observedRigidFasteners += q;
       const excess = Math.min(q, Math.max(0, match.observedCount - match.expectedCount));
       if (q > excess) inventory.expected.push({...row, pattern:match.pattern, quantity:q-excess});
       if (excess) inventory.unexpected.push({...row, quantity:excess, reason:'excess'});
-    } else if (matches.length > 1) {
-      inventory.unexpected.push({...row, reason:'ambiguous'});
-    } else if (!code && item.hasChildren && ['Блок','Сборка','Фрагмент'].includes(item.type)) {
-      inventory.auxiliary.push({...row, reason:'container'});
     } else if (label === '-Отв.' && (rigid || item.type === 'Профиль')) {
       inventory.auxiliary.push({...row, reason:'drilling'});
     } else if (item.type === 'Профиль' && code === 'T60.1125W' && item.widthMm === 0 && q <= profileBudget) {
@@ -459,6 +503,23 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       inventory.expected.push({...row, reason:'quantity-only'});
     } else {
       inventory.unexpected.push({...row, reason:'foreign'});
+    }
+  }
+  // Credit only quantities actually assigned to a pin in this subtree.
+  // Walk complete path segments so index 1 cannot borrow from index 10.
+  if (wrappers.length) {
+    const ancestors = new Set();
+    for (const {pattern, path} of inventory.expected) {
+      if (!pattern || !Array.isArray(path)) continue;
+      for (let depth = path.length - 1; depth >= 2; depth--) {
+        const key = path.slice(0, depth).join('/');
+        if (ancestors.has(key)) break;
+        ancestors.add(key);
+      }
+    }
+    for (const row of wrappers) {
+      if (ancestors.has(row.path?.join('/'))) inventory.auxiliary.push({...row, reason:'container'});
+      else inventory.unexpected.push({...row, reason:'foreign'});
     }
   }
   const hardwareSummary = patterns.map(({pattern, expectedCount, observedCount}) => {
@@ -526,8 +587,9 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     },
     productQuantity: parsedXml.productQuantity ?? null,
     ...(expectedPanels.some(p => p.mitreCuts.length) ? {mitreGeometryVerified:false} : {}),
-    // Numbered slots are evidence, not a universal mapping to geometric edges.
-    edgeSideStatus: totalXmlBands || totalExpectedBands ? 'unmapped' : 'not-applicable',
+    edgeSideStatus: numbered
+      ? (xmlPanelCount === expectedPanels.length && !matchExpToXml.includes(-1) ? 'verified' : 'mismatch')
+      : totalXmlBands || totalExpectedBands ? 'unmapped' : 'not-applicable',
     edgeSlots: parsedXml.panels.filter(p => p.bands?.length)
       .map(p => ({path:p.path, slots:p.bands.map(b => b.slot ?? null)})),
     hardwareInventory: inventory,
