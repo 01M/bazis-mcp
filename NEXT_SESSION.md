@@ -1,28 +1,18 @@
 # Development handoff
 
-## Next step — review closed XML evidence
+## Current verified baseline
 
-The [offline XML fix](https://github.com/01M/bazis-mcp/commit/e754d19e553e2812f62e58ba371560c60364c423) passed [Windows validation](docs/status.md#verified-offline-revisions). It checks coded wrappers against matched descendants and numbered edges against the stock frame. Keep operator results separate. All four approvals remain false.
+- **Code & CI (`193ab1a`, implementation `e754d19`):** [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/52006073363) green on Node `22.14.0` and `26` (**882/882 tests, 0 skipped, 827/827 source-only mutations**).
+- **Grouped live acceptance (`d1b0c3e` native + `193ab1a` strict closed XML):** One manually launched `empty-seed` `Resident Host` (`1,961`-byte zero-root `.b3d`) ran all `6` distinct scenarios (`built-in` paired `400 × 350 mm` through cutouts, `resize-sections`, `resize-bottom`, `resize-400` `-Z`, `corner-left` `+Z/+X`, `corner-right` `-Z/-X` with upper `doorLift` fronts) in `2m 45s` (`6/6` `allReopened: true`, `anchorRestored: true`, clean `stop.json`). Standalone `Verify-MeasuredXml.mjs --strict-zero-width` on `193ab1a` then passed **`6/6` (`ok: true`, `issues: 0`, `edgeSideStatus: "verified"`, `unexpected: 0`)**, confirming all four `СписокКромок1..4` edge slots (`left/right/top/bottom`) across `+Z/-Z/+X/-X`. See [live evidence](docs/archive/native-results.md#grouped-empty-seed-resident-host-live-acceptance--xml-calibration-d1b0c3e--xml-e754d19--2026-12-26). Do not repeat these accepted scenarios. All four approvals remain `false`.
 
-For an existing package, preserve its ID, files and markers. Check its revision before using the original `commands.review` with `--require-xml --strict-zero-width`. Empty-seed packages require the matching clean checkout. Stop on revision drift. The [standalone XML comparator](docs/measured-design.md#scope-of-the-measured-xml-and-catalog-checks) can diagnose XML separately but cannot establish a successful batch review. Require `allReopened: true`, every XML check and zero unexpected hardware rows before recording a batch result. Do not repeat native dispatch for an offline parser change.
+## Primary next steps
 
-## Reference for a separately authorized new batch in BAZIS 2026.12.3
+1. **Stage 9 — First unseen real customer order (with workshop profile & timing):**
+   - Confirm a real workshop `shop-profile.json` outside Git (sheet limits, min bandable blank, enamel/blank allowances, unsupported spans, preferred carcass & inter-module tie `.f3d`).
+   - Run one unseen representative customer order end-to-end on clean `origin/main` using `empty-seed` (`--profile=measured` MCP + `Prepare-ResidentHost.mjs --empty-seed` + `Prepare-MeasuredDraft.mjs --resident --empty-seed` + `Run-ResidentBatch.mjs` + witnessed closed XML + `Review-MeasuredBatch.mjs --require-xml --strict-zero-width` + ESKD drawings), while recording actual commands, native launches, elapsed engineering minutes and rework against manual baseline.
+2. **Optional short live check — one saved edited copy (`OrderReference.ps1` → `Review-Order.mjs`):**
+   - After separate approval and outside any worker session, edit one separate saved copy of an accepted `.b3d` (moved shelf, equal `ArtPos`, renumbering, copied/lost key, changed groove and bore), capture `reference.json` via `pwsh -File scripts/OrderReference.ps1`, and run `node scripts/Review-Order.mjs` to close the last offline-only B3D audit gate. See [one saved copy](docs/operator-guide.md#one-saved-copy).
+3. **Remaining open native / workshop gates (as needed by real orders):**
+   - Live `parallelFaces` inter-module tie `.f3d` on adjacent modules; calibrated lift-up catalog hardware (`AVENTOS`/gas struts) and load selection; optional `tipSide` and `runner350` local pins; human engineering and manufacturing release (`engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified`, `attachmentVerified` stay `false`).
 
-Use a clean CI-verified checkout with dependencies installed. On a clean PC save one empty `.b3d` in BAZIS 2026.12.3 using **Файл → Создать → Модель → Сохранить** and close it. Keep it outside Git and the disposable lab. Set `BAZIS_EMPTY_SEED` to the file and `BAZIS_ACCEPTANCE` to the [private JSON inputs](docs/operator-guide.md#private-inputs). When preparation is authorized, run this one command in PowerShell 7.
-
-```powershell
-npm run build && node scripts/Prepare-ResidentAcceptance.mjs --authorize --empty-seed "$env:BAZIS_EMPTY_SEED" --inputs "$env:BAZIS_ACCEPTANCE"
-```
-
-Expect `ResidentAcceptancePrepared`, `startMode: "empty-seed"`, the current revision, one new host and 5–8 distinct measured IDs. Check the private report, omissions and expiry before the live session. The preparer cannot start BAZIS. The header and digest cannot establish emptiness. Require zero root objects in the opened copies at entry and after restoration. With separate live authorization, open the generated anchor, run the generated host once, wait for readiness and execute the printed `commands.run` once. Follow [run and review](docs/operator-guide.md#prepare-once-then-run-and-review) through verified restoration, shutdown, closed XML exports and the printed strict `commands.review`. Require independent readback and all XML checks. Keep the same job ID on uncertainty. Preserve attempts and revocations, and stop on missing evidence, a changed revision or any discrepancy.
-
-## Scope and evidence
-
-The [empty-seed baseline](https://github.com/01M/bazis-mcp/actions/runs/51996519464) is `381a251ce25e60b5154828cc52f9ac0ca1f496cc`. For any new authorized batch, use fresh IDs on the actual clean checkout. Neither the historical one-panel fixture nor a numbered host run is needed. Never delete earlier attempts to obtain a clean start. Preserve the same empty seed, both native reloads, both restorations and witnessed closed XML. All four approvals stay false.
-
-- Check both 400 × 350 mm openings through the 38 mm worktop and 16 mm roof, including reveal faces and absence of spanning triangles. Verify the niche fillers, both 90° hands, seam support, rotated MOVENTO pilots, hinge carriers, signed drawer travel and the whole and section lifts on their horizontal axes.
-- Check resized mounts, mixed section doors, frame samples, outlines, grain, edge indices and bores after numbering and both reloads. Match the single-edge controls to the numbered XML slots. Retain missing calibrations as open. Keep [the accepted F2b evidence](docs/archive/native-results.md#stage-6-f2b) and its two strict zero-width findings without repeating that run.
-- After separate approval and outside the worker session, use [one saved copy](docs/operator-guide.md#one-saved-copy) for manual changes. Preserve the original package. Conflicts, missing keys or ambiguous carriers require human review.
-- See [exact offline evidence](docs/status.md#verified-offline-revisions) and [native and workshop blockers](docs/status.md#active-native--shop-blockers). Older packages require their original checkout. The previous wall-tier implementation at `8d4490635e2cbacce808bc3139df4b8eddb9b58c` remains an offline result. No new native or shop acceptance has been recorded. All four approvals stay false. Real lift fittings, supports, force selection, installation and unseen-order timing remain open.
-
-Use [session recovery](docs/operator-guide.md#5-resume--failure-diagnosis) for an existing attempt. Draft recovery alone cannot establish host recovery. See [measured design](docs/measured-design.md), [order review](docs/order-review.md) and the [documentation index](docs/README.md).
+Start every session with `node scripts/SessionBrief.mjs`. Keep private files, paths, hashes and `.b3d`/`.xml` outputs outside Git. See [status](docs/status.md), [operator guide](docs/operator-guide.md), [measured design](docs/measured-design.md), [order review](docs/order-review.md) and [documentation index](docs/README.md).

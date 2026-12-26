@@ -1,5 +1,36 @@
 # Historical native bridge and laboratory observations
 
+## Grouped empty-seed Resident Host live acceptance & XML calibration (`d1b0c3e` / XML `e754d19`) — 2026-12-26
+
+2026-12-26, BAZIS-Mebelshchik 2026.12.3 / Script API 9. One grouped `Resident Host` batch prepared with `Prepare-ResidentAcceptance.mjs --authorize --empty-seed ... --inputs ...` on exact clean revision `d1b0c3e` (empty-seed implementation `381a251`, [validation CI](https://github.com/01M/bazis-mcp/actions/runs/51996519464), [main CI](https://github.com/01M/bazis-mcp/actions/runs/51997295678): **876/876 tests, 0 skipped, 798/798 source-only mutations** on Windows Node `22.14.0` and `26`), using one operator-saved empty `BZ85` `.b3d` (`1,961` bytes, `model.Count === 0`) as both host anchor and draft start document, with `7` locally pinned workshop catalog fittings (`71B3550`, calibrated `70T3550`, `FLIPPER`, calibrated bottom `TIP-ON 956A1002`, calibrated `MOVENTO L=400`, `PAD`, `TARGET J10`; optional `tipSide` and `runner350` omitted explicitly).
+
+### Resident Host lifecycle, zero-root seed & anchor restoration (`d1b0c3e`)
+
+- Opening the generated `anchor.b3d` (`model.Count === 0`) and running `host.js` once in BAZIS 2026.12.3 produced `host-ready.json` with `anchorMode: "empty-seed"` after the native script editor reformatted `host.js`.
+- `Run-ResidentBatch.mjs` verified the reformatted `host.js` via TypeScript AST against `d1b0c3e` and executed all `6` distinct `60`-minute TTL `--resident` drafts sequentially in `2m 45s` (`ResidentBatchVerified`, `verifiedMeasuredDrafts: 6`, `anchorRestored: true`). Every package passed independent pre-numbering readback, four-phase `ArrangeObjects`, candidate and published native reloads, and full empty-anchor restoration (`model.Count === 0`).
+- Writing `stop.json` cleanly terminated the host (`host-stopped.json: {"status":"stopped"}`). Pre-XML `Review-MeasuredBatch.mjs` on `d1b0c3e` confirmed `allReopened: true`, `startMode: "empty-seed"`, `artifactState: "reopened"`, `residentState: "verified"`, `complianceOverride: false`, `retryAllowed: false` on all `6/6` packages.
+
+### Accepted live scenarios (6 models, 104 panels, 113 bands, 6 through cutouts, 27 fittings, 96 bores, 12 animated blocks)
+
+| # | Scenario | Orientation | Panels | Through cuts | Fittings / bores | Animated | Live native observations |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| 1 | `built-in` | `+Z` | 7 | 2 | 0 / 0 | 0 | Niche fillers + `38 mm` overhanging countertop + paired `400 × 350 mm` through `AddCut` openings in worktop and `16 mm` roof (`verifyGrooveMesh` passed; visual top/perspective inspection confirmed aligned through opening). |
+| 2 | `resize-sections` | `+Z` | 8 | 0 | 16 / 48 | 2 | Post-resize (`900 → 920`) shared carcass with `sections[*].doors`, recomputed `71B3550`, `FLIPPER`, `PAD`, `TARGET J10`, closed doors verified visually. |
+| 3 | `resize-bottom` | `+Z` | 5 | 0 | 4 / 16 | 1 | Post-resize (`520 → 540`) `22 mm` door with calibrated `70T3550` (`3×` hinges) and bottom magnetic `TIP-ON 956A1002`. |
+| 4 | `resize-400` | `-Z` | 10 | 0 | 1 / 4 | 1 | Post-resize (`600 → 620`) recomputed `MOVENTO L=400`; operator re-inspection confirmed drawer slides outward through its `-Z` facade (`AxisEnd = [0, 0, -400]`) rather than inward. |
+| 5 | `corner-left` | `+Z` / `+X` | 37 | 2 | 3 / 14 | 4 | Left `90°` two-wall kitchen: corner filler joint, worktop seam bearing (`corner-support`), sink cutout, `+X`-rotated `MOVENTO L=400` (4 world bores), rotated `71B3550`, upper wall tier + whole and section lift-up fronts (`doorLift`) raising upward cleanly. |
+| 6 | `corner-right` | `-Z` / `-X` | 37 | 2 | 3 / 14 | 4 | Right mirrored `90°` kitchen (`-Z` / `-X`): all joints, seam bearing, cutout, `-X`-rotated `MOVENTO L=400`, hinged door and both upper lift-up fronts verified; extended drawer clears adjacent lower wing by `24 mm` in world `Z` (`1078` vs `1102 mm`). |
+
+### Closed XML diagnostic on `d1b0c3e`, offline fix (`e754d19`), and strict verification (`193ab1a`)
+
+- Operator returned all moving fronts/drawers to closed positions and exported six witnessed closed `export.xml` files. (BAZIS issued the expected warning about distinct positions on identical parts because the acceptance batch intentionally omitted `--group-by-geometry` to retain 1-to-1 part identity and edge-slot calibration.)
+- Running `Review-MeasuredBatch.mjs --require-xml --strict-zero-width` on `d1b0c3e` failed closed in `specification-xml.mjs` (`Unsupported XML item`) because live BAZIS 2026.12.3 exports `<Блок>` and `<Сборка>` container elements alongside `<Объект>` inside `<СписокЭлементов>`, and exports the composite `MOVENTO` wrapper (`<Сборка><ТипОбъекта>Блок</ТипОбъекта><Код>760H4000B</Код>`) without `<ОсновнойМатериал>` above its three matched child hardware items.
+- The six live exports also established an unambiguous native 4-slot edge mapping across all four opening directions (`+Z`, `-Z`, `+X`, `-X`) on all single-band control panels: `СписокКромок1` = `left`, `СписокКромок2` = `right`, `СписокКромок3` = `top`, `СписокКромок4` = `bottom`.
+- Both XML parser findings and strict `СписокКромок1..4` verification were implemented in `e754d19` / `193ab1a` ([validation CI](https://github.com/01M/bazis-mcp/actions/runs/52005305348), [main CI](https://github.com/01M/bazis-mcp/actions/runs/52006073363): **882/882 tests, 0 skipped, 827/827 source-only mutations**).
+- Standalone `Verify-MeasuredXml.mjs --strict-zero-width` on `193ab1a` against all `6` live `d1b0c3e` packages (`recipe.json` + `receipt.json` + witnessed closed `export.xml`) passed **`6/6` (`ok: true`, `issues: 0`, `edgeSideStatus: "verified"`, `hardwareIdentityStatus: "by-pattern"`, `unexpected: 0`)**. Because the six empty-seed packages remain bound to `d1b0c3e`, `Review-MeasuredBatch.mjs --require-xml` was not re-dispatched across the revision boundary (and native runs were not repeated solely for an offline parser fix).
+
+Private paths, host/package IDs, catalog files and file digests remain outside Git. Open native/shop gates: optional `tipSide` / `runner350` local pins, live `parallelFaces` inter-module tie `.f3d`, one separately approved saved edited copy (`OrderReference.ps1` / `Review-Order.mjs`), calibrated lift-up catalog hardware and load selection, confirmed workshop `shop-profile.json`, Stage 9 timed unseen real order, and all four approval flags (`engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified`, `attachmentVerified`) remain `false`.
+
 ## Stage 7.2 live acceptance — Resident Host MeasuredDraft batch (`de4fe79`) — 2026-12-25
 
 2026-12-25, BAZIS-Mebelshchik 2026.12.3 / Script API 9, exact clean revision `de4fe79` (building on Package 2 `9832e03`, [validation CI](https://github.com/01M/bazis-mcp/actions/runs/51820324033), [main CI](https://github.com/01M/bazis-mcp/actions/runs/51822113257), and Package 1 `a8080b1`, [validation CI](https://github.com/01M/bazis-mcp/actions/runs/51824132071), [main CI](https://github.com/01M/bazis-mcp/actions/runs/51824542401)).
