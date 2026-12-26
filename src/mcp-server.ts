@@ -11,9 +11,11 @@ import {
   measuredProjectPlanInputSchema,
   measuredDraftPrepareInputSchema,
   measuredXmlVerifyInputSchema,
+  measuredDrawingsInputSchema,
   planMeasuredProject,
   prepareMeasuredDraft,
-  verifyMeasuredXml
+  verifyMeasuredXml,
+  generateMeasuredDrawings
 } from './measured-tools.js';
 
 const empty = z.strictObject({});
@@ -175,6 +177,19 @@ export function createServer(callBridge = createBridgeClient()) {
   }, async (args): Promise<CallToolResult> => {
     try {
       return { content: [{ type: 'text', text: JSON.stringify(await verifyMeasuredXml(args)) }] };
+    } catch (error) {
+      if (!(error instanceof MeasuredToolError)) throw error;
+      return { isError: true, content: [{ type: 'text',
+        text: JSON.stringify({ code: error.code, message: error.message }) }] };
+    }
+  });
+  server.registerTool('bazis_generate_measured_drawings', {
+    description: 'Offline deterministic ESKD 2D drawing pack generator (GOST 2.302-68 scales, GOST 2.104 A3/A4 sheets, assembly overview, vertical sections, module sheets with isometric callouts, collision-free panel drilling/machining cards, material/hardware BOM, independent zero-overlap verification, and optional SVG/HTML/DXF R12 output). Purely read-only in memory: never touches disk, never launches BAZIS, and keeps all four approval flags false.',
+    inputSchema: measuredDrawingsInputSchema,
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+  }, async (args): Promise<CallToolResult> => {
+    try {
+      return { content: [{ type: 'text', text: JSON.stringify(await generateMeasuredDrawings(args)) }] };
     } catch (error) {
       if (!(error instanceof MeasuredToolError)) throw error;
       return { isError: true, content: [{ type: 'text',

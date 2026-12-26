@@ -19,6 +19,7 @@ The goal is an AI-assisted furniture engineering workflow: move from measurement
 | Universal measured-draft generator (`Inspect-Measured.mjs`, `Prepare-MeasuredDraft.mjs`, `bridge/measured-draft-runtime.js`, MCP `bazis_plan_measured_project` / `bazis_prepare_measured_draft`) | Native accepted in BAZIS 2026.12.3 / API 9 across Stages 1–7.4 and Package 1 (`a8080b1`): `+Z` face-forward orientation, mixed thicknesses, dual veneers, 4-edge PVC banding, `overlay`/`inset`/`grooved` (`AddCut` + `verifyGrooveMesh`) backs, `between-sides`/`under-sides` plinths, shared-carcass partitions (`sections`), 45° mitre bevels, general `panelCurves` (`bend` / `round`), `TAnimBlock3D` door/drawer animation, workshop `.FDB` catalog binding (`workshop-catalog.mjs`), rigid & composite `.f3d`/`.fr3d` catalog fittings (`BLUM` hinges/MOVENTO/TIP-ON, `FLIPPER`, `PAD`, `TARGET J10`, D5) and `UID -> Designation` restoration across `ArrangeObjects` |
 | Resident Host `MeasuredDraft` batch execution (Stage 7.2) | Native accepted (`de4fe79`): single manual anchor launch, TypeScript AST verification of BAZIS-reformatted `host.js`, sequential 60-min TTL `--resident` dispatch via `Run-ResidentBatch.mjs`, automatic `anchor.b3d` restore and clean `stop.json` shutdown |
 | Strict closed production XML verification (`Verify-MeasuredXml.mjs`, `Review-MeasuredBatch.mjs`, MCP `bazis_verify_measured_xml`) | Native accepted on genuine BAZIS 2026.12.3 exports (`D1`, `E2`, `F1`, `F2b`, Stage 7.3 bath/desk, Stage 7.4 joined bath, Package 1 grooved credenza `a8080b1`): 1-to-1 panel/band/bore/groove (`<СписокПазов>`) and hardware article checks, zero-width profile and duplicate detection |
+| ESKD 2D assembly albums, collision-free panel drilling cards & BOM (`Generate-MeasuredDrawings.mjs`, MCP `bazis_generate_measured_drawings`) | Implemented / CI verified: GOST 2.302-68 scales, GOST 2.104 A3/A4 vector SVG, 1:1 printable HTML album (PDF), layered AutoCAD/BAZIS DXF R12, material/hardware BOM, deduplicated panel drilling cards with anti-collision dimension solver, independent zero-overlap verifier (`labelOverlaps: 0`, `outOfBounds: 0`) |
 | Legacy single-family & shared-carcass workers (MOVENTO, hinged, calibrated mixed, v3–v5 shared carcass) | Historical native acceptance preserved as compatibility layer (see [docs/status.md](docs/status.md)) |
 
 See [docs/status.md](docs/status.md) for exact commit SHAs, CI runs, tested scopes and open native/shop blockers.
@@ -28,7 +29,7 @@ See [docs/status.md](docs/status.md) for exact commit SHAs, CI runs, tested scop
 ```text
 Engineer / AI (drawings, surveys, ambiguity)
   -> Deterministic planners & verifiers (src/, scripts/)
-  -> TypeScript MCP server (stdio, 25 tools) -> loopback HTTP bridge (127.0.0.1:18765)
+  -> TypeScript MCP server (stdio, 26 tools) -> loopback HTTP bridge (127.0.0.1:18765)
   -> BAZIS Script API 9 native runtime (bridge/)
   -> Authorized private scratch models -> native save, reload, XML & independent checks
 ```
@@ -41,7 +42,7 @@ The ordinary bridge is strictly read-only. Native writes require a locally prepa
 
 | Directory | Responsibility |
 | --- | --- |
-| `src/` | TypeScript MCP server (`mcp-server.ts`, 25 tools), measured MCP adapters (`measured-tools.ts`), loopback bridge client, strict response contracts and offline cabinet/drawer/furniture planners |
+| `src/` | TypeScript MCP server (`mcp-server.ts`, 26 tools), measured MCP adapters (`measured-tools.ts`), loopback bridge client, strict response contracts and offline cabinet/drawer/furniture planners |
 | `bridge/` | Self-contained JS runtimes executed inside BAZIS Script API 9 (`bazis-bridge.js`, `measured-draft-runtime.js`, `resident-host.js`, `catalog-inspect-runtime.js`, `product-worker.js`, `cabinet-runtime.js`, `project-composition.js`, probes) |
 | `scripts/` | Deterministic planners & verifiers (`measured-design.mjs`, `measured-draft-plan.mjs`, `measured-fittings.mjs`, `measured-joinery.mjs`, `measured-xml-verify.mjs`, `workshop-catalog.mjs`, `panel-finish-geometry.mjs`, `opening-kinematics.mjs`, `gost-rules.mjs`, `mesh-collisions.mjs`, `catalog-fitting-check.mjs`), draft/host preparers & runners (`Prepare-MeasuredDraft.mjs`, `Prepare-ResidentHost.mjs`, `Run-ResidentBatch.mjs`, `Verify-MeasuredXml.mjs`, `Review-MeasuredBatch.mjs`), mutation runner (`MutationIntegrity.mjs`) and Windows operator helpers |
 | `tests/` | Automated unit tests, seeded property suites (`fixtures/property.mjs`) and synthetic runtime/transport regressions |
@@ -78,12 +79,12 @@ node scripts/Verify-MeasuredXml.mjs --recipe "<measured-dir>\recipe.json" --xml 
 
 Full operator commands and safety rules: [docs/operator-guide.md](docs/operator-guide.md).
 
-## MCP tool groups (25 tools)
+## MCP tool groups (26 tools)
 
 | Group | Tools |
 | --- | --- |
 | Offline planning & checks | `bazis_plan_cabinet`, `bazis_plan_drawer`, `bazis_plan_furniture`, `bazis_check_production_rules` |
-| Measured draft & XML | `bazis_plan_measured_project`, `bazis_prepare_measured_draft`, `bazis_verify_measured_xml` |
+| Measured draft, drawings & XML | `bazis_plan_measured_project`, `bazis_prepare_measured_draft`, `bazis_verify_measured_xml`, `bazis_generate_measured_drawings` |
 | Read-only inspection | `bazis_ping`, `bazis_get_environment`, `bazis_get_model_info`, `bazis_get_model_tree`, `bazis_get_object`, `bazis_list_panels` |
 | Scoped laboratory (legacy) | `bazis_create_panel_in_block`, `bazis_save_lab_model`, `bazis_build_prepared_cabinet`, `bazis_save_prepared_cabinet` |
 | Product worker | `bazis_product_worker`, `bazis_plan_product`, `bazis_submit_product`, `bazis_product_job`, `bazis_shutdown_product_worker` |

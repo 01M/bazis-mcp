@@ -1,0 +1,385 @@
+// Independent pure zero-dependency verifier for ESKD 2D drawing packs.
+// Kept strictly separate from scripts/measured-drawings-model.mjs so the builder
+// can never self-approve missing panels, bores, grooves, non-standard scales,
+// out-of-frame geometry, or colliding dimension labels.
+
+import { isStandardDrawingScale } from './gost-rules.mjs';
+
+const EPS = 0.05;
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const round3 = v => Math.round(v * 1000) / 1000;
+
+function expectedCutSizeMm(panel) {
+  let cutLen = panel.faceSizeMm[0];
+  let cutWid = panel.faceSizeMm[1];
+  const isSide = panel.localZ[0] !== 0;
+  for (const band of panel.bands ?? []) {
+    if (!band.clipPanel) continue;
+    if (band.edge === 'left' || band.edge === 'right') cutLen -= band.thicknessMm;
+    else if (band.edge === 'bottom' || band.edge === 'top') cutWid -= band.thicknessMm;
+    else if (band.edge === 'front') {
+      if (isSide) cutLen -= band.thicknessMm;
+      else cutWid -= band.thicknessMm;
+    }
+  }
+  return [round3(cutLen), round3(cutWid)];
+}
+
+function expectedLocalBores(panel, blockOriginMm, fittings) {
+  const origin = panel.panelOriginMm.map((v, i) => v + blockOriginMm[i]);
+  const out = [];
+  for (const f of fittings ?? []) {
+    for (const b of f.bores ?? []) {
+      if (b.panelId !== panel.identity) continue;
+      const rel = b.at.map((v, i) => v - origin[i]);
+      const x = round3(dot(rel, panel.localX));
+      const y = round3(dot(rel, panel.localY));
+      const z = round3(dot(rel, panel.localZ));
+      const dz = round3(dot(b.axis, panel.localZ));
+      const mode = b.calculatedDrillMode ?? b.drillMode;
+      const kindLabel = mode === 1 ? 'скв.' : Math.abs(dz) > 0.5 ? (dz > 0 ? 'лиц.' : 'тыл.') : 'торц.';
+      out.push({ x, y, z, d: round3(b.d), t: round3(b.t), kindLabel });
+    }
+  }
+  return out;
+}
+
+function aabbOverlaps(a, b, pad = 0.05) {
+  return (
+    a.x < b.x + b.w - pad &&
+    a.x + a.w - pad > b.x &&
+    a.y < b.y + b.h - pad &&
+    a.y + a.h - pad > b.y
+  );
+}
+
+function boxInsideFrame(box, frame, eps = 0.15) {
+  return (
+    Number.isFinite(box.x) &&
+    Number.isFinite(box.y) &&
+    Number.isFinite(box.w) &&
+    Number.isFinite(box.h) &&
+    box.w >= 0 &&
+    box.h >= 0 &&
+    box.x >= frame.x - eps &&
+    box.y >= frame.y - eps &&
+    box.x + box.w <= frame.x + frame.w + eps &&
+    box.y + box.h <= frame.y + frame.h + eps
+  );
+}
+
+function matchBoreList(expected, actual) {
+  if (!Array.isArray(actual) || actual.length !== expected.length) return false;
+  const used = new Array(actual.length).fill(false);
+  for (const e of expected) {
+    const idx = actual.findIndex((a, i) =>
+      !used[i] &&
+      Math.abs(a.x - e.x) <= EPS &&
+      Math.abs(a.y - e.y) <= EPS &&
+      Math.abs(a.z - e.z) <= EPS &&
+      Math.abs(a.d - e.d) <= EPS &&
+      Math.abs(a.t - e.t) <= EPS &&
+      a.kindLabel === e.kindLabel
+    );
+    if (idx < 0) return false;
+    used[idx] = true;
+  }
+  return true;
+}
+
+function matchGrooveList(expected, actual) {
+  if (!Array.isArray(actual) || actual.length !== expected.length) return false;
+  const used = new Array(actual.length).fill(false);
+  for (const e of expected) {
+    const idx = actual.findIndex((a, i) =>
+      !used[i] &&
+      a.axis === e.axis &&
+      Math.abs(a.centerMm - e.centerMm) <= EPS &&
+      Math.abs(a.widthMm - e.widthMm) <= EPS &&
+      Math.abs(a.depthMm - e.depthMm) <= EPS
+    );
+    if (idx < 0) return false;
+    used[idx] = true;
+  }
+  return true;
+}
+
+export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
+  const issues = [];
+  const addIssue = (code, detail) => issues.push({ code, ...detail });
+
+  if (!recipe || !Array.isArray(recipe.assemblies)) {
+    throw new TypeError('Expected compiled measured-draft recipe');
+  }
+  if (!pack || typeof pack !== 'object' || !Array.isArray(pack.sheets)) {
+    throw new TypeError('Expected measured drawing pack with sheets array');
+  }
+
+  // 1. Approval flags MUST remain strictly false.
+  for (const flag of [
+    'engineeringApproved',
+    'productionApproved',
+    'manufacturingBlankSizesVerified',
+    'attachmentVerified'
+  ]) {
+    if (pack[flag] !== false) {
+      addIssue('APPROVAL_FLAG_NOT_FALSE', { flag, actual: pack[flag] });
+    }
+  }
+
+  // 2. Independently derive ground-truth panel, cut-size, board-area, band, groove, and bore inventory.
+  const receiptArtPos = new Map();
+  if (options.receipt?.inspection?.assemblies) {
+    for (const asm of options.receipt.inspection.assemblies) {
+      for (const p of asm.panels ?? []) {
+        if (typeof p.identity === 'string' && typeof p.articlePosition === 'string' && p.articlePosition.trim()) {
+          receiptArtPos.set(p.identity, p.articlePosition.trim());
+        }
+      }
+    }
+  }
+
+  const expectedByIdentity = new Map();
+  let expectedBoardAreaM2 = 0;
+  let expectedBandLengthMm = 0;
+  let expectedBoresTotal = 0;
+  let expectedGroovesTotal = 0;
+
+  for (const asm of recipe.assemblies) {
+    for (const p of asm.panels ?? []) {
+      const [cutLen, cutWid] = expectedCutSizeMm(p);
+      const areaM2 = round3((cutLen * cutWid) / 1e6);
+      expectedBoardAreaM2 = round3(expectedBoardAreaM2 + areaM2);
+      for (const b of p.bands ?? []) {
+        expectedBandLengthMm = round3(expectedBandLengthMm + b.lengthMm);
+      }
+      const bores = expectedLocalBores(p, asm.blockOriginMm, recipe.fittings);
+      expectedBoresTotal += bores.length;
+      expectedGroovesTotal += (p.grooves ?? []).length;
+      expectedByIdentity.set(p.identity, {
+        assemblyId: asm.id,
+        finishedLengthMm: p.faceSizeMm[0],
+        finishedWidthMm: p.faceSizeMm[1],
+        finishedThicknessMm: p.finishedThicknessMm,
+        cutLengthMm: cutLen,
+        cutWidthMm: cutWid,
+        areaM2,
+        bores,
+        grooves: p.grooves ?? [],
+        artPos: receiptArtPos.get(p.identity)
+      });
+    }
+  }
+
+  // 3. Reconcile BOM independently against recipe ground truth.
+  const bomPanels = pack.bom?.panels ?? [];
+  if (bomPanels.length !== expectedByIdentity.size) {
+    addIssue('BOM_PANEL_COUNT_MISMATCH', { expected: expectedByIdentity.size, actual: bomPanels.length });
+  }
+  const seenBomIds = new Set();
+  for (const bp of bomPanels) {
+    const exp = expectedByIdentity.get(bp.identity);
+    if (!exp) {
+      addIssue('BOM_UNEXPECTED_PANEL', { identity: bp.identity });
+      continue;
+    }
+    if (seenBomIds.has(bp.identity)) {
+      addIssue('BOM_DUPLICATE_PANEL', { identity: bp.identity });
+      continue;
+    }
+    seenBomIds.add(bp.identity);
+    if (Math.abs(bp.cutLengthMm - exp.cutLengthMm) > EPS || Math.abs(bp.cutWidthMm - exp.cutWidthMm) > EPS) {
+      addIssue('BOM_CUT_SIZE_MISMATCH', {
+        identity: bp.identity,
+        expected: [exp.cutLengthMm, exp.cutWidthMm],
+        actual: [bp.cutLengthMm, bp.cutWidthMm]
+      });
+    }
+    if (exp.artPos !== undefined && String(bp.articlePosition ?? '').trim() !== exp.artPos) {
+      addIssue('BOM_ARTPOS_MISMATCH', { identity: bp.identity, expected: exp.artPos, actual: bp.articlePosition });
+    }
+  }
+  for (const id of expectedByIdentity.keys()) {
+    if (!seenBomIds.has(id)) addIssue('BOM_MISSING_PANEL', { identity: id });
+  }
+
+  const actualBoardAreaM2 = Number(pack.bom?.totals?.totalBoardAreaM2);
+  if (!Number.isFinite(actualBoardAreaM2) || Math.abs(actualBoardAreaM2 - expectedBoardAreaM2) > 0.005) {
+    addIssue('BOM_BOARD_AREA_MISMATCH', { expected: expectedBoardAreaM2, actual: actualBoardAreaM2 });
+  }
+  const actualBandLenMm = Number(pack.bom?.totals?.totalBandLengthMm);
+  if (!Number.isFinite(actualBandLenMm) || Math.abs(actualBandLenMm - expectedBandLengthMm) > 0.5) {
+    addIssue('BOM_BAND_LENGTH_MISMATCH', { expected: expectedBandLengthMm, actual: actualBandLenMm });
+  }
+  const expectedFittings = (recipe.fittings ?? []).length;
+  const hwQtySum = (pack.bom?.hardware ?? []).reduce((s, h) => s + (Number(h.qty) || 0), 0);
+  if (hwQtySum !== expectedFittings) {
+    addIssue('BOM_HARDWARE_COUNT_MISMATCH', { expected: expectedFittings, actual: hwQtySum });
+  }
+
+  // 4. Inspect every sheet for numbering, GOST 2.302-68 scale, bounds, label collisions, and geometry coverage.
+  let labelOverlaps = 0;
+  let outOfBounds = 0;
+  let nonStandardScales = 0;
+  const coveredModuleIds = new Set();
+  const coveredPanelSheetIds = new Map();
+
+  for (let idx = 0; idx < pack.sheets.length; idx++) {
+    const sheet = pack.sheets[idx];
+    if (sheet.sheetNumber !== idx + 1 || sheet.totalSheets !== pack.sheets.length) {
+      addIssue('SHEET_NUMBERING_INVALID', {
+        sheetIndex: idx,
+        sheetNumber: sheet.sheetNumber,
+        totalSheets: sheet.totalSheets,
+        expectedTotal: pack.sheets.length
+      });
+    }
+
+    // GOST 2.302-68 scale check on all scaled technical sheets.
+    const requiresScale = sheet.kind === 'overview' || sheet.kind === 'sections' || sheet.kind === 'module' || sheet.kind === 'panel';
+    if (requiresScale) {
+      if (typeof sheet.scale !== 'string' || !isStandardDrawingScale(sheet.scale)) {
+        nonStandardScales++;
+        addIssue('NON_STANDARD_ESKD_SCALE', { sheetNumber: sheet.sheetNumber, kind: sheet.kind, scale: sheet.scale });
+      }
+    }
+
+    const frame = sheet.frameMm;
+    const [paperW, paperH] = sheet.paperMm ?? [0, 0];
+
+    // Check finite coordinates and sheet bounds on primitives.
+    const checkPt = (x, y, tag) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x < -0.5 || y < -0.5 || x > paperW + 0.5 || y > paperH + 0.5) {
+        outOfBounds++;
+        addIssue('PRIMITIVE_OUT_OF_BOUNDS', { sheetNumber: sheet.sheetNumber, tag, x, y });
+      }
+    };
+    for (const l of sheet.primitives?.lines ?? []) {
+      checkPt(l.x1, l.y1, 'line');
+      checkPt(l.x2, l.y2, 'line');
+    }
+    for (const r of sheet.primitives?.rects ?? []) {
+      checkPt(r.x, r.y, 'rect');
+      checkPt(r.x + r.w, r.y + r.h, 'rect');
+    }
+    for (const c of sheet.primitives?.circles ?? []) {
+      checkPt(c.cx - c.r, c.cy - c.r, 'circle');
+      checkPt(c.cx + c.r, c.cy + c.r, 'circle');
+    }
+    for (const a of sheet.primitives?.arcs ?? []) {
+      if (!Number.isFinite(a.cx) || !Number.isFinite(a.cy) || !Number.isFinite(a.r) || a.r <= 0) {
+        outOfBounds++;
+        addIssue('ARC_INVALID', { sheetNumber: sheet.sheetNumber, arc: a });
+      }
+    }
+
+    // Check tables fit strictly inside ESKD frame.
+    for (const t of sheet.tables ?? []) {
+      if (!boxInsideFrame(t, frame)) {
+        outOfBounds++;
+        addIssue('TABLE_OUT_OF_FRAME', { sheetNumber: sheet.sheetNumber, tableId: t.id, box: { x: t.x, y: t.y, w: t.w, h: t.h } });
+      }
+    }
+
+    // Check checked labels lie inside frame AND have zero pairwise AABB overlaps.
+    const checkedLabels = (sheet.labels ?? []).filter(l => l.checked);
+    for (const l of checkedLabels) {
+      if (!boxInsideFrame(l, frame)) {
+        outOfBounds++;
+        addIssue('LABEL_OUT_OF_FRAME', { sheetNumber: sheet.sheetNumber, labelId: l.id, text: l.text });
+      }
+    }
+    for (let i = 0; i < checkedLabels.length; i++) {
+      for (let j = i + 1; j < checkedLabels.length; j++) {
+        if (aabbOverlaps(checkedLabels[i], checkedLabels[j])) {
+          labelOverlaps++;
+          addIssue('LABEL_OVERLAP', {
+            sheetNumber: sheet.sheetNumber,
+            kind: sheet.kind,
+            first: { id: checkedLabels[i].id, text: checkedLabels[i].text },
+            second: { id: checkedLabels[j].id, text: checkedLabels[j].text }
+          });
+        }
+      }
+    }
+
+    // Check every dimension annotation matches its numeric endpoints.
+    for (const d of sheet.dimensions ?? []) {
+      const span = round3(d.endMm - d.startMm);
+      if (!Number.isFinite(d.valueMm) || d.valueMm <= 0 || Math.abs(d.valueMm - span) > EPS) {
+        addIssue('DIMENSION_VALUE_MISMATCH', { sheetNumber: sheet.sheetNumber, chainId: d.chainId, expected: span, actual: d.valueMm });
+      }
+    }
+
+    if (sheet.kind === 'module' && sheet.sourceCoverage?.assemblyId) {
+      coveredModuleIds.add(sheet.sourceCoverage.assemblyId);
+    }
+    if (sheet.kind === 'panel') {
+      const cov = sheet.sourceCoverage ?? {};
+      const ids = Array.isArray(cov.panelIdentities) ? cov.panelIdentities : [];
+      if (cov.qty !== ids.length || ids.length === 0) {
+        addIssue('PANEL_SHEET_QTY_MISMATCH', { sheetNumber: sheet.sheetNumber, qty: cov.qty, identities: ids.length });
+      }
+      for (const id of ids) {
+        if (coveredPanelSheetIds.has(id)) {
+          addIssue('PANEL_SHEET_DUPLICATE_IDENTITY', { sheetNumber: sheet.sheetNumber, identity: id });
+        }
+        coveredPanelSheetIds.set(id, sheet);
+        const exp = expectedByIdentity.get(id);
+        if (!exp) {
+          addIssue('PANEL_SHEET_UNKNOWN_IDENTITY', { sheetNumber: sheet.sheetNumber, identity: id });
+          continue;
+        }
+        if (!matchBoreList(exp.bores, cov.bores)) {
+          addIssue('PANEL_SHEET_BORES_MISMATCH', {
+            sheetNumber: sheet.sheetNumber,
+            identity: id,
+            expectedCount: exp.bores.length,
+            actualCount: cov.bores?.length ?? 0
+          });
+        }
+        if (!matchGrooveList(exp.grooves, cov.grooves)) {
+          addIssue('PANEL_SHEET_GROOVES_MISMATCH', {
+            sheetNumber: sheet.sheetNumber,
+            identity: id,
+            expectedCount: exp.grooves.length,
+            actualCount: cov.grooves?.length ?? 0
+          });
+        }
+      }
+    }
+  }
+
+  for (const asm of recipe.assemblies) {
+    if (!coveredModuleIds.has(asm.id)) {
+      addIssue('MISSING_MODULE_SHEET', { assemblyId: asm.id });
+    }
+  }
+
+  if (pack.includePanelSheets) {
+    for (const id of expectedByIdentity.keys()) {
+      if (!coveredPanelSheetIds.has(id)) {
+        addIssue('MISSING_PANEL_SHEET', { identity: id });
+      }
+    }
+  }
+
+  return {
+    ok: issues.length === 0,
+    sheetCount: pack.sheets.length,
+    panelCount: expectedByIdentity.size,
+    uniquePanelSheets: pack.sheets.filter(s => s.kind === 'panel').length,
+    expectedBoardAreaM2,
+    expectedBandLengthMm,
+    expectedBoresTotal,
+    expectedGroovesTotal,
+    labelOverlaps,
+    outOfBounds,
+    nonStandardScales,
+    issues,
+    engineeringApproved: false,
+    productionApproved: false,
+    manufacturingBlankSizesVerified: false,
+    attachmentVerified: false
+  };
+}

@@ -73,6 +73,33 @@ export const measuredXmlVerifyInputSchema = z.strictObject({
   ignoreNames: z.boolean().optional()
 });
 
+const titleBlockSchema = z.strictObject({
+  company: label.optional(),
+  orderNumber: label.optional(),
+  customer: label.optional(),
+  productName: label.optional(),
+  address: label.optional(),
+  designer: label.optional(),
+  notes: z.string().trim().min(1).max(400).optional(),
+  date: z.string().trim().min(1).max(32).optional()
+});
+
+export const measuredDrawingsInputSchema = z.strictObject({
+  ...baseMeasuredFields,
+  measured: z.record(z.string(), z.unknown()).optional(),
+  recipe: z.record(z.string(), z.unknown()).optional(),
+  receipt: z.record(z.string(), z.unknown()).optional(),
+  titleBlock: titleBlockSchema.optional(),
+  paperFormat: z.enum(['A3', 'A4']).optional(),
+  includePanelSheets: z.boolean().optional(),
+  includeSvg: z.boolean().optional(),
+  includeDxf: z.boolean().optional(),
+  includeHtml: z.boolean().optional()
+}).refine(
+  v => (v.recipe !== undefined) !== (v.measured !== undefined),
+  { message: 'Provide exactly one of recipe or measured.' }
+);
+
 export class MeasuredToolError extends Error {
   readonly code: string;
   constructor(code: string, message: string) {
@@ -133,6 +160,33 @@ interface LoadedModules {
   workerBundle: {
     currentCleanRevision(): string;
   };
+  drawingsModel: {
+    buildMeasuredDrawingPack(recipe: unknown, options: Record<string, unknown>): {
+      schemaVersion: number;
+      projectId: string;
+      paperFormat: string;
+      bom: { totals: Record<string, unknown>; [key: string]: unknown };
+      sheets: Array<{
+        sheetNumber: number;
+        kind: string;
+        title: string;
+        scale: string | null;
+        sourceCoverage: Record<string, unknown>;
+      }>;
+      [key: string]: unknown;
+    };
+  };
+  drawingsVerify: {
+    verifyMeasuredDrawingPack(recipe: unknown, pack: unknown, options: Record<string, unknown>): {
+      ok: boolean;
+      [key: string]: unknown;
+    };
+  };
+  drawingsRender: {
+    renderDrawingSheetSvg(sheet: unknown): string;
+    renderDrawingSheetDxf(sheet: unknown): string;
+    renderDrawingAlbumHtml(pack: unknown): string;
+  };
 }
 
 let cachedModules: Promise<LoadedModules> | null = null;
@@ -147,7 +201,10 @@ function loadModules(): Promise<LoadedModules> {
       load('../scripts/workshop-catalog.mjs'),
       load('../scripts/Verify-MeasuredXml.mjs'),
       load('../scripts/measured-xml-verify.mjs'),
-      load('../scripts/product-worker-bundle.mjs')
+      load('../scripts/product-worker-bundle.mjs'),
+      load('../scripts/measured-drawings-model.mjs'),
+      load('../scripts/measured-drawings-verify.mjs'),
+      load('../scripts/measured-drawings-render.mjs')
     ]).then(([
       measuredDesign,
       measuredPlan,
@@ -155,7 +212,10 @@ function loadModules(): Promise<LoadedModules> {
       workshopCatalog,
       xmlCli,
       xmlVerify,
-      workerBundle
+      workerBundle,
+      drawingsModel,
+      drawingsVerify,
+      drawingsRender
     ]) => ({
       measuredDesign,
       measuredPlan,
@@ -163,7 +223,10 @@ function loadModules(): Promise<LoadedModules> {
       workshopCatalog,
       xmlCli,
       xmlVerify,
-      workerBundle
+      workerBundle,
+      drawingsModel,
+      drawingsVerify,
+      drawingsRender
     }) as LoadedModules);
   }
   return cachedModules;
@@ -383,6 +446,75 @@ export async function verifyMeasuredXml(input: unknown) {
     if (error instanceof MeasuredToolError) throw error;
     throw new MeasuredToolError(
       'INVALID_MEASURED_XML',
+      error instanceof Error ? error.message : String(error)
+    );
+  }
+}
+
+export async function generateMeasuredDrawings(input: unknown) {
+  const parsed = measuredDrawingsInputSchema.parse(input);
+  const { measuredDesign, measuredPlan, drawingsModel, drawingsVerify, drawingsRender } = await loadModules();
+  try {
+    let recipe: Record<string, unknown>;
+    let kinematics: KinematicsSummary | null = null;
+    if (parsed.recipe !== undefined) {
+      measuredPlan.validateMeasuredDraftRecipe(parsed.recipe);
+      recipe = parsed.recipe;
+    } else {
+      const projectId = parsed.projectId ?? ('measured-' + crypto.randomUUID().replaceAll('-', ''));
+      const plan = measuredDesign.planMeasured(parsed.measured);
+      const compiled = measuredPlan.compileMeasuredDraftRecipe(
+        plan,
+        compileOptions(parsed as z.infer<typeof measuredProjectPlanInputSchema>, projectId)
+      );
+      recipe = compiled.recipe;
+      kinematics = compiled.kinematics ?? null;
+    }
+
+    const pack = drawingsModel.buildMeasuredDrawingPack(recipe, {
+      receipt: parsed.receipt ?? null,
+      titleBlock: parsed.titleBlock ?? null,
+      kinematics,
+      paperFormat: parsed.paperFormat ?? 'A3',
+      includePanelSheets: parsed.includePanelSheets !== false
+    });
+    const verification = drawingsVerify.verifyMeasuredDrawingPack(recipe, pack, {
+      receipt: parsed.receipt ?? null
+    });
+
+    const sheets = pack.sheets.map(sheet => ({
+      sheetNumber: sheet.sheetNumber,
+      kind: sheet.kind,
+      title: sheet.title,
+      scale: sheet.scale,
+      sourceCoverage: sheet.sourceCoverage,
+      ...(parsed.includeSvg === true ? { svg: drawingsRender.renderDrawingSheetSvg(sheet) } : {}),
+      ...(parsed.includeDxf === true ? { dxf: drawingsRender.renderDrawingSheetDxf(sheet) } : {})
+    }));
+
+    return {
+      ok: verification.ok,
+      schemaVersion: pack.schemaVersion,
+      projectId: pack.projectId,
+      paperFormat: pack.paperFormat,
+      bomTotals: pack.bom.totals,
+      bom: {
+        materials: pack.bom.materials,
+        edgeBands: pack.bom.edgeBands,
+        hardware: pack.bom.hardware
+      },
+      verification,
+      sheets,
+      ...(parsed.includeHtml === true ? { albumHtml: drawingsRender.renderDrawingAlbumHtml(pack) } : {}),
+      engineeringApproved: false as const,
+      productionApproved: false as const,
+      manufacturingBlankSizesVerified: false as const,
+      attachmentVerified: false as const
+    };
+  } catch (error) {
+    if (error instanceof MeasuredToolError) throw error;
+    throw new MeasuredToolError(
+      'INVALID_MEASURED_DRAWINGS',
       error instanceof Error ? error.message : String(error)
     );
   }

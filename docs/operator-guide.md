@@ -91,6 +91,21 @@ Review one or more completed draft directories together (verifies `MeasuredDraft
 node scripts/Review-MeasuredBatch.mjs "<run-dir-1>" "<run-dir-2>" --require-xml --strict-zero-width
 ```
 
+### 3.5 ESKD 2D drawing album, panel drilling cards & DXF export (offline)
+
+Generate a complete GOST 2.302-68 / GOST 2.104 A3 or A4 drawing pack (title sheet, material-grouped BOM/cut-list & hardware summary, overall front + top plan with door arcs, vertical cross-sections, per-module assembly sheets with isometric callouts, and deduplicated collision-free panel drilling/machining cards) in vector SVG, printable 1:1 HTML album (`album.html` → PDF), and layered AutoCAD/BAZIS DXF R12:
+
+```powershell
+node scripts/Generate-MeasuredDrawings.mjs `
+  --recipe "<run-dir>\recipe.json" `
+  --receipt "<run-dir>\receipt.json" `
+  --title-block "C:\private\title-block.json" `
+  --out "C:\private\drawings-out" `
+  --paper A3
+```
+
+You can also pass `--input "C:\private\order.json"` (with optional `--panel-materials`, `--joinery`, `--shop-profile`, `--animate`) directly before launching BAZIS. Independent verification (`drawings-report.json`) enforces `labelOverlaps: 0`, `outOfBounds: 0`, GOST 2.302-68 scales and 1-to-1 panel/bore/groove/BOM accounting while keeping all four approval flags `false`.
+
 ## 4. Read-only MCP bridge & local client setup
 
 ```powershell
