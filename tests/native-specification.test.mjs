@@ -5,9 +5,7 @@ import {mkdtemp, mkdir, writeFile, rm, readdir, readFile} from 'node:fs/promises
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
-const exec=promisify(execFile);
+import {runPowerShell, PowerShellFailure} from '../fixtures/powershell-batch.mjs';
 test('native XML evidence compares finished dimensions, quantities and bores without approving blanks',
   {skip:process.platform!=='win32',timeout:90000},async()=>{
   const home=await mkdtemp(join(tmpdir(),'bazis-spec-'));
@@ -25,8 +23,9 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
       await writeFile(join(dir,name),JSON.stringify(value));
     const xml=join(home,'spec.xml');
     await writeFile(xml,'<?xml version="1.0" encoding="UTF-8"?><Проект><Изделие><Количество>1</Количество><СписокЭлементов><Объект><ТипОбъекта>Панель</ТипОбъекта><Наименование>Synthetic panel</Наименование><Обозначение>DRAFT.WALL.p</Обозначение><Количество>1</Количество><Длина_готовой_детали>200</Длина_готовой_детали><Ширина_готовой_детали>100</Ширина_готовой_детали><Длина_детали_без_облицовки>199</Длина_детали_без_облицовки><Ширина_детали_без_облицовки>99</Ширина_детали_без_облицовки><ОбщаяТолщина>17</ОбщаяТолщина><ОсновнойМатериал><Наименование>MDF</Наименование><Код>A</Код><Толщина>16</Толщина></ОсновнойМатериал><Отверстия><Отверстие><ПозицияX>10</ПозицияX><ПозицияY>20</ПозицияY><ПозицияZ>0</ПозицияZ><НаправлениеX>0</НаправлениеX><НаправлениеY>0</НаправлениеY><НаправлениеZ>1</НаправлениеZ><Диаметр>5</Диаметр><Тип>Глухое</Тип><Глубина>10</Глубина></Отверстие><Отверстие><ПозицияX>30</ПозицияX><ПозицияY>40</ПозицияY><ПозицияZ>17</ПозицияZ><НаправлениеX>0</НаправлениеX><НаправлениеY>0</НаправлениеY><НаправлениеZ>-1</НаправлениеZ><Диаметр>8</Диаметр><Тип>Сквозное</Тип></Отверстие></Отверстия></Объект></СписокЭлементов></Изделие></Проект>');
-    const args=['-NoProfile','-File','scripts/Read-MoventoSpecification.ps1','-SpecificationPath',xml,'-RunDirectory',dir];
-    const {stdout}=await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}});
+    const run=()=>runPowerShell('& ./scripts/Read-MoventoSpecification.ps1 -SpecificationPath $env:BAZIS_TEST_XML -RunDirectory $env:BAZIS_TEST_DIR',
+      {env:{LOCALAPPDATA:home,BAZIS_TEST_XML:xml,BAZIS_TEST_DIR:dir}});
+    const {stdout}=await run();
     assert.match(stdout,/NativeSpecificationCompared/);
     const reports=(await readdir(dir)).filter(n=>/^native-specification-.*\.json$/.test(n));
     assert.equal(reports.length,1);
@@ -48,7 +47,7 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
     for(const invalid of [validXml.replace('<ПозицияX>10</ПозицияX>','<ПозицияX>100</ПозицияX>'),
       validXml.replace('<НаправлениеZ>1</НаправлениеZ>','<НаправлениеZ>-1</НаправлениеZ>'),validXml.replace('<Код>A</Код>','<Код>B</Код>'),validXml.replace('</Объект>','<СписокКромок1><Кромка/></СписокКромок1></Объект>')]){
       await writeFile(xml,invalid);
-      const bad=await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}});
+      const bad=await run();
       assert.match(bad.stdout,/NativeSpecificationNeedsReview/);
     }
     await propertyAsync('native-xml-through-blind-hierarchy',4,async r=>{
@@ -69,7 +68,7 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
         .replace('</СписокЭлементов></Изделие>',hierarchy+'</СписокЭлементов></Изделие>');
       const previous=new Set(await readdir(dir));
       await writeFile(xml,generated);
-      assert.match((await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}})).stdout,/NativeSpecificationCompared/);
+      assert.match((await run()).stdout,/NativeSpecificationCompared/);
       const reportFile=(await readdir(dir)).find(n=>!previous.has(n)&&/^native-specification-.*\.json$/.test(n));
       const generatedReport=JSON.parse(await readFile(join(dir,reportFile),'utf8'));
       assert.equal(generatedReport.Summary.ExportedThroughHoles,1);assert.equal(generatedReport.Summary.ExportedBlindHoles,1);
@@ -85,12 +84,12 @@ test('native XML evidence compares finished dimensions, quantities and bores wit
       ]){
         assert.notEqual(broken,generated);
         await writeFile(xml,broken);
-        assert.match((await exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}})).stdout,/NativeSpecificationNeedsReview/);
+        assert.match((await run()).stdout,/NativeSpecificationNeedsReview/);
       }
       assert.equal(createHash('sha256').update(await readFile(model)).digest('hex'),file.sha256);
     });
     await writeFile(xml,'<!DOCTYPE x [<!ENTITY x SYSTEM "file:///etc/passwd">]><Проект>&x;</Проект>');
-    await assert.rejects(exec('pwsh',args,{env:{...process.env,LOCALAPPDATA:home}}));
+    await assert.rejects(run(),PowerShellFailure);
   }finally{await rm(home,{recursive:true,force:true});}
 });
 
@@ -112,7 +111,8 @@ test('joined-section XML comparison uses explicit identity and expands actual pa
   const content='<Проект><Изделие><Количество>1</Количество><СписокЭлементов><Объект><ТипОбъекта>Сборка</ТипОбъекта><Наименование>Assembly</Наименование><Количество>2</Количество><СписокЭлементов>'+panel+'</СписокЭлементов></Объект></СписокЭлементов></Изделие></Проект>';
   const worker='movento-worker-'+'a'.repeat(32);
   const stub='function node { if($args[0] -match "Compare-SectionXmlRows.mjs$"){ $input | & $env:BAZIS_TEST_NODE @args; return }; if($args[0] -notmatch "Read-SectionSpecificationEvidence.mjs$" -or $args[1] -cne $env:BAZIS_TEST_WORKER -or $args[2] -cne "accept-test"){throw "Wrong source adapter arguments"}; $global:LASTEXITCODE=0; Get-Content -Raw -LiteralPath $env:BAZIS_TEST_PROJECTION }; ';
-  const run=extra=>exec('pwsh',['-NoProfile','-NonInteractive','-Command',stub+'& ./scripts/Read-MoventoSpecification.ps1 -SpecificationPath $env:BAZIS_TEST_XML -SectionWorkerId $env:BAZIS_TEST_WORKER '+extra],{env:{...process.env,LOCALAPPDATA:home,BAZIS_TEST_XML:xml,BAZIS_TEST_WORKER:worker,BAZIS_TEST_PROJECTION:projection,BAZIS_TEST_NODE:process.execPath}});
+  const run=extra=>runPowerShell(stub+'& ./scripts/Read-MoventoSpecification.ps1 -SpecificationPath $env:BAZIS_TEST_XML -SectionWorkerId $env:BAZIS_TEST_WORKER '+extra,
+    {env:{LOCALAPPDATA:home,BAZIS_TEST_XML:xml,BAZIS_TEST_WORKER:worker,BAZIS_TEST_PROJECTION:projection,BAZIS_TEST_NODE:process.execPath}});
   await writeFile(xml,content);
   assert.match((await run('-SectionJobId accept-test')).stdout,/NativeSpecificationCompared/);
   const report=JSON.parse(await readFile(join(dir,(await readdir(dir)).find(n=>/^native-specification-.*\.json$/.test(n))),'utf8'));
@@ -152,7 +152,7 @@ test('joined-section XML comparison uses explicit identity and expands actual pa
    grouped.replace('<СписокЭлементов>','<НеподдержаннаяГруппа>').replace('</СписокЭлементов>','</НеподдержаннаяГруппа>'),
    grouped.replace('</Изделие>','<Изделие><Количество>1</Количество></Изделие></Изделие>')
   ]){
-   await writeFile(xml,changed);await assert.rejects(run('-SectionJobId accept-test'));
+   await writeFile(xml,changed);await assert.rejects(run('-SectionJobId accept-test'),/Export exactly one product|Panel outside the single native product|No supported panel rows/);
   }
   for(const extra of ['<СписокКромокСМЧертеж><Кромка/></СписокКромокСМЧертеж>',
    '<СписокКромок_СМЧертеж>not empty</СписокКромок_СМЧертеж>']){
@@ -176,7 +176,7 @@ test('joined-section XML comparison uses explicit identity and expands actual pa
    assert.deepEqual(report.Panels.find(p=>p.Quantity===1).MatchedPanelIds,['p1']);
    assert.deepEqual(report.Panels.find(p=>p.Quantity===2).MatchedPanelIds,['p2','p3']);
   }
-  await assert.rejects(run(''));
+  await assert.rejects(run(''),/Supply exact SectionWorkerId and SectionJobId/);
   assert.equal(createHash('sha256').update(await readFile(model)).digest('hex'),file.sha256);
  }finally{await rm(home,{recursive:true,force:true});}
 });

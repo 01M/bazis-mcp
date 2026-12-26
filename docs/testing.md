@@ -2,7 +2,7 @@
 
 ## Synthetic scale checks
 
-After `npm run build`, run `node --test tests/*-scale.test.mjs` with the default seed or set `BAZIS_PROPERTY_SEED` to replay another sequence. The full compiler tests need the built plan. The other four scale suites also run in the source-only mutation gate.
+After `npm run build`, run `node --test tests/*-scale.test.mjs` with the default seed or set `BAZIS_PROPERTY_SEED` to replay another sequence. The full compiler tests need the built plan. The motion, mesh, XML and order limits suites also run in the source-only mutation gate.
 
 Local Windows Node 26.12.1 comparisons with `257164b` used warmed synthetic inputs and checked output equality. Ten mixed modules took 99.30 → 1.40 ms for opening analysis. The 24-module case went from a budget rejection to 2.28 ms. For 48 composite hinges with 1,600 triangles each and 288 panels, fitting evidence took 1,694.67 → 5.94 ms. XML with 318 panels and 728 bores took 82.43 → 3.48 ms with names and 87.54 → 5.89 ms ignoring names. These medians depend on density and hardware. They measure neither native execution nor real-order throughput.
 
@@ -20,6 +20,23 @@ Both commands are mandatory in [.github/workflows/ci.yml](../.github/workflows/c
 The mutation gate schedules at most two children at a time in separate source-only copies. Each suite and each exact filtered control must pass before the first mutant starts. A failure stops assignment and drains the other copy before cleanup. Use `BAZIS_MUTATION_WORKERS=1` to cap concurrency on a busy machine. The default and `2` fall back to one worker below two available CPUs or 1536 MiB of available memory at startup. This is a scheduling guard, not a peak-memory guarantee. Other values fail closed. `node scripts/MutationIntegrity.mjs --check-targets` only validates catalog edits in a single copy.
 
 Each Windows CI job runs both commands in parallel and fails if either exits non-zero. The mutation runner checks every edit against clean source first. Before changing files it runs each complete target suite and each distinct file/name pair with the exact filter the mutant will use. A named regression must pass uniquely in both clean contexts. The mutant must exit 1 with only that top-level failure. A missing, ambiguous or skipped result fails the gate.
+
+Every suite, control and mutant runs its single file directly in its own fresh Node process. A private TAP reporter file separates results from console output. The runner checks file type and size, exit status, cancellation count, failure count and exact named result. Each copy runs one command at a time. There is no shared module cache across invocations.
+
+## Session, filesystem and process regressions
+
+Run the following after building on Windows with NTFS. The three PowerShell suites each use one `pwsh` process. Each call uses a fresh runspace and temporary directory, resets the exit status, and restores the environment and working directory. The tests still run the original PowerShell scripts. The isolated cases cover a thrown error, early exit and nonzero external command status.
+
+```powershell
+node --test tests/local-path-scale.test.mjs tests/local-fixture.test.mjs tests/reference-equivalent.test.mjs
+node --test tests/measured-bundle-cache.test.mjs tests/measured-bundle-source.test.mjs tests/resident-source-evidence.test.mjs
+node --test tests/native-specification.test.mjs tests/operator-common.test.mjs tests/legacy-worker-admission.test.mjs
+node --test tests/mcp-profile.test.mjs tests/measured-drafts.test.mjs tests/measured-mcp-tools.test.mjs
+```
+
+Inspect both CI logs for a real file symlink, junction, hardlink and Windows short name. A local host lacking the file symlink privilege emits an explicit diagnostic. CI requires this check. P1 still walks every ancestor with native spelling. A preparation path whose spelling exactly matches native resolution uses a leaf lstat and one native lookup. Short aliases retain the original walk.
+
+The bundler caches only one template under the complete normalized implementation digest. Each grant gets a fresh syntax check. Standalone JSON extraction before the AST provides a reconstruction candidate only. The shortcut requires both matching SHA-256 and byte equality with that reconstruction. All other source goes through the parser and formatting verifier, including BOM-only and CRLF changes. Recheck the catalog and the evidence inventory independently.
 
 ## Order review and revision verification
 

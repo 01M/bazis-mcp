@@ -34,6 +34,7 @@ The new resident grant, dual restoration records, external package verification 
 | Calibrated hardware, compact MCP and full private XML reports | `963439567b1f9ce83853af6e2b4f9392f69df23f` | [validation 51961965835](https://github.com/01M/bazis-mcp/actions/runs/51961965835) · [main 51962471706](https://github.com/01M/bazis-mcp/actions/runs/51962471706) | 731/731 | 550/550 |
 | [Existing B3D audit and manual edits](order-review.md) | `89d9d39b67522390c81baac54e72953be7b5edbc` | [validation 51965443186](https://github.com/01M/bazis-mcp/actions/runs/51965443186) · [main 51966025653](https://github.com/01M/bazis-mcp/actions/runs/51966025653) | 755/755 | 625/625 |
 | [Revision passport and drawing provenance](order-revision.md) | `2f339faf7e6bc47807238a4b94f46a066465b698` | [validation 51967106639](https://github.com/01M/bazis-mcp/actions/runs/51967106639) · [main 51967575723](https://github.com/01M/bazis-mcp/actions/runs/51967575723) | 768/768 | 674/674 |
+| [Large kitchen bounds and verification](measured-design.md#large-measured-orders) | `a02a4a88398d261d50d0e0a41e9e80c2d2d52d6a` | [validation 51971501833](https://github.com/01M/bazis-mcp/actions/runs/51971501833) | 785/785 | 690/690 |
 
 The two order packages passed both local gates. Each order validation job log was checked for its exact SHA, Node version, zero skips, both exit codes 0 and the same unique mutation IDs as the local run. The clean controls covered 77 suites and 293 named cases at `89d9d39`, then 80 suites and 305 named cases at `2f339fa`. All four approvals remain false.
 

@@ -9,6 +9,17 @@
 | Grouped XML rows lose multiplicity or change unmatched diagnostics | [XML](../tests/xml-scale.test.mjs) varies dimensions across both tolerance boundaries, names and group order. | 4 |
 | Input and independent admission have different inventory ceilings | [Order limits](../tests/order-scale.test.mjs), [fitting limits](../tests/mesh-scale.test.mjs) and [compiled kitchens](../tests/kitchen-scale.test.mjs) check overflows, late pins, 552 panels and 576 resolved supports. | 5 |
 
+## Session and validation performance
+
+| Regression | Fixed cases and seeded checks | New source-only mutations |
+| --- | --- | ---: |
+| Trust a changed runtime, grant or source byte | [Template and every source](../tests/measured-bundle-cache.test.mjs) varies byte offsets and bits. [Source verification](../tests/measured-bundle-source.test.mjs) checks BOM, CRLF and simultaneous script and manifest edits. | 3 |
+| Accept a redirected parent or shorten P1 admission | [Real paths](../tests/local-path-scale.test.mjs) checks native aliases and links alongside the [fixture properties](../tests/local-fixture.test.mjs). | 2 |
+| Ignore a sparse slot, nonfinite coordinate, named field or nested edit | [Array oracle](../tests/reference-equivalent.test.mjs) checks sparse indices and independent key enumeration. | 3 |
+| Accept a console line as a killed mutant | [Mutation processes](../tests/mutation-queues.test.mjs) separates fake output and a crashing module from the actual TAP report. | 1 |
+| Lose the survey on compact edit, mix sessions or reuse a grant | [Draft storage](../tests/measured-drafts.test.mjs) varies digest and revision separately, checks immutable options and evictions. [Stdio](../tests/mcp-profile.test.mjs) exercises discovery and dispatch. | Compiled integration |
+| Leak PowerShell state across cases | [Operator checks](../tests/operator-common.test.mjs) verify identical PID and fresh state after a throw, an exit and an external command failure. | Windows integration |
+
 The [mutation queue regressions](../tests/mutation-queues.test.mjs) check reduced capacity, exclusive worker copies, the clean-control barrier, a failed filtered baseline, early stop, active sibling completion and cleanup. Seeded cases vary queue lengths, order and available resources. Named source-only mutations undo the cap, isolation, phase barrier, preflight-only mode and failure draining. The existing filtered sibling regression exercises the asynchronous baseline path.
 
 ## Order review and revisions

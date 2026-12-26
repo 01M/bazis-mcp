@@ -7,7 +7,7 @@ import {check,canonical,read,same,hash,fileEvidence} from './local-preparation.m
 import {verifyFormatting} from './resident-source-evidence.mjs';
 import {PINNED_SYNTHETIC_FIXTURE,validateMeasuredDraftRecipe,
   verifyMeasuredDraftReadback} from './measured-draft-plan.mjs';
-import {bundleMeasuredDraftScript,loadMeasuredDraftSources,pinMeasuredCatalog} from './measured-draft-bundle.mjs';
+import {bundleMeasuredDraftScript,exactMeasuredDraftScript,loadMeasuredDraftSources,pinMeasuredCatalog} from './measured-draft-bundle.mjs';
 import {draftOnly,noApproval,parseMeasuredGrant,verifyPackagePolicy,verifyUnusedPackage,isResidentMarker,
   verifyDraftReceipt,verifyResidentChain} from './measured-package-evidence.mjs';
 
@@ -31,6 +31,32 @@ function standaloneGrant(bytes){
   check(matches.length===1&&ts.isVariableDeclarationList(decl.parent)&&(decl.parent.flags&ts.NodeFlags.Const)&&
     decl.initializer&&ts.isObjectLiteralExpression(decl.initializer),'Missing or ambiguous measured draft grant.');
   return decl.initializer.getText(tree);
+}
+
+function verifyScript(actual,grantBytes,m,recipe,sources){
+  if(!grantBytes){
+    // This untrusted JSON slice is only a hint for rebuilding the complete
+    // standalone script. Never open catalog files or run source here.
+    const marker='const measuredDraftGrant = ';
+    const offset=actual.indexOf(marker);
+    const end=actual.lastIndexOf('; // BAZIS_MEASURED_DRAFT_GRANT');
+    if(offset>=0&&offset===actual.lastIndexOf(marker)&&end>offset+marker.length){
+      let grant;
+      try{
+        grant=parseMeasuredGrant(decode(actual.subarray(offset+marker.length,end)),m,recipe);
+      }catch{
+        // Editor changes or malformed data require the authoritative AST path.
+      }
+      if(grant){
+        const rebuilt=bundleMeasuredDraftScript({...sources,grant});
+        if(exactMeasuredDraftScript(actual,rebuilt))return {grant,rebuilt};
+      }
+    }
+  }
+  const grant=parseMeasuredGrant(grantBytes?decode(grantBytes):standaloneGrant(actual),m,recipe);
+  const rebuilt=bundleMeasuredDraftScript({...sources,grant});
+  if(!grantBytes||!exactMeasuredDraftScript(actual,rebuilt))verifyFormatting(Buffer.from(rebuilt.script),actual);
+  return {grant,rebuilt};
 }
 
 export function readMeasuredPackage(dir,{expectedFixture=PINNED_SYNTHETIC_FIXTURE,expectedRevision,
@@ -83,11 +109,9 @@ export function readMeasuredPackage(dir,{expectedFixture=PINNED_SYNTHETIC_FIXTUR
   const grantBytes=resident?bytes('measured-grant.json',128*MiB):null;
   const grantSha256=resident?hash(grantBytes):undefined;
   if(resident)check(m.grantSha256===grantSha256,'Measured draft grant digest differs.');
-  const grant=parseMeasuredGrant(resident?decode(grantBytes):standaloneGrant(actual),m,recipe);
-  const rebuilt=bundleMeasuredDraftScript({...sources,grant});
+  const {grant,rebuilt}=verifyScript(actual,grantBytes,m,recipe,sources);
   check(m.implementationSha256===rebuilt.implementationSha256&&m.scriptSha256===rebuilt.scriptSha256,
     'Trusted measured draft reconstruction differs.');
-  if(hash(actual)!==rebuilt.scriptSha256)verifyFormatting(Buffer.from(rebuilt.script),actual);
   stage('catalog');
   const catalog=grant.catalog??[];
   check(equal(pinMeasuredCatalog(recipe.fittings??[],catalog),catalog),'Measured draft catalog differs.');

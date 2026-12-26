@@ -39,11 +39,23 @@ Source records manual review. Resolve survey datums, spans, joins, hardware, fin
 
 ## Compact MCP results
 
-Set `compact: true` on `bazis_plan_measured_project`, `bazis_edit_measured_project` or `bazis_generate_measured_drawings`. Omission and `false` preserve the full response. Use the full edit for chaining. A summary stores no project or recipe. Drawings still verify the full pack and reject requests for SVG, DXF or HTML content in compact mode.
+Set `compact: true` on `bazis_plan_measured_project`, `bazis_edit_measured_project` or `bazis_generate_measured_drawings`. Omission and `false` preserve the full response. Drawings still verify the full pack and reject requests for SVG, DXF or HTML content in compact mode.
+
+Both plan and edit return a session-local `draftHandle`, a numeric `revision` and `measuredSha256` for the UTF-8 JSON serialization of the measured input. A direct plan or edit starts at revision 1. An edit through a handle increments its parent's revision and leaves the parent intact. Changing compiler options alone can leave the measured digest unchanged. Treat the handle as the identity of the complete snapshot. Repeating an identical request with the same project ID can reuse the same handle.
+
+Pass the handle alone or include both returned guards to detect a mix-up. For example, substitute the latest handle and module identity in this edit request.
+
+```json
+{"draftHandle":"draft-00000000000000000000000000000000","operations":[{"op":"addShelf","moduleId":"r/base"}],"compact":true}
+```
+
+Use the returned handle on the next edit, on drawings with optional rendering settings, on XML verification with `xmlText` and optional receipt, or on preparation with fresh authorization and any required fixture and manifest. Do not mix a handle with `measured`, `recipe` or compiler overrides. Direct payloads remain supported. Preparation still checks the synthetic pin, fresh destination and every compliance gate. No handle authorizes disk access.
+
+Each server keeps at most 32 snapshots totalling 64 MiB of serialized survey and compiler inputs in memory. It evicts least recently used entries. The handle retains no lab grant, receipt or XML. Save the full input and options privately across restarts. Replan on `UNKNOWN_DRAFT`. On `DRAFT_MISMATCH` check the returned version and digest before continuing.
 
 Read `ok`, the design `verdict` and, for drawings, `summary.verification.ok` separately. A supplied historical recipe may lack the verdict. It stays null with an open question. A recipe cannot recover the original survey. `summary.diff` counts changed, added, removed and unchanged items. `openQuestions` covers pending zones, assumptions, missing checks and provisional stock. `discrepancies` points to conflicts by source path and available identity or dimension.
 
-Each list returns at most eight records of up to 512 UTF-8 bytes. Check `truncated` and `omitted` before relying on the list. Request the same input in full mode for details. Compact tool errors display up to 512 UTF-16 code units and mark truncation. MCP schema errors stay with the SDK. All four approval flags stay false.
+Each list returns at most eight records of up to 512 UTF-8 bytes. Check `truncated` and `omitted` before relying on the list. Request the same input in full mode for details. Compact tool errors display up to 512 UTF-16 code units and mark truncation. Schema validation reports up to ten paths and reasons within 1,536 code units before any compact display limit. All four approval flags stay false.
 
 ## Measurement checks
 

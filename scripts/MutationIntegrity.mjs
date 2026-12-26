@@ -14,6 +14,15 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ["mutation-trust-console","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","each mutation control gets a fresh process and only reporter TAP counts",[["const log=readFileSync(tap,'utf8'),status=","const log=stdout+'\\n'+stderr,status="]]],
+ ["bundle-stale-template","scripts/measured-draft-bundle.mjs","tests/measured-bundle-cache.test.mjs","template cache binds every source and never reuses an earlier grant",[["cachedTemplate?.implementationSha256 === implementationSha256","cachedTemplate"]]],
+ ["bundle-ignore-byte-difference","scripts/measured-draft-bundle.mjs","tests/measured-bundle-cache.test.mjs","script shortcut requires the reconstructed digest and every byte",[[" && actual.equals(Buffer.from(rebuilt.script))",""]]],
+ ["bundle-ignore-script-digest","scripts/measured-draft-bundle.mjs","tests/measured-bundle-cache.test.mjs","script shortcut requires the reconstructed digest and every byte",[["sha256(actual) === rebuilt.scriptSha256 && ",""]]],
+ ["canonical-skip-evidence-parents","scripts/local-files.mjs","tests/local-path-scale.test.mjs","canonical leaf uses one native resolution while P1 checks every ancestor",[["if (fast && cursor === target)","if (cursor === target)"]]],
+ ["canonical-allow-ancestor-links","scripts/local-files.mjs","tests/local-path-scale.test.mjs","local paths reject linked ancestors, hardlinks and file symlinks",[["if (resolved === target) return;","return;"]]],
+ ["equivalent-array-size","scripts/reference-plan.mjs","tests/reference-equivalent.test.mjs","equivalent compares array slots, named fields and finite coordinates",[["if(a.length!==b.length)return false;",""]]],
+ ["equivalent-array-named","scripts/reference-plan.mjs","tests/reference-equivalent.test.mjs","equivalent compares array slots, named fields and finite coordinates",[["if(k!==right[i]&&!Object.prototype.propertyIsEnumerable.call(b,k))return false;",""]]],
+ ["equivalent-array-nested","scripts/reference-plan.mjs","tests/reference-equivalent.test.mjs","equivalent compares array slots, named fields and finite coordinates",[["if(!equivalent(a[k],b[k]))return false;",""]]],
  ["inventory-bindings","scripts/measured-hardware-bindings.mjs","tests/order-scale.test.mjs","binding and catalog limits retain the last identity and reject overflow",[["bindings.length <= MAX_HARDWARE_BINDINGS","true"]]],
  ["inventory-pins","scripts/order-revision.mjs","tests/order-scale.test.mjs","binding and catalog limits retain the last identity and reject overflow",[["entries.length<=MAX_FITTING_PINS","true"]]],
  ["inventory-compile-panels","scripts/measured-draft-plan.mjs","tests/order-scale.test.mjs","panel cap is cumulative on compilation and independent recipe admission",[["totalPanels <= MAX_TOTAL_PANELS","true"]]],

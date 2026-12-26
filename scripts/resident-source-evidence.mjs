@@ -11,7 +11,7 @@ import {equivalent} from './reference-plan.mjs';
 export function verifyFormatting(expected,actual){
   const decode=b=>new TextDecoder('utf-8',{fatal:true,ignoreBOM:false}).decode(b);
   const a=decode(expected),b=decode(actual);
-  if(a===b)return;
+  if(expected.equals(actual))return;
   // Validate real JavaScript syntax without running it, then compare the
   // parser's complete node and token tree. Exact token spelling is required,
   // including literals, regex, operators, and template contents. AST shape

@@ -7,22 +7,31 @@ const key = s => process.platform === 'win32' ? s.toLowerCase() : s;
 
 // The native resolver expands Windows 8.3 aliases. P1 evidence has always
 // required the expanded spelling. Local preparation accepts either Windows
-// spelling while checking every component and refusing junctions and links.
-export const canonical = (target, kind) => checkPath(target, kind, fs.realpathSync);
+// spelling while refusing junctions and links.
+export const canonical = (target, kind) => checkPath(target, kind, fs.realpathSync, true);
 export const canonicalEvidence = (target, kind) => checkPath(target, kind, fs.realpathSync.native);
 
-function checkPath(target, kind, realpath) {
+function checkPath(target, kind, realpath, fast = false) {
   if (typeof target !== 'string' || !path.isAbsolute(target) || path.normalize(target) !== target ||
       key(path.resolve(target)) !== key(target)) throw Error('Noncanonical path.');
+  let resolveEach = true;
   for (let cursor = target; ; cursor = path.dirname(cursor)) {
     const stat = fs.lstatSync(cursor, { bigint: true });
     if (stat.isSymbolicLink()) throw Error('Symlink or junction in path.');
-    if (key(realpath(cursor)) !== key(cursor)) throw Error('Noncanonical realpath.');
     if (cursor === target && kind === 'file') {
       if (!stat.isFile() || stat.nlink !== 1n) throw Error('Expected single-link regular file.');
     } else if ((cursor !== target || kind === 'directory') && !stat.isDirectory()) {
       throw Error('Expected ordinary directory.');
     }
+    if (fast && cursor === target) {
+      // Exact native resolution covers every component of the existing leaf.
+      // On case-only differences still lstat every parent (case-sensitive NTFS).
+      // 8.3 aliases and redirects use the original full component walk.
+      const resolved = fs.realpathSync.native(target);
+      if (resolved === target) return;
+      resolveEach = key(resolved) !== key(target);
+    }
+    if (resolveEach && key(realpath(cursor)) !== key(cursor)) throw Error('Noncanonical realpath.');
     if (path.dirname(cursor) === cursor) break;
   }
 }

@@ -308,6 +308,28 @@ export function equivalent(a,b){
   if(typeof a==='number'||typeof b==='number')return typeof a==='number'&&typeof b==='number'&&near(a,b);
   if(a===b)return true;
   if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+  if(Array.isArray(a)){
+    if(a.length!==b.length)return false;
+    // Reject coordinate mismatches before allocating keys. Equal coordinates
+    // alone cannot prove that sparse slots or named array fields agree.
+    let checked=0;
+    while(checked<a.length&&typeof a[checked]==='number'&&typeof b[checked]==='number'){
+      if(!near(a[checked],b[checked]))return false;
+      checked++;
+    }
+    const left=Object.keys(a),right=Object.keys(b);
+    if(left.length!==right.length)return false;
+    // Object.keys lists array indices first in increasing order. The prefix
+    // is dense only if the last checked index occupies its own key position.
+    const last=String(checked-1);
+    if(checked&&(left[checked-1]!==last||right[checked-1]!==last))checked=0;
+    for(let i=checked;i<left.length;i++){
+      const k=left[i];
+      if(k!==right[i]&&!Object.prototype.propertyIsEnumerable.call(b,k))return false;
+      if(!equivalent(a[k],b[k]))return false;
+    }
+    return true;
+  }
   const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&equivalent(a[k],b[k]));
 }
 

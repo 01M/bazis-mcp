@@ -50,6 +50,10 @@ export function loadMeasuredDraftSources() {
   };
 }
 
+// One entry, keyed by the complete normalized source fingerprint. Nothing
+// grant-specific (paths, catalog, recipe, authorization) enters the cache.
+let cachedTemplate;
+
 function buildMeasuredDraftCore({
   semanticsSource, curveSource, curveSpecSource, bindingSource, runnerSource,
   meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
@@ -60,7 +64,8 @@ function buildMeasuredDraftCore({
   runtimeSource
 }) {
   const normalizedRuntime = toLf(runtimeSource);
-  if (normalizedRuntime.split(GRANT_MARKER).length !== 2) {
+  const runtimeParts = normalizedRuntime.split(GRANT_MARKER);
+  if (runtimeParts.length !== 2) {
     throw new Error('Missing or ambiguous measured draft grant marker.');
   }
 
@@ -76,6 +81,7 @@ function buildMeasuredDraftCore({
     ['plan', toLf(planSource)],
     ['runtime', normalizedRuntime]
   ]));
+  if (cachedTemplate?.implementationSha256 === implementationSha256) return cachedTemplate;
 
   const planBundle = [
     'const measuredDraftPlan = (() => {',
@@ -114,7 +120,13 @@ function buildMeasuredDraftCore({
     '})();'
   ].join('\n');
 
-  return { normalizedRuntime, planBundle, implementationSha256 };
+  const [before, after] = runtimeParts;
+  cachedTemplate = {
+    normalizedRuntime, planBundle, implementationSha256,
+    prefix: `${planBundle}\n${before}const measuredDraftGrant = `,
+    suffix: `; // BAZIS_MEASURED_DRAFT_GRANT${after}\n`
+  };
+  return cachedTemplate;
 }
 
 export function bundleMeasuredDraftLibrary(sources) {
@@ -129,14 +141,8 @@ export function bundleMeasuredDraftLibrary(sources) {
 }
 
 export function bundleMeasuredDraftScript({grant,...sources}) {
-  const { normalizedRuntime, planBundle, implementationSha256 } = buildMeasuredDraftCore(sources);
-
-  const injectedRuntime = normalizedRuntime.replace(
-    GRANT_MARKER,
-    () => `const measuredDraftGrant = ${JSON.stringify(grant)}; // BAZIS_MEASURED_DRAFT_GRANT`
-  );
-
-  const script = `${planBundle}\n${injectedRuntime}\n`;
+  const { prefix, suffix, implementationSha256 } = buildMeasuredDraftCore(sources);
+  const script = prefix + JSON.stringify(grant) + suffix;
   // Fail closed on any syntax error before writing a single byte to disk.
   new vm.Script(script, { filename: 'Build-MeasuredDraft.js' });
 
@@ -145,6 +151,11 @@ export function bundleMeasuredDraftScript({grant,...sources}) {
     scriptSha256: sha256(script),
     implementationSha256
   };
+}
+
+// 'rebuilt' always comes from this checkout's bundler, never the manifest.
+export function exactMeasuredDraftScript(actual, rebuilt) {
+  return sha256(actual) === rebuilt.scriptSha256 && actual.equals(Buffer.from(rebuilt.script));
 }
 
 export function pinMeasuredCatalog(fittings, manifest) {

@@ -97,7 +97,9 @@ New CLI and MCP plans use `+Z` by default. Choose `--front-minus-z` or `frontFac
 
 Use [panel-relative hardware bindings](docs/measured-design.md#panel-relative-hardware-bindings) to resize pinned 71B3550 or calibrated 70T3550 hinges, FLIPPER supports, TIP-ON 956A1002, MOVENTO 760H3500S / 760H4000S and bottom PAD / top TARGET J10 joints. Edits recalculate sites and drilling from the finished faces in both orientations. Unsupported thicknesses, uncalibrated runner depths and sprung hinges on magnetic doors fail closed. Keep manual placements explicit. The new combinations have offline coverage and still need native and engineering checks.
 
-Set `compact: true` for a [summary](docs/measured-design.md#compact-mcp-results) from `bazis_plan_measured_project`, `bazis_edit_measured_project` or `bazis_generate_measured_drawings`. Read the verdict, outstanding questions, discrepancies and truncation flag. Keep the default full response when continuing an edit or producing drawing files.
+Set `compact: true` for a [summary](docs/measured-design.md#compact-mcp-results) from `bazis_plan_measured_project`, `bazis_edit_measured_project` or `bazis_generate_measured_drawings`. Read the verdict, outstanding questions, discrepancies and truncation flag. Plan and edit also return `draftHandle`, `revision` and `measuredSha256`. Pass the latest handle to edit, prepare, drawings or XML verification in the same session. Keep a full copy for use after restart or eviction. Rendering drawing files requires the full response.
+
+For a kitchen with many modules see [inventory and motion limits](docs/measured-design.md#large-measured-orders) and [synthetic timings](docs/testing.md#synthetic-scale-checks). The 24-unit checks include a 552-panel drawer layout and a separate 576-support assembly.
 
 The [batch review](docs/measured-design.md#private-xml-reports) above now retains the full XML comparison beside the packages. Use its `xmlReport` reference for diagnosis without running a second comparator. Keep the new report directories private.
 
@@ -147,7 +149,7 @@ Use `setFillers`, `setCountertop` and `setNiche` with `moduleId` and the corresp
 
 ### Editing a project
 
-Call `bazis_edit_measured_project` with the same `measured` and compile options as `bazis_plan_measured_project` plus an ordered `operations` array. Example operations for an initially empty single opening of sufficient width are
+Call `bazis_edit_measured_project` with a `draftHandle` or with the original `measured` and compile options, plus an ordered `operations` array. Example operations for an initially empty single opening of sufficient width are
 
 ```json
 [
@@ -174,6 +176,8 @@ Run `node scripts/Review-Order.mjs COPY.b3d reference.json --compact` for a thir
 Use [OrderRevision.mjs](docs/order-revision.md) to issue a private passport into a new directory. After edits, check the same passport against the current inputs and saved copy. Keep the original package intact. Both new MCP tools accept in-memory objects and support `compact: true`. Only the local CLI checks actual file bytes.
 
 ## MCP tool groups (29 tools)
+
+The default stdio command `node dist/server.js` registers all 29 tools. Use `node dist/server.js --profile=measured` or set `BAZIS_MCP_PROFILE=measured` for seven measured and order tools. A command-line profile overrides the environment. Use `--profile=full` to select all tools explicitly. The smaller profile includes scoped preparation and still requires `authorizeLocalLabWrite: true` on every write.
 
 | Group | Tools |
 | --- | --- |

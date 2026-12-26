@@ -1,4 +1,5 @@
-import {cpSync,mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
+import {cpSync,lstatSync,mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import {availableParallelism,tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -13,16 +14,26 @@ export function mutationWorkers(setting,cpus=availableParallelism(),memory=proce
 }
 
 function run(file,expected,cwd){
-  const args=['--test','--test-reporter=tap'];
+  // Each invocation already owns a fresh Node process and exactly one file.
+  // Run node:test there directly. Keep TAP separate from suite stdout/stderr.
+  const tap=join(cwd,'..',randomUUID()+'.tap');
+  const args=['--test-reporter=tap','--test-reporter-destination='+tap];
   if(expected!==undefined)args.push('--test-name-pattern='+exactTestPattern(expected));
   args.push(file);
   return new Promise((resolve,reject)=>{
     execFile(process.execPath,args,{cwd,encoding:'utf8',timeout:30000,windowsHide:true,
       env:mutationTestEnvironment(process.env)},(error,stdout,stderr)=>{
-      const log=stdout+'\n'+stderr;
-      if(error && (error.code!==1 || error.signal || error.killed))
-        return reject(Error('Test execution failed '+file+': '+error.message+'\n'+log));
-      resolve({status:error?.code??0,log});
+      try{
+        if(error && (error.code!==1 || error.signal || error.killed))throw error;
+        const stat=lstatSync(tap);
+        if(!stat.isFile() || stat.nlink!==1 || stat.size>1024*1024)throw Error('Invalid TAP file');
+        const log=readFileSync(tap,'utf8'),status=error?.code??0;
+        if(!/^# cancelled 0\r?$/m.test(log)||!log.split(/\r?\n/).includes('# fail '+status))
+          throw Error('Incomplete or inconsistent TAP report\n'+log);
+        resolve({status,log});
+      }catch(cause){
+        reject(Error('Test execution failed '+file+': '+cause.message+'\n'+stdout+'\n'+stderr));
+      }
     });
   });
 }

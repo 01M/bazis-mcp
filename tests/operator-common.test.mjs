@@ -1,10 +1,11 @@
 import {property} from '../fixtures/property.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {runPowerShell} from '../fixtures/powershell-batch.mjs';
+import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 const helper=fileURLToPath(new URL('../scripts/operator-common.ps1',import.meta.url));
-test('operator helper and dependent PowerShell commands parse; selection respects manifest, hash and invariant decimals',{skip:process.platform!=='win32'},()=>{
+test('operator helper and dependent PowerShell commands parse; selection respects manifest, hash and invariant decimals',{skip:process.platform!=='win32'},async()=>{
  const quote=s=>"'"+s.replaceAll("'","''")+"'";
  const files=['MoventoAcceptance.ps1','MoventoBatch.ps1','FurnitureAcceptance.ps1','OrderReference.ps1','Get-CabinetAcceptance.ps1'].map(n=>fileURLToPath(new URL('../scripts/'+n,import.meta.url)));
  const ps=String.raw`
@@ -38,11 +39,11 @@ try{
   Write-Output 'operator-helpers-ok'
 }finally{Remove-Item -LiteralPath $lab -Recurse -Force}
 `;
- const r=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
- assert.ifError(r.error);assert.equal(r.status,0,r.stdout+'\n'+r.stderr);assert.match(r.stdout,/operator-helpers-ok/);
+ const r=await runPowerShell(ps);
+ assert.match(r.stdout,/operator-helpers-ok/);
 });
 
-test('dedicated native launcher uses only the verified script argument and refuses existing processes or modified code',{skip:process.platform!=='win32'},()=>{
+test('dedicated native launcher uses only the verified script argument and refuses existing processes or modified code',{skip:process.platform!=='win32'},async()=>{
  const quote=s=>"'"+s.replaceAll("'","''")+"'";
  const ps=String.raw`
 $ErrorActionPreference='Stop'
@@ -76,11 +77,11 @@ try{
  'native-launch-gate-ok'
 }finally{Remove-Item -LiteralPath $lab -Recurse -Force}
 `;
- const r=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
- assert.ifError(r.error);assert.equal(r.status,0,r.stdout+'\n'+r.stderr);assert.match(r.stdout,/native-launch-gate-ok/);
+ const r=await runPowerShell(ps);
+ assert.match(r.stdout,/native-launch-gate-ok/);
 });
 
-test('Run without a ready host requires explicit experimental startup authorization',{skip:process.platform!=='win32'},()=>{
+test('Run without a ready host requires explicit experimental startup authorization',{skip:process.platform!=='win32'},async()=>{
  const script=fileURLToPath(new URL('../scripts/MoventoBatch.ps1',import.meta.url));
  const ps=String.raw`
 $ErrorActionPreference='Stop'
@@ -94,11 +95,11 @@ try {
     'explicit-startup-gate-ok'
 } finally { Remove-Item -LiteralPath $root -Recurse -Force }
 `;
- const r=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
- assert.ifError(r.error);assert.equal(r.status,0,r.stdout+'\n'+r.stderr);assert.match(r.stdout,/explicit-startup-gate-ok/);
+ const r=await runPowerShell(ps);
+ assert.match(r.stdout,/explicit-startup-gate-ok/);
 });
 
-test('property: generated dimension vectors serialize identically under operator locales',{skip:process.platform!=='win32'},()=>{
+test('property: generated dimension vectors serialize identically under operator locales',{skip:process.platform!=='win32'},async()=>{
  const cases=[];
  property('operator-invariant-decimals',48,r=>{
    const values=Array.from({length:r.int(1,6)},()=>r.int(1,30000)/10);
@@ -109,11 +110,11 @@ test('property: generated dimension vectors serialize identically under operator
    "$cases=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"+data+"'))|ConvertFrom-Json\n"+
    "foreach($c in $cases){[System.Threading.Thread]::CurrentThread.CurrentCulture=[cultureinfo]$c.culture;if((ConvertTo-DimensionCsv $c.values) -cne $c.expected){throw 'Generated invariant decimal mismatch'}}\n"+
    "'property-decimals-ok'";
- const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
- assert.ifError(result.error);assert.equal(result.status,0,result.stdout+'\n'+result.stderr);assert.match(result.stdout,/property-decimals-ok/);
+ const result=await runPowerShell(ps);
+ assert.match(result.stdout,/property-decimals-ok/);
 });
 
-test('property: report and ready-host selection respect exact revision, evidence and recency',{skip:process.platform!=='win32'},()=>{
+test('property: report and ready-host selection respect exact revision, evidence and recency',{skip:process.platform!=='win32'},async()=>{
  const cases=[];
  property('operator-selection',12,r=>{
    const rows=Array.from({length:6},(_,i)=>({id:String(i+1).repeat(32),rank:i,hash:r.pick(['a','b','c']),
@@ -174,11 +175,11 @@ try{
  'property-selection-ok'
 }finally{Remove-Item -LiteralPath $lab -Recurse -Force}
 `;
- const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
- assert.ifError(result.error);assert.equal(result.status,0,'BAZIS_PROPERTY_SEED='+(process.env.BAZIS_PROPERTY_SEED??'12648430')+'\n'+result.stdout+'\n'+result.stderr);assert.match(result.stdout,/property-selection-ok/);
+ const result=await runPowerShell(ps);
+ assert.match(result.stdout,/property-selection-ok/);
 });
 
-test('property: dedicated launcher requires all local startup preconditions before its single simulated launch',{skip:process.platform!=='win32'},()=>{
+test('property: dedicated launcher requires all local startup preconditions before its single simulated launch',{skip:process.platform!=='win32'},async()=>{
  const cases=[];
  property('operator-launch-preconditions',24,r=>{
    const authorized=r.pick([true,false]),changed=r.pick([true,false]),running=r.pick([true,false]),alreadyReady=r.pick([true,false]);
@@ -221,11 +222,11 @@ try{
  'property-launch-ok'
 }finally{Remove-Item -LiteralPath $lab -Recurse -Force}
 `;
- const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
- assert.ifError(result.error);assert.equal(result.status,0,result.stdout+'\n'+result.stderr);assert.match(result.stdout,/property-launch-ok/);
+ const result=await runPowerShell(ps);
+ assert.match(result.stdout,/property-launch-ok/);
 });
 
-test('explicit section intent cannot silently fall back to mixed composition, including through recursive Run preparation',{skip:process.platform!=='win32'},()=>{
+test('explicit section intent cannot silently fall back to mixed composition, including through recursive Run preparation',{skip:process.platform!=='win32'},async()=>{
  const quote=s=>"'"+s.replaceAll("'","''")+"'";
  const batch=fileURLToPath(new URL('../scripts/MoventoBatch.ps1',import.meta.url));
  const ps=String.raw`
@@ -290,6 +291,31 @@ try{
     'explicit-section-route-ok'
 }finally{Remove-Item -LiteralPath $root -Recurse -Force}
 `;
- const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:30000});
- assert.ifError(result.error);assert.equal(result.status,0,result.stdout+'\n'+result.stderr);assert.match(result.stdout,/explicit-section-route-ok/);
+ const result=await runPowerShell(ps);
+ assert.match(result.stdout,/explicit-section-route-ok/);
+});
+
+test('one PowerShell process isolates environment, temp files, globals, locale and exit status',{skip:process.platform!=='win32'},async()=>{
+ const probe=async()=>JSON.parse((await runPowerShell(String.raw`
+  @{pid=$PID;temp=$env:TEMP;cwd=$PWD.Path;locale=[cultureinfo]::CurrentCulture.Name;code=$LASTEXITCODE;
+    custom=$env:BAZIS_TEST_LEAK;variable=$global:batchProbe;stub=(Test-Path Function:\Test-BatchProbe)} |
+    ConvertTo-Json -Compress
+ `)).stdout);
+ const first=await probe();
+ await assert.rejects(runPowerShell(String.raw`
+  $global:batchProbe=42
+  function global:Test-BatchProbe {throw 'unexpected'}
+  $env:BAZIS_TEST_LEAK='leak'
+  [Threading.Thread]::CurrentThread.CurrentCulture=[cultureinfo]'fr-FR'
+  Set-Location -LiteralPath $env:TEMP
+  $global:LASTEXITCODE=33
+  throw 'deliberate test failure'
+ `),/deliberate test failure/);
+ await assert.rejects(runPowerShell('exit 7'),/exited early/);
+ await assert.rejects(runPowerShell("& $env:BAZIS_TEST_NODE -e 'process.exit(17)'",
+   {env:{BAZIS_TEST_NODE:process.execPath}}),/LASTEXITCODE=17/);
+ const next=await probe();
+ assert.notEqual(next.temp,first.temp);
+ assert.equal(existsSync(first.temp),false);
+ assert.deepEqual(next,{...first,temp:next.temp,code:0});
 });

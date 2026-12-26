@@ -38,7 +38,9 @@ const panelMaterialBindingSchema = z.strictObject({
 });
 
 const baseMeasuredFields = {
-  measured: z.record(z.string(), z.unknown()),
+  measured: z.record(z.string(), z.unknown()).describe(
+    'mm: source, width, height, depth, runs[{id,width,levels:[{id,height,cabinet:{depthMm,panelThicknessMm,shelfCount or sections}}]}].'
+  ),
   projectId: z.string().regex(/^measured-[a-f0-9]{32}$/).optional(),
   materialName: label.optional(),
   materialByPanel: z.record(z.string(), panelMaterialBindingSchema).optional(),
@@ -68,7 +70,7 @@ export async function checkOrderRevision(input: unknown) {
     const revision = await import(new URL('../scripts/order-revision.mjs', import.meta.url).href);
     return revision.checkOrderRevision(parsed);
   } catch (error) {
-    throw new MeasuredToolError('INVALID_ORDER_REVISION', error instanceof Error ? error.message : String(error));
+    throw new MeasuredToolError('INVALID_ORDER_REVISION', detail(error));
   }
 }
 
@@ -92,20 +94,38 @@ export async function reviewOrder(input: unknown) {
     const { auditOrderReference } = await import(new URL('../scripts/order-audit.mjs', import.meta.url).href);
     return auditOrderReference(parsed.snapshot, { bindings: parsed.bindings, compact: parsed.compact });
   } catch (error) {
-    throw new MeasuredToolError('INVALID_ORDER_REVIEW', error instanceof Error ? error.message : String(error));
+    throw new MeasuredToolError('INVALID_ORDER_REVIEW', detail(error));
   }
 }
 
+const draftReference = {
+  draftHandle: z.string().regex(/^draft-[0-9a-f]{32}$/).optional(),
+  revision: z.number().int().positive().optional(),
+  measuredSha256: z.string().regex(/^[a-f0-9]{64}$/).optional()
+};
+
+type Reference = {draftHandle?: string | undefined; revision?: number | undefined; measuredSha256?: string | undefined};
+
+const sourceFields = { ...baseMeasuredFields, measured: baseMeasuredFields.measured.optional(), ...draftReference };
+function oneSource(value: Reference & {measured?: unknown; recipe?: unknown}) {
+  if (value.draftHandle === undefined) {
+    return value.revision === undefined && value.measuredSha256 === undefined &&
+      (value.measured !== undefined) !== (value.recipe !== undefined);
+  }
+  return value.recipe === undefined && !Object.keys(baseMeasuredFields).some(key => Object.hasOwn(value, key));
+}
+const sourceMessage = 'Use one direct input or a draftHandle without compiler overrides. Revision and digest require a handle.';
+
 export const measuredEditInputSchema = z.strictObject({
-  ...baseMeasuredFields,
+  ...sourceFields,
   compact,
   operations: z.array(z.record(z.string(),z.unknown())).min(1).max(128)
-});
+}).refine(oneSource, sourceMessage);
 
 export const measuredProjectPlanInputSchema = z.strictObject({ ...baseMeasuredFields, compact });
 
 export const measuredDraftPrepareInputSchema = z.strictObject({
-  ...baseMeasuredFields,
+  ...sourceFields,
   authorizeLocalLabWrite: z.literal(true),
   catalogManifest: z.array(catalogManifestEntrySchema).max(1024).optional(),
   fixtureBase64: z.string().min(1).max(64 * 1024).optional(),
@@ -113,15 +133,16 @@ export const measuredDraftPrepareInputSchema = z.strictObject({
   allowComplianceWarnings: z.boolean().optional(),
   allowPartial: z.boolean().optional(),
   resident: z.boolean().optional()
-});
+}).refine(oneSource, sourceMessage);
 
 export const measuredXmlVerifyInputSchema = z.strictObject({
-  recipe: z.record(z.string(), z.unknown()),
+  ...draftReference,
+  recipe: record.optional(),
   xmlText: z.string().min(1).max(32 * 1024 * 1024),
   receipt: z.record(z.string(), z.unknown()).optional(),
   failOnZeroWidthProfiles: z.boolean().optional(),
   ignoreNames: z.boolean().optional()
-});
+}).refine(oneSource, sourceMessage);
 
 const titleBlockSchema = z.strictObject({
   company: label.optional(),
@@ -135,9 +156,8 @@ const titleBlockSchema = z.strictObject({
 });
 
 export const measuredDrawingsInputSchema = z.strictObject({
-  ...baseMeasuredFields,
+  ...sourceFields,
   compact,
-  measured: z.record(z.string(), z.unknown()).optional(),
   recipe: z.record(z.string(), z.unknown()).optional(),
   receipt: z.record(z.string(), z.unknown()).optional(),
   titleBlock: titleBlockSchema.optional(),
@@ -146,10 +166,7 @@ export const measuredDrawingsInputSchema = z.strictObject({
   includeSvg: z.boolean().optional(),
   includeDxf: z.boolean().optional(),
   includeHtml: z.boolean().optional()
-}).refine(
-  v => (v.recipe !== undefined) !== (v.measured !== undefined),
-  { message: 'Provide exactly one of recipe or measured.' }
-).refine(
+}).refine(oneSource, sourceMessage).refine(
   v => !v.compact || !(v.includeSvg || v.includeDxf || v.includeHtml),
   { message: 'Compact drawings cannot include SVG, DXF or HTML.' }
 );
@@ -160,6 +177,80 @@ export class MeasuredToolError extends Error {
     super(message);
     this.code = code;
   }
+}
+
+type DraftInput = Omit<z.infer<typeof measuredProjectPlanInputSchema>, 'compact'>;
+type DraftKey = {draftHandle: string; revision: number; measuredSha256: string};
+
+// Store only the survey and compiler options. Each read reconstructs a private
+// copy. Neither a lab grant nor a caller-supplied receipt enters this cache.
+export class MeasuredDraftStore {
+  private readonly slots = new Map<string, {json: string; bytes: number; key: DraftKey}>();
+  private used = 0;
+  constructor(private readonly count = 32, private readonly capacity = 64 * 1024 * 1024) {
+    if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(capacity) || capacity < 1)
+      throw RangeError('Invalid draft store limits.');
+  }
+
+  save(input: DraftInput, revision: number): DraftKey {
+    const json = JSON.stringify(input);
+    const bytes = Buffer.byteLength(json);
+    if (bytes > this.capacity) throw new MeasuredToolError('DRAFT_TOO_LARGE', 'Draft exceeds the session byte limit.');
+    // Repeated requests with the same explicit project id are idempotent.
+    for (const [handle, entry] of this.slots) {
+      if (entry.key.revision === revision && entry.json === json) {
+        this.slots.delete(handle);
+        this.slots.set(handle,entry);
+        return {...entry.key};
+      }
+    }
+    while (this.slots.size >= this.count || this.used + bytes > this.capacity) {
+      const oldest = this.slots.keys().next().value!;
+      this.used -= this.slots.get(oldest)!.bytes;
+      this.slots.delete(oldest);
+    }
+    const key = {draftHandle: 'draft-' + crypto.randomUUID().replaceAll('-', ''), revision,
+      measuredSha256: sha256Hex(Buffer.from(JSON.stringify(input.measured)))};
+    this.slots.set(key.draftHandle,{json,bytes,key});
+    this.used += bytes;
+    return {...key};
+  }
+
+  read(ref: Reference) {
+    const handle = ref.draftHandle!;
+    const entry = this.slots.get(handle);
+    if (!entry) throw new MeasuredToolError('UNKNOWN_DRAFT', 'Unknown or evicted draft. Plan again in this session.');
+    if ((ref.revision !== undefined && ref.revision !== entry.key.revision) ||
+        (ref.measuredSha256 !== undefined && ref.measuredSha256 !== entry.key.measuredSha256))
+      throw new MeasuredToolError('DRAFT_MISMATCH', 'Draft revision or measured digest differs.');
+    this.slots.delete(handle);
+    this.slots.set(handle,entry);
+    return {input: JSON.parse(entry.json) as DraftInput, revision: entry.key.revision};
+  }
+}
+
+// Direct JavaScript calls share a store. Each MCP server gets a separate one.
+const localDrafts = new MeasuredDraftStore();
+
+function resolveDraft<T extends Reference>(request: T, store: MeasuredDraftStore): T & Partial<DraftInput> & {revision: number} {
+  if (!request.draftHandle) return {...request, revision: 0};
+  const {input,revision} = store.read(request);
+  return {...request,...input,revision};
+}
+
+export function validationSummary(issues: readonly {path?: readonly unknown[] | undefined; message: string}[]) {
+  const rows = issues.slice(0, 10).map(issue => {
+    const path = (issue.path ?? []).map(p => typeof p === 'number' ? '[' + p + ']' : '.' + String(p))
+      .join('').replace(/^\./, '').slice(0, 100);
+    return (path || 'input') + ' — ' + issue.message.replace(/\s+/g, ' ').slice(0, 140);
+  });
+  if (issues.length > rows.length) rows.push('… +' + (issues.length - rows.length));
+  return rows.join('\n').slice(0, 1536);
+}
+
+function detail(error: unknown) {
+  if (error instanceof z.ZodError) return validationSummary(error.issues);
+  return error instanceof Error ? error.message : String(error);
 }
 
 interface FixturePin {
@@ -354,7 +445,7 @@ function resolvePinnedFixtureBytes(
   }
 }
 
-function compileOptions(parsed: z.infer<typeof measuredProjectPlanInputSchema>, projectId: string): Record<string, unknown> {
+function compileOptions(parsed: Omit<DraftInput, 'measured'>, projectId: string): Record<string, unknown> {
   return {
     projectId,
     ...(parsed.materialName !== undefined ? { materialName: parsed.materialName } : {}),
@@ -381,18 +472,23 @@ async function compactResult(result: object) {
   return compactMeasuredResult(result);
 }
 
-export async function planMeasuredProject(input: unknown) {
+export async function planMeasuredProject(input: unknown, store = localDrafts) {
   const parsed = measuredProjectPlanInputSchema.parse(input);
   const { measuredDesign, measuredPlan, workshopCatalog } = await loadModules();
   try {
     const projectId = parsed.projectId ?? ('measured-' + crypto.randomUUID().replaceAll('-', ''));
+    const {compact, ...inputFields} = parsed;
+    const publish = async (result: object) => ({
+      ...(compact ? await compactResult(result) : result),
+      ...store.save({...inputFields, projectId}, 1)
+    });
     const plan = measuredDesign.planMeasured(parsed.measured, parsed);
     if (!plan.transfer.length) {
       const verdict = measuredPlan.measuredVerdict(plan,{ok:false},null);
       const result = {ok:false, verdict, plan, projectId, recipe:null, compliance:null, kinematics:null,
         materialCatalogReport:null, engineeringApproved:false, productionApproved:false,
         manufacturingBlankSizesVerified:false, attachmentVerified:false};
-      return parsed.compact ? await compactResult(result) : result;
+      return await publish(result);
     }
     const compiled = measuredPlan.compileMeasuredDraftRecipe(plan, compileOptions(parsed, projectId));
     const materialCatalogReport = parsed.materialCatalog
@@ -412,21 +508,22 @@ export async function planMeasuredProject(input: unknown) {
       manufacturingBlankSizesVerified: false as const,
       attachmentVerified: false as const
     };
-    return parsed.compact ? await compactResult(result) : result;
+    return await publish(result);
   } catch (error) {
     if (error instanceof MeasuredToolError) throw error;
     throw new MeasuredToolError(
       'INVALID_MEASURED_PROJECT',
-      error instanceof Error ? error.message : String(error)
+      detail(error)
     );
   }
 }
 
 export async function prepareMeasuredDraft(
   input: unknown,
-  internalOverrides?: { expectedFixture?: FixturePin; revisionOverride?: string }
+  internalOverrides?: { expectedFixture?: FixturePin; revisionOverride?: string },
+  store = localDrafts
 ) {
-  const parsed = measuredDraftPrepareInputSchema.parse(input);
+  const parsed = resolveDraft(measuredDraftPrepareInputSchema.parse(input), store);
   const { localFiles, measuredDesign, measuredPlan, measuredBundle, workshopCatalog, workerBundle } = await loadModules();
   try {
     const labRoot = resolveLabRoot(localFiles);
@@ -475,18 +572,21 @@ export async function prepareMeasuredDraft(
     if (error instanceof MeasuredToolError) throw error;
     throw new MeasuredToolError(
       'MEASURED_DRAFT_PREPARE_FAILED',
-      error instanceof Error ? error.message : String(error)
+      detail(error)
     );
   }
 }
 
-export async function verifyMeasuredXml(input: unknown) {
-  const parsed = measuredXmlVerifyInputSchema.parse(input);
-  const { measuredPlan, xmlCli, xmlVerify } = await loadModules();
+export async function verifyMeasuredXml(input: unknown, store = localDrafts) {
+  const parsed = resolveDraft(measuredXmlVerifyInputSchema.parse(input), store);
+  const { measuredDesign, measuredPlan, xmlCli, xmlVerify } = await loadModules();
   try {
-    measuredPlan.validateMeasuredDraftRecipe(parsed.recipe);
+    const recipe = parsed.recipe ?? measuredPlan.compileMeasuredDraftRecipe(
+      measuredDesign.planMeasured(parsed.measured, parsed), compileOptions(parsed, parsed.projectId!)
+    ).recipe;
+    measuredPlan.validateMeasuredDraftRecipe(recipe);
     const parsedXml = xmlCli.parseMeasuredBazisXml(parsed.xmlText);
-    const verdict = xmlVerify.verifyMeasuredXmlAgainstRecipe(parsed.recipe, parsedXml, {
+    const verdict = xmlVerify.verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, {
       receipt: parsed.receipt ?? null,
       failOnZeroWidthProfiles: parsed.failOnZeroWidthProfiles === true,
       ignoreNames: parsed.ignoreNames === true
@@ -502,13 +602,13 @@ export async function verifyMeasuredXml(input: unknown) {
     if (error instanceof MeasuredToolError) throw error;
     throw new MeasuredToolError(
       'INVALID_MEASURED_XML',
-      error instanceof Error ? error.message : String(error)
+      detail(error)
     );
   }
 }
 
-export async function generateMeasuredDrawings(input: unknown) {
-  const parsed = measuredDrawingsInputSchema.parse(input);
+export async function generateMeasuredDrawings(input: unknown, store = localDrafts) {
+  const parsed = resolveDraft(measuredDrawingsInputSchema.parse(input), store);
   const { measuredDesign, measuredPlan, drawingsModel, drawingsVerify, drawingsRender, workshopCatalog } = await loadModules();
   try {
     let recipe: Record<string, unknown>;
@@ -523,7 +623,7 @@ export async function generateMeasuredDrawings(input: unknown) {
       plan = measuredDesign.planMeasured(parsed.measured, parsed);
       const compiled = measuredPlan.compileMeasuredDraftRecipe(
         plan,
-        compileOptions(parsed as z.infer<typeof measuredProjectPlanInputSchema>, projectId)
+        compileOptions(parsed, projectId)
       );
       recipe = compiled.recipe;
       compliance = compiled.compliance;
@@ -587,13 +687,13 @@ export async function generateMeasuredDrawings(input: unknown) {
     if (error instanceof MeasuredToolError) throw error;
     throw new MeasuredToolError(
       'INVALID_MEASURED_DRAWINGS',
-      error instanceof Error ? error.message : String(error)
+      detail(error)
     );
   }
 }
 
-export async function editMeasuredProject(input: unknown) {
-  const parsed = measuredEditInputSchema.parse(input);
+export async function editMeasuredProject(input: unknown, store = localDrafts) {
+  const parsed = resolveDraft(measuredEditInputSchema.parse(input), store);
   try {
     const editor = await import(new URL('../scripts/measured-edit.mjs', import.meta.url).href);
     const options = compileOptions(parsed, parsed.projectId ?? 'measured-' + '0'.repeat(32));
@@ -605,8 +705,10 @@ export async function editMeasuredProject(input: unknown) {
       result = {...result, options:{...result.options,materialCatalog:parsed.materialCatalog},
         materialCatalogReport, verdict, ok: verdict.ok};
     }
-    return parsed.compact ? await compactResult(result) : result;
+    return {...(parsed.compact ? await compactResult(result) : result),
+      ...store.save({measured: result.measured, ...result.options}, parsed.revision + 1)};
   } catch (error) {
-    throw new MeasuredToolError('INVALID_MEASURED_EDIT', error instanceof Error ? error.message : String(error));
+    if (error instanceof MeasuredToolError) throw error;
+    throw new MeasuredToolError('INVALID_MEASURED_EDIT', detail(error));
   }
 }

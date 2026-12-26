@@ -8,6 +8,8 @@ import { FurnitureIntentError, furnitureIntentSchema, planFurnitureIntent } from
 import { ProductionRulesError, productionRulesInputSchema, checkProductionRules } from './production-rules.js';
 import {
   MeasuredToolError,
+  MeasuredDraftStore,
+  validationSummary,
   checkOrderRevision,
   orderRevisionInputSchema,
   reviewOrderInputSchema,
@@ -71,15 +73,23 @@ function measuredHandler(run: (args: unknown) => Promise<unknown>) {
   };
 }
 
-export function createServer(callBridge = createBridgeClient()) {
-  const server = new McpServer({ name: 'bazis-mcp', version: '0.1.0' });
+// Use the SDK's Standard Schema interface so errors rejected before dispatch
+// are bounded too. Keep the original validation and JSON Schema conversion.
+function boundedInput<T extends z.ZodType>(schema: T) {
+  const standard = schema['~standard'];
+  return { '~standard': { ...standard, async validate(input: unknown) {
+    const result = await standard.validate(input);
+    return result.issues?.length ? {issues: [{message: validationSummary(result.issues)}]} : result;
+  } } };
+}
 
+function registerFullTools(server: McpServer, callBridge: ReturnType<typeof createBridgeClient>) {
   function register(
     name: string, method: string, description: string, inputSchema: typeof empty | typeof page | typeof object | typeof createPair | typeof saveLab | typeof productPlan | typeof productSubmit | typeof productJob | typeof projectPlan | typeof projectSubmit
   ) {
     const modifies = ['createPanelInBlock','saveLabModel','buildPreparedCabinet','savePreparedCabinet','submitProduct','submitProject','shutdownProductWorker'].includes(method);
     server.registerTool(name, {
-      description, inputSchema,
+      description, inputSchema: boundedInput(inputSchema),
       annotations: { readOnlyHint: !modifies,
         idempotentHint: !modifies, openWorldHint: false }
     }, async (args: object, context: ServerContext): Promise<CallToolResult> => {
@@ -123,7 +133,7 @@ export function createServer(callBridge = createBridgeClient()) {
   register('bazis_shutdown_product_worker','shutdownProductWorker','Stop the dedicated worker when no job is active. Does not close BAZIS.',empty);
   server.registerTool('bazis_plan_cabinet', {
     description: 'Offline rectangular cabinet draft in mm. Choose shelfCount or 2–4 sections with exact opening widths, shelf counts, insets and shared partitions. Options include shelfThicknessMm, plinth, back (overlay, inset or grooved), overlay doors, MOVENTO or TANDEM drawer boxes with optional fronts, fillers and countertop. Legacy overlay6 and overlay-double16 remain available. depthMm measures the carcass. Returns placements and nominal cuts for every panel. Optional fabricationDraft reports cores, front edges, four edges per door or drawer front and optional synthetic 8×30 carcass dowels. Internal attachments, hardware and manufacturing allowances remain unverified. No BAZIS access, build authorization or B3D output.',
-    inputSchema: cabinetSpecSchema,
+    inputSchema: boundedInput(cabinetSpecSchema),
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, async (args): Promise<CallToolResult> => {
     try {
@@ -136,7 +146,7 @@ export function createServer(callBridge = createBridgeClient()) {
   });
   server.registerTool('bazis_plan_drawer', {
     description: 'Offline four-sided wooden drawer draft for Blum TANDEM 560H runners. Calculates nominal box parts and groove volumes from an explicitly specified cabinet opening and construction. Not a complete machining plan; no catalog installation or BAZIS write.',
-    inputSchema: drawerSpecSchema,
+    inputSchema: boundedInput(drawerSpecSchema),
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, async (args): Promise<CallToolResult> => {
     try {
@@ -148,7 +158,7 @@ export function createServer(callBridge = createBridgeClient()) {
   });
   server.registerTool('bazis_plan_furniture', {
     description: 'Offline combined shared-carcass design intent: identified sections, outer overlay hinged front candidates using measured 71B3550/173L6100 bore pattern, TANDEM drawer drafts in named openings, exact MOVENTO component requests and optional rear overlay. Explicit geometry and attachment exclusions. Not a native build plan or production approval; nativeBuildReady=false, no local file access, no B3D writes.',
-    inputSchema: furnitureIntentSchema,
+    inputSchema: boundedInput(furnitureIntentSchema),
     annotations: {readOnlyHint:true,idempotentHint:true,openWorldHint:false}
   }, async (args):Promise<CallToolResult>=>{
     try{return {content:[{type:'text',text:JSON.stringify(planFurnitureIntent(args))}]};}
@@ -159,7 +169,7 @@ export function createServer(callBridge = createBridgeClient()) {
   });
   server.registerTool('bazis_check_production_rules', {
     description: 'Offline deterministic compliance check against Russian furniture standards (GOST 16371-2014, GOST 13025.1-85, ESKD GOST 2.302-68), optional caller-supplied shop ProductionProfile rules and optional mirrored 45-degree bevel ArtPos pairs. Never reads local files, writes B3D or grants engineering/production approval.',
-    inputSchema: productionRulesInputSchema,
+    inputSchema: boundedInput(productionRulesInputSchema),
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, async (args): Promise<CallToolResult> => {
     try {
@@ -170,41 +180,48 @@ export function createServer(callBridge = createBridgeClient()) {
         text: JSON.stringify({ code: 'INVALID_PRODUCTION_RULES_INPUT', message: error.message }) }] };
     }
   });
+}
+
+export function createServer(callBridge = createBridgeClient(), profile = 'full') {
+  if (profile !== 'full' && profile !== 'measured') throw Error('Expected MCP profile full or measured.');
+  const server = new McpServer({ name: 'bazis-mcp', version: '0.1.0' });
+  const drafts = new MeasuredDraftStore();
+  if (profile === 'full') registerFullTools(server, callBridge);
   server.registerTool('bazis_plan_measured_project', {
-    description: 'Offline universal measured-project compiler: runs planMeasured, carcass/section/plinth/grooved-back/joinery compilation, panel-relative measured.hardwareBindings for 71B3550, calibrated 70T3550, FLIPPER, calibrated TIP-ON 956A1002 and MOVENTO 760H3500S/760H4000S, bottom PAD and top TARGET J10, GOST and optional shop ProductionProfile compliance, opening kinematics and optional in-memory workshop material catalog validation. Set compact=true for the verdict, totals, open questions and discrepancies without the plan and recipe. Purely read-only: never touches files, never launches BAZIS, and keeps all four approval flags false.',
-    inputSchema: measuredProjectPlanInputSchema,
+    description: 'Offline measured plan with joinery, hardware bindings, GOST, shop, motion and catalog checks. Use compact=true for verdict and totals. Both modes return draftHandle, revision and measuredSha256 for edit, prepare, drawings and XML in this session. No approvals or BAZIS access.',
+    inputSchema: boundedInput(measuredProjectPlanInputSchema),
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
-  }, measuredHandler(planMeasuredProject));
+  }, measuredHandler(input => planMeasuredProject(input, drafts)));
   server.registerTool('bazis_check_order_revision', {
     description: 'Read-only freshness check of a private order passport against independently observed current inputs and byte pins. Returns per-artifact reasons and open question count. compact=true omits order identifiers, code revisions and question text. No file access, native execution or approvals.',
-    inputSchema: orderRevisionInputSchema,
+    inputSchema: boundedInput(orderRevisionInputSchema),
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, measuredHandler(checkOrderRevision));
   server.registerTool('bazis_review_order', {
     description: 'Read-only offline review of an existing B3D snapshot. Supply snapshot alone (optional mechanism bindings) to audit panels and joints for defects, ambiguities and missing evidence. Supply base {recipe, receipt} from a verified package to compare manual changes by semantic ID with optional nextRecipe. No automatic merge, file access or native execution. compact=true bounds the findings.',
-    inputSchema: reviewOrderInputSchema,
+    inputSchema: boundedInput(reviewOrderInputSchema),
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, measuredHandler(reviewOrder));
   server.registerTool('bazis_edit_measured_project', {
-    description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth, optional scope project for shared depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setFillers, setCountertop, setNiche, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addHardwareBinding (binding, optional calibrateFromFittingId for 70T3550, 956A1002 or MOVENTO) or removeHardwareBinding (id), addFitting or removeFitting. measured.hardwareBindings resolves pinned hinges, FLIPPER, 956A1002 (door and bodyPanelId), MOVENTO (drawer bottom), PAD or TARGET J10 from panelId after resize. Returns revised project, compliance, kinematics and semantic diff. Set compact=true for verdict, change counts, open questions and discrepancies only. The revised project is not stored.',
-    inputSchema: measuredEditInputSchema,
+    description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth, optional scope project for shared depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setFillers, setCountertop, setNiche, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addHardwareBinding (binding, optional calibrateFromFittingId for 70T3550, 956A1002 or MOVENTO) or removeHardwareBinding (id), addFitting or removeFitting. measured.hardwareBindings resolves pinned hinges, FLIPPER, 956A1002 (door and bodyPanelId), MOVENTO (drawer bottom), PAD or TARGET J10 from panelId after resize. Returns revised project, compliance, kinematics and semantic diff. Set compact=true for verdict, change counts, open questions and discrepancies only. Returns a new immutable session draftHandle. Supply either measured and options or draftHandle with optional revision and measuredSha256.',
+    inputSchema: boundedInput(measuredEditInputSchema),
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
-  }, measuredHandler(editMeasuredProject));
+  }, measuredHandler(input => editMeasuredProject(input, drafts)));
   server.registerTool('bazis_prepare_measured_draft', {
-    description: 'Scoped local laboratory preparation of a syntax-verified native BAZIS Script API 9 measured draft inside a fresh LOCALAPPDATA\\BazisMcpLab\\measured-<32hex> directory using only the exact pinned synthetic fixture. Requires authorizeLocalLabWrite=true and explicit allowPartial=true for incomplete zones. Design conflicts block preparation. Supports optional joinery, in-memory materialCatalog, SHA-256-pinned .f3d/.fr3d catalogManifest and resident=true mode for Resident Host dispatch. Never writes customer paths, never launches BAZIS and keeps all four approval flags false.',
-    inputSchema: measuredDraftPrepareInputSchema,
+    description: 'Use measured or a session draftHandle. Scoped local laboratory preparation of a syntax-verified native BAZIS Script API 9 measured draft inside a fresh LOCALAPPDATA\\BazisMcpLab\\measured-<32hex> directory using only the exact pinned synthetic fixture. Requires authorizeLocalLabWrite=true and explicit allowPartial=true for incomplete zones. Design conflicts block preparation. Supports optional joinery, in-memory materialCatalog, SHA-256-pinned .f3d/.fr3d catalogManifest and resident=true mode for Resident Host dispatch. Never writes customer paths, never launches BAZIS and keeps all four approval flags false.',
+    inputSchema: boundedInput(measuredDraftPrepareInputSchema),
     annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false }
-  }, measuredHandler(prepareMeasuredDraft));
+  }, measuredHandler(input => prepareMeasuredDraft(input, undefined, drafts)));
   server.registerTool('bazis_verify_measured_xml', {
-    description: 'Offline production XML verifier for a compiled measured-draft recipe: parses UTF-8 BAZIS specification XML and independently verifies panels, cut sizes, edge bands, veneers, calculated bores, panel grooves, hardware article counts, double-counting and optional strict zero-width profiles. Purely read-only and keeps all four approval flags false.',
-    inputSchema: measuredXmlVerifyInputSchema,
+    description: 'Offline production XML verifier for recipe or session draftHandle. Parses UTF-8 BAZIS specification XML and independently verifies panels, cut sizes, edge bands, veneers, calculated bores, panel grooves, hardware article counts, double-counting and optional strict zero-width profiles. Purely read-only and keeps all four approval flags false.',
+    inputSchema: boundedInput(measuredXmlVerifyInputSchema),
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
-  }, measuredHandler(verifyMeasuredXml));
+  }, measuredHandler(input => verifyMeasuredXml(input, drafts)));
   server.registerTool('bazis_generate_measured_drawings', {
-    description: 'Offline deterministic ESKD 2D drawing pack generator (GOST 2.302-68 scales, GOST 2.104 A3/A4 sheets, assembly overview, vertical sections, module sheets with isometric callouts, collision-free panel drilling/machining cards, material/hardware BOM, independent zero-overlap verification, and optional SVG/HTML/DXF R12 output). Set compact=true for verified counts, verdict, open questions and discrepancies without sheets. Omit artifact flags in this mode. Purely read-only in memory: never touches disk, never launches BAZIS, and keeps all four approval flags false.',
-    inputSchema: measuredDrawingsInputSchema,
+    description: 'Use measured, recipe or session draftHandle. Offline deterministic ESKD 2D drawing pack generator (GOST 2.302-68 scales, GOST 2.104 A3/A4 sheets, assembly overview, vertical sections, module sheets with isometric callouts, collision-free panel drilling/machining cards, material/hardware BOM, independent zero-overlap verification, and optional SVG/HTML/DXF R12 output). Set compact=true for verified counts, verdict, open questions and discrepancies without sheets. Omit artifact flags in this mode. Purely read-only in memory: never touches disk, never launches BAZIS, and keeps all four approval flags false.',
+    inputSchema: boundedInput(measuredDrawingsInputSchema),
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
-  }, measuredHandler(generateMeasuredDrawings));
+  }, measuredHandler(input => generateMeasuredDrawings(input, drafts)));
   return server;
 }
 

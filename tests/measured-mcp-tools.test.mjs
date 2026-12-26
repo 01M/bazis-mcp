@@ -323,6 +323,20 @@ test('MCP stdio exposes measured planning, XML verification and scoped lab prepa
     assert.equal(verdict.manufacturingBlankSizesVerified, false);
     assert.equal(verdict.attachmentVerified, false);
 
+    const byHandle = await call('tools/call', {name:'bazis_verify_measured_xml', arguments:{
+      draftHandle:planned.draftHandle, revision:planned.revision, measuredSha256:planned.measuredSha256,
+      xmlText, failOnZeroWidthProfiles:true
+    }});
+    assert.deepEqual(JSON.parse(byHandle.result.content[0].text),verdict);
+    const unauthorized = await call('tools/call',{name:'bazis_prepare_measured_draft',
+      arguments:{draftHandle:planned.draftHandle}});
+    assert.equal(unauthorized.result.isError,true);
+    const pinned = await call('tools/call',{name:'bazis_prepare_measured_draft',arguments:{
+      draftHandle:planned.draftHandle,authorizeLocalLabWrite:true,
+      fixtureBase64:Buffer.from('foreign').toString('base64')
+    }});
+    assert.equal(JSON.parse(pinned.result.content[0].text).code,'INVALID_SYNTHETIC_FIXTURE');
+
     const badXmlReply = await call('tools/call', {
       name: 'bazis_verify_measured_xml',
       arguments: {

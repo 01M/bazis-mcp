@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {runPowerShell} from '../fixtures/powershell-batch.mjs';
 import fs from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -92,8 +93,8 @@ test('seed reuse requires unambiguous and matching durable worker evidence',t=>{
   ])));
 });
 
-function runOperator(t,cases,body){
-  const {root,env}=labFixture(t);
+async function runOperator(t,cases,body){
+  const {root}=labFixture(t);
   for(const name of ['MoventoAcceptance.ps1','MoventoBatch.ps1','operator-common.ps1'])
     fs.copyFileSync(path.join(scripts,name),path.join(root,name));
   // No build, token, launch, clipboard or resident session is available to these scripts.
@@ -113,18 +114,15 @@ function runOperator(t,cases,body){
       throw "Expected rejection $reason"
     }
   `;
-  const result=spawnSync('pwsh',['-NoProfile','-NonInteractive','-Command',setup+body],
-    {env,cwd:root,encoding:'utf8',timeout:15000});
-  assert.ifError(result.error);
-  assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
+  await runPowerShell(setup+body,{env:{LOCALAPPDATA:root},cwd:root,timeout:15000});
 }
 
-test('explicit project inputs cannot fall through to a different worker route',windows,t=>{
+test('explicit project inputs cannot fall through to a different worker route',windows,async t=>{
   const cases=[{action:'Run',arg:'ProjectDefinition',worker:true}];
   property('project-route-intent',24,r=>cases.push({action:r.pick(['Prepare','Run','Host','Script']),
     arg:r.pick(['ProjectDefinition','HingedDirectory','MoventoDirectory']),
     family:r.pick(['movento','hinged']),worker:r.pick([false,true])}));
-  runOperator(t,cases,`
+  await runOperator(t,cases,`
     foreach($c in $cases){
       $params=@{Action=$c.action;Worker=$c.worker;HostDirectory=$lab;Launch=$true}
       if($c.family){$params.Family=$c.family}
@@ -136,10 +134,10 @@ test('explicit project inputs cannot fall through to a different worker route',w
   `);
 });
 
-test('resident host selection ignores busy and revoked hosts before preparing workers',windows,t=>{
+test('resident host selection ignores busy and revoked hosts before preparing workers',windows,async t=>{
   const cases=['request.json','batch-stopped.json','host-stopped.json','stop.json'].map(marker=>[marker]);
   property('resident-owner-selection',16,r=>cases.push(r.shuffle(['request.json','batch-stopped.json','stop.json','host-stopped.json']).slice(0,r.int(1,4))));
-  runOperator(t,cases,`
+  await runOperator(t,cases,`
     $ready=Join-Path $lab ('host-'+('a'*32))
     $blocked=Join-Path $lab ('host-'+('b'*32))
     foreach($dir in $ready,$blocked){
@@ -157,10 +155,10 @@ test('resident host selection ignores busy and revoked hosts before preparing wo
   `);
 });
 
-test('MOVENTO module discovery excludes newer batches and workers and reports absent standalone commands',windows,t=>{
+test('MOVENTO module discovery excludes newer batches and workers and reports absent standalone commands',windows,async t=>{
   const cases=['worker-'+'a'.repeat(32),'batch-'+'b'.repeat(32)];
   property('movento-module-selection',12,r=>cases.push(r.pick(['batch-','worker-','other-'])+String(r.int(1,9)).repeat(32)));
-  runOperator(t,cases,`
+  await runOperator(t,cases,`
     $dir=Join-Path $lab ('movento-'+('c'*32))
     [void](New-Item -ItemType Directory -Path $dir)
     $session=@{RunDirectory=$dir;ModelPath=(Join-Path $dir 'model.b3d');ScriptPath=(Join-Path $dir 'build-movento.js');

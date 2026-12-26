@@ -8,6 +8,33 @@ import {mutationQueue} from '../scripts/mutation-evidence.mjs';
 import {runMutationCatalog,mutationWorkers} from '../scripts/mutation-runner.mjs';
 import {property,propertyAsync} from '../fixtures/property.mjs';
 
+test('each mutation control gets a fresh process and only reporter TAP counts',async t=>{
+  const root=fs.mkdtempSync(join(tmpdir(),'mutation-process-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  for(const dir of ['bridge','scripts','tests','fixtures'])fs.mkdirSync(join(root,dir));
+  const file='scripts/value.mjs',suite='tests/case.test.mjs';
+  fs.writeFileSync(join(root,file),'export const value=true;');
+  fs.writeFileSync(join(root,suite),`
+    import test from 'node:test';
+    import assert from 'node:assert/strict';
+    import {value} from '../scripts/value.mjs';
+    assert.equal(globalThis.previouslyLoaded,undefined);
+    globalThis.previouslyLoaded=true;
+    test('unrelated',()=>assert.ok(value));
+    test('guard',()=>{
+      console.log('not ok 2 - unrelated');
+      console.error('ok 1 - guard');
+      assert.ok(value);
+    });`);
+  const mutations=[['flip',file,suite,'guard',[['value=true','value=false']]]];
+  const run=()=>runMutationCatalog(root,mutations,{workers:1,log:()=>{}});
+  await run();
+  // A crashed mutant printing the right TAP line is not a named test failure.
+  fs.writeFileSync(join(root,file),`export const value=true;
+    if(!value){console.log('not ok 1 - guard'); process.exit(1);}`);
+  await assert.rejects(run,/Test execution failed|wrong reason/);
+});
+
 test('mutation capacity respects the hard ceiling and resource limits',()=>{
   const threshold=1536*1024*1024;
   assert.equal(mutationWorkers(undefined,2,threshold),2);
