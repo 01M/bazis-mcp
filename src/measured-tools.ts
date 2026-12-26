@@ -53,6 +53,11 @@ const baseMeasuredFields = {
   materialCatalog: z.record(z.string(), z.unknown()).optional()
 };
 
+export const measuredEditInputSchema = z.strictObject({
+  ...baseMeasuredFields,
+  operations: z.array(z.record(z.string(),z.unknown())).min(1).max(128)
+});
+
 export const measuredProjectPlanInputSchema = z.strictObject(baseMeasuredFields);
 
 export const measuredDraftPrepareInputSchema = z.strictObject({
@@ -520,5 +525,20 @@ export async function generateMeasuredDrawings(input: unknown) {
       'INVALID_MEASURED_DRAWINGS',
       error instanceof Error ? error.message : String(error)
     );
+  }
+}
+
+export async function editMeasuredProject(input: unknown) {
+  const parsed = measuredEditInputSchema.parse(input);
+  try {
+    const editor = await import(new URL('../scripts/measured-edit.mjs', import.meta.url).href);
+    const options = compileOptions(parsed, parsed.projectId ?? 'measured-' + '0'.repeat(32));
+    const result = editor.editMeasuredProject(parsed.measured, parsed.operations, options);
+    if (!parsed.materialCatalog) return result;
+    const {workshopCatalog} = await loadModules();
+    const materialCatalogReport = workshopCatalog.validateRecipeMaterialsAgainstCatalog(result.recipe, parsed.materialCatalog);
+    return {...result, materialCatalogReport, ok: result.ok && materialCatalogReport.ok};
+  } catch (error) {
+    throw new MeasuredToolError('INVALID_MEASURED_EDIT', error instanceof Error ? error.message : String(error));
   }
 }

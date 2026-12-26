@@ -16,6 +16,8 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ["edit-ignore-holes","scripts/measured-diff.mjs","tests/measured-diff.test.mjs","stable panel and machining identities survive numbering and order changes",[["bores.forEach((b,i)=>holes.set","[].forEach((b,i)=>holes.set"]]],
+ ["edit-lose-unchanged","scripts/measured-diff.mjs","tests/measured-diff.test.mjs","stable panel and machining identities survive numbering and order changes",[["group.unchanged.push(id);","group.removed.push(id);"]]],
  ["cut-ignore-overlap","scripts/measured-drawings-verify.mjs","tests/measured-drawings.test.mjs","guillotine stock coverage, grain, trim and kerf survive independent replay",[["<k-1e-7)","< -Infinity)"]]],
  ["cut-drop-rotation","scripts/measured-drawings-model.mjs","tests/measured-drawings.test.mjs","narrow cards rotate in local XY and retain unrotated machining evidence",[["if (p.curve || p.finishedLengthMm>=","if (true || p.finishedLengthMm>="]]],
  ["section-face","scripts/measured-fittings.mjs","tests/section-envelope.test.mjs","opposite partition plates need distinct drilling and correct faces",[["b.axis[0] === (left ? -1 : 1) && near(b.at[0], left ? side.worldMaxMm[0] : side.worldMinMm[0])","true"]]],

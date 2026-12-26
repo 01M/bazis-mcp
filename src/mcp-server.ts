@@ -8,6 +8,8 @@ import { FurnitureIntentError, furnitureIntentSchema, planFurnitureIntent } from
 import { ProductionRulesError, productionRulesInputSchema, checkProductionRules } from './production-rules.js';
 import {
   MeasuredToolError,
+  measuredEditInputSchema,
+  editMeasuredProject,
   measuredProjectPlanInputSchema,
   measuredDraftPrepareInputSchema,
   measuredXmlVerifyInputSchema,
@@ -151,6 +153,19 @@ export function createServer(callBridge = createBridgeClient()) {
   }, async (args): Promise<CallToolResult> => {
     try {
       return { content: [{ type: 'text', text: JSON.stringify(await planMeasuredProject(args)) }] };
+    } catch (error) {
+      if (!(error instanceof MeasuredToolError)) throw error;
+      return { isError: true, content: [{ type: 'text',
+        text: JSON.stringify({ code: error.code, message: error.message }) }] };
+    }
+  });
+  server.registerTool('bazis_edit_measured_project', {
+    description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addFitting or removeFitting. Returns revised project, compliance, kinematics and semantic diff.',
+    inputSchema: measuredEditInputSchema,
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+  }, async (args): Promise<CallToolResult> => {
+    try {
+      return { content: [{ type: 'text', text: JSON.stringify(await editMeasuredProject(args)) }] };
     } catch (error) {
       if (!(error instanceof MeasuredToolError)) throw error;
       return { isError: true, content: [{ type: 'text',

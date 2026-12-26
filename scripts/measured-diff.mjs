@@ -1,0 +1,34 @@
+import {isDeepStrictEqual} from 'node:util';
+
+// Index native-independent identities. Re-numbering an unrelated part must
+// not change a panel's machining diff.
+function indexRecipe(recipe) {
+  const panels=new Map(), holes=new Map(), grooves=new Map(), hardware=new Map();
+  for (const assembly of recipe.assemblies) for (const p of assembly.panels) {
+    const {designation,grooves:slots,...body}=p;
+    panels.set(p.identity,body);
+    (slots??[]).forEach((g,i)=>grooves.set(p.identity+'/groove/'+i,g));
+  }
+  for (const fitting of recipe.fittings??[]) {
+    const {bores,...body}=fitting;
+    hardware.set(fitting.id,body);
+    bores.forEach((b,i)=>holes.set(fitting.id+'/'+b.panelId+'/'+i,b));
+  }
+  return {panels,holes,grooves,hardware};
+}
+
+export function diffMeasuredRecipes(before,after) {
+  const a=indexRecipe(before), b=indexRecipe(after);
+  const result={};
+  for (const kind of Object.keys(a)) {
+    const group={added:[],removed:[],changed:[],unchanged:[]};
+    for (const [id,prev] of a[kind]) {
+      if (!b[kind].has(id)) group.removed.push({id,before:prev});
+      else if (isDeepStrictEqual(prev,b[kind].get(id))) group.unchanged.push(id);
+      else group.changed.push({id,before:prev,after:b[kind].get(id)});
+    }
+    for (const [id,next] of b[kind]) if (!a[kind].has(id)) group.added.push({id,after:next});
+    result[kind]=group;
+  }
+  return result;
+}

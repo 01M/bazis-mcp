@@ -339,9 +339,17 @@ test('TypeScript client and real MCP stdio process against a mock bridge', { tim
       child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
       const list = (await call('tools/list')).result.tools;
       assert.deepEqual(list.map(tool => tool.name).sort(), [
-        'bazis_build_prepared_cabinet', 'bazis_build_project', 'bazis_check_production_rules', 'bazis_create_panel_in_block', 'bazis_generate_measured_drawings', 'bazis_get_environment', 'bazis_get_job', 'bazis_get_model_info', 'bazis_get_model_tree',
+        'bazis_build_prepared_cabinet', 'bazis_build_project', 'bazis_check_production_rules', 'bazis_create_panel_in_block', 'bazis_edit_measured_project', 'bazis_generate_measured_drawings', 'bazis_get_environment', 'bazis_get_job', 'bazis_get_model_info', 'bazis_get_model_tree',
         'bazis_get_object', 'bazis_list_panels', 'bazis_ping', 'bazis_plan_cabinet', 'bazis_plan_drawer', 'bazis_plan_furniture', 'bazis_plan_measured_project', 'bazis_plan_product', 'bazis_plan_project', 'bazis_prepare_measured_draft', 'bazis_product_job', 'bazis_product_worker', 'bazis_save_lab_model', 'bazis_save_prepared_cabinet', 'bazis_shutdown_product_worker', 'bazis_submit_product', 'bazis_verify_measured_xml'
       ]);
+      assert.equal(list.find(t=>t.name==='bazis_edit_measured_project').annotations.readOnlyHint,true);
+      const edited=await call('tools/call',{name:'bazis_edit_measured_project',arguments:{
+        measured:{source:'synthetic',width:500,height:800,depth:400,runs:[{id:'a',width:500,levels:[
+          {id:'b',height:800,cabinet:{depthMm:400,panelThicknessMm:16,shelfCount:0}}]}]},
+        operations:[{op:'addShelf',moduleId:'a/b'}]}});
+      const change=JSON.parse(edited.result.content[0].text);
+      assert.equal(change.diff.panels.added.length,1);
+      assert.equal(change.productionApproved,false);
       const ping = await call('tools/call', { name: 'bazis_ping', arguments: {} });
       assert.deepEqual(JSON.parse(ping.result.content[0].text), { ready: true });
       const drawer = await call('tools/call', {name:'bazis_plan_drawer',arguments:{

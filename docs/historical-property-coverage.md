@@ -212,3 +212,5 @@ Seeded tests vary rear perimeter inset and width, and perturb drilling position,
 - Section fronts — section-doors and section-envelope vary leaf spans, depth closure and opposing plate heights. Native half-overlay catalog fit remains unverified.
 
 - Cutting sheets — seeded kerf and trim, deliberate overlap, grain swaps and drawing frame checks. Narrow drilling views retain original local evidence.
+
+- Semantic editing — seeded module dimensions and shelf counts close integer micrometre chains. Independent diff fixtures vary bore and groove depths and reordering. Multi-run closure and facing hinges retain fixed negative cases.
