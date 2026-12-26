@@ -41,7 +41,7 @@ See [testing.md](testing.md).
 - [x] Define versioned semantic project/measured schemas, explicit `+Z` face-forward frames, micrometre dimensional chains and capability/GOST ranges while keeping legacy width/depth calls compatible (`measured-design.mjs`, `cabinet-plan.ts`).
 - [x] Register clean numbered hinged/MOVENTO seeds and universal local `.f3d`/`.fr3d` catalog pins + `.FDB` workshop catalog binding (`workshop-catalog.mjs`, `Prepare-CatalogInspect.mjs`).
 - [x] Share preparation, scratch lifecycle, candidate/published native reload, anchor recovery and Resident Host dispatch (`Prepare-MeasuredDraft.mjs --resident`, `Prepare-ResidentHost.mjs`, `Run-ResidentBatch.mjs`).
-- [x] Expose universal measured planning, scoped lab preparation and closed XML verification in the typed MCP server (`src/mcp-server.ts`, `25` tools).
+- [x] Expose universal measured planning, scoped lab preparation and closed XML verification in the typed MCP server (`src/mcp-server.ts`, 27 tools including editing and drawings).
 - [ ] Legacy full-height seed adaptation (blocked on historical reference straighteners unless replaced via universal `MeasuredDraft` construction).
 
 ## B — Native composition, not more product families
@@ -70,7 +70,7 @@ See [testing.md](testing.md).
 ## D — Full design/edit/production workflow
 
 - [x] Create new multi-panel, multi-module and curved (`panelCurves` bend/round) products from measurements and requirements — not only historical seed resizes.
-- [x] Establish strict closed production XML verification tied to exact `.b3d` / `recipe.json` / `receipt.json` (`Verify-MeasuredXml.mjs`, `Review-MeasuredBatch.mjs`, MCP `bazis_verify_measured_xml`).
+- [x] Compare supplied XML and recipe data with `Verify-MeasuredXml.mjs` and MCP `bazis_verify_measured_xml`. Use `Review-MeasuredBatch.mjs --require-xml` to check the package, receipt and exact B3D bytes alongside that comparison. XML provenance still requires a witnessed closed export.
 - [x] Enable multi-draft native execution on one manually launched Resident Host (`Stage 7.2`, `de4fe79`).
 - [x] Add deterministic 2D ESKD (`ГОСТ 2.302-68` / `ГОСТ 2.104`) A3/A4 assembly albums, vertical cross-sections, module sheets with isometric callouts, deduplicated collision-free panel drilling cards, BOM/material/edge-band estimation, SVG/HTML(PDF) & layered DXF R12 export (`Generate-MeasuredDrawings.mjs`, MCP `bazis_generate_measured_drawings`, `bdff856`).
 - [x] Generate separate material schedules, three projected views, grouped bore cards and verified guillotine Best Short Side Fit layouts with per-sheet summaries.

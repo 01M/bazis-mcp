@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {compileMoventoUnit,summarizeReference,resizeMoventoWidth} from './reference-plan.mjs';
 import {check,same,canonical,read,hash,newRun,write} from './local-preparation.mjs';
-const fixtureHash='fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b';
+import {readPinnedFixture} from './local-files.mjs';
+import {PINNED_SYNTHETIC_FIXTURE} from './measured-draft-plan.mjs';
 const [reference,referenceModel,fixture,catalogRoot,a,s,indexArg='0',widthArg='reference',elasticArg='native-first',reopenArg='manual']=process.argv.slice(2);
 check(process.platform==='win32'&&reference&&referenceModel&&fixture&&catalogRoot&&a==='--authorize'&&s==='--authorize-save'&&
   /^\d+$/.test(indexArg)&&['native-first','explicit'].includes(elasticArg)&&['manual','auto'].includes(reopenArg),
@@ -13,8 +14,7 @@ const analysis=summarizeReference(ref),basePlan=compileMoventoUnit(ref,Number(in
 const plan=widthArg==='reference'?basePlan:resizeMoventoWidth(basePlan,Number(widthArg));
 const source=read(path.resolve(referenceModel),64*1024*1024);
 check(source.length===plan.source.bytes&&hash(source)===plan.source.sha256,'Reference B3D does not match captured report.');
-const original=read(path.resolve(fixture),31158);
-check(original.length===31158&&hash(original)===fixtureHash,'Wrong synthetic fixture.');
+const original=readPinnedFixture(fixture,PINNED_SYNTHETIC_FIXTURE);
 const root=path.resolve(catalogRoot);canonical(root);
 const catalog=[plan.runner].map(p=>{
   const relative=p.relativeCatalogFile;

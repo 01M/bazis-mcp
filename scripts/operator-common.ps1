@@ -6,8 +6,8 @@ function Read-Report([string]$Directory,[string]$Name) {
     $file=Join-Path $Directory $Name
     if(Test-Path -LiteralPath $file -PathType Leaf){Read-Json $file}
 }
-function Copy-Path([string]$Path) {
-    if(!(Test-Path -LiteralPath $Path -PathType Leaf)){throw "File missing: $Path"}
+function Copy-Path([string]$Path,[string]$MissingMessage="File missing: $Path") {
+    if(!(Test-Path -LiteralPath $Path -PathType Leaf)){throw $MissingMessage}
     Set-Clipboard -Value $Path
     Write-Host "Clipboard: $Path"
 }
@@ -28,9 +28,9 @@ function Initialize-ProductWorker([string]$ScriptsDirectory) {
     Push-Location (Split-Path $ScriptsDirectory -Parent)
     try {npm run build;if($LASTEXITCODE -ne 0){throw 'MCP build failed.'}}finally{Pop-Location}
 }
-function Get-LatestRun([string]$Lab,[string]$Prefix,[string]$Manifest='session.json') {
+function Get-LatestRun([string]$Lab,[string]$Prefix,[string]$Manifest='session.json',[string]$NamePattern='.') {
     Get-ChildItem -LiteralPath $Lab -Directory -Filter ($Prefix+'*') |
-        Where-Object {Test-Path -LiteralPath (Join-Path $_.FullName $Manifest) -PathType Leaf} |
+        Where-Object {$_.Name -match $NamePattern -and (Test-Path -LiteralPath (Join-Path $_.FullName $Manifest) -PathType Leaf)} |
         Sort-Object CreationTime -Descending | Select-Object -First 1 -ExpandProperty FullName
 }
 function ConvertTo-DimensionCsv([double[]]$Values) {
@@ -73,14 +73,19 @@ function Start-PrivateBazisHost($Session,[string]$Executable) {
     }while([datetime]::UtcNow -lt $until)
     throw 'Automatic BAZIS startup not verified. Do not retry or terminate the process automatically.'
 }
+function Test-ResidentHostBlocked([string]$Directory) {
+    foreach($marker in 'request.json','batch-stopped.json','host-stopped.json','stop.json'){
+        if(Test-Path -LiteralPath (Join-Path $Directory $marker)){return $true}
+    }
+    return $false
+}
 function Get-ReadyResidentHost([string]$Lab,[string]$Revision) {
     if(!(Test-Path -LiteralPath $Lab -PathType Container)){return}
     Get-ChildItem -LiteralPath $Lab -Directory -Filter 'host-*' |
         Where-Object {
             $ready=Join-Path $_.FullName 'host-ready.json'
             if($_.Name -match '^host-[a-f0-9]{32}$' -and (Test-Path -LiteralPath $ready -PathType Leaf) -and
-                !(Test-Path -LiteralPath (Join-Path $_.FullName 'host-stopped.json')) -and
-                !(Test-Path -LiteralPath (Join-Path $_.FullName 'stop.json'))){
+                !(Test-ResidentHostBlocked $_.FullName)){
                 (Read-Json $ready).revision -ceq $Revision
             }
         } | Sort-Object CreationTime -Descending | Select-Object -First 1 -ExpandProperty FullName

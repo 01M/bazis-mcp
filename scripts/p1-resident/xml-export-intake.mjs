@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
+import {canonicalEvidence as canonical,readSingleLinkFile} from '../local-files.mjs';
 const model='export-copy.b3d', xml='export.xml';
 const cap=128*1024*1024, small=32768;
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -12,43 +13,9 @@ const fp=b=>({bytes:b.length,sha256:sha(b)});
 const key=s=>process.platform==='win32'?s.toLowerCase():s;
 const same=(a,b)=>key(a)===key(b);
 const encode=o=>Buffer.from(JSON.stringify(o)+'\n');
-function canonical(p,dir){
- need(typeof p==='string'&&path.isAbsolute(p)&&path.normalize(p)===p,'Expected canonical absolute path');
- for(let d=p;;d=path.dirname(d)){
-  const s=fs.lstatSync(d,{bigint:true});
-  need(!s.isSymbolicLink()&&same(fs.realpathSync.native(d),d),'Linked or aliased evidence path');
-  need(d===p&&!dir?s.isFile()&&s.nlink===1n:s.isDirectory(),'Expected ordinary directory or single-link regular file');
-  if(path.dirname(d)===d)return;
- }
-}
-function read(p,max=cap){
- canonical(p,false);
- const fd=fs.openSync(p,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
- const sameMetadata=(a,b)=>a.isFile()&&b.isFile()&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs&&a.nlink===1n&&b.nlink===1n;
- const sameFile=(a,b)=>a.dev===b.dev&&sameMetadata(a,b);
- // Windows Node 22.14 reports different dev identifiers via path and handle.
- // Compare devices within each API and reopen the path to verify volume + inode.
- function matchesPath(stat,initial){
-  const current=fs.lstatSync(p,{bigint:true});
-  if(!sameFile(initial,current)||!sameMetadata(stat,current))return false;
-  if(process.platform!=='win32')return sameFile(stat,current);
-  const probe=fs.openSync(p,fs.constants.O_RDONLY);
-  try{return sameFile(stat,fs.fstatSync(probe,{bigint:true}));}
-  finally{fs.closeSync(probe);}
- }
- try {
-  const stat=fs.fstatSync(fd,{bigint:true});
-  const initial=fs.lstatSync(p,{bigint:true});
-  need(stat.isFile()&&stat.ino!==0n&&stat.size>0n&&stat.size<=BigInt(max)&&matchesPath(stat,initial),'Unstable, empty or oversized evidence');
-  const buf=Buffer.alloc(Number(stat.size));let off=0;
-  while(off<buf.length){const got=fs.readSync(fd,buf,off,buf.length-off,null);need(got>0,'Evidence truncated');off+=got;}
-  canonical(p,false);
-  need(sameFile(stat,fs.fstatSync(fd,{bigint:true}))&&matchesPath(stat,initial),'Evidence changed while reading');
-  return buf;
- }finally{fs.closeSync(fd);}
-}
+const read = (file, max = cap) => readSingleLinkFile(file, max);
 function inventory(dir,expected){
- canonical(dir,true);
+ canonical(dir,'directory');
  const names=fs.readdirSync(dir).sort();
  need(JSON.stringify(names)===JSON.stringify(expected.slice().sort()),'Expected fresh export workspace with fixed inventory');
 }

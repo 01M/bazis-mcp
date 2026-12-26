@@ -7,6 +7,13 @@ export function validateBatchIds(ids){
   'Choose 2–8 distinct explicit prepared workers, private extensions or measured drafts.');
  return ids.slice();
 }
+export function isVerifiedResidentReceipt(id,receipt){
+ const extension=id.startsWith('extension-probe-'),measured=id.startsWith('measured-');
+ return (extension?receipt?.status==='ResidentPrivateExtensionVerified'&&receipt.extensionId===id&&receipt.privateEvidenceVerified===true&&receipt.published===false:
+   measured?receipt?.status==='ResidentMeasuredDraftVerified'&&receipt.measuredId===id&&receipt.independentReadbackVerified===true&&
+    receipt.engineeringApproved===false&&receipt.productionApproved===false&&receipt.manufacturingBlankSizesVerified===false&&receipt.attachmentVerified===false:
+   receipt?.status==='ResidentSessionVerified'&&receipt.workerId===id)&&receipt.anchorRestored===true;
+}
 export async function executeResidentBatch(ids,ops){
  const list=validateBatchIds(ids);
  for(const id of list)await ops.preflight(id);
@@ -14,11 +21,7 @@ export async function executeResidentBatch(ids,ops){
  for(const id of list){
   await ops.preflight(id);
   const receipt=await ops.run(id);
-  const extension=id.startsWith('extension-probe-'),measured=id.startsWith('measured-');
-  check((extension?receipt?.status==='ResidentPrivateExtensionVerified'&&receipt.extensionId===id&&receipt.privateEvidenceVerified===true&&receipt.published===false:
-   measured?receipt?.status==='ResidentMeasuredDraftVerified'&&receipt.measuredId===id&&receipt.independentReadbackVerified===true&&
-    receipt.engineeringApproved===false&&receipt.productionApproved===false&&receipt.manufacturingBlankSizesVerified===false&&receipt.attachmentVerified===false:
-   receipt?.status==='ResidentSessionVerified'&&receipt.workerId===id)&&receipt.anchorRestored===true,
+  check(isVerifiedResidentReceipt(id,receipt),
    'Resident outcome uncertain; stop batch, do not resubmit.');
   completed.push(id);
  }

@@ -32,7 +32,7 @@ node scripts/Prepare-CatalogInspect.mjs --items "C:\private\catalog-items.json" 
 Validate micrometre dimensional chains, clearances, fractional shelves, GOST 16371-2014 / 13025.1-85 / 2.302-68 rules and shop `ProductionProfile` before preparing a native bundle:
 
 ```powershell
-node scripts/Inspect-Measured.mjs "C:\private\order.json"
+node scripts/Inspect-Measured.mjs "C:\private\order.json" "C:\private\new-review-dir"
 ```
 
 ### 3.2 Standalone single-draft package (manual script launch)
@@ -54,14 +54,16 @@ Open `Start-MeasuredDraft.b3d` in BAZIS, load and run `Build-MeasuredDraft.js` o
 
 ### 3.3 Resident Host batch workflow (Stage 7.2 — single manual anchor launch)
 
-Use Resident Host when running 2+ distinct drafts on the same CI-green revision without repeating manual file opens:
+Use a single host for 2–8 distinct packages on the same CI-green revision. First check `./scripts/MoventoBatch.ps1 -Action Library` for an eligible numbered hinged or MOVENTO component. Even measured-only sessions and `--launch-empty` need that verified anchor source. The pinned synthetic start fixture is separate. Local discovery checks `cabinet-*` and `measured-*` copies by size, link count and digest. A missing anchor blocks host preparation.
+
+A resident grant is valid only on its authorized host route. Keep the script copy for evidence. Never run it manually, convert it to standalone, clear a marker or replace a job after a timeout. Stop the ordinary bridge before either route.
 
 1. **Prepare one dedicated Resident Host** (creates `$env:LOCALAPPDATA\BazisMcpLab\host-<32hex>` with private `anchor.b3d` and bundled `host.js`):
    ```powershell
    node scripts/Prepare-ResidentHost.mjs --authorize
    ```
 2. **Start the host once manually:** open the host's private `anchor.b3d` in a dedicated BAZIS session, load its generated `host.js` in the script editor and click Run once (do not edit or save over customer files). BAZIS 2026.12.3 reformats `host.js`; `Run-ResidentBatch.mjs` independently verifies the reformatted file against a clean-checkout reconstruction via TypeScript AST (`verifyResidentSource`) before dispatching any job.
-3. **Prepare one or more `--resident` packages** (strict 60-minute max TTL, written under `$env:LOCALAPPDATA\BazisMcpLab\measured-<32hex>`):
+3. **Prepare a distinct `--resident` package for each draft** (strict 60-minute max TTL, written under `$env:LOCALAPPDATA\BazisMcpLab\measured-<32hex>`):
    ```powershell
    node scripts/Prepare-MeasuredDraft.mjs --input "C:\private\item1.json" --material-catalog "C:\private\workshop-materials.json" --catalog-manifest "C:\private\catalog.json" --joinery "C:\private\joinery.json" --animate --resident
    ```
@@ -69,7 +71,7 @@ Use Resident Host when running 2+ distinct drafts on the same CI-green revision 
    ```powershell
    node scripts/Run-ResidentBatch.mjs "<host-dir>" "measured-<id1>" "measured-<id2>"
    ```
-5. **Stop the host cleanly** when finished by writing `stop.json` in `<host-dir>` and confirming `host-stopped.json` reports `{"status":"stopped"}`. Any native fault, expired deadline, AST mismatch or `batch-stopped.json` revocation stops the host terminally — never clear markers or retry an uncertain run.
+5. **Stop the host cleanly** when finished by writing `stop.json` in `<host-dir>` and confirming `host-stopped.json` reports `{"status":"stopped"}`. An initial preflight refusal, including a source mismatch, stops dispatch. It does not certify host shutdown. Once dispatch starts, any uncertain result blocks reuse. Keep `batch-stopped.json`, all claims and failure records, and inspect the same job. Only `host-stopped.json` records actual host termination.
 
 *(Note: direct CLI startup of BAZIS via `-Launch` remains unaccepted on 2026.12.3 because the script editor opens without a ready handshake while the model picker stays visible. Use the single manual anchor launch above.)*
 
@@ -85,7 +87,7 @@ node scripts/Verify-MeasuredXml.mjs `
   --strict-zero-width
 ```
 
-Review one or more completed draft directories together (verifies `MeasuredDraftReopened`, disk `.b3d` SHA-256, `anchorRestored`, compliance flags and optional closed XML):
+The XML comparator uses the optional receipt for article positions. It does not open the model or prove where the XML came from. For package acceptance, put one closed XML in each run directory and use the matching checkout. Review verifies the sources, policy reports, full numbering sequence, model digests and readback. For resident packages `artifactState` describes the draft and `residentState` describes the host. A `reopened` artifact alone cannot produce a successful session. The verified chain includes the claim, native restoration of `anchor.b3d`, independent acceptance, host completion and terminal result. A preflight-only success grants no permission to run.
 
 ```powershell
 node scripts/Review-MeasuredBatch.mjs "<run-dir-1>" "<run-dir-2>" --require-xml --strict-zero-width
@@ -123,7 +125,7 @@ Open the saved disposable model in BAZIS, run the copied script once, wait for `
 .\scripts\Test-NativeBridge.ps1
 ```
 
-Configure the local MCP stdio server (25 tools, no token in config — token is read from `~/.bazis-mcp-token`):
+Configure the local MCP stdio server (27 tools, no token in config — token is read from `~/.bazis-mcp-token`):
 
 ```toml
 [mcp_servers.bazis]
@@ -146,10 +148,13 @@ node scripts/SessionBrief.mjs
 ```
 
 Failure safety rules:
+- SessionBrief shows measured claims, rejection, draft receipt presence, terminal status, host restoration markers and host revocation. These observations cannot prove liveness or authorize execution.
 - Check `failure.json`, `receipt.json`, `resident-result.json` or `host-stopped.json` for exact stage, field mismatch and recovery status (`reopened-anchor-verified`).
 - Keep private full paths, hashes and model bytes outside Git.
 - Never delete consumption/attempt markers, overwrite customer models, or retry a failed/uncertain native run. A `.b3d` file on disk alone never establishes acceptance.
 
 ## 6. Legacy single-family & shared-carcass compatibility workers
+
+For project preparation or dispatch use `-Worker -Family project` with `-ProjectDefinition` or the supported component directory options. `-SectionDraftDefinition` has its own exclusive project scope. A worker-linked seed must have a matching durable verified job and no failed record. Historical standalone seeds without a queue remain subject to family-specific evidence checks.
 
 Historical family-scoped workflows (`MoventoBatch.ps1 -Action Prepare|Script|Test|Summary|Host|Library|Run`, `FurnitureAcceptance.ps1`, `Read-MoventoSpecification.ps1`) remain supported for backward compatibility and regression checks. See [archive/legacy-workflows.md](archive/legacy-workflows.md), [native-specification.md](native-specification.md) and [archive/status-history-2026-12.md](archive/status-history-2026-12.md) for historical command details.

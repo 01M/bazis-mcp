@@ -128,6 +128,8 @@ $ErrorActionPreference='Stop'
 $cases=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('`+data+String.raw`'))|ConvertFrom-Json
 $lab=Join-Path ([IO.Path]::GetTempPath()) ('bazis-property-selection-'+[guid]::NewGuid().ToString('N'))
 [void](New-Item -ItemType Directory $lab)
+# Use the filesystem spelling of the sandbox root for the exact path comparisons below.
+$lab=(Get-Item -LiteralPath $lab).FullName
 try{
  $i=0
  foreach($c in $cases){

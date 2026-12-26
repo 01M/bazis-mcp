@@ -129,12 +129,13 @@ function startResidentHost(config){
       Object.hasOwn(config.fingerprints,'measured')&&m.implementationSha256===config.fingerprints.measured&&
       m.grantSha256===r.grantSha256&&digest(grantData)===r.grantSha256&&
       m.engineeringApproved===false&&m.productionApproved===false&&m.manufacturingBlankSizesVerified===false&&m.attachmentVerified===false&&
-      g.schemaVersion===1&&g.mode==='measured-carcass-draft'&&g.recipe?.projectId===r.measuredId&&
+      g.schemaVersion===1&&g.mode==='measured-carcass-draft'&&g.resident===true&&g.recipe?.projectId===r.measuredId&&
       same(m.runDirectory,wd)&&same(g.runDirectory,wd)&&
       same(m.startModelPath,path.join(wd,'Start-MeasuredDraft.b3d'))&&same(g.startModelPath,m.startModelPath)&&
       same(m.outputPath,path.join(exportDir,r.measuredId+'.b3d'))&&same(g.outputPath,m.outputPath)&&
       Number.isSafeInteger(g.expiresAt)&&m.expiresAt===g.expiresAt&&g.expiresAt>Date.now()&&g.expiresAt<=Date.now()+3600000&&
-      !['draft-attempted','host-claimed','host-request.json','host-native-complete.json','host-measured-acceptance.json','host-measured-rejected.json','host-complete.json','receipt.json','failure.json','candidate.b3d','export'].some(n=>fs.existsSync(path.join(wd,n))),
+      !['worker-attempted','batch-stopped.json','host-measured-acceptance.pending',
+        'draft-attempted','host-claimed','host-request.json','host-native-complete.json','host-measured-acceptance.json','host-measured-rejected.json','host-complete.json','host-failure.json','resident-result.json','receipt.json','failure.json','candidate.b3d','export'].some(n=>fs.existsSync(path.join(wd,n))),
       'Invalid or consumed measured draft grant.');
     const verifyInputs=()=>{
       check(bytes(g.startModelPath,g.fixture).subarray(0,4).toString('ascii')==='BZ85','Wrong measured draft fixture format.');
@@ -147,7 +148,7 @@ function startResidentHost(config){
     active=true;
     check(modelIOOperations.LoadModelFromFile(g.startModelPath)&&same(currentFileData.filename,g.startModelPath),'Cannot open measured draft start model.');
     admissionOpen(r);
-    runMeasuredDraftBuild(g,undefined,true);
+    runMeasuredDraftBuild(g,true);
     notRevoked();
     const receiptData=read(receiptPath,256*1024*1024),draftReceipt=JSON.parse(receiptData.toString('utf8'));
     check(draftReceipt.status==='MeasuredDraftReopened'&&draftReceipt.projectId===r.measuredId&&draftReceipt.anchorRestored===true&&

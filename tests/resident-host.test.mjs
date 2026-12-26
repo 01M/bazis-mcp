@@ -34,7 +34,7 @@ function fixture(start='anchor',editor=x=>x){
    runNativeSectionExtension(g,authorized){assert.equal(authorized,true);assert.equal(native.filename,g.base.path);
     put(p.join(g.directory,'candidate.b3d'),'BZ85 private extension');const b=files.get(p.join(g.directory,'candidate.b3d'));
     json(p.join(g.directory,'report.json'),{status:'SectionExtensionCompleted',restored:true,nativeMountVerified:true,published:false,candidateFile:{bytes:b.length,sha256:sha(b)}});},
-   runMeasuredDraftBuild(g,ioOverride,authorized){assert.equal(ioOverride,undefined);assert.equal(authorized,true);
+   runMeasuredDraftBuild(g,authorized){assert.equal(authorized,true);
     assert.equal(native.filename,g.startModelPath);
     put(p.join(g.runDirectory,'draft-attempted'),'1');
     const out=Buffer.from('BZ85 measured draft '+g.recipe.projectId);
@@ -86,7 +86,7 @@ function fixture(start='anchor',editor=x=>x){
      outputPath=p.join(wd,'export',id+'.b3d'),fixtureData=Buffer.from('BZ85 synthetic fixture');
    folders.add(wd);put(startModelPath,fixtureData);
    const fixturePin={bytes:fixtureData.length,sha256:sha(fixtureData)},expiresAt=patch.expiresAt??(now+60000);
-   const grant={schemaVersion:1,mode:'measured-carcass-draft',runDirectory:wd,startModelPath,outputPath,fixture:fixturePin,
+   const grant={schemaVersion:1,mode:'measured-carcass-draft',resident:true,runDirectory:wd,startModelPath,outputPath,fixture:fixturePin,
      expiresAt,recipe:{projectId:id},...(patch.grant??{})};
    json(p.join(wd,'measured-grant.json'),grant);
    const grantSha256=sha(files.get(p.join(wd,'measured-grant.json')));
@@ -318,6 +318,17 @@ test('resident measured draft requires independent readback acceptance before re
  }
  const w=f.request('e');f.run();f.finish(w);assert.equal(f.native.filename,f.anchor);
  assert.equal(f.calls.length,6);assert.deepEqual(f.facts(),{continued:1,cancelled:0});
+});
+
+test('resident host rejects standalone grants and terminal evidence before opening a measured package',()=>{
+ for(const fault of ['standalone','resident-result.json','host-failure.json','host-measured-acceptance.pending','worker-attempted','batch-stopped.json']){
+   const f=fixture(),m=f.measured('c',fault==='standalone'?{grant:{resident:undefined}}:{});
+   if(fault!=='standalone')f.json(p.join(m.wd,fault),{status:'failed'});
+   f.run();
+   assert.equal(f.calls.length,0);
+   assert.equal(f.facts().cancelled,1);
+   assert.equal(f.files.has(p.join(m.wd,'host-claimed')),false);
+ }
 });
 
 test('resident measured draft fails closed on wrong fingerprint, changed grant, non-false approval, tampered output, missing readback flag or rejection',()=>{

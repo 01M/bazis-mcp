@@ -9,6 +9,7 @@ import {compileMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
 import {prepareMeasuredDraftDirectory} from '../scripts/measured-draft-bundle.mjs';
 import {reviewMeasuredBatch} from '../scripts/Review-MeasuredBatch.mjs';
 import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
+import {property} from '../fixtures/property.mjs';
 
 const fixtureBytes=Buffer.from('synthetic pinned fixture'),fixture=fileEvidence(fixtureBytes);
 function prepare(t,id){
@@ -51,6 +52,34 @@ test('batch preflight checks source and identity and never retries a consumed at
   a.write('FAILURE.JSON',{});
   assert.equal(a.inspect().state,'failed');
   assert.ok(!JSON.stringify(result).includes('batch-review-'));
+});
+
+test('standalone grant extraction accepts multiline JSON only in the trusted declaration',t=>{
+  const {write,m,inspect}=prepare(t,'a');
+  const source=fs.readFileSync(m.scriptPath,'utf8');
+  const marker='const measuredDraftGrant = ';
+  const start=source.indexOf(marker)+marker.length;
+  const end=source.indexOf('; // BAZIS_MEASURED_DRAFT_GRANT',start);
+  const grant=JSON.parse(source.slice(start,end));
+  const render=data=>source.slice(0,start)+data+source.slice(end);
+  const formatted=render(JSON.stringify(grant,null,2));
+  write('Build-MeasuredDraft.js',formatted);
+  assert.equal(inspect().state,'prepared');
+  property('formatted-standalone-grant',4,({pick,int})=>{
+    const data=JSON.stringify(grant,null,int(1,7)).replaceAll('\n',pick(['\n','\r\n']));
+    write('Build-MeasuredDraft.js',pick(['','\uFEFF'])+render(data));
+    assert.equal(inspect().state,'prepared');
+  });
+  for(const edited of [
+    render('('+JSON.stringify(grant)+')'),
+    render('{"x":globalThis.notJson}'),
+    render(JSON.stringify({...grant,resident:true})),
+    formatted+'\nconst measuredDraftGrant = {};',
+    formatted.replace('MAX_TTL_MS = 8 *','MAX_TTL_MS = 9 *')
+  ]){
+    write('Build-MeasuredDraft.js',edited);
+    assert.equal(inspect().stage,'source');
+  }
 });
 
 test('batch collection verifies independent readback, both digests and required XML',t=>{

@@ -148,6 +148,11 @@ interface CompiledDraft {
 }
 
 interface LoadedModules {
+  localFiles: {
+    localLabPath(): string;
+    canonical(target: string): void;
+    findPinnedFixture(lab: string, pin: FixturePin): Buffer;
+  };
   measuredDesign: { planMeasured(input: unknown, options?: {frontFacing?: string | undefined}): {transfer: unknown[]} };
   measuredPlan: {
     measuredVerdict(plan: unknown, compliance: {ok:boolean}, kinematics: null): DraftVerdict;
@@ -209,6 +214,7 @@ function loadModules(): Promise<LoadedModules> {
   if (!cachedModules) {
     const load = (rel: string) => import(new URL(rel, import.meta.url).href);
     cachedModules = Promise.all([
+      load('../scripts/local-files.mjs'),
       load('../scripts/measured-design.mjs'),
       load('../scripts/measured-draft-plan.mjs'),
       load('../scripts/measured-draft-bundle.mjs'),
@@ -220,6 +226,7 @@ function loadModules(): Promise<LoadedModules> {
       load('../scripts/measured-drawings-verify.mjs'),
       load('../scripts/measured-drawings-render.mjs')
     ]).then(([
+      localFiles,
       measuredDesign,
       measuredPlan,
       measuredBundle,
@@ -231,6 +238,7 @@ function loadModules(): Promise<LoadedModules> {
       drawingsVerify,
       drawingsRender
     ]) => ({
+      localFiles,
       measuredDesign,
       measuredPlan,
       measuredBundle,
@@ -250,44 +258,29 @@ function sha256Hex(buf: Buffer): string {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
-function assertCanonicalExisting(target: string): void {
-  const resolved = path.resolve(target);
-  if (!path.isAbsolute(target) || resolved.toLowerCase() !== target.toLowerCase()) {
-    throw new MeasuredToolError('INVALID_LAB_PATH', 'Noncanonical local lab path.');
-  }
-  for (let cursor = target; ; cursor = path.dirname(cursor)) {
-    if (fs.lstatSync(cursor).isSymbolicLink()) {
-      throw new MeasuredToolError('INVALID_LAB_PATH', 'Symlink or junction in local lab path.');
-    }
-    if (path.dirname(cursor) === cursor) break;
-  }
-  if (fs.realpathSync(target).toLowerCase() !== target.toLowerCase()) {
-    throw new MeasuredToolError('INVALID_LAB_PATH', 'Noncanonical realpath for local lab path.');
-  }
-}
-
-function resolveLabRoot(): string {
+function resolveLabRoot(files: LoadedModules['localFiles']): string {
   const localAppData = process.env.LOCALAPPDATA;
   if (!localAppData || !path.isAbsolute(localAppData)) {
-    throw new MeasuredToolError(
-      'LOCAL_LAB_UNAVAILABLE',
-      'LOCALAPPDATA is required for scoped BazisMcpLab preparation.'
-    );
+    throw new MeasuredToolError('LOCAL_LAB_UNAVAILABLE', 'LOCALAPPDATA is required for local lab preparation.');
   }
-  const resolvedBase = path.resolve(localAppData);
-  if (!fs.existsSync(resolvedBase)) {
-    throw new MeasuredToolError('LOCAL_LAB_UNAVAILABLE', 'LOCALAPPDATA directory does not exist.');
+  let labRoot: string;
+  try {
+    labRoot = files.localLabPath();
+    if (!fs.existsSync(localAppData)) {
+      throw new MeasuredToolError('LOCAL_LAB_UNAVAILABLE', 'LOCALAPPDATA directory does not exist.');
+    }
+    files.canonical(path.resolve(localAppData));
+    if (!fs.existsSync(labRoot)) fs.mkdirSync(labRoot);
+    files.canonical(labRoot);
+  } catch (error) {
+    if (error instanceof MeasuredToolError) throw error;
+    throw new MeasuredToolError('INVALID_LAB_PATH', 'Invalid or inaccessible local lab path.');
   }
-  assertCanonicalExisting(resolvedBase);
-  const labRoot = path.join(resolvedBase, 'BazisMcpLab');
-  if (!fs.existsSync(labRoot)) {
-    fs.mkdirSync(labRoot);
-  }
-  assertCanonicalExisting(labRoot);
   return labRoot;
 }
 
 function resolvePinnedFixtureBytes(
+  files: LoadedModules['localFiles'],
   labRoot: string,
   expectedFixture: FixturePin,
   fixtureBase64?: string
@@ -303,30 +296,14 @@ function resolvePinnedFixtureBytes(
     return decoded;
   }
 
-  for (const entry of fs.readdirSync(labRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    let candidatePath: string | null = null;
-    if (/^cabinet-[a-f0-9]{32}$/i.test(entry.name)) {
-      candidatePath = path.join(labRoot, entry.name, 'model.b3d');
-    } else if (/^measured-[a-f0-9]{32}$/i.test(entry.name)) {
-      candidatePath = path.join(labRoot, entry.name, 'Start-MeasuredDraft.b3d');
-    }
-    if (!candidatePath || !fs.existsSync(candidatePath)) continue;
-    try {
-      const st = fs.statSync(candidatePath);
-      if (!st.isFile() || st.nlink !== 1 || st.size !== expectedFixture.bytes) continue;
-      const data = fs.readFileSync(candidatePath);
-      if (data.length === st.size && sha256Hex(data) === expectedFixture.sha256) {
-        return data;
-      }
-    } catch {
-      // Ignore unrelated entries.
-    }
+  try {
+    return files.findPinnedFixture(labRoot, expectedFixture);
+  } catch {
+    throw new MeasuredToolError(
+      'MISSING_SYNTHETIC_FIXTURE',
+      'No pinned synthetic fixture found in LOCALAPPDATA\\BazisMcpLab. Never substitute a customer B3D.'
+    );
   }
-  throw new MeasuredToolError(
-    'MISSING_SYNTHETIC_FIXTURE',
-    'No pinned synthetic fixture found in LOCALAPPDATA\\BazisMcpLab; never substitute a customer B3D.'
-  );
 }
 
 function compileOptions(parsed: z.infer<typeof measuredProjectPlanInputSchema>, projectId: string): Record<string, unknown> {
@@ -395,9 +372,9 @@ export async function prepareMeasuredDraft(
   internalOverrides?: { expectedFixture?: FixturePin; revisionOverride?: string }
 ) {
   const parsed = measuredDraftPrepareInputSchema.parse(input);
-  const { measuredDesign, measuredPlan, measuredBundle, workshopCatalog, workerBundle } = await loadModules();
+  const { localFiles, measuredDesign, measuredPlan, measuredBundle, workshopCatalog, workerBundle } = await loadModules();
   try {
-    const labRoot = resolveLabRoot();
+    const labRoot = resolveLabRoot(localFiles);
     const projectId = parsed.projectId ?? ('measured-' + crypto.randomUUID().replaceAll('-', ''));
     const outDir = path.join(labRoot, projectId);
     const plan = measuredDesign.planMeasured(parsed.measured, parsed);
@@ -407,6 +384,7 @@ export async function prepareMeasuredDraft(
       : null;
     const expectedFixture = internalOverrides?.expectedFixture ?? measuredPlan.PINNED_SYNTHETIC_FIXTURE;
     const fixtureBytes = resolvePinnedFixtureBytes(
+      localFiles,
       labRoot,
       expectedFixture,
       parsed.fixtureBase64

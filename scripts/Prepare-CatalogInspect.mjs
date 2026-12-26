@@ -7,27 +7,12 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { pathToFileURL } from 'node:url';
 import { PINNED_SYNTHETIC_FIXTURE } from './measured-draft-plan.mjs';
+import { canonical as assertCanonical, findPinnedFixture, readPinnedFixture, localLabPath } from './local-files.mjs';
 
 const GRANT_MARKER = 'const catalogInspectGrant = null; // BAZIS_CATALOG_INSPECT_GRANT';
 
 function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
-}
-
-function assertCanonical(target) {
-  const resolved = path.resolve(target);
-  if (!path.isAbsolute(target) || resolved.toLowerCase() !== target.toLowerCase()) {
-    throw new Error('Noncanonical path: ' + target);
-  }
-  for (let cursor = target; ; cursor = path.dirname(cursor)) {
-    if (fs.lstatSync(cursor).isSymbolicLink()) {
-      throw new Error('Symlink or junction in path: ' + cursor);
-    }
-    if (path.dirname(cursor) === cursor) break;
-  }
-  if (fs.realpathSync(target).toLowerCase() !== target.toLowerCase()) {
-    throw new Error('Noncanonical realpath: ' + target);
-  }
 }
 
 export function bundleCatalogInspectScript(runtimeSource, grant) {
@@ -134,26 +119,16 @@ export function prepareCatalogInspectDirectory({
   return manifest;
 }
 
-function findFixture(explicitPath) {
-  if (explicitPath) return fs.readFileSync(path.resolve(explicitPath));
-  const lab = path.join(process.env.LOCALAPPDATA ?? '', 'BazisMcpLab');
-  for (const entry of fs.readdirSync(lab, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !/^cabinet-[a-f0-9]{32}$/i.test(entry.name)) continue;
-    const p = path.join(lab, entry.name, 'model.b3d');
-    if (!fs.existsSync(p)) continue;
-    const buf = fs.readFileSync(p);
-    if (buf.length === PINNED_SYNTHETIC_FIXTURE.bytes && sha256(buf) === PINNED_SYNTHETIC_FIXTURE.sha256) return buf;
-  }
-  throw new Error('Pinned synthetic fixture not found; pass --fixture.');
-}
-
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const argv = process.argv.slice(2);
   let itemsPath = null, outDir = null, fixturePath = null, expiresMinutes = 480;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--items') itemsPath = argv[++i];
     else if (argv[i] === '--out') outDir = argv[++i];
-    else if (argv[i] === '--fixture') fixturePath = argv[++i];
+    else if (argv[i] === '--fixture') {
+      fixturePath = argv[++i];
+      if (!fixturePath) throw Error('Missing value for --fixture');
+    }
     else if (argv[i] === '--expires-minutes') expiresMinutes = Number(argv[++i]);
     else throw new Error('Unknown argument: ' + argv[i]);
   }
@@ -164,7 +139,8 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   const manifest = prepareCatalogInspectDirectory({
     outDir,
     items,
-    fixtureBytes: findFixture(fixturePath),
+    fixtureBytes: fixturePath === null ? findPinnedFixture(localLabPath(), PINNED_SYNTHETIC_FIXTURE)
+      : readPinnedFixture(fixturePath, PINNED_SYNTHETIC_FIXTURE),
     expiresMinutes
   });
   console.log(JSON.stringify(manifest, null, 2));

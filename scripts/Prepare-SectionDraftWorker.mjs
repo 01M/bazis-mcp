@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {check,canonical,read,fileEvidence,newRun,prepareSession} from './local-preparation.mjs';
+import {findPinnedFixture,localLabPath} from './local-files.mjs';
+import {PINNED_SYNTHETIC_FIXTURE} from './measured-draft-plan.mjs';
 import {compileSectionDraft} from './sectioned-worker-plan.mjs';
 import {equivalent} from './reference-plan.mjs';
 import {joinedPolicy,calibrationRevision,readCalibratedDowelSource,compileJoinedSection} from './joined-section-plan.mjs';
@@ -12,7 +14,7 @@ import {readHingeCatalog} from './hinge-catalog-evidence.mjs';
 const [a,b,filename,...rest]=process.argv.slice(2);
 check(process.platform==='win32'&&a==='--authorize'&&b==='--authorize-save'&&filename&&rest.length===0,
   'Usage: Prepare-SectionDraftWorker.mjs --authorize --authorize-save <local definition JSON>');
-const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');canonical(lab);
+const lab=localLabPath();canonical(lab);
 const definitionBytes=read(path.resolve(filename),16384,{singleLink:true});
 const definition=JSON.parse(definitionBytes.toString('utf8').replace(/^\uFEFF/,''));
 const hinged=definition?.schemaVersion===3,joined=hinged||definition?.schemaVersion===2;
@@ -45,20 +47,9 @@ const compiled=definition.specs.map(spec=>{
  return joined?compileJoinedSection(spec,id,calibration):compileSectionDraft(spec,id);
 });
 check(!equivalent(compiled[0].plan.spec,compiled[1].plan.spec),'Two distinct draft specs required.');
-const expected={bytes:31158,sha256:'fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b'};
-let data=null;
-for(const entry of fs.readdirSync(lab,{withFileTypes:true})){
-  if(!entry.isDirectory()||!/^cabinet-[a-f0-9]{32}$/.test(entry.name))continue;
-  const f=path.join(lab,entry.name,'model.b3d');
-  if(!fs.existsSync(f))continue;
-  try{
-    const candidate=read(f,31158,{singleLink:true}),e=fileEvidence(candidate);
-    if(e.bytes===expected.bytes&&e.sha256===expected.sha256){data=candidate;break;}
-  }catch{ /* no use of unsafe or unrelated fixture paths */ }
-}
-check(data,'No pinned synthetic cabinet fixture; do not substitute a customer model.');
+const data=findPinnedFixture(lab,PINNED_SYNTHETIC_FIXTURE);
 const projectPlans=compiled.map(c=>c.plan),layouts=compiled.map(c=>c.layout),dir=newRun(lab,'movento-worker-');
-const grant={mode:'project',construction:'shared-carcass-open-sections',file:expected,projectPlans,layouts,maxJobs:2,expiresAt:Date.now()+3600000};
+const grant={mode:'project',construction:'shared-carcass-open-sections',file:PINNED_SYNTHETIC_FIXTURE,projectPlans,layouts,maxJobs:2,expiresAt:Date.now()+3600000};
 const extras={'projects.json':projectPlans};
 if(joined){
  grant.calibration={path:path.join(dir,'calibration.b3d'),file:calibration.file,reportFile:fileEvidence(Buffer.from(JSON.stringify(report,null,2)))};

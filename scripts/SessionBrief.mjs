@@ -4,7 +4,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {canonical,read} from './local-preparation.mjs';
-import {describeWorkerFailure} from './worker-artifact-evidence.mjs';
+import {describeWorkerFailure} from './worker-diagnostics.mjs';
 
 const json=f=>JSON.parse(read(f,128*1024*1024,{singleLink:true}).toString('utf8'));
 const get=(d,n)=>fs.existsSync(path.join(d,n))?json(path.join(d,n)):null;
@@ -29,7 +29,7 @@ export function summarizeProbeReport(report){
    })};
 }
 export function localSessionBrief(lab){
- if(!fs.existsSync(lab))return {labPresent:false,hosts:[],workers:[],probes:[],extensions:[]};
+ if(!lab||!fs.existsSync(lab))return {labPresent:false,hosts:[],workers:[],probes:[],extensions:[],measured:[]};
  canonical(lab);
  const dirs=fs.readdirSync(lab,{withFileTypes:true}).filter(e=>e.isDirectory()&&!e.isSymbolicLink());
  function recent(pattern,manifest,limit,describe){
@@ -43,7 +43,17 @@ export function localSessionBrief(lab){
    hosts:recent(/^host-[a-f0-9]{32}$/,'host.json',3,(d,m)=>{
      const ready=get(d,'host-ready.json'),stopped=get(d,'host-stopped.json');
      return {revision:text(m.Revision),readyMarker:!!ready,stoppedMarker:!!stopped,stopRequested:has(d,'stop.json'),
-       requestPresent:has(d,'request.json'),attempted:has(d,'host-attempted'),message:text(stopped?.message),liveness:'unknown'};
+       requestPresent:has(d,'request.json'),batchStopped:has(d,'batch-stopped.json'),
+       attempted:has(d,'host-attempted'),message:text(stopped?.message),liveness:'unknown'};
+   }),
+   measured:recent(/^measured-[a-f0-9]{32}$/,'manifest.json',8,(d,m)=>{
+     // Observations only. Review-MeasuredBatch validates these files and the model.
+     const terminal=get(d,'resident-result.json'),complete=get(d,'host-complete.json');
+     return {revision:text(m.revision),resident:m.resident===true,attempted:has(d,'draft-attempted'),
+       claimed:has(d,'host-claimed'),rejected:has(d,'host-measured-rejected.json'),
+       hostFailure:has(d,'host-failure.json'),failurePresent:has(d,'failure.json'),
+       receiptPresent:has(d,'receipt.json'),status:text(terminal?.status),stage:text(terminal?.stage),
+       hostComplete:!!complete,hostAnchorRestored:bool(complete?.anchorRestored),liveness:'unknown'};
    }),
    workers:recent(/^movento-worker-[a-f0-9]{32}$/,'session.json',3,(d,m)=>{
      const terminal=get(d,'resident-result.json');
@@ -68,7 +78,6 @@ if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.m
  if(process.argv.length!==2)throw Error('Usage: node scripts/SessionBrief.mjs');
  const root=fileURLToPath(new URL('../',import.meta.url)),git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
  const revision=git('rev-parse','HEAD'),trackedDirty=!!git('status','--porcelain','--untracked-files=no');
- let local={labPresent:false,hosts:[],workers:[],probes:[],extensions:[]};
- if(process.env.LOCALAPPDATA)local=localSessionBrief(path.join(process.env.LOCALAPPDATA,'BazisMcpLab'));
+ const local=localSessionBrief(process.env.LOCALAPPDATA&&path.join(process.env.LOCALAPPDATA,'BazisMcpLab'));
  console.log(JSON.stringify({status:'ReadOnlySessionBrief',revision,trackedDirty,node:process.version,...local},null,2));
 }

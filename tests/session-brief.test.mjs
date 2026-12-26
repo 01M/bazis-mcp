@@ -4,6 +4,36 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {localSessionBrief,summarizeProbeReport} from '../scripts/SessionBrief.mjs';
+import {property} from '../fixtures/property.mjs';
+
+test('session brief exposes revocation and measured evidence without inferring completion',t=>{
+ const lab=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'brief-measured-')));
+ t.after(()=>fs.rmSync(lab,{recursive:true,force:true}));
+ const h=path.join(lab,'host-'+'a'.repeat(32)),d=path.join(lab,'measured-'+'b'.repeat(32));
+ for(const dir of [h,d])fs.mkdirSync(dir);
+ fs.writeFileSync(path.join(h,'host.json'),'{}');
+ fs.writeFileSync(path.join(h,'batch-stopped.json'),'{}');
+ fs.writeFileSync(path.join(d,'manifest.json'),'{"resident":true,"revision":"abc"}');
+ fs.writeFileSync(path.join(d,'receipt.json'),'not parsed by the summary');
+ fs.writeFileSync(path.join(d,'host-measured-rejected.json'),'{}');
+ const before=localSessionBrief(lab);
+ assert.equal(before.hosts[0].batchStopped,true);
+ assert.equal(before.measured[0].receiptPresent,true);
+ assert.equal(before.measured[0].hostAnchorRestored,null);
+ assert.equal(before.measured[0].rejected,true);
+ const keys={claimed:'host-claimed',hostFailure:'host-failure.json',attempted:'draft-attempted',rejected:'host-measured-rejected.json'};
+ property('brief-independent-markers',16,r=>{
+   const state={};
+   for(const [key,file] of Object.entries(keys)){
+     state[key]=r.pick([true,false]);
+     if(state[key])fs.writeFileSync(path.join(d,file),'1');
+     else fs.rmSync(path.join(d,file),{force:true});
+   }
+   const b=localSessionBrief(lab).measured[0];
+   for(const [k,v] of Object.entries(state))assert.equal(b[k],v);
+   assert.equal(b.status,null);assert.equal(b.liveness,'unknown');
+ });
+});
 
 test('resume report distinguishes pending, completed and failed evidence without writes or liveness claims',()=>{
  const lab=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'bazis-brief-')));

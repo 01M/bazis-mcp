@@ -14,6 +14,7 @@ import {
 import { prepareMeasuredDraftDirectory } from './measured-draft-bundle.mjs';
 import { currentCleanRevision } from './product-worker-bundle.mjs';
 import { validateRecipeMaterialsAgainstCatalog } from './workshop-catalog.mjs';
+import { findPinnedFixture, readPinnedFixture, localLabPath } from './local-files.mjs';
 
 function parseArgs(argv) {
   const args = {
@@ -92,57 +93,13 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(path.resolve(filePath), 'utf8').replace(/^\uFEFF/, ''));
 }
 
-function sha256(buf) {
-  return crypto.createHash('sha256').update(buf).digest('hex');
-}
-
-function findPinnedSyntheticFixture(explicitPath) {
-  if (explicitPath) {
-    const resolved = path.resolve(explicitPath);
-    const stat = fs.statSync(resolved);
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size !== PINNED_SYNTHETIC_FIXTURE.bytes) {
-      throw new Error('Explicit --fixture does not match pinned synthetic fixture size/link requirements.');
-    }
-    const data = fs.readFileSync(resolved);
-    if (sha256(data) !== PINNED_SYNTHETIC_FIXTURE.sha256) {
-      throw new Error('Explicit --fixture SHA-256 mismatch; never substitute a customer B3D.');
-    }
-    return data;
-  }
-
-  const localAppData = process.env.LOCALAPPDATA;
-  if (!localAppData) {
-    throw new Error('Pass --fixture <PINNED_FIXTURE_B3D> or ensure LOCALAPPDATA\\BazisMcpLab contains the pinned synthetic fixture.');
-  }
-  const lab = path.join(localAppData, 'BazisMcpLab');
-  if (!fs.existsSync(lab)) {
-    throw new Error('No BazisMcpLab directory found; pass --fixture <PINNED_FIXTURE_B3D>.');
-  }
-  for (const entry of fs.readdirSync(lab, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !/^cabinet-[a-f0-9]{32}$/i.test(entry.name)) continue;
-    const candidatePath = path.join(lab, entry.name, 'model.b3d');
-    if (!fs.existsSync(candidatePath)) continue;
-    try {
-      const st = fs.statSync(candidatePath);
-      if (!st.isFile() || st.nlink !== 1 || st.size !== PINNED_SYNTHETIC_FIXTURE.bytes) continue;
-      const data = fs.readFileSync(candidatePath);
-      if (sha256(data) === PINNED_SYNTHETIC_FIXTURE.sha256) return data;
-    } catch {
-      // Ignore inaccessible or unrelated entries.
-    }
-  }
-  throw new Error('No pinned synthetic cabinet fixture found; never substitute a customer B3D.');
-}
-
 const args = parseArgs(process.argv.slice(2));
 const shopProfile = args.shopProfile ? readJson(args.shopProfile) : null;
 let outDir = args.out;
 let projectId = 'measured-' + crypto.randomUUID().replaceAll('-', '');
 let revision = null;
 if (args.resident) {
-  const localAppData = process.env.LOCALAPPDATA;
-  if (!localAppData) throw new Error('Resident mode requires LOCALAPPDATA\\BazisMcpLab.');
-  const labDir = path.resolve(localAppData, 'BazisMcpLab');
+  const labDir = localLabPath();
   if (outDir) {
     const resolved = path.resolve(outDir);
     const base = path.basename(resolved);
@@ -188,7 +145,8 @@ const { recipe, compliance, kinematics } = lab ?? compileMeasuredDraftRecipe(pla
   shopProfile
 });
 
-const fixtureBytes = findPinnedSyntheticFixture(args.fixture);
+const fixtureBytes = args.fixture === null ? findPinnedFixture(localLabPath(), PINNED_SYNTHETIC_FIXTURE)
+  : readPinnedFixture(args.fixture, PINNED_SYNTHETIC_FIXTURE);
 const materialCatalogReport = args.materialCatalog
   ? validateRecipeMaterialsAgainstCatalog(recipe, readJson(args.materialCatalog))
   : null;

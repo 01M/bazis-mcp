@@ -8,7 +8,7 @@
  *   - exclusive publication, final published reload and pinned anchor restore.
  * Never claims engineering approval, manufacturing blank verification or hardware fit.
  */
-function runMeasuredDraftBuild(grant, ioOverride, residentAuthorized) {
+function runMeasuredDraftBuild(grant, residentAuthorized) {
   'use strict';
   const fs = require('fs');
   const path = require('path').win32;
@@ -48,10 +48,9 @@ function runMeasuredDraftBuild(grant, ioOverride, residentAuthorized) {
   }
 
   const io = {
-    canonical: ioOverride?.canonical ?? defaultCanonical,
-    digest: ioOverride?.digest ?? defaultDigest,
+    canonical: defaultCanonical,
+    digest: defaultDigest,
     writeReport(filepath, obj) {
-      if (ioOverride?.writeReport) return ioOverride.writeReport(filepath, obj);
       fs.writeFileSync(filepath, JSON.stringify(obj, null, 2), { flag: 'wx' });
     }
   };
@@ -67,10 +66,12 @@ function runMeasuredDraftBuild(grant, ioOverride, residentAuthorized) {
     check(grant && typeof grant === 'object', 'Missing measured draft grant.');
     check(process.platform === 'win32' && apiVersion.GetRealScriptApiVersion() === 9,
       'Measured draft builder requires Windows BAZIS Script API 9.');
-    check(grant.allowActiveBridge === true || !globalThis[Symbol.for('bazis-mcp.bridge')],
-      'Stop the read-only bridge before running a standalone draft build.');
+    check(!globalThis[Symbol.for('bazis-mcp.bridge')], 'Stop the read-only bridge before running a draft build.');
     check(Boolean(globalThis[Symbol.for('bazis-mcp.resident-host')]) === (residentAuthorized === true),
       'Measured draft runtime authorization does not match host context.');
+    // The prepared route and the live execution context are separate requirements.
+    check(residentAuthorized === true ? grant.resident === true : !Object.hasOwn(grant, 'resident'),
+      'Measured draft grant does not authorize this execution route.');
     const now = Date.now();
     check(Number.isSafeInteger(grant.expiresAt) && grant.expiresAt > now && grant.expiresAt <= now + MAX_TTL_MS,
       'Measured draft authorization expired or exceeds TTL bound.');
@@ -732,9 +733,9 @@ function runMeasuredDraftBuild(grant, ioOverride, residentAuthorized) {
     };
   }
 
-  function assertReadback(recipe, snapshot, requirePositions, contextLabel) {
+  function assertReadback(recipe, snapshot, requirePositions, contextLabel, observed) {
     if(recipe.panelLab) lastPanelDiagnostic = {contextLabel,snapshot};
-    const verdict = measuredDraftPlan.verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions });
+    const verdict = observed ?? measuredDraftPlan.verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions });
     if (!verdict.ok) {
       throw new Error(contextLabel + ' readback failed: ' + JSON.stringify(verdict.issues.slice(0, 5)));
     }
@@ -770,6 +771,12 @@ function runMeasuredDraftBuild(grant, ioOverride, residentAuthorized) {
   const failurePath = path.join(dir, 'failure.json');
 
   check(!fs.existsSync(attemptMarker), 'Measured draft attempt already consumed.');
+  if (residentAuthorized !== true) {
+    check(!['measured-grant.json','host-claimed','host-request.json','host-measured-rejected.json',
+      'resident-result.json','host-failure.json',
+      'host-native-complete.json','host-complete.json','host-measured-acceptance.json','host-measured-acceptance.pending','worker-attempted','batch-stopped.json'].some(name => fs.existsSync(path.join(dir, name))),
+      'Resident evidence prevents standalone execution.');
+  }
   for (const forbidden of [candidatePath, receiptPath, failurePath, grant.outputPath]) {
     check(!fs.existsSync(forbidden), 'Output or report already exists: ' + path.basename(forbidden));
   }
@@ -1003,7 +1010,8 @@ function runMeasuredDraftBuild(grant, ioOverride, residentAuthorized) {
         snapshotMismatch.readback = measuredDraftPlan.verifyMeasuredDraftReadback(
           grant.recipe, snapshot, { requirePositions: true });
       }
-      if (reloadLabel) assertReadback(grant.recipe, snapshot, true, reloadLabel);
+      if (reloadLabel) assertReadback(grant.recipe, snapshot, true, reloadLabel,
+        unchanged ? undefined : snapshotMismatch.readback);
       check(unchanged, message);
     }
 

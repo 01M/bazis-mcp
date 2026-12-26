@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { canonical as assertCanonical } from './local-files.mjs';
 import {
   MEASURED_IDENTITY_KEY,
   PINNED_SYNTHETIC_FIXTURE,
@@ -152,22 +153,6 @@ export function bundleMeasuredDraftScript({
   };
 }
 
-function assertCanonical(target) {
-  const resolved = path.resolve(target);
-  if (!path.isAbsolute(target) || resolved.toLowerCase() !== target.toLowerCase()) {
-    throw new Error('Noncanonical path: ' + target);
-  }
-  for (let cursor = target; ; cursor = path.dirname(cursor)) {
-    if (fs.lstatSync(cursor).isSymbolicLink()) {
-      throw new Error('Symlink or junction in path: ' + cursor);
-    }
-    if (path.dirname(cursor) === cursor) break;
-  }
-  if (fs.realpathSync(target).toLowerCase() !== target.toLowerCase()) {
-    throw new Error('Noncanonical realpath: ' + target);
-  }
-}
-
 export function pinMeasuredCatalog(fittings, manifest) {
   const pins = new Map(fittings.map(f=>[f.catalogId,f.sha256]));
   if (!Array.isArray(manifest) || manifest.length !== pins.size) throw Error('Catalog manifest inventory mismatch');
@@ -271,6 +256,7 @@ export function prepareMeasuredDraftDirectory({
   const grant = {
     schemaVersion: 1,
     mode: 'measured-carcass-draft',
+    ...(resident === true ? { resident: true } : {}),
     ...(catalog.length ? {catalog} : {}),
     identityKey: MEASURED_IDENTITY_KEY,
     runDirectory: resolvedOut,

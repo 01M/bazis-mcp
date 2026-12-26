@@ -47,6 +47,19 @@ const createPair = z.strictObject({
   height: z.number().int().min(1).max(3000)
 });
 
+// Pass only the validated input. The SDK's second argument is not an internal override.
+function measuredHandler(run: (args: unknown) => Promise<unknown>) {
+  return async (args: object): Promise<CallToolResult> => {
+    try {
+      return { content: [{ type: 'text', text: JSON.stringify(await run(args)) }] };
+    } catch (error) {
+      if (!(error instanceof MeasuredToolError)) throw error;
+      return { isError: true, content: [{ type: 'text',
+        text: JSON.stringify({ code: error.code, message: error.message }) }] };
+    }
+  };
+}
+
 export function createServer(callBridge = createBridgeClient()) {
   const server = new McpServer({ name: 'bazis-mcp', version: '0.1.0' });
 
@@ -150,67 +163,27 @@ export function createServer(callBridge = createBridgeClient()) {
     description: 'Offline universal measured-project compiler: runs planMeasured, carcass/section/plinth/grooved-back/joinery compilation, panel-relative measured.hardwareBindings for 71B3550, calibrated 70T3550 and FLIPPER, GOST and optional shop ProductionProfile compliance, opening kinematics and optional in-memory workshop material catalog validation. Purely read-only: never touches files, never launches BAZIS, and keeps all four approval flags false.',
     inputSchema: measuredProjectPlanInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
-  }, async (args): Promise<CallToolResult> => {
-    try {
-      return { content: [{ type: 'text', text: JSON.stringify(await planMeasuredProject(args)) }] };
-    } catch (error) {
-      if (!(error instanceof MeasuredToolError)) throw error;
-      return { isError: true, content: [{ type: 'text',
-        text: JSON.stringify({ code: error.code, message: error.message }) }] };
-    }
-  });
+  }, measuredHandler(planMeasuredProject));
   server.registerTool('bazis_edit_measured_project', {
     description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth, optional scope project for shared depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setFillers, setCountertop, setNiche, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addHardwareBinding (binding, optional calibrateFromFittingId for 70T3550) or removeHardwareBinding (id), addFitting or removeFitting. measured.hardwareBindings resolves pinned 71B3550, calibrated 70T3550 or FLIPPER from panelId after resize. Returns revised project, compliance, kinematics and semantic diff.',
     inputSchema: measuredEditInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
-  }, async (args): Promise<CallToolResult> => {
-    try {
-      return { content: [{ type: 'text', text: JSON.stringify(await editMeasuredProject(args)) }] };
-    } catch (error) {
-      if (!(error instanceof MeasuredToolError)) throw error;
-      return { isError: true, content: [{ type: 'text',
-        text: JSON.stringify({ code: error.code, message: error.message }) }] };
-    }
-  });
+  }, measuredHandler(editMeasuredProject));
   server.registerTool('bazis_prepare_measured_draft', {
     description: 'Scoped local laboratory preparation of a syntax-verified native BAZIS Script API 9 measured draft inside a fresh LOCALAPPDATA\\BazisMcpLab\\measured-<32hex> directory using only the exact pinned synthetic fixture. Requires authorizeLocalLabWrite=true and explicit allowPartial=true for incomplete zones. Design conflicts block preparation. Supports optional joinery, in-memory materialCatalog, SHA-256-pinned .f3d/.fr3d catalogManifest and resident=true mode for Resident Host dispatch. Never writes customer paths, never launches BAZIS and keeps all four approval flags false.',
     inputSchema: measuredDraftPrepareInputSchema,
     annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false }
-  }, async (args): Promise<CallToolResult> => {
-    try {
-      return { content: [{ type: 'text', text: JSON.stringify(await prepareMeasuredDraft(args)) }] };
-    } catch (error) {
-      if (!(error instanceof MeasuredToolError)) throw error;
-      return { isError: true, content: [{ type: 'text',
-        text: JSON.stringify({ code: error.code, message: error.message }) }] };
-    }
-  });
+  }, measuredHandler(prepareMeasuredDraft));
   server.registerTool('bazis_verify_measured_xml', {
     description: 'Offline production XML verifier for a compiled measured-draft recipe: parses UTF-8 BAZIS specification XML and independently verifies panels, cut sizes, edge bands, veneers, calculated bores, panel grooves, hardware article counts, double-counting and optional strict zero-width profiles. Purely read-only and keeps all four approval flags false.',
     inputSchema: measuredXmlVerifyInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
-  }, async (args): Promise<CallToolResult> => {
-    try {
-      return { content: [{ type: 'text', text: JSON.stringify(await verifyMeasuredXml(args)) }] };
-    } catch (error) {
-      if (!(error instanceof MeasuredToolError)) throw error;
-      return { isError: true, content: [{ type: 'text',
-        text: JSON.stringify({ code: error.code, message: error.message }) }] };
-    }
-  });
+  }, measuredHandler(verifyMeasuredXml));
   server.registerTool('bazis_generate_measured_drawings', {
     description: 'Offline deterministic ESKD 2D drawing pack generator (GOST 2.302-68 scales, GOST 2.104 A3/A4 sheets, assembly overview, vertical sections, module sheets with isometric callouts, collision-free panel drilling/machining cards, material/hardware BOM, independent zero-overlap verification, and optional SVG/HTML/DXF R12 output). Purely read-only in memory: never touches disk, never launches BAZIS, and keeps all four approval flags false.',
     inputSchema: measuredDrawingsInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
-  }, async (args): Promise<CallToolResult> => {
-    try {
-      return { content: [{ type: 'text', text: JSON.stringify(await generateMeasuredDrawings(args)) }] };
-    } catch (error) {
-      if (!(error instanceof MeasuredToolError)) throw error;
-      return { isError: true, content: [{ type: 'text',
-        text: JSON.stringify({ code: error.code, message: error.message }) }] };
-    }
-  });
+  }, measuredHandler(generateMeasuredDrawings));
   return server;
 }
 

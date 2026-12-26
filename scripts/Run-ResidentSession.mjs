@@ -7,7 +7,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {check,same,canonical,read,write} from './local-preparation.mjs';
 import {currentCleanRevision} from './product-worker-bundle.mjs';
-import {describeWorkerFailure} from './worker-artifact-evidence.mjs';
+import {describeWorkerFailure} from './worker-diagnostics.mjs';
 import {verifyResidentSource} from './resident-source-evidence.mjs';
 const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),host=path.resolve(process.argv[2]),dir=path.resolve(process.argv[3]);
 const revision=currentCleanRevision(),id=path.basename(dir),extension=/^extension-probe-[a-f0-9]{32}$/.test(id),measured=/^measured-[a-f0-9]{32}$/.test(id);
@@ -50,6 +50,7 @@ try{
   write(pending,extension?{extensionId:id,hostScriptSha256,grantSha256:prepared.m.GrantSha256,startBefore}:
     measured?{measuredId:id,hostScriptSha256,grantSha256:prepared.grantSha256,startBefore}:
     {workerId:id,hostScriptSha256,startBefore});fs.linkSync(pending,request);submitted=true;fs.unlinkSync(pending);
+  let measuredEvidence;
   if(extension){
     stage='wait-native-extension';
     const native=await waitFor(path.join(dir,'host-native-complete.json'),900000);
@@ -66,6 +67,7 @@ try{
     const native=await waitFor(path.join(dir,'host-native-complete.json'),900000);
     stage='independent-measured-acceptance';
     const result=adapter.verifyMeasuredDraftArtifact(lab,dir,revision);
+    measuredEvidence=result.evidence;
     check(native.anchorRestored===true&&native.grantSha256===result.grantSha256&&native.receiptSha256===result.receiptSha256&&
       native.candidateFile?.sha256===result.candidateSha256&&native.outputFile?.sha256===result.outputSha256,
       'Native measured draft receipt differs from independent verification.');
@@ -93,6 +95,11 @@ try{
   const end=Date.now()+5000;
   while(fs.existsSync(request)&&Date.now()<end)await delay(100);
   check(!fs.existsSync(request),'Host request cleanup uncertain.');
+  if(measured){
+    const {verifyResidentChain}=await import('./measured-package-evidence.mjs');
+    verifyResidentChain(fs.readdirSync(dir).map(n=>n.toLowerCase()),
+      name=>read(path.join(dir,name),128*1024,{singleLink:true}).toString('utf8'),measuredEvidence,'accepted');
+  }
   const summary=extension?{status:'ResidentPrivateExtensionVerified',extensionId:id,anchorRestored:true,privateEvidenceVerified:true,published:false}:
     measured?{status:'ResidentMeasuredDraftVerified',measuredId:id,anchorRestored:true,independentReadbackVerified:true,
       engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false}:

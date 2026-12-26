@@ -29,11 +29,14 @@ export function currentCleanRevision(){
 // The running grant carries a fingerprint of all normalized bundled sources.
 // A separate local hash binds the generated file, including its private grant.
 // This is provenance for a trusted local operator, not remote attestation.
-export function prepareWorkerBundle(input,revision=currentCleanRevision()){
+export function workerFingerprint(input,revision){
   if(!/^[a-f0-9]{40}$/.test(revision))throw Error('Invalid worker revision.');
   const sources=['runtime','planner','worker','bridge','hingedRuntime','compositionRuntime','cabinetRuntime','dowelRuntime','sectionHingeRuntime']
     .map(k=>[k,(input[k]??'').replace(/\r\n?/g,'\n')]);
-  const implementationSha256=sha(JSON.stringify(sources));
+  return sha(JSON.stringify(sources));
+}
+export function prepareWorkerBundle(input,revision=currentCleanRevision()){
+  const implementationSha256=workerFingerprint(input,revision);
   const provenance={revision,implementationSha256};
   const script=bundleProductWorker({...input,grant:{...input.grant,provenance}});
   return {script,grant:{...input.grant,provenance},session:{Revision:revision,ImplementationSha256:implementationSha256,ScriptSha256:sha(script)}};

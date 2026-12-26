@@ -234,6 +234,15 @@ test('MCP stdio exposes measured planning, XML verification and scoped lab prepa
     });
     assert.equal(invalidReply.result.isError, true);
     assert.equal(JSON.parse(invalidReply.result.content[0].text).code, 'INVALID_MEASURED_PROJECT');
+    for (const [name, args, expected] of [
+      ['bazis_edit_measured_project', { measured: sampleMeasuredInput(), operations: [{ op: 'unknown' }] }, 'INVALID_MEASURED_EDIT'],
+      ['bazis_verify_measured_xml', { recipe: {}, xmlText: '<invalid/>' }, 'INVALID_MEASURED_XML'],
+      ['bazis_generate_measured_drawings', { recipe: {} }, 'INVALID_MEASURED_DRAWINGS']
+    ]) {
+      const { result } = await call('tools/call', { name, arguments: args });
+      assert.equal(result.isError, true);
+      assert.equal(JSON.parse(result.content[0].text).code, expected);
+    }
 
     // 2. Verify production XML including <СписокПазов><Паз>
     const xmlText = buildMatchingXml(planned.recipe);

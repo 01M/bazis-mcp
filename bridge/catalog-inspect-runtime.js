@@ -3,7 +3,7 @@
  * started from the pinned synthetic fixture. Never commits, never saves any B3D,
  * always reloads and verifies the unchanged pinned fixture before exiting.
  */
-function runCatalogInspect(grant, ioOverride) {
+function runCatalogInspect(grant) {
   'use strict';
   const fs = require('fs');
   const path = require('path').win32;
@@ -36,10 +36,9 @@ function runCatalogInspect(grant, ioOverride) {
   }
 
   const io = {
-    canonical: ioOverride?.canonical ?? defaultCanonical,
-    digest: ioOverride?.digest ?? defaultDigest,
+    canonical: defaultCanonical,
+    digest: defaultDigest,
     writeReport(filepath, obj) {
-      if (ioOverride?.writeReport) return ioOverride.writeReport(filepath, obj);
       fs.writeFileSync(filepath, JSON.stringify(obj, null, 2), { flag: 'wx' });
     }
   };

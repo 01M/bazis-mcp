@@ -30,6 +30,10 @@ Each Windows CI job runs `npm test` and `npm run test:mutations` in parallel and
 Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
 - A passing CI run or documentation-only commit never substitutes for live native BAZIS acceptance or engineering/production approval.
 
+## Resident admission and recovery
+
+The measured runtime VM rejects a wrong execution route, ordinary bridge and prior resident evidence before native changes. The batch CLI test runs a real child process in a synthetic lab with checkout, host and artifact boundaries replaced. It distinguishes a pre-dispatch refusal from a dispatched failure, and checks terminal and native receipts, request cleanup and revocation. The external package checker independently validates policy, numbering, both model files and the resident chain. SessionBrief reports markers only. Native startup and recovery on the changed protocol remain unverified.
+
 ## What the suites establish
 
 | Area | Automated coverage & explicit limits |

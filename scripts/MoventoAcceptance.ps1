@@ -58,7 +58,7 @@ if ($Action -eq 'Prepare') {
     return
 }
 if (!$RunDirectory) {
-    $RunDirectory = Get-LatestRun $lab 'movento-'
+    $RunDirectory = Get-LatestRun $lab 'movento-' -NamePattern '^movento-[a-f0-9]{32}$'
 }
 if (!$RunDirectory) { throw 'No module session.' }
 $dir = (Resolve-Path -LiteralPath $RunDirectory).Path
@@ -71,7 +71,10 @@ if (!$session -or $session.RunDirectory -ine $dir -or
     $session.ScriptPath -ine (Join-Path $dir 'build-movento.js') -or
     $session.OutputPath -ine (Join-Path $dir 'export\result.b3d') -or
     $session.VerifierPath -ine (Join-Path $dir 'verify-movento.js')) { throw 'Wrong module session.' }
-if ($Action -eq 'Script') { Copy-Path $session.ScriptPath; return }
+if ($Action -eq 'Script') {
+    Copy-Path $session.ScriptPath 'No standalone build script for this module. Inspect the original batch or worker records. Do not retry.'
+    return
+}
 foreach ($name in @('build-failure.json','reopen-failure.json')) {
     $failed = Read-Report $dir $name
     if ($failed) {
@@ -87,7 +90,10 @@ if ((Get-FileHash -LiteralPath $session.ModelPath).Hash -ine $inputHash -or
     (Get-FileHash -LiteralPath $session.OutputPath).Hash -ine $build.file.sha256 -or
     (Get-Item -LiteralPath $session.OutputPath).Length -ne $build.file.bytes) { throw 'File verification failed.' }
 if ($Action -eq 'Reopen') { Copy-Path $session.OutputPath; return }
-if ($Action -eq 'Verifier') { Copy-Path $session.VerifierPath; return }
+if ($Action -eq 'Verifier') {
+    Copy-Path $session.VerifierPath 'No standalone verifier for this module. Inspect the original worker records.'
+    return
+}
 $reopen = Read-Report $dir 'reopen-result.json'
 if ($reopen -and ($reopen.status -ne 'reopened-draft' -or $reopen.file.sha256 -cne $build.file.sha256 -or
     !$reopen.inspection.runnerHolesMatched -or !$reopen.inspection.joineryHolesMatched)) { throw 'Reopen evidence mismatch.' }

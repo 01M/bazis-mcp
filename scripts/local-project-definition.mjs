@@ -64,9 +64,23 @@ export function localProjectLibrary(lab){
     }
     locationIndex=locations;return locations;
   }
+  // A native reopen can succeed before the worker records a terminal failure.
+  // Keep the family-specific seed checks, including older standalone templates.
+  function verifySeedEvidence(d,file){
+    check(!['composition-failure.json','hinged-failure.json','build-failure.json','reopen-failure.json'].some(n=>fs.existsSync(path.join(d,n))),'Component has failure evidence.');
+    const records=jobLocations().get(d.toLowerCase())??[];
+    check(records.length<=1,'Ambiguous local job ownership.');
+    if(!records.length)return 'historical-native-reload';
+    const {dir,jobId}=records[0];
+    check(!fs.existsSync(path.join(dir,jobId+'.failed.json')),'Component worker job failed.');
+    const j=json(path.join(dir,jobId+'.verified.json'));
+    check(j.state==='verified'&&j.jobId===jobId&&j.fixtureFree===true&&j.positionsVerified===true&&
+      j.diagnostic===null&&j.outputRelativePath===path.basename(d)+'/export/result.b3d'&&
+      j.sha256===file.sha256&&j.bytes===file.bytes,'Component lacks durable verified job evidence.');
+    return 'worker-verified-record';
+  }
   function registered(family,d){
     canonical(d);check(['hinged','movento'].includes(family)&&same(path.dirname(d),lab)&&new RegExp('^'+family+'-[a-f0-9]{32}$','i').test(path.basename(d)),'Wrong component directory.');
-    check(!['composition-failure.json','hinged-failure.json','build-failure.json','reopen-failure.json'].some(n=>fs.existsSync(path.join(d,n))),'Component has failure evidence.');
     const build=json(path.join(d,'build-result.json')),reopen=json(path.join(d,'reopen-result.json')),plan=json(path.join(d,'plan.json'));
     check(build.status==='saved-draft'&&reopen.status==='reopened-draft'&&reopen.method==='native-reload'&&
       equivalent(build.file,reopen.file)&&equivalent(build.inspection,reopen.inspection)&&
@@ -87,20 +101,8 @@ export function localProjectLibrary(lab){
       check(Array.isArray(plan.rows)&&Array.isArray(plan.bores)&&plan.rows.filter(r=>r.kind==='panel').length===panels&&
         plan.bores.length===calculatedHoles&&equivalent(reopen.inspection.carcassSizeMm,nominalSizeMm),'Hinged independent plan inventory or dimensions differ.');
     }
-    // Existing worker-linked outputs must have a durable verified state. Older
-    // standalone numbered runs have no queue record; retain their historical scope.
-    const records=jobLocations().get(d.toLowerCase())??[];
-    check(records.length<=1,'Ambiguous local job ownership.');
-    if(records.length){
-      const {dir,jobId}=records[0];
-      check(!fs.existsSync(path.join(dir,jobId+'.failed.json')),'Component worker job failed.');
-      const j=json(path.join(dir,jobId+'.verified.json'));
-      check(j.state==='verified'&&j.jobId===jobId&&j.fixtureFree===true&&j.positionsVerified===true&&
-        j.diagnostic===null&&j.outputRelativePath===path.basename(d)+'/export/result.b3d'&&
-        j.sha256===file.sha256&&j.bytes===file.bytes,'Component lacks durable verified job evidence.');
-    }
     return {family,path:filename,file,panels,calculatedHoles,roots:family==='hinged'?1:3,nominalSizeMm,
-      evidence:records.length?'worker-verified-record':'historical-native-reload',sourceEvidence:{plan,inspection:reopen.inspection}};
+      evidence:verifySeedEvidence(d,file),sourceEvidence:{plan,inspection:reopen.inspection}};
   }
   function candidates(family){
     return fs.readdirSync(lab,{withFileTypes:true}).filter(e=>e.isDirectory()&&
@@ -113,6 +115,7 @@ export function localProjectLibrary(lab){
     }
   }
   return {
+    verifySeedEvidence,
     register:registered,
     select(family,explicit){
       if(explicit)return registered(family,path.resolve(explicit));

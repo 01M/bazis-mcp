@@ -5,6 +5,7 @@ import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {compileMoventoUnit,planTemplateBatch,equivalent,compileProductionProfile} from './reference-plan.mjs';
 import {check,same,canonical,read,hash,newRun,write,prepareSession} from './local-preparation.mjs';
+import {localProjectLibrary} from './local-project-definition.mjs';
 const json=(f,limit=32*1024*1024)=>JSON.parse(read(f,limit).toString('utf8'));
 const [reference,seedDir,catalogRoot,a,s,widthArg,indexArg='0']=process.argv.slice(2);
 check(process.platform==='win32'&&reference&&seedDir&&catalogRoot&&a==='--authorize'&&s==='--authorize-save'&&
@@ -15,7 +16,6 @@ check(same(path.dirname(seedPath),lab)&&/^movento-[a-f0-9]{32}$/i.test(path.base
 const seedSession=json(path.join(seedPath,'session.json'));
 const templatePath=path.join(seedPath,'export','result.b3d');
 check(same(seedSession.RunDirectory,seedPath)&&same(seedSession.OutputPath,templatePath),'Wrong template paths.');
-check(!fs.existsSync(path.join(seedPath,'build-failure.json'))&&!fs.existsSync(path.join(seedPath,'reopen-failure.json')),'Template session contains failure.');
 const build=json(path.join(seedPath,'build-result.json')),reopen=json(path.join(seedPath,'reopen-result.json'));
 check(build.status==='saved-draft'&&['native-elastic','native-elastic-template'].includes(build.buildMethod)&&
   reopen.status==='reopened-draft'&&reopen.method==='native-reload'&&isDeepStrictEqual(build.file,reopen.file)&&
@@ -23,8 +23,9 @@ check(build.status==='saved-draft'&&['native-elastic','native-elastic-template']
   build.inspection.elastic.every(Boolean)&&build.inspection.runnerHolesMatched===true&&
   build.inspection.joineryHolesMatched===true,'Template lacks accepted native elastic and reload evidence.');
 const seed=json(path.join(seedPath,'plan.json'));
-const source=read(templatePath,64*1024*1024);
+const source=read(templatePath,64*1024*1024,{singleLink:true});
 check(source.length===build.file.bytes&&hash(source)===build.file.sha256,'Accepted template changed.');
+localProjectLibrary(lab).verifySeedEvidence(seedPath,build.file);
 const ref=json(path.resolve(reference),128*1024*1024);
 const base=compileMoventoUnit(ref,Number(indexArg));
 const workerMode=widthArg.startsWith('worker:');

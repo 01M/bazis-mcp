@@ -2,6 +2,7 @@
 import path from 'node:path';
 import {compileHingedUnit,resizeHingedWidth,resizeHingedDepth,planHingedSeedDimensions,equivalent} from './reference-plan.mjs';
 import {check,same,canonical,read,fileEvidence,newRun,prepareSession} from './local-preparation.mjs';
+import {localProjectLibrary} from './local-project-definition.mjs';
 const [report,seedDir,a,s,csv,index='0',widthCsv]=process.argv.slice(2);
 check(process.platform==='win32'&&report&&seedDir&&a==='--authorize'&&s==='--authorize-save'&&
   typeof csv==='string'&&/^\d+$/.test(index),'Usage: reference.json accepted-hinged-dir --authorize --authorize-save depthsCSV [unitIndex] [widthsCSV]');
@@ -9,16 +10,17 @@ const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab');canonical(lab);
 const dirSeed=path.resolve(seedDir);canonical(dirSeed);
 check(same(path.dirname(dirSeed),lab)&&/^hinged-[a-f0-9]{32}$/i.test(path.basename(dirSeed)),'Expected private accepted hinged run.');
 const json=f=>JSON.parse(read(f,128*1024*1024).toString('utf8'));
-const ref=json(path.resolve(report)),base=compileHingedUnit(ref,Number(index));
 const seed=json(path.join(dirSeed,'plan.json')),build=json(path.join(dirSeed,'build-result.json')),reopen=json(path.join(dirSeed,'reopen-result.json'));
-check(equivalent(seed,resizeHingedWidth(base,seed.carcassSizeMm[0])),'Seed plan differs from independent reference width oracle.');
 check(build.status==='saved-draft'&&build.buildMethod==='native-elastic-hinged'&&reopen.status==='reopened-draft'&&
   reopen.method==='native-reload'&&equivalent(build.file,reopen.file)&&equivalent(build.inspection,reopen.inspection)&&
   reopen.inspection.fixtureFree===true&&reopen.inspection.positionsVerified===true&&
   equivalent(reopen.inspection.carcassSizeMm,seed.carcassSizeMm),'Expected accepted clean numbered seed.');
-const templatePath=path.join(dirSeed,'export','result.b3d'),data=read(templatePath,64*1024*1024);
+const templatePath=path.join(dirSeed,'export','result.b3d'),data=read(templatePath,64*1024*1024,{singleLink:true});
 const file=fileEvidence(data);
 check(equivalent(file,build.file),'Seed file hash differs.');
+localProjectLibrary(lab).verifySeedEvidence(dirSeed,file);
+const ref=json(path.resolve(report)),base=compileHingedUnit(ref,Number(index));
+check(equivalent(seed,resizeHingedWidth(base,seed.carcassSizeMm[0])),'Seed plan differs from independent reference width oracle.');
 const depths=csv.split(',').map(x=>{check(/^\d+(?:\.\d)?$/.test(x),'Invalid depth.');return Number(x);});
 check(depths.length===2&&new Set(depths).size===2&&Math.max(...depths)<seed.carcassSizeMm[2],'Choose two distinct narrower depths.');
 const seedWidth=seed.carcassSizeMm[0];

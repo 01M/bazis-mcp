@@ -1,5 +1,6 @@
 // Explicitly selected private host and workers, no GUI automation or retry.
 import fs from 'node:fs';
+import {isDeepStrictEqual} from 'node:util';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -7,7 +8,7 @@ import {check,canonical,read,hash,fileEvidence,same,write,workerSources} from '.
 import {currentCleanRevision,prepareWorkerBundle} from './product-worker-bundle.mjs';
 import {verifyResidentSource} from './resident-source-evidence.mjs';
 import {equivalent,projectBaseIndex} from './reference-plan.mjs';
-import {executeResidentBatch,validateBatchIds} from './resident-batch.mjs';
+import {executeResidentBatch,validateBatchIds,isVerifiedResidentReceipt} from './resident-batch.mjs';
 const [hostArg,...ids]=process.argv.slice(2);
 check(process.platform==='win32'&&typeof hostArg==='string'&&path.isAbsolute(hostArg),'Usage: Run-ResidentBatch.mjs <host directory> <prepared worker or extension ID> <ID> [...]');
 validateBatchIds(ids);
@@ -80,11 +81,9 @@ async function run(id){
  check(result.code===0&&!result.signal,'Resident session failed or uncertain; stop batch.');
  const receipt=json(path.join(dir,'resident-result.json')),native=json(path.join(dir,'host-complete.json'));
  const extension=id.startsWith('extension-probe-'),measured=id.startsWith('measured-');
- check((extension?receipt.status==='ResidentPrivateExtensionVerified'&&receipt.extensionId===id&&receipt.privateEvidenceVerified===true&&receipt.published===false:
-  measured?receipt.status==='ResidentMeasuredDraftVerified'&&receipt.measuredId===id&&receipt.independentReadbackVerified===true&&
-   receipt.engineeringApproved===false&&receipt.productionApproved===false&&receipt.manufacturingBlankSizesVerified===false&&receipt.attachmentVerified===false:
-  receipt.status==='ResidentSessionVerified'&&receipt.workerId===id)&&receipt.anchorRestored===true&&
+ check(isVerifiedResidentReceipt(id,receipt)&&
   (extension?native.extensionId:measured?native.measuredId:native.workerId)===id&&native.revision===revision&&native.anchorRestored===true&&
+  (!measured||isDeepStrictEqual(native,json(path.join(dir,'host-native-complete.json'))))&&
   !fs.existsSync(path.join(host,'request.json')),'Incomplete native anchor restoration.');
  completed.push(id);active=null;phase='preflight';
  return receipt;

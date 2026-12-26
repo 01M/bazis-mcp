@@ -2,7 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {prepareWorkerBundle,bundleResidentHost,currentCleanRevision} from './product-worker-bundle.mjs';
+import {canonical} from './local-files.mjs';
+export {canonical};
+import {prepareWorkerBundle,workerFingerprint,bundleResidentHost,currentCleanRevision} from './product-worker-bundle.mjs';
 import {loadMeasuredDraftSources,bundleMeasuredDraftLibrary} from './measured-draft-bundle.mjs';
 
 export const check=(ok,message)=>{if(!ok)throw Error(message);};
@@ -10,14 +12,6 @@ export const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 export const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 export const fileEvidence=b=>({bytes:b.length,sha256:hash(b)});
 export const write=(f,o)=>fs.writeFileSync(f,JSON.stringify(o,null,2),{flag:'wx'});
-export function canonical(f){
-  check(path.isAbsolute(f)&&same(path.resolve(f),f),'Noncanonical path.');
-  for(let p=f;;p=path.dirname(p)){
-    check(!fs.lstatSync(p).isSymbolicLink(),'Link in path.');
-    if(path.dirname(p)===p)break;
-  }
-  check(same(fs.realpathSync(f),f),'Noncanonical path.');
-}
 export function read(f,limit,{singleLink=false}={}){
   canonical(f);const st=fs.statSync(f);
   check(st.isFile()&&(!singleLink||st.nlink===1)&&st.size>0&&st.size<=limit,'Wrong input file.');
@@ -61,7 +55,7 @@ export function residentHostSource(dir,file,revision,allowEmptyStartup=false){
   const measured=bundleMeasuredDraftLibrary(loadMeasuredDraftSources());
   const fingerprints={
     ...Object.fromEntries([['movento',{}],['hinged',{family:'hinged'}],['project',{mode:'project'}]]
-      .map(([family,grant])=>[family,prepareWorkerBundle({...workerSources(grant),grant:{}},revision).session.ImplementationSha256])),
+      .map(([family,grant])=>[family,workerFingerprint(workerSources(grant),revision)])),
     measured:measured.implementationSha256
   };
   const config={directory:dir,anchor:model,file,revision,fingerprints,allowEmptyStartup:allowEmptyStartup===true};

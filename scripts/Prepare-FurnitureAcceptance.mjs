@@ -6,20 +6,17 @@ import crypto from 'node:crypto';
 import {cabinetAcceptanceLayout} from './cabinet-probe-layout.mjs';
 
 import {check,canonical,newRun} from './local-preparation.mjs';
+import {readPinnedFixture} from './local-files.mjs';
+import {PINNED_SYNTHETIC_FIXTURE} from './measured-draft-plan.mjs';
 const [source,authorize,save,...extra]=process.argv.slice(2);
 check(process.platform==='win32'&&source&&authorize==='--authorize'&&save==='--authorize-save'&&
   (extra.length===0||(extra.length===2&&extra[0]==='--spec'&&extra[1])),
   'Usage: node scripts/Prepare-FurnitureAcceptance.mjs <fixture> --authorize --authorize-save [--spec JSON]');
 const local=process.env.LOCALAPPDATA;
 check(local&&path.isAbsolute(local),'LOCALAPPDATA missing.');
-const lab=path.join(local,'BazisMcpLab'), fixture=path.resolve(source);
-canonical(fixture);canonical(lab);
-const stat=fs.statSync(fixture);
-check(stat.isFile()&&stat.nlink===1&&stat.size===31158,'Wrong synthetic fixture size.');
-const bytes=fs.readFileSync(fixture);
-check(bytes.length===31158&&
-  crypto.createHash('sha256').update(bytes).digest('hex')==='fb3415e8a6229c0b6113247b89138e9602bf7866b590c762bbb491bbc93f8e5b',
-  'Wrong synthetic fixture.');
+const lab=path.join(local,'BazisMcpLab');
+canonical(lab);
+const bytes=readPinnedFixture(source,PINNED_SYNTHETIC_FIXTURE);
 let spec={widthMm:800,heightMm:720,depthMm:560,panelThicknessMm:16,shelfCount:2,
   shelfFrontInsetMm:20,frontEdgeBandThicknessMm:1,carcassJoinery:'dowel8x30',
   back:'overlay6',doors:'overlay-double16'};

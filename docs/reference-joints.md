@@ -93,4 +93,4 @@ This is not a production release: no physical solid mesh for the dowels, strengt
 
 ### Integrated package: native outer fronts and drawer transfer
 
-See [current integrated package](integrated-development-package.md). Candidate v5 native front path and MOVENTO transfer admission are implemented but not natively accepted. CI #171 accepted the preceding offline foundation. Actual drawer mounting, rear wall mounting, licensed native production export and shop approval remain pending. No repeat of existing accepted native cases.
+The [historical package](integrated-development-package.md) describes the CI #171 baseline. Later evidence covers v5 outer fronts and a separate private rear16 extension. See the [accepted scopes](status.md#legacy-accepted-native-baseline-2026-12-14--2026-12-16). These results do not authorize general MOVENTO transfer, publication of the private extension or shop release.

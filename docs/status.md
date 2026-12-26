@@ -2,6 +2,10 @@
 
 This file is the canonical acceptance matrix and open-blocker tracker. See [NEXT_SESSION](../NEXT_SESSION.md) for active next steps, [Roadmap](native-first-roadmap.md) for full A–E delivery scope, [native results](archive/native-results.md) for detailed sanitized live observations, and [historical status checkpoints (2026-12-15 — 2026-12-22)](archive/status-history-2026-12.md) for archived chronological logs and earlier audits.
 
+## Admission and evidence scope
+
+The new resident grant, dual restoration records, external package verification and legacy seed quarantine have synthetic coverage. No new native session or shop approval is claimed. Stage 7.2 below records the earlier protocol. Resident Host still needs a verified numbered hinged or MOVENTO anchor even for all-measured work. Keep older packages and markers with their original checkout. Never reopen a consumed package for dispatch.
+
 ## Offline increments · 2026-12-26
 
 | Offline scope | Exact validation revision | Windows CI | Tests | Mutations |

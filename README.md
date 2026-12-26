@@ -64,6 +64,10 @@ The bridge token is stored in the Windows user profile (`~/.bazis-mcp-token`), n
 
 ### Universal measured-draft workflow (private scratch outside Git)
 
+Choose the execution route when preparing the package. Standalone uses its own start model and script. `--resident` binds the grant to the host and a clean revision for at most 60 minutes. Never run its copy of `Build-MeasuredDraft.js` manually. Both routes require the pinned synthetic fixture. The host also needs a verified numbered hinged or MOVENTO anchor source, even for an all-measured batch. Check availability with `./scripts/MoventoBatch.ps1 -Action Library`. No customer document can serve as a substitute.
+
+The following commands show separate steps for an authorized run. Prepare two distinct drafts for a batch. Restore the host anchor after each, then export one closed XML per package for final review.
+
 ```powershell
 # 1. Optional: export workshop .FDB material strings to a private JSON catalog
 node scripts/Export-WorkshopCatalog.mjs --fdb "C:\private\materials.fdb" --out "C:\private\workshop-materials.json"
@@ -71,11 +75,15 @@ node scripts/Export-WorkshopCatalog.mjs --fdb "C:\private\materials.fdb" --out "
 # 2. Prepare a locally authorized resident draft package (all private paths outside Git)
 node scripts/Prepare-MeasuredDraft.mjs --input "C:\private\order.json" --material-catalog "C:\private\workshop-materials.json" --catalog-manifest "C:\private\catalog.json" --joinery "C:\private\joinery.json" --animate --resident
 
-# 3. Launch one dedicated Resident Host manually on its anchor.b3d, then dispatch & verify
+# 3. Prepare one host. Open its private anchor.b3d and run its generated host.js once.
 node scripts/Prepare-ResidentHost.mjs --authorize
+# After the manual launch and readiness handshake
 node scripts/Run-ResidentBatch.mjs "<host-dir>" "<measured-id-1>" "<measured-id-2>"
-node scripts/Verify-MeasuredXml.mjs --recipe "<measured-dir>\recipe.json" --xml "<exported-closed.xml>" --receipt "<measured-dir>\receipt.json" --strict-zero-width
+# After closing the host and exporting XML from each closed model
+node scripts/Review-MeasuredBatch.mjs "<measured-dir-1>" "<measured-dir-2>" --require-xml --strict-zero-width
 ```
+
+A draft receipt proves restoration of its start document. Resident review separately requires the host completion and independent acceptance records. Failed or uncertain sessions stay consumed. `Verify-MeasuredXml.mjs` compares supplied data only. See the [operator guide](docs/operator-guide.md) for admission, shutdown and review.
 
 Full operator commands and safety rules: [docs/operator-guide.md](docs/operator-guide.md).
 

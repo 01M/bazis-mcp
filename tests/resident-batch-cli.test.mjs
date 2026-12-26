@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {tmpdir} from 'node:os';
+import {spawnSync} from 'node:child_process';
+
+// Only the CLI and its actual batch policy run. Replace BAZIS, checkout
+// discovery and artifact admission at the process boundary in a private lab.
+test('batch CLI revokes only after dispatch and requires both completion records and request cleanup',t=>{
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'resident-cli-')));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const put=(name,data)=>fs.writeFileSync(path.join(root,name),data,{flag:'wx'});
+ for(const f of ['Run-ResidentBatch.mjs','resident-batch.mjs']){
+   fs.copyFileSync(new URL('../scripts/'+f,import.meta.url),path.join(root,f));
+ }
+ for(const f of ['reference-plan','local-preparation']){
+   put(f+'.mjs',"export * from "+JSON.stringify(new URL('../scripts/'+f+'.mjs',import.meta.url).href)+";");
+ }
+ put('product-worker-bundle.mjs',"export const currentCleanRevision=()=>'revision',prepareWorkerBundle=()=>{throw Error()};");
+ put('resident-source-evidence.mjs',"export const verifyResidentSource=()=>process.env.FAULT==='source'?'different':'match';");
+ put('measured-resident-artifact.mjs',"export function verifyPreparedMeasuredDraft(){}");
+ put('Run-ResidentSession.mjs',`
+   import fs from 'node:fs';
+   import path from 'node:path';
+   const [, ,host,dir]=process.argv,id=path.basename(dir),fault=process.env.FAULT;
+   const write=(d,n,v)=>fs.writeFileSync(path.join(d,n),JSON.stringify(v),{flag:'wx'});
+   if(fault==='exit')process.exit(2);
+   if(fault==='request')write(host,'request.json',{});
+   const native={measuredId:id,revision:fault==='revision'?'stale':'revision',anchorRestored:fault!=='anchor',receiptSha256:'synthetic'};
+   write(dir,'host-native-complete.json',native);
+   write(dir,'host-complete.json',fault==='digest'?{...native,receiptSha256:'wrong'}:native);
+   write(dir,'resident-result.json',{status:'ResidentMeasuredDraftVerified',measuredId:id,anchorRestored:true,
+     independentReadbackVerified:fault!=='readback',engineeringApproved:false,productionApproved:false,
+     manufacturingBlankSizesVerified:false,attachmentVerified:false});
+ `);
+ for(const fault of ['source','exit','request','revision','anchor','readback','digest','success']){
+   const home=path.join(root,fault),lab=path.join(home,'BazisMcpLab'),host=path.join(lab,'host-'+'a'.repeat(32));
+   const ids=['b','c'].map(k=>'measured-'+k.repeat(32));
+   fs.mkdirSync(host,{recursive:true});
+   for(const id of ids)fs.mkdirSync(path.join(lab,id));
+   fs.writeFileSync(path.join(host,'host.json'),'{}');
+   fs.writeFileSync(path.join(host,'host-ready.json'),JSON.stringify({revision:'revision',scriptSha256:'match',sourceVerificationRequired:true}));
+   const result=spawnSync(process.execPath,['--no-warnings','Run-ResidentBatch.mjs',host,...ids],{
+     cwd:root,env:{...process.env,LOCALAPPDATA:home,FAULT:fault},encoding:'utf8',timeout:15000});
+   const stopped=path.join(host,'batch-stopped.json');
+   if(fault==='success'){
+     assert.equal(result.status,0,result.stderr);
+     assert.equal(JSON.parse(result.stdout).verifiedMeasuredDrafts,2);
+     assert.equal(fs.existsSync(stopped),false);
+     continue;
+   }
+   assert.equal(result.status,1,fault);
+   const report=JSON.parse(result.stderr);
+   assert.equal(report.retryAllowed,false);
+   assert.deepEqual(report.completed,[]);
+   assert.equal(report.active,fault==='source'?null:ids[0]);
+   assert.equal(fs.existsSync(stopped),fault!=='source');
+   assert.deepEqual(fs.readdirSync(path.join(lab,ids[1])),[]);
+ }
+});

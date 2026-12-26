@@ -1,5 +1,9 @@
 # Development handoff — 2026-12-26
 
+## Admission changes
+
+Use `node scripts/SessionBrief.mjs` for read-only marker discovery. Inspect packages with `node scripts/Review-MeasuredBatch.mjs DIR` on the matching checkout. A failed or uncertain resident status blocks reuse even if the draft reopened. The updated route and evidence contract still needs a separately authorized grouped native run. Use the existing verified private component library for the host anchor. Keep the earlier measured runs as scoped evidence.
+
 ## Offline increments · 2026-12-26
 
 | Offline scope | Exact validation revision | Windows CI | Tests | Mutations |
@@ -15,7 +19,7 @@
 
 Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
 
-**Current code** · [efea5a1732e98781aad6626c494adb32b2f71f6e](https://github.com/01M/bazis-mcp/actions/runs/51934409603) · 604/604 tests · 0 skipped · 325/325 source-only mutations · 27 MCP tools
+**Previous verified hardware baseline** · [efea5a1732e98781aad6626c494adb32b2f71f6e](https://github.com/01M/bazis-mcp/actions/runs/51934409603) · 604/604 tests · 0 skipped · 325/325 source-only mutations · 27 MCP tools
 
 **Next task** · Reconcile the new strict XML report with any available historical private export, matching recipe and receipt. Preserve original files. Report the first failing path, parent multiplier, slot, face or hardware classification. Do not waive discrepancies. Keep the custom nesting and rendering scope frozen.
 

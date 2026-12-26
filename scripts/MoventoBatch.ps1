@@ -23,10 +23,18 @@ param(
 $ErrorActionPreference='Stop'
 $lab=Join-Path $env:LOCALAPPDATA 'BazisMcpLab'
 # An explicitly bound empty definition is an error, never a request for the default composition.
-foreach($name in @('SectionDraftDefinition','ProjectDefinition')){
+foreach($name in @('SectionDraftDefinition','ProjectDefinition','HingedDirectory','MoventoDirectory')){
     if($PSBoundParameters.ContainsKey($name) -and [string]::IsNullOrWhiteSpace([string]$PSBoundParameters[$name])){
         throw "$name was explicitly supplied but is empty. No worker was prepared."
     }
+}
+if(($ProjectDefinition -or $HingedDirectory -or $MoventoDirectory) -and
+   (!$Worker -or $Family -ne 'project' -or $Action -notin @('Prepare','Run'))){
+    throw 'Project inputs require -Worker -Family project with Prepare or Run.'
+}
+if($ProjectDefinition){
+    if($HingedDirectory -or $MoventoDirectory){throw 'Use either ProjectDefinition or individual component directories.'}
+    if(!(Test-Path -LiteralPath $ProjectDefinition -PathType Leaf)){throw 'ProjectDefinition must name an existing definition file.'}
 }
 if($CalibratedFine -and ($Family -ne 'project' -or $Action -notin @('Prepare','Run'))){throw 'CalibratedFine requires explicit project Prepare or Run.'}
 if($SectionDraftDefinition -and (!$Worker -or $Family -ne 'project' -or $Action -notin @('Prepare','Run') -or
@@ -58,6 +66,8 @@ if($Action -eq 'Host'){
 }
 if($Action -eq 'Run'){
     if(!$Worker){throw 'Run requires -Worker.'}
+    if($RunDirectory){throw 'Run prepares a new session; do not reuse an old worker.'}
+    if($HostDirectory -and (Test-ResidentHostBlocked $HostDirectory)){throw 'Resident host is busy or stopped. Inspect the existing request and reports.'}
     if(!$HostDirectory){
         $revision=git -C (Split-Path $PSScriptRoot -Parent) rev-parse HEAD
         if($LASTEXITCODE -ne 0){throw 'Cannot determine current revision.'}
@@ -71,7 +81,6 @@ if($Action -eq 'Run'){
             $HostDirectory=$hostSession.RunDirectory
         }
     }
-    if($RunDirectory){throw 'Run prepares a new session; do not reuse an old worker.'}
     $prepareParams=@{}
     foreach($key in $PSBoundParameters.Keys){
         if($key -notin @('Action','HostDirectory','ReturnSession','RunDirectory','BazisExecutable','Launch')){$prepareParams[$key]=$PSBoundParameters[$key]}
@@ -103,7 +112,6 @@ if ($Action -eq 'Prepare') {
         $prepArgs=@('--authorize','--authorize-save')
         if($CalibratedFine){$prepArgs+='--calibrated-fine'}
         if($ProjectDefinition){
-            if($HingedDirectory -or $MoventoDirectory){throw 'Use either ProjectDefinition or individual component directories.'}
             $prepArgs+=@('--definition',(Resolve-Path -LiteralPath $ProjectDefinition).Path)
         }elseif($HingedDirectory -or $MoventoDirectory){
             $prepArgs+=@($HingedDirectory,$MoventoDirectory)

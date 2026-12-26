@@ -904,6 +904,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
   const grant = {
     schemaVersion: 1,
     mode: 'measured-carcass-draft',
+    ...(residentAuthorized ? {resident:true} : {}),
     identityKey: MEASURED_IDENTITY_KEY,
     runDirectory,
     catalog:catalogEntries,
@@ -1239,7 +1240,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
   vm.runInNewContext(bundled.script, ctx, { filename: 'Build-MeasuredDraft.js' });
   if (residentHostActive) ctx[Symbol.for('bazis-mcp.resident-host')] = true;
   return {
-    run: () => ctx.runMeasuredDraftBuild(grant, undefined, residentAuthorized),
+    run: () => ctx.runMeasuredDraftBuild(grant, residentAuthorized),
+    grant, ctx,
     files,
     reports,
     events,
@@ -2307,6 +2309,34 @@ test('plinth, grooved back (AddCut freeForm 4-segment) and parallelFaces inter-m
   assert.throws(() => fh.run(), /GROOVE_MESH_INVALID/);
   assert.equal(fh.files.has(fh.outputPath), false);
   assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified');
+});
+
+test('prepared route and active bridge cannot be overridden by a measured grant', () => {
+  const {recipe}=compilePanelLab('measured-'+'b'.repeat(32));
+  function reject(resident,alter,pattern) {
+    const h=createSyntheticBazisHarness({recipe,residentHostActive:resident,residentAuthorized:resident});
+    alter(h);
+    assert.throws(h.run,pattern);
+    assert.deepEqual(h.events,[]);
+    assert.equal(h.files.has(winPath.join(h.grant.runDirectory,'draft-attempted')),false);
+  }
+  reject(false, h=>{h.grant.resident=true;}, /execution route/);
+  reject(true, h=>{delete h.grant.resident;}, /execution route/);
+  for(const resident of [true,false]){
+    reject(resident, h=>{
+      h.grant.allowActiveBridge=true;
+      h.ctx[Symbol.for('bazis-mcp.bridge')]=true;
+    }, /Stop the read-only bridge/);
+  }
+  const markers=['host-claimed','host-measured-rejected.json','resident-result.json','measured-grant.json','host-failure.json','host-request.json',
+    'host-native-complete.json','host-complete.json','host-measured-acceptance.json','host-measured-acceptance.pending','worker-attempted','batch-stopped.json'];
+  for(const name of markers)reject(false,h=>{
+    h.files.set(winPath.join(h.grant.runDirectory,name),Buffer.from('cancelled'));
+  }, /Resident evidence/);
+  property('measured-route-identity',12,r=>{
+    const resident=r.pick([true,false]);
+    reject(resident,h=>{h.grant.resident=r.pick(resident?[false,null,1,'true']:[false,null,1,'false',true]);},/execution route/);
+  });
 });
 
 test('measured draft runtime enforces resident host symbol guard and 60-minute resident TTL', () => {
