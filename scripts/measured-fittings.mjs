@@ -128,25 +128,37 @@ function validateEjectorPair(f, panels) {
   requireFit(f.position[2] >= zLo - eps && f.position[2] <= zHi + eps, 'invalid ejector mount position');
 }
 
-function isSprungHinge(f) {
-  if (f.mechanism === 'sprung') return true;
-  if (f.mechanism === 'unsprung') return false;
-  return (f.requiredMemberPatterns ?? []).some(entry => {
-    const pat = typeof entry === 'string' ? entry : entry.pattern;
-    return /^71B\d/i.test(pat);
-  });
+function doorMechanism(f) {
+  const patterns = (f.requiredMemberPatterns ?? []).map(entry => typeof entry === 'string' ? entry : entry.pattern);
+  const articles = new Set(patterns.flatMap(p => p.toUpperCase().split(' ')));
+  const known = f.kind === 'hinge'
+    ? [['71B3550', 'sprung'], ['70T3550', 'unsprung'], ['70T3550.TLMB', 'unsprung']]
+    : [['956A1002', 'magnetic']];
+  let mechanism = f.mechanism;
+  for (const [article, expected] of known) {
+    if (!articles.has(article)) continue;
+    requireFit(mechanism === undefined || mechanism === expected, 'mechanism conflicts with ' + article);
+    mechanism = expected;
+  }
+  // Preserve the conservative 71B family fallback for other unlabelled variants.
+  if (!mechanism && f.kind === 'hinge' && patterns.some(p => /^71B\d/i.test(p))) return 'sprung';
+  return mechanism;
 }
 
 function validateHardwareCompatibility(fittings, panels) {
   const magneticDoors = new Set();
   for (const f of fittings) {
-    if (f.kind === 'ejector' && f.mechanism === 'magnetic') {
+    if (f.kind === 'ejector' && doorMechanism(f) === 'magnetic') {
       magneticDoors.add(f.panelIds[1]);
     }
   }
   for (const f of fittings) {
-    if (f.kind === 'hinge' && magneticDoors.has(f.panelIds[1]) && isSprungHinge(f)) {
-      requireFit(false, 'magnetic ejector conflicts with sprung hinge on ' + f.panelIds[1]);
+    if (f.kind === 'hinge') {
+      const mechanism = doorMechanism(f);
+      if (magneticDoors.has(f.panelIds[1])) {
+        requireFit(mechanism !== undefined, 'unknown hinge mechanism on magnetic door ' + f.panelIds[1]);
+        requireFit(mechanism !== 'sprung', 'magnetic ejector conflicts with sprung hinge on ' + f.panelIds[1]);
+      }
     }
     if (f.kind === 'runner') {
       const isMovento = (f.requiredMemberPatterns ?? []).some(entry => {

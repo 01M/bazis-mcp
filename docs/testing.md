@@ -11,7 +11,18 @@ npm run test:mutations
 
 Both commands are mandatory in [.github/workflows/ci.yml](../.github/workflows/ci.yml) on **Windows Node `22.14.0` and `26`**. CI never launches licensed BAZIS: it uses isolated synthetic fixtures, temporary directories, OS-assigned ports and mock tokens only.
 
-Each Windows CI job runs `npm test` and `npm run test:mutations` in parallel and fails if either exits non-zero. Before editing any mutant, the mutation runner executes each complete target test file once and verifies the named regression passes uniquely in TAP; each mutant then runs in a fresh subprocess with an anchored, escaped test-name filter. A skipped, missing, ambiguous or non-failing mutant fails CI.
+Each Windows CI job runs both commands in parallel and fails if either exits non-zero. The mutation runner checks every edit against clean source first. Before changing files it runs each complete target suite and each distinct file/name pair with the exact filter the mutant will use. A named regression must pass uniquely in both clean contexts. The mutant must exit 1 with only that top-level failure. A missing, ambiguous or skipped result fails the gate.
+
+## Replaying agent decisions
+
+The [six cases and scoring rules](historical-property-coverage.md#agent-decision-evals) use the existing Node suites. The first command checks edit anchors and IDs only. It launches no test processes and cannot certify a kill. The second runs the focused regressions, including a real synthetic batch subprocess. The full gates remain required.
+
+```powershell
+node scripts/MutationIntegrity.mjs --check-targets
+node --test --test-name-pattern="interrupted evidence|measured failure reports|batch CLI revokes|pinned door articles|article evidence and declared|filtered sibling|mutation gate rejects unrelated|catalog preflight|verified round prism" tests/session-brief.test.mjs tests/resident-batch-cli.test.mjs tests/measured-fittings.test.mjs tests/mutation-evidence.test.mjs tests/panel-lab.test.mjs
+```
+
+For the before/after comparison, run the three updated suites for session brief, resident batch CLI and measured fittings against the unmodified sources at `7e5dbc2` in a disposable copy. The mutation harness has its own controls in `tests/mutation-evidence.test.mjs`. Preserve the source-only directory set. A Windows `EPERM` while creating synthetic links is an environment failure. Use a link-capable test environment and keep those assertions enabled.
 
 
 ## Offline increments · 2026-12-26

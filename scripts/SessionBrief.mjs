@@ -6,12 +6,24 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {canonical,read} from './local-preparation.mjs';
 import {describeWorkerFailure} from './worker-diagnostics.mjs';
 
-const json=f=>JSON.parse(read(f,128*1024*1024,{singleLink:true}).toString('utf8'));
+const json=(f,limit=128*1024*1024)=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(read(f,limit,{singleLink:true})));
 const get=(d,n)=>fs.existsSync(path.join(d,n))?json(path.join(d,n)):null;
 const has=(d,n)=>fs.existsSync(path.join(d,n));
 const text=v=>typeof v==='string'?v.slice(0,180):null;
 const num=v=>Number.isFinite(v)?v:null;
 const bool=v=>typeof v==='boolean'?v:null;
+const known=(value,choices)=>choices.includes(value)?value:null;
+function draftFailure(report){
+ if(report?.status!=='MeasuredDraftFailed')return null;
+ // A retained output can have a private unlink error appended to the label.
+ const publication=typeof report.publication==='string'&&report.publication.startsWith('unverified-output-retained: ')
+   ?'unverified-output-retained':report.publication;
+ return {stage:known(report.stage,['preflight','remove-fixture','construct-assemblies','mount-fittings',
+   'pre-numbering-readback','numbering','numbering-check','commit','save-candidate','reload-candidate',
+   'publish-exclusive','reload-published','restore-anchor']),
+   recovery:known(report.recovery?.status,['not-attempted','not-verified','reopened-anchor-verified']),
+   publication:known(publication,['not-published','unverified-output-removed','unverified-output-retained'])};
+}
 const diff=d=>d===null?null:({field:text(d?.field),row:text(d?.row),actualRow:text(d?.actualRow),expected:num(d?.expected),actual:num(d?.actual)});
 export function summarizeProbeReport(report){
  if(!report)return null;
@@ -36,22 +48,38 @@ export function localSessionBrief(lab){
    return dirs.filter(e=>pattern.test(e.name)).map(e=>path.join(lab,e.name))
      .map(d=>{try{canonical(d);const f=path.join(d,manifest);canonical(f);return {d,time:fs.statSync(f).mtimeMs};}catch{return null;}})
      .filter(Boolean).sort((a,b)=>b.time-a.time||a.d.localeCompare(b.d)).slice(0,limit)
-     .map(({d})=>{try{return {id:path.basename(d),...describe(d,json(path.join(d,manifest)))};}
-       catch(error){return {id:path.basename(d),status:'unreadable',message:text(error.message)};}});
+     .map(({d})=>{
+       // A torn write must not erase other markers or quote private input in a parse error.
+       const id=path.basename(d),unreadable=[];
+       function record(name,maxBytes){
+         if(name!==manifest&&!has(d,name))return null;
+         try{
+           const value=json(path.join(d,name),maxBytes);
+           if(value&&typeof value==='object'&&!Array.isArray(value))return value;
+         }catch{ /* Report only the fixed filename. */ }
+         unreadable.push(name);
+         return null;
+       }
+       try{
+         const entry=describe(d,record(manifest),record);
+         return {id,...entry,...(unreadable.length?{unreadable}:{})};
+       }catch{return {id,status:'unreadable'};}
+     });
  }
  return {labPresent:true,
-   hosts:recent(/^host-[a-f0-9]{32}$/,'host.json',3,(d,m)=>{
-     const ready=get(d,'host-ready.json'),stopped=get(d,'host-stopped.json');
-     return {revision:text(m.Revision),readyMarker:!!ready,stoppedMarker:!!stopped,stopRequested:has(d,'stop.json'),
+   hosts:recent(/^host-[a-f0-9]{32}$/,'host.json',3,(d,m,record)=>{
+     const ready=record('host-ready.json'),stopped=record('host-stopped.json');
+     return {revision:text(m?.Revision),readyMarker:!!ready,stoppedMarker:has(d,'host-stopped.json'),stopRequested:has(d,'stop.json'),
        requestPresent:has(d,'request.json'),batchStopped:has(d,'batch-stopped.json'),
        attempted:has(d,'host-attempted'),message:text(stopped?.message),liveness:'unknown'};
    }),
-   measured:recent(/^measured-[a-f0-9]{32}$/,'manifest.json',8,(d,m)=>{
+   measured:recent(/^measured-[a-f0-9]{32}$/,'manifest.json',8,(d,m,record)=>{
      // Observations only. Review-MeasuredBatch validates these files and the model.
-     const terminal=get(d,'resident-result.json'),complete=get(d,'host-complete.json');
-     return {revision:text(m.revision),resident:m.resident===true,attempted:has(d,'draft-attempted'),
+     const terminal=record('resident-result.json'),complete=record('host-complete.json');
+     const failure=draftFailure(record('failure.json',16*1024*1024));
+     return {revision:text(m?.revision),resident:m?m.resident===true:null,attempted:has(d,'draft-attempted'),
        claimed:has(d,'host-claimed'),rejected:has(d,'host-measured-rejected.json'),
-       hostFailure:has(d,'host-failure.json'),failurePresent:has(d,'failure.json'),
+       hostFailure:has(d,'host-failure.json'),failurePresent:has(d,'failure.json'),...(failure?{failure}:{}),
        receiptPresent:has(d,'receipt.json'),status:text(terminal?.status),stage:text(terminal?.stage),
        hostComplete:!!complete,hostAnchorRestored:bool(complete?.anchorRestored),liveness:'unknown'};
    }),

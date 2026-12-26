@@ -4,7 +4,7 @@
 
 The latest code revision is `b44c684133eb7183ae8538cb8970600bb6ddef77`. The [validation and main runs](docs/status.md#verified-offline-revisions) record both Windows jobs for each package. Native acceptance of the changed workflow and workshop approval remain open. No BAZIS session ran for these increments.
 
-Use `node scripts/SessionBrief.mjs` to discover existing markers. It cannot certify liveness or authorize a launch. Review each package on its matching checkout with `node scripts/Review-MeasuredBatch.mjs DIR`. A reopened artifact can coexist with a failed host. Only the complete resident chain confirms recovery of the external anchor. Never retry a consumed or uncertain package.
+Use `node scripts/SessionBrief.mjs` to discover existing markers. It cannot certify liveness or authorize a launch. Review each package on its matching checkout with `node scripts/Review-MeasuredBatch.mjs DIR`. If a record is unreadable, keep the same ID and inspect the other markers. Draft recovery and external host recovery are separate. Never retry a consumed or uncertain package. The [agent decision cases](docs/historical-property-coverage.md#agent-decision-evals) include the already accepted R60 transition and the offline replay commands.
 
 The measured bundle fingerprint changed. New resident work needs a new revision-bound host, an eligible numbered hinged or MOVENTO anchor, and separate authorization. The standalone script cannot execute a resident grant. Generate each drawing album into a new private directory. Exit 2 means the diagnostic album or design failed review.
 

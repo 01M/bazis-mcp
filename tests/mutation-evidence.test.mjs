@@ -1,12 +1,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
-import {applyMutationEdits,mutationTestEnvironment,assertMutationBaseline,assertMutationKilled,exactTestPattern,mutationSandboxDirectories} from '../scripts/mutation-evidence.mjs';
+import {applyMutationEdits,mutationTestEnvironment,checkMutationTargets,checkMutationBaselines,assertMutationBaseline,assertMutationKilled,exactTestPattern,mutationSandboxDirectories} from '../scripts/mutation-evidence.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+test('catalog preflight reports both stale targets from the section refactor',()=>{
+ // Reduced 6c2f6cc sources. Both old anchors were stale at once.
+ const sources={drawer:'let panelFront = doorsFront ?? drawerFront;',hinge:'validateHingePair(f,panels,assemblies);'};
+ const catalog=[
+   ['drawer-ignore-overlay-offset','drawer','suite','case',[['const panelFront = doorsFront ?? drawerFront;','const panelFront = doorsFront;']]],
+   ['hinge-waive-pair-validation','hinge','suite','case',[['validateHingePair(f,panels);','']]]
+ ];
+ const check=rows=>checkMutationTargets(rows,file=>sources[file]);
+ assert.throws(()=>check(catalog),/drawer-ignore-overlay-offset[\s\S]+hinge-waive-pair-validation/);
+ property('mutation-catalog',32,({shuffle,int})=>{
+   const valid=shuffle(catalog.map(([id,file,target,name])=>[id,file,target,name,[[sources[file],'replacement']]]));
+   assert.deepEqual(check(valid),new Map([['suite',new Set(['case'])]]));
+   assert.throws(()=>check([...valid,valid[0]]),/duplicate/);
+   const [id,file,target,name]=valid[int(0,1)];
+   const noOp=[[sources[file],'temporary'],['temporary',sources[file]]];
+   assert.throws(()=>check([[id,file,target,name,noOp]]),/No net change/);
+   assert.throws(()=>check(shuffle(catalog)),error=>catalog.every(([key])=>error.message.includes(key)));
+ });
+});
+
+test('a test that depends on a filtered sibling cannot kill a mutation',()=>{
+ const suite=`import test from 'node:test';
+   import assert from 'node:assert/strict';
+   let prepared=false;
+   test('prepare',()=>{prepared=true;});
+   test('regression',()=>assert.ok(prepared));`;
+ const run=(_file,name)=>{
+   const filter=name?['--test-name-pattern='+exactTestPattern(name)]:[];
+   const child=spawnSync(process.execPath,['--input-type=module','--test-reporter=tap',...filter,'-'],
+     {input:suite,env:mutationTestEnvironment(process.env),encoding:'utf8',timeout:15000});
+   assert.ifError(child.error);
+   return {status:child.status,log:child.stdout+'\n'+child.stderr};
+ };
+ const full=run('suite'),isolated=run('suite','regression');
+ assert.equal(full.status,0,full.log);
+ assert.equal(isolated.status,1,isolated.log);
+ assert.match(isolated.log,/not ok \d+ - regression/);
+ const targets=new Map([['suite',new Set(['regression'])]]);
+ assert.throws(()=>checkMutationBaselines(targets,(_,name)=>name?isolated:full),/baseline failed suite \/ regression/);
+ property('mutation-filter-control',24,({pick,int})=>{
+   const name='regression ('+int(1,99)+')',pass={status:0,log:'ok 1 - '+name};
+   const failed={status:1,log:'not '+pass.log};
+   const bad=pick([name,undefined]),target=new Map([['suite',new Set([name])]]);
+   assert.throws(()=>checkMutationBaselines(target,(_,key)=>key===bad?failed:pass),/baseline failed/);
+   assert.doesNotThrow(()=>checkMutationBaselines(target,()=>pass));
+ });
+});
 test('property: mutation filters are literal and require a unique passing baseline',()=>{
  property('mutation-filter',64,r=>{
    const name='regression '+r.int(0,10000)+r.pick([' (+Z)',' [a-z]+',' {1,4}',' .*$',' ^x|y',' a\\b?']);
@@ -36,7 +83,8 @@ test('property: mutation gate rejects unrelated TAP failures and preserves paren
    const valid='TAP version 13'+nl+'not ok '+index+' - '+name+nl;
    assert.doesNotThrow(()=>assertMutationKilled({status:1,log:valid},name,'case'));
    for(const result of [{status:0,log:valid},{status:2,log:valid},{status:1,log:valid.replace(name,name+' unrelated')},
-     {status:1,log:valid.replace('not ok','ok')},{status:1,log:'SyntaxError: '+name}])
+     {status:1,log:valid.replace('not ok','ok')},{status:1,log:'SyntaxError: '+name},
+     {status:1,log:valid+'not ok '+(index+1)+' - unrelated'+nl}])
      assert.throws(()=>assertMutationKilled(result,name,'case'),/wrong reason/);
    const env={NODE_TEST_CONTEXT:'child-'+index,BAZIS_PROPERTY_SEED:String(index),OTHER:name,NO_COLOR:'0'},before={...env};
    assert.deepEqual(mutationTestEnvironment(env),{BAZIS_PROPERTY_SEED:String(index),OTHER:name,NO_COLOR:'1'});

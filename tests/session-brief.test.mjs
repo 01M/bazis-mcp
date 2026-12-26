@@ -35,6 +35,73 @@ test('session brief exposes revocation and measured evidence without inferring c
  });
 });
 
+test('interrupted evidence cannot hide attempted drafts or host revocation',t=>{
+ const lab=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'brief-interrupted-')));
+ t.after(()=>fs.rmSync(lab,{recursive:true,force:true}));
+ const h=path.join(lab,'host-'+'a'.repeat(32)),d=path.join(lab,'measured-'+'b'.repeat(32));
+ const put=(dir,name,data)=>fs.writeFileSync(path.join(dir,name),data);
+ fs.mkdirSync(h);fs.mkdirSync(d);
+ for(const name of ['batch-stopped.json','host-attempted','stop.json'])put(h,name,'1');
+ for(const name of ['draft-attempted','host-claimed','host-measured-rejected.json','receipt.json'])put(d,name,'1');
+ const verify=(badHost,badDraft,bytes)=>{
+   for(const name of ['host.json','host-ready.json','host-stopped.json'])put(h,name,name===badHost?bytes:'{}');
+   for(const [name,value] of Object.entries({'manifest.json':{resident:true},'failure.json':{status:'MeasuredDraftFailed'},
+     'resident-result.json':{status:'ResidentSessionFailedOrUncertain'},'host-complete.json':{anchorRestored:false}}))
+     put(d,name,name===badDraft?bytes:JSON.stringify(value));
+   const brief=localSessionBrief(lab),host=brief.hosts[0],draft=brief.measured[0];
+   assert.equal(host.batchStopped,true);assert.equal(host.stopRequested,true);assert.equal(host.attempted,true);
+   assert.equal(host.stoppedMarker,true);
+   assert.equal(draft.attempted,true);assert.equal(draft.claimed,true);
+   assert.equal(draft.rejected,true);assert.equal(draft.receiptPresent,true);assert.equal(draft.failurePresent,true);
+   assert.equal(!!draft.failure,badDraft!=='failure.json');
+   assert.equal(draft.resident,badDraft==='manifest.json'?null:true);
+   assert.equal(draft.status,badDraft==='resident-result.json'?null:'ResidentSessionFailedOrUncertain');
+   assert.equal(draft.hostAnchorRestored,badDraft==='host-complete.json'?null:false);
+   assert.deepEqual(host.unreadable,[badHost]);assert.deepEqual(draft.unreadable,[badDraft]);
+   assert.equal(host.liveness,'unknown');assert.equal(draft.liveness,'unknown');
+   assert.doesNotMatch(JSON.stringify(brief),/PRIVATE|brief-interrupted/);
+ };
+ verify('host.json','resident-result.json','PRIVATE_INPUT');
+ verify('host-stopped.json','manifest.json','{');
+ verify('host-ready.json','host-complete.json','null');
+ // Otherwise valid JSON with an invalid UTF-8 byte in a key.
+ verify('host-ready.json','failure.json',Buffer.from([123,34,255,34,58,49,125]));
+ property('brief-interrupted-record',18,({pick})=>verify(
+   pick(['host.json','host-stopped.json','host-ready.json']),
+   pick(['manifest.json','host-complete.json','resident-result.json','failure.json']),
+   pick(['','[','PRIVATE_INPUT','null','false','[]','"PRIVATE_INPUT"'])));
+});
+
+test('measured failure reports only known diagnostics and never implies host recovery',t=>{
+ const lab=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'brief-failure-')));
+ t.after(()=>fs.rmSync(lab,{recursive:true,force:true}));
+ const d=path.join(lab,'measured-'+'c'.repeat(32));
+ fs.mkdirSync(d);
+ fs.writeFileSync(path.join(d,'manifest.json'),'{}');
+ const verify=(stage,recovery,publication,expected)=>{
+   const bytes=JSON.stringify({status:'MeasuredDraftFailed',stage,recovery:{status:recovery,message:'PRIVATE'},
+     publication,message:'PRIVATE',snapshotMismatch:{before:'PRIVATE'}});
+   const filename=path.join(d,'failure.json');
+   fs.writeFileSync(filename,bytes);
+   const draft=localSessionBrief(lab).measured[0];
+   assert.equal(draft.failurePresent,true);
+   assert.deepEqual(draft.failure,expected);
+   assert.equal(draft.hostAnchorRestored,null);assert.equal(draft.status,null);
+   assert.doesNotMatch(JSON.stringify(draft),/PRIVATE/);
+   assert.equal(fs.readFileSync(filename,'utf8'),bytes);
+ };
+ verify('construct-assemblies','reopened-anchor-verified','not-published',
+   {stage:'construct-assemblies',recovery:'reopened-anchor-verified',publication:'not-published'});
+ verify('PRIVATE','PRIVATE','unverified-output-retained: PRIVATE',
+   {stage:null,recovery:null,publication:'unverified-output-retained'});
+ property('brief-failure-privacy',16,({pick})=>{
+   const stage=pick(['numbering-check','commit','reload-candidate','reload-published',null]),
+     recovery=pick(['not-verified','not-attempted','reopened-anchor-verified',null]),
+     publication=pick(['not-published','unverified-output-removed',null]);
+   verify(stage??'PRIVATE',recovery??'PRIVATE',publication??'PRIVATE',{stage,recovery,publication});
+ });
+});
+
 test('resume report distinguishes pending, completed and failed evidence without writes or liveness claims',()=>{
  const lab=fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(),'bazis-brief-')));
  try{

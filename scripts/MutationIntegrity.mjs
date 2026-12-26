@@ -4,7 +4,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {applyMutationEdits,mutationTestEnvironment,assertMutationBaseline,assertMutationKilled,exactTestPattern,mutationSandboxDirectories} from './mutation-evidence.mjs';
+import {applyMutationEdits,mutationTestEnvironment,checkMutationTargets,checkMutationBaselines,assertMutationKilled,exactTestPattern,mutationSandboxDirectories} from './mutation-evidence.mjs';
+const args=process.argv.slice(2);
+if(args.length&&!(args.length===1&&args[0]==='--check-targets'))throw Error('Usage: MutationIntegrity.mjs [--check-targets]');
 const root=fileURLToPath(new URL('../',import.meta.url)),temp=mkdtempSync(join(tmpdir(),'bazis-mutation-'));
 const project='tests/project-composition.test.mjs',queue='tests/product-worker.test.mjs',adapters='tests/native-worker-adapters.test.mjs',
   depth='tests/hinged-depth.test.mjs',hinge='tests/hinged-source.test.mjs',positions='tests/production-positions.test.mjs';
@@ -16,6 +18,14 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ["mutation-stop-at-first-stale","scripts/mutation-evidence.mjs","tests/mutation-evidence.test.mjs","catalog preflight reports both stale targets from the section refactor",[["catch(error){problems.push","catch(error){throw error;problems.push"]]],
+ ["mutation-skip-filtered-control","scripts/mutation-evidence.mjs","tests/mutation-evidence.test.mjs","a test that depends on a filtered sibling cannot kill a mutation",[["for(const name of names)assertMutationBaseline","for(const name of [])assertMutationBaseline"]]],
+ ["mutation-allow-unrelated-failure","scripts/mutation-evidence.mjs","tests/mutation-evidence.test.mjs","property: mutation gate rejects unrelated TAP failures and preserves parent test environment",[["?.length!==1)","?.length<1)"]]],
+ ["brief-abandon-torn-record","scripts/SessionBrief.mjs","tests/session-brief.test.mjs","interrupted evidence cannot hide attempted drafts or host revocation",[["unreadable.push(name);","throw Error('unreadable');"]]],
+ ["brief-leak-failure-stage","scripts/SessionBrief.mjs","tests/session-brief.test.mjs","measured failure reports only known diagnostics and never implies host recovery",[["stage:known(report.stage,","stage:report.stage??known(report.stage,"]]],
+ ["batch-ignore-late-conflict","scripts/Run-ResidentBatch.mjs","tests/resident-batch-cli.test.mjs","batch CLI revokes only after dispatch and requires both completion records and request cleanup",[["if(measured)checkResidentMarkers(","if(false)checkResidentMarkers("]]],
+ ["fitting-trust-mechanism-label","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","pinned door articles reject contradictory declarations and unresolved magnetic pairs",[["let mechanism = f.mechanism;","if (f.mechanism !== undefined) return f.mechanism;\n  let mechanism = f.mechanism;"]]],
+ ["fitting-unknown-hinge-as-unsprung","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","pinned door articles reject contradictory declarations and unresolved magnetic pairs",[["requireFit(mechanism !== undefined, 'unknown hinge mechanism on magnetic door ' + f.panelIds[1]);",""]]],
  ["cabinet-omit-box","scripts/cabinet-fabrication.mjs","tests/cabinet-fabrication.test.mjs","all five drawer box parts keep their face axes and full stock without edge deductions",[["const part = cutPart(panel, ids);","if (order === 2) continue; const part = cutPart(panel, ids);"]]],
  ["cabinet-turn-side","scripts/cabinet-fabrication.mjs","tests/cabinet-fabrication.test.mjs","all five drawer box parts keep their face axes and full stock without edge deductions",[["'drawer-side': { axes: 'zyx'","'drawer-side': { axes: 'yzx'"]]],
  ["cabinet-turn-bottom","scripts/cabinet-fabrication.mjs","tests/cabinet-fabrication.test.mjs","all five drawer box parts keep their face axes and full stock without edge deductions",[["'drawer-bottom': { axes: 'xzy'","'drawer-bottom': { axes: 'xyz'"]]],
@@ -250,7 +260,7 @@ const mutations=[
  ["curve-cw-sign-hardcoded","scripts/measured-draft-plan.mjs","tests/panel-lab.test.mjs","general curved panels support CW and CCW bends, arbitrary round fillet grids and world-basis bounds outside panelLab",[["const sign=c.kind==='bend'?(c.ccw?1:-1):1;","const sign=1;"]]],
  ["round-commit-allow-coarser-to-finer","scripts/measured-draft-plan.mjs","tests/panel-lab.test.mjs","general curved panels support CW and CCW bends, arbitrary round fillet grids and world-basis bounds outside panelLab",[["if(!(Number.isSafeInteger(ta)&&Number.isSafeInteger(tb)&&ta>tb))return false;","if(!(Number.isSafeInteger(ta)&&Number.isSafeInteger(tb)))return false;"]]],
  ["xml-allow-curved-panel","scripts/measured-xml-verify.mjs","tests/panel-lab.test.mjs","general curved panels support CW and CCW bends, arbitrary round fillet grids and world-basis bounds outside panelLab",[["if (recipe.assemblies.some(a => (a.panels ?? []).some(p => p.curve !== undefined))) {","if (false) {"]]],
- ["fitting-waive-magnetic-sprung","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","door ejector and hardware compatibility gate block sprung-hinge magnet conflicts, zero actuation gap and thick MOVENTO sides",[["if (f.kind === 'hinge' && magneticDoors.has(f.panelIds[1]) && isSprungHinge(f)) {","if (false) {"]]],
+ ["fitting-waive-magnetic-sprung","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","door ejector and hardware compatibility gate block sprung-hinge magnet conflicts, zero actuation gap and thick MOVENTO sides",[["requireFit(mechanism !== 'sprung', 'magnetic ejector conflicts with sprung hinge on ' + f.panelIds[1]);",""]]],
  ["fitting-waive-ejector-gap","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","door ejector and hardware compatibility gate block sprung-hinge magnet conflicts, zero actuation gap and thick MOVENTO sides",[["requireFit(standOff >= 1.5 - eps && standOff <= 10 + eps, 'ejector requires >= 1.5 mm front actuation gap');","requireFit(standOff >= -eps && standOff <= 10 + eps, 'ejector requires >= 1.5 mm front actuation gap');"]]],
  ["fitting-waive-movento-side-16","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","door ejector and hardware compatibility gate block sprung-hinge magnet conflicts, zero actuation gap and thick MOVENTO sides",[["requireFit(sideT <= 16 + eps, 'MOVENTO drawer finished side exceeds 16 mm maximum: ' + pid);","requireFit(sideT <= 18 + eps, 'MOVENTO drawer finished side exceeds 16 mm maximum: ' + pid);"]]],
  ["runtime-skip-general-round-commit","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","general curved panels with CW bend and round fillet retessellation survive ArrangeObjects, commit and both native reloads",[["measuredDraftPlan.isRoundCommitTransition(grant.recipe, JSON.parse(expectedSnapshotJson), snapshot)","grant.recipe.panelLab && measuredDraftPlan.isLabRoundCommit(grant.recipe, JSON.parse(expectedSnapshotJson), snapshot)"]]],
@@ -442,10 +452,12 @@ function run(file,expected){
 }
 try{
  for(const d of mutationSandboxDirectories)cpSync(join(root,d),join(temp,d),{recursive:true});
- for(const target of new Set(mutations.map(m=>m[2]))){
-   const names=mutations.filter(m=>m[2]===target).map(m=>m[3]);
-   assertMutationBaseline(run(target),target,names);
- }
+ const targets=checkMutationTargets(mutations,file=>readFileSync(join(temp,file),'utf8'));
+ console.log('Mutation edits: '+mutations.length+' valid, '+targets.size+' files with '+[...targets.values()].reduce((n,names)=>n+names.size,0)+' named controls');
+ if(!args.length)runMutations(targets);
+}finally{rmSync(temp,{recursive:true,force:true});}
+function runMutations(targets){
+ checkMutationBaselines(targets,run);
  let killed=0;
  for(const [name,file,target,expected,edits] of mutations){
    const filename=join(temp,file),original=readFileSync(filename,'utf8');
@@ -456,4 +468,4 @@ try{
    }finally{writeFileSync(filename,original);}
  }
  console.log('Mutation integrity: '+killed+'/'+mutations.length+' killed');
-}finally{rmSync(temp,{recursive:true,force:true});}
+}

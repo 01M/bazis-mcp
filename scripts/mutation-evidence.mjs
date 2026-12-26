@@ -16,6 +16,32 @@ export function exactTestPattern(expected){
   if(!expected || /[\r\n]/.test(expected))throw Error('Missing or multiline test name');
   return '^'+expected.replace(/[.*+?^\$\{\}()|[\]\\]/g,'\\$&')+'$';
 }
+// Check every independent edit against the same unmodified source before
+// starting any child processes. A single refactor can invalidate several IDs.
+export function checkMutationTargets(mutations,source){
+  const ids=new Set(),problems=[],targets=new Map();
+  for(const [id,file,target,expected,edits] of mutations){
+    try{
+      if(!id||ids.has(id))throw Error('Missing/duplicate mutation ID');
+      ids.add(id);
+      exactTestPattern(expected);
+      const original=source(file);
+      if(applyMutationEdits(original,edits,id)===original.replace(/\r\n/g,'\n'))throw Error('No net change');
+      if(!targets.has(target))targets.set(target,new Set());
+      targets.get(target).add(expected);
+    }catch(error){problems.push(file+' ['+id+'] '+error.message);}
+  }
+  if(problems.length||!ids.size)throw Error('Invalid mutation catalog\n'+problems.join('\n'));
+  return targets;
+}
+
+export function checkMutationBaselines(targets,run){
+  for(const [target,names] of targets){
+    assertMutationBaseline(run(target),target,[...names]);
+    // Filtering may skip a setup test, making unchanged code fail too.
+    for(const name of names)assertMutationBaseline(run(target,name),target+' / '+name,[name]);
+  }
+}
 function namedResult(log,expected,verdict){
   const lines=log.split(/\r?\n/).filter(line=>/^(?:not )?ok \d+ - /.test(line)&&
     line.slice(line.indexOf(' - ')+3)===expected);
@@ -26,5 +52,7 @@ export function assertMutationBaseline(result,target,expectedNames){
     throw Error('Mutation baseline failed '+target+'\n'+result.log);
 }
 export function assertMutationKilled(result,expected,name){
-  if(result.status!==1||!namedResult(result.log,expected,'not ok'))throw Error('Mutation survived or failed for wrong reason: '+name+'\n'+result.log);
+  if(result.status!==1||!namedResult(result.log,expected,'not ok')||
+    result.log.match(/^not ok \d+ - /gm)?.length!==1)
+    throw Error('Mutation survived or failed for wrong reason: '+name+'\n'+result.log);
 }

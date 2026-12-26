@@ -434,52 +434,94 @@ test('composite FLIPPER shelf support validates mid-shelf pin, two-panel bores, 
   assert.throws(() => verifyFittingEvidence([flipperSite], assemblies, [badMesh], holes), /composite mesh cuts foreign panel/);
 });
 
-test('door ejector and hardware compatibility gate block sprung-hinge magnet conflicts, zero actuation gap and thick MOVENTO sides', () => {
-  const makeDoorScene = ({ standOff = 2, hingeMechanism, hingePattern = '70T3550', ejectorMechanism = 'magnetic' }) => {
-    const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
-    const assemblies = [{
-      panels: [
-        panel('side-left', [0, 0, 8], [16, 1205, 198]),
-        panel('top', [16, 1189, 8], [1090, 1205, 198]),
-        panel('door-left', [2, 2, 198 + standOff], [551.5, 1203, 220 + standOff])
-      ]
-    }];
-    const hinge = {
-      id: 'hinge-1',
-      catalogId: 'hinge',
-      sha256: 'a'.repeat(64),
-      kind: 'hinge',
-      assembly: 'composite',
-      ...(hingeMechanism ? { mechanism: hingeMechanism } : {}),
-      requiredMemberPatterns: [hingePattern, '173L6100'],
-      meshPolicy: 'required',
-      datumMode: 'faceFace',
-      panelIds: ['a/side-left', 'a/door-left'],
-      position: [16, 100, 198 + standOff],
-      bores: [
-        { panelId: 'a/door-left', at: [24.5, 100, 198 + standOff], axis: [0, 0, 1], d: 35, t: 13, drillMode: 2 },
-        { panelId: 'a/side-left', at: [16, 100, 161], axis: [-1, 0, 0], d: 3, t: 2, drillMode: 2 }
-      ]
-    };
-    const ejector = {
-      id: 'tipon-1',
-      catalogId: 'tipon',
-      sha256: 'b'.repeat(64),
-      kind: 'ejector',
-      assembly: 'rigid',
-      mechanism: ejectorMechanism,
-      meshPolicy: 'required',
-      datumMode: 'face',
-      rotationAngle: 0,
-      panelIds: ['a/top', 'a/door-left'],
-      position: [520, 1197, 198],
-      bores: [
-        { panelId: 'a/top', at: [520, 1197, 198], axis: [0, 0, -1], d: 10, t: 76, drillMode: 2 }
-      ]
-    };
-    return { assemblies, fittings: [hinge, ejector] };
+const makeDoorScene = ({ standOff = 2, hingeMechanism, hingePattern = '70T3550', ejectorMechanism = 'magnetic' }) => {
+  const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
+  const assemblies = [{
+    panels: [
+      panel('side-left', [0, 0, 8], [16, 1205, 198]),
+      panel('top', [16, 1189, 8], [1090, 1205, 198]),
+      panel('door-left', [2, 2, 198 + standOff], [551.5, 1203, 220 + standOff])
+    ]
+  }];
+  const hinge = {
+    id: 'hinge-1',
+    catalogId: 'hinge',
+    sha256: 'a'.repeat(64),
+    kind: 'hinge',
+    assembly: 'composite',
+    ...(hingeMechanism ? { mechanism: hingeMechanism } : {}),
+    requiredMemberPatterns: [hingePattern, '173L6100'],
+    meshPolicy: 'required',
+    datumMode: 'faceFace',
+    panelIds: ['a/side-left', 'a/door-left'],
+    position: [16, 100, 198 + standOff],
+    bores: [
+      { panelId: 'a/door-left', at: [24.5, 100, 198 + standOff], axis: [0, 0, 1], d: 35, t: 13, drillMode: 2 },
+      { panelId: 'a/side-left', at: [16, 100, 161], axis: [-1, 0, 0], d: 3, t: 2, drillMode: 2 }
+    ]
   };
+  const ejector = {
+    id: 'tipon-1',
+    catalogId: 'tipon',
+    sha256: 'b'.repeat(64),
+    kind: 'ejector',
+    assembly: 'rigid',
+    mechanism: ejectorMechanism,
+    meshPolicy: 'required',
+    datumMode: 'face',
+    rotationAngle: 0,
+    panelIds: ['a/top', 'a/door-left'],
+    position: [520, 1197, 198],
+    bores: [
+      { panelId: 'a/top', at: [520, 1197, 198], axis: [0, 0, -1], d: 10, t: 76, drillMode: 2 }
+    ]
+  };
+  return { assemblies, fittings: [hinge, ejector] };
+};
 
+test('pinned door articles reject contradictory declarations and unresolved magnetic pairs', () => {
+  const check = ({fittings,assemblies}) => validateFittingLayout(fittings, assemblies, { frontFacing: '+Z' });
+  assert.throws(() => check(makeDoorScene({ hingePattern: '71B3550', hingeMechanism: 'unsprung' })),
+    /mechanism conflicts with 71B3550/);
+  assert.throws(() => check(makeDoorScene({ hingePattern: '70T3550', hingeMechanism: 'sprung', ejectorMechanism: 'buffer' })),
+    /mechanism conflicts with 70T3550/);
+  const scene = makeDoorScene({ hingePattern: '71B3550', ejectorMechanism: 'buffer' });
+  const ejector = scene.fittings[1];
+  ejector.requiredMemberPatterns = [{pattern: '956A1002', count: 1}];
+  assert.throws(() => check(scene), /mechanism conflicts with 956A1002/);
+  delete ejector.mechanism;
+  assert.throws(() => check(scene), /magnetic ejector conflicts with sprung hinge/);
+
+  assert.throws(() => check(makeDoorScene({ hingePattern: 'CUSTOM' })), /unknown hinge mechanism/);
+  assert.equal(check(makeDoorScene({ hingePattern: 'CUSTOM', hingeMechanism: 'unsprung' })), 3);
+  assert.equal(check(makeDoorScene({ hingePattern: 'CUSTOM', ejectorMechanism: 'buffer' })), 3);
+  assert.equal(check(makeDoorScene({ hingePattern: '70T3550.TLMB' })), 3);
+  assert.throws(() => check(makeDoorScene({ hingePattern: '70T3550.OTHER' })), /unknown hinge mechanism/);
+  assert.throws(() => check(makeDoorScene({ hingePattern: '71B3550 MB', hingeMechanism: 'unsprung' })),
+    /mechanism conflicts with 71B3550/);
+});
+
+test('property: article evidence and declared mechanisms vary independently on the same door', () => {
+  property('door-article-evidence', 48, r => {
+    const pattern = code => r.pick([code, {pattern: code, count: 1}]);
+    const [article, expected] = r.pick([['71B3550', 'sprung'], ['70T3550', 'unsprung'],
+      ['70T3550.TLMB', 'unsprung'], ['CUSTOM', undefined]]);
+    const declared = r.pick([undefined, 'sprung', 'unsprung']);
+    const {assemblies,fittings} = makeDoorScene({
+      standOff: r.int(2, 8), hingePattern: pattern(article), hingeMechanism: declared
+    });
+    const [hinge, ejector] = fittings;
+    hinge.requiredMemberPatterns = r.shuffle(hinge.requiredMemberPatterns);
+    ejector.requiredMemberPatterns = [pattern('956A1002')];
+    if (r.pick([true, false])) delete ejector.mechanism;
+    const run = () => validateFittingLayout(r.shuffle(fittings), assemblies, { frontFacing: '+Z' });
+    if (expected && declared && expected !== declared) assert.throws(run, /mechanism conflicts with/);
+    else if ((expected ?? declared) === 'unsprung') assert.equal(run(), 3);
+    else assert.throws(run, /unknown hinge mechanism|magnetic ejector conflicts with sprung hinge/);
+  });
+});
+
+test('door ejector and hardware compatibility gate block sprung-hinge magnet conflicts, zero actuation gap and thick MOVENTO sides', () => {
   // Valid BLUM TIP-ON pairing: unsprung hinge + magnetic ejector + 2 mm standoff gap.
   const ok = makeDoorScene({ standOff: 2, hingeMechanism: 'unsprung', hingePattern: '70T3550', ejectorMechanism: 'magnetic' });
   assert.equal(validateFittingLayout(ok.fittings, ok.assemblies, { frontFacing: '+Z' }), 3);
@@ -519,34 +561,10 @@ test('property: hardware compatibility gate enforces actuation gap, magnet-sprin
     const gap = r.pick([0, 0.5, 1.0, 1.4, 1.5, 2.0, 3.0]);
     const sprung = r.pick([true, false]);
     const magnetic = r.pick([true, false]);
-    const panel = (panelId, min, max) => ({ panelId, identity: 'a/' + panelId, worldMinMm: min, worldMaxMm: max });
-    const assemblies = [{
-      panels: [
-        panel('side-left', [0, 0, 8], [16, 1205, 198]),
-        panel('top', [16, 1189, 8], [1090, 1205, 198]),
-        panel('door-left', [2, 2, 198 + gap], [551.5, 1203, 220 + gap])
-      ]
-    }];
-    const fittings = [
-      {
-        id: 'h1', catalogId: 'h', sha256: 'a'.repeat(64), kind: 'hinge', assembly: 'composite',
-        mechanism: sprung ? 'sprung' : 'unsprung',
-        requiredMemberPatterns: [sprung ? '71B3550' : '70T3550'],
-        meshPolicy: 'required', datumMode: 'faceFace',
-        panelIds: ['a/side-left', 'a/door-left'], position: [16, 100, 198 + gap],
-        bores: [
-          { panelId: 'a/door-left', at: [24.5, 100, 198 + gap], axis: [0, 0, 1], d: 35, t: 13, drillMode: 2 },
-          { panelId: 'a/side-left', at: [16, 100, 161], axis: [-1, 0, 0], d: 3, t: 2, drillMode: 2 }
-        ]
-      },
-      {
-        id: 'e1', catalogId: 'e', sha256: 'b'.repeat(64), kind: 'ejector', assembly: 'rigid',
-        mechanism: magnetic ? 'magnetic' : 'buffer',
-        meshPolicy: 'required', datumMode: 'face', rotationAngle: 0,
-        panelIds: ['a/top', 'a/door-left'], position: [520, 1197, 198],
-        bores: [{ panelId: 'a/top', at: [520, 1197, 198], axis: [0, 0, -1], d: 10, t: 76, drillMode: 2 }]
-      }
-    ];
+    const {assemblies, fittings} = makeDoorScene({
+      standOff: gap, hingeMechanism: sprung ? 'sprung' : 'unsprung',
+      hingePattern: sprung ? '71B3550' : '70T3550', ejectorMechanism: magnetic ? 'magnetic' : 'buffer'
+    });
     const shouldPass = gap >= 1.5 && !(magnetic && sprung);
     if (shouldPass) assert.equal(validateFittingLayout(fittings, assemblies, { frontFacing: '+Z' }), 3);
     else assert.throws(() => validateFittingLayout(fittings, assemblies, { frontFacing: '+Z' }));

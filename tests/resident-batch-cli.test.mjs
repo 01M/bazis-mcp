@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
+import {property} from '../fixtures/property.mjs';
 
 // Only the CLI and its actual batch policy run. Replace BAZIS, checkout
 // discovery and artifact admission at the process boundary in a private lab.
@@ -14,7 +15,7 @@ test('batch CLI revokes only after dispatch and requires both completion records
  for(const f of ['Run-ResidentBatch.mjs','resident-batch.mjs']){
    fs.copyFileSync(new URL('../scripts/'+f,import.meta.url),path.join(root,f));
  }
- for(const f of ['reference-plan','local-preparation']){
+ for(const f of ['reference-plan','local-preparation','measured-package-evidence']){
    put(f+'.mjs',"export * from "+JSON.stringify(new URL('../scripts/'+f+'.mjs',import.meta.url).href)+";");
  }
  put('product-worker-bundle.mjs',"export const currentCleanRevision=()=>'revision',prepareWorkerBundle=()=>{throw Error()};");
@@ -27,6 +28,9 @@ test('batch CLI revokes only after dispatch and requires both completion records
    const write=(d,n,v)=>fs.writeFileSync(path.join(d,n),JSON.stringify(v),{flag:'wx'});
    if(fault==='exit')process.exit(2);
    if(fault==='request')write(host,'request.json',{});
+   if(fault.endsWith('.json')||fault.endsWith('.pending'))write(dir,fault,{});
+   write(dir,'host-claimed',1);
+   if(fault!=='lost')write(dir,'host-measured-acceptance.json',{});
    const native={measuredId:id,revision:fault==='revision'?'stale':'revision',anchorRestored:fault!=='anchor',receiptSha256:'synthetic'};
    write(dir,'host-native-complete.json',native);
    write(dir,'host-complete.json',fault==='digest'?{...native,receiptSha256:'wrong'}:native);
@@ -34,7 +38,13 @@ test('batch CLI revokes only after dispatch and requires both completion records
      independentReadbackVerified:fault!=='readback',engineeringApproved:false,productionApproved:false,
      manufacturingBlankSizesVerified:false,attachmentVerified:false});
  `);
- for(const fault of ['source','exit','request','revision','anchor','readback','digest','success']){
+ // A valid terminal receipt can coexist with a late, contradictory marker.
+ const faults=['source','exit','request','revision','anchor','readback','digest','success',
+   'failure.json','host-measured-rejected.json','host-failure.json','host-measured-acceptance.pending','lost'];
+ property('late-resident-marker',3,({int,pick})=>{
+   faults.push(pick(['host-','HOST-'])+'unknown-'+faults.length+'-'+int(0,9999)+'.json');
+ });
+ for(const fault of faults){
    const home=path.join(root,fault),lab=path.join(home,'BazisMcpLab'),host=path.join(lab,'host-'+'a'.repeat(32));
    const ids=['b','c'].map(k=>'measured-'+k.repeat(32));
    fs.mkdirSync(host,{recursive:true});

@@ -4,6 +4,8 @@ This file is the canonical acceptance matrix and open-blocker tracker. See [NEXT
 
 ## Admission and evidence scope
 
+The [agent decision evals](historical-property-coverage.md#agent-decision-evals) exercise interrupted evidence, a conflicting resident result, contradictory hardware descriptions and mutation controls. The new guards have offline coverage only. No new BAZIS session ran. The earlier four-panel lab remains accepted on its original revision.
+
 The new resident grant, dual restoration records, external package verification and legacy seed quarantine have synthetic coverage. The updated cabinet cut lists, explicit part ownership, motion budgets and drawing publication checks also have offline coverage. The opening model samples rigid pivots. A drawing arc represents its requested angle, without asserting physical hardware clearance. No new native session or shop approval is claimed. Stage 7.2 below records the earlier protocol. Resident Host still needs a verified numbered hinged or MOVENTO anchor even for all-measured work. Keep older packages and markers with their original checkout. Never reopen a consumed package for dispatch.
 
 ## Verified offline revisions

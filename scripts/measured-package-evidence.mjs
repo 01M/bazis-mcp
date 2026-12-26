@@ -78,19 +78,24 @@ export function verifyUnusedPackage(names,expiresAt,resident,now){
   return remaining;
 }
 
+export function checkResidentMarkers(names,phase){
+  check(['native','accepted','complete'].includes(phase),'Unknown resident phase.');
+  const permitted=['host-claimed','host-native-complete.json'];
+  if(phase!=='native')permitted.push('host-measured-acceptance.json','host-complete.json');
+  if(phase==='complete')permitted.push('resident-result.json');
+  check(permitted.every(name=>names.includes(name))&&
+    !names.some(name=>name==='failure.json'||(isResidentMarker(name)&&!permitted.includes(name))),
+    'Resident evidence has a missing, failed, pending or conflicting marker.');
+}
+
 // At independent acceptance only the native receipt exists. A subsequent
 // offline review must also prove the controller accepted it and the host
 // acknowledged that exact receipt before the terminal status was issued.
 export function verifyResidentChain(names,readText,evidence,phase){
-  check(['native','accepted','complete'].includes(phase),'Unknown resident phase.');
+  checkResidentMarkers(names,phase);
   const {measuredId,revision,grantSha256,receiptSha256,candidateFile,outputFile}=evidence;
   const identity={measuredId,revision,grantSha256,receiptSha256};
   const expected={...identity,candidateFile,outputFile,anchorRestored:true};
-  const permitted=['host-claimed','host-native-complete.json'];
-  if(phase!=='native')permitted.push('host-measured-acceptance.json','host-complete.json');
-  if(phase==='complete')permitted.push('resident-result.json');
-  check(!names.some(name=>name==='failure.json'||(isResidentMarker(name)&&!permitted.includes(name))),
-    'Resident evidence contains a failed, pending or conflicting marker.');
   const json=name=>JSON.parse(readText(name));
   check(readText('host-claimed')==='1'&&equal(json('host-native-complete.json'),expected),
     'Resident claim or native anchor receipt differs.');

@@ -9,6 +9,7 @@ import {currentCleanRevision,prepareWorkerBundle} from './product-worker-bundle.
 import {verifyResidentSource} from './resident-source-evidence.mjs';
 import {equivalent,projectBaseIndex} from './reference-plan.mjs';
 import {executeResidentBatch,validateBatchIds,isVerifiedResidentReceipt} from './resident-batch.mjs';
+import {checkResidentMarkers} from './measured-package-evidence.mjs';
 const [hostArg,...ids]=process.argv.slice(2);
 check(process.platform==='win32'&&typeof hostArg==='string'&&path.isAbsolute(hostArg),'Usage: Run-ResidentBatch.mjs <host directory> <prepared worker or extension ID> <ID> [...]');
 validateBatchIds(ids);
@@ -81,6 +82,9 @@ async function run(id){
  check(result.code===0&&!result.signal,'Resident session failed or uncertain; stop batch.');
  const receipt=json(path.join(dir,'resident-result.json')),native=json(path.join(dir,'host-complete.json'));
  const extension=id.startsWith('extension-probe-'),measured=id.startsWith('measured-');
+ // The controller checked the chain before publishing its terminal record.
+ // Recheck the marker inventory after exit, while this request is still active.
+ if(measured)checkResidentMarkers(fs.readdirSync(dir).map(n=>n.toLowerCase()),'complete');
  check(isVerifiedResidentReceipt(id,receipt)&&
   (extension?native.extensionId:measured?native.measuredId:native.workerId)===id&&native.revision===revision&&native.anchorRestored===true&&
   (!measured||isDeepStrictEqual(native,json(path.join(dir,'host-native-complete.json'))))&&

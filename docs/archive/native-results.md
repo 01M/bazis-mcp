@@ -131,9 +131,13 @@ As in prior runs, BAZIS reformatted the executed JS copy on disk; `Review-Measur
 
 ## Round panel commit
 
+> The persistence follow-up below was completed at [`1308d6d`](#synthetic-panel-lab-accepted--2026-12-25). The earlier attempts at `5624d7b`, `e73e067` and `8c2332c` are historical diagnostics. Do not prepare or run replacements for them.
+
 The four-panel lab at `8c2332c` stopped after commit. Both private snapshots passed independent readback. The only JSON changes were the R60 mesh vertices and triangle count (64 to 48). Its directed analytic contour stayed identical. The uniform quarter-circle grids used 13 and 9 segments respectively, with maximum planar vertex error below 0.000000001 mm against their own grids. Offline replay verified outward orientation, adjacent walls, opposite edge pairing and no duplicate directed edges on both prisms. The R600 bend and layered panels were unchanged. Recovery and fixture digest verified, no candidate or publication. Repeat only with the corrected synthetic package to test persistence.
 
 ## Panel lab commit mismatch
+
+> The later [two-snapshot comparison](#round-panel-commit) and both native reloads above supersede the original request for another run.
 
 The synthetic four-panel lab at `e73e067` reached commit. Independent replay of the post-numbering snapshot against the recipe passed for four panels and four layers. The R600 bend had 652 triangles and the R60 rounded panel had 64. The layered specimens measured 33 and 17 mm. Both numbering operations verified four restored designations each.
 
@@ -250,6 +254,8 @@ Operator executed three locally prepared `c473d49` packages (A, B, C) in BAZIS 2
 Engineering, attachment, blank-size and production approvals remain `false`.
 
 ## Panel lab bend activation
+
+> The [four-panel acceptance](#synthetic-panel-lab-accepted--2026-12-25) includes this corrected bend. No replacement is pending.
 
 2026-12-22, API 9, `5624d7b`. On the pinned synthetic fixture the first panel of `--panel-lab` (R600, development 300 × 200 mm, core 16 mm) failed with `Bent contour is not assigned` at `construct-assemblies`, `probe/bend`, phase `build`. The old code enabled bending before populating the path. The exact native throwing call was not recorded. No commit or publication. Recovery reported `reopened-anchor-verified` and the fixture digest matched. Preserve markers. Verify the replacement in a fresh directory only. The updated failure report distinguishes path lookup, creation, insertion, assignment, attachment, flag, direction, build and inspection.
 
