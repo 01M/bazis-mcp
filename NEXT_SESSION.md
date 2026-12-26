@@ -12,6 +12,8 @@ Expect `ResidentAcceptancePrepared`, the current revision, one new host and 5–
 
 ## Scope and evidence
 
+The [validated implementation](https://github.com/01M/bazis-mcp/actions/runs/51990680608) is `e6f4d6e7f1d053f3f7ebac460952dd1e99d683e6`. Both Windows jobs passed 859 tests with zero skips and killed all 771 mutants. Use the current clean documentation tip for fresh host and package IDs. The preparer binds the actual checkout revision.
+
 - Check both 400 × 350 mm openings through the 38 mm worktop and 16 mm roof, including reveal faces and absence of spanning triangles. Verify the niche fillers, both 90° hands, seam support, rotated MOVENTO pilots, hinge carriers, signed drawer travel and the whole and section lifts on their horizontal axes.
 - Check resized mounts, mixed section doors, frame samples, outlines, grain, edge indices and bores after numbering and both reloads. Match the single-edge controls to the numbered XML slots. Retain missing calibrations as open. Keep [the accepted F2b evidence](docs/archive/native-results.md#stage-6-f2b) and its two strict zero-width findings without repeating that run.
 - After separate approval and outside the worker session, use [one saved copy](docs/operator-guide.md#one-saved-copy) for manual changes. Preserve the original package. Conflicts, missing keys or ambiguous carriers require human review.

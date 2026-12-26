@@ -20,7 +20,44 @@ The rehearsal builds the eight fixed surveys with synthetic pins in a fresh temp
 
 The baseline is [ed90ef4](https://github.com/01M/bazis-mcp/actions/runs/51985355248). Local Windows Node 26.12.1 ran `npm test` followed by `npm run test:mutations`. An external preload timed each test child from spawn to exit. Full-suite files overlap. Mutation totals sum the complete suite, individual clean controls and named mutants for that file across two workers. Local measurements include the same instrumentation on both revisions. They cannot be added to predict hosted wall time.
 
-The baseline had 849 passes and 755 kills. Local wall times were 23.32 s and 89.58 s. The largest full-suite children were measured-batch (13.29 s), hinged-section-plan (12.01 s), measured-draft-runtime (10.22 s), hinged-section-native (10.09 s), joined-native (9.43 s), integration (9.20 s) and p1-xml-projection (8.56 s). The largest mutation totals were measured-draft-runtime (17.84 s), legacy-worker-admission (9.31 s), resident-batch-cli (8.35 s), measured-fittings (6.41 s), measured-draft-plan (5.69 s) and section-extension-native (5.24 s).
+The baseline had 849 passes and 755 kills. Local wall times were 23.32 s and 89.58 s. The candidate [e6f4d6e](https://github.com/01M/bazis-mcp/commit/e6f4d6e7f1d053f3f7ebac460952dd1e99d683e6) took 20.29 s and 84.38 s locally with the same preload. Without profiling on the clean SHA, both commands exited 0 in 18.90 s and 84.13 s. The table shows seconds per file in the instrumented run. Blank cells indicate a file outside the mutation catalogue.
+
+| Test file, omitting `.test.mjs` | Baseline | Candidate | Baseline mutations | Candidate mutations |
+| --- | ---: | ---: | ---: | ---: |
+| measured-batch | 13.29 | 13.52 | | |
+| hinged-section-plan | 12.01 | 9.77 | | |
+| measured-draft-runtime | 10.22 | 9.65 | 17.84 | 15.74 |
+| hinged-section-native | 10.09 | 7.34 | 4.69 | 2.93 |
+| joined-native | 9.43 | 6.94 | 4.09 | 2.42 |
+| integration | 9.20 | 9.86 | | |
+| p1-xml-projection | 8.56 | 6.29 | | |
+| native-specification | 7.35 | 7.35 | | |
+| joined-section-plan | 6.58 | 4.19 | | |
+| legacy-worker-admission | 5.79 | 5.46 | 9.31 | 9.43 |
+| measured-resident-artifact | 5.60 | 6.20 | | |
+| section-extension-native | 4.17 | 2.44 | 5.24 | 2.42 |
+| resident-batch-cli | 3.88 | 4.24 | 8.35 | 8.69 |
+| measured-fittings | 0.56 | 0.38 | 6.41 | 6.48 |
+| measured-draft-plan | 0.77 | 0.87 | 5.69 | 5.71 |
+
+The full-suite run went from 156 to 159 files. The mutation gate went from 1,194 to 1,216 independent processes, excluding the nested process regression fixtures. The slowest file, measured-batch, still checks real files and AST edits. The section fixture comparison additionally retained identical file bytes, events and reports over 72 generated runs.
+
+### Full Windows jobs for grouped preparation
+
+The push comparison was mixed, with Node 26 taking 13 s longer. Two further matched runs of both unchanged SHAs used the same workflow, alternating dispatch order. The comparison uses all three runs per SHA and Node version. Values are seconds from GitHub job start through completion, excluding queue time. Parentheses show just the concurrent test and mutation step. These figures include a different number of tests and mutants on the candidate.
+
+| Run | Node 22.14.0 | Node 26.15.1 |
+| --- | ---: | ---: |
+| [Baseline push](https://github.com/01M/bazis-mcp/actions/runs/51985355248) | 239 (206) | 135 (113) |
+| [Validation push](https://github.com/01M/bazis-mcp/actions/runs/51990680608) | 171 (145) | 148 (123) |
+| [Baseline repeat 1](https://github.com/01M/bazis-mcp/actions/runs/51991015411) | 173 (148) | 195 (161) |
+| [Validation repeat 1](https://github.com/01M/bazis-mcp/actions/runs/51991020115) | 177 (150) | 136 (110) |
+| [Baseline repeat 2](https://github.com/01M/bazis-mcp/actions/runs/51991047950) | 208 (179) | 179 (150) |
+| [Validation repeat 2](https://github.com/01M/bazis-mcp/actions/runs/51991042817) | 185 (156) | 180 (149) |
+| Baseline median | 208 (179) | 179 (150) |
+| Validation median | 177 (150) | 148 (123) |
+
+Complete-job medians fell by 14.9% and 17.3%. For Node 22, medians from npm banner through summary were 104.59 → 83.56 s for tests including build and 178.04 → 148.54 s for mutations. For Node 26 they were 90.99 → 70.52 s and 148.99 → 121.67 s. These timings overlap. Hosted runner variation is substantial. Three observations do not establish a guaranteed speedup or a native productivity gain.
 
 Section fixtures now compute transformed drilling rays once per drilling pass and project each point once per bound. The measured and section doubles reuse compiled scripts in fresh realms. P1 runs eight independent CLI checks in two isolated export directories. The stale pin stays with the same admitted copy. The parser must reject malformed input with the expected diagnostic. Formatting checks locate source lines only on a mismatch. The workflow and mutation process isolation are unchanged.
 
