@@ -50,9 +50,15 @@ export function verifyPackagePolicy(m,recipe,plan,compliance,kinematics,material
 
 const phases=['numbering','numbering-check','reload-candidate','reload-published'];
 export function verifyDraftReceipt(receipt,grant){
-  const {recipe}=grant;
+  check(receipt.outputPath===grant.outputPath,'Measured draft output path differs.');
+  verifyReceiptRecord(receipt,grant.recipe);
+}
+
+// Offline review can check the native record without seeing the local grant.
+// Only package review checks the authorized path, markers and actual bytes.
+export function verifyReceiptRecord(receipt,recipe){
   check(receipt.schemaVersion===1&&receipt.status==='MeasuredDraftReopened'&&
-    receipt.projectId===recipe.projectId&&receipt.outputPath===grant.outputPath&&
+    receipt.projectId===recipe.projectId&&
     receipt.anchorRestored===true&&draftOnly(receipt),
     'Measured draft receipt status or approval boundary invalid.');
   const evidence=receipt.numberingEvidence;

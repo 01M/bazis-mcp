@@ -194,7 +194,23 @@ test('MCP stdio exposes measured planning, XML verification and scoped lab prepa
     // Compact changes only the response on the three read-only project tools.
     const names = ['bazis_plan_measured_project','bazis_edit_measured_project','bazis_generate_measured_drawings'];
     const listed = (await call('tools/list')).result.tools;
-    assert.deepEqual(listed.filter(t=>t.inputSchema.properties?.compact).map(t=>t.name).sort(),[...names].sort());
+    assert.deepEqual(listed.filter(t=>t.inputSchema.properties?.compact).map(t=>t.name).sort(),[...names,'bazis_review_order'].sort());
+    const {sampleOrder} = await import('../fixtures/order-review.mjs');
+    const {recipe,receipt,snapshot} = sampleOrder();
+    const review = async args => (await call('tools/call',{name:'bazis_review_order',arguments:args})).result;
+    assert.equal(listed.find(t=>t.name==='bazis_review_order').annotations.readOnlyHint,true);
+    for (const compact of [false,true]) {
+      const audit = JSON.parse((await review({snapshot,compact})).content[0].text);
+      assert.equal(audit.summary.panels,6);
+      assert.equal(audit.productionApproved,false);
+      const diff = JSON.parse((await review({snapshot,base:{recipe,receipt},nextRecipe:recipe,compact})).content[0].text);
+      assert.equal(diff.summary.unchanged,6);
+      assert.equal(diff.rows.length,compact?0:6);
+      assert.equal(diff.attachmentVerified,false);
+    }
+    const invalidReview = await review({snapshot:{},compact:true});
+    assert.equal(invalidReview.isError,true);
+    assert.equal(JSON.parse(invalidReview.content[0].text).code,'INVALID_ORDER_REVIEW');
     for (const name of names) {
       const args = {measured:sampleMeasuredInput(),compact:true};
       if (name===names[1]) args.operations=[{op:'setMaterial',material:'New board'}];

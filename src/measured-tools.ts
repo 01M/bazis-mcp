@@ -55,6 +55,31 @@ const baseMeasuredFields = {
 
 const compact = z.boolean().optional().describe('Report bounded counts, questions and discrepancies without raw arrays. Omit for the full result.');
 
+const record = z.record(z.string(), z.unknown());
+export const reviewOrderInputSchema = z.strictObject({
+  snapshot: record.describe('API 9 read-only-order-reference v1 captured from a saved copy.'),
+  base: z.strictObject({ recipe: record, receipt: record }).optional(),
+  nextRecipe: record.optional(),
+  bindings: z.array(record).max(256).optional(),
+  compact
+}).refine(v => v.base ? v.bindings === undefined : v.nextRecipe === undefined,
+  { message: 'Use bindings for an audit or base with optional nextRecipe for reconciliation.' });
+
+export async function reviewOrder(input: unknown) {
+  const parsed = reviewOrderInputSchema.parse(input);
+  try {
+    if (parsed.base) {
+      const { reconcileOrder } = await import(new URL('../scripts/order-reconcile.mjs', import.meta.url).href);
+      return reconcileOrder({ ...parsed.base, snapshot: parsed.snapshot,
+        nextRecipe: parsed.nextRecipe, compact: parsed.compact });
+    }
+    const { auditOrderReference } = await import(new URL('../scripts/order-audit.mjs', import.meta.url).href);
+    return auditOrderReference(parsed.snapshot, { bindings: parsed.bindings, compact: parsed.compact });
+  } catch (error) {
+    throw new MeasuredToolError('INVALID_ORDER_REVIEW', error instanceof Error ? error.message : String(error));
+  }
+}
+
 export const measuredEditInputSchema = z.strictObject({
   ...baseMeasuredFields,
   compact,

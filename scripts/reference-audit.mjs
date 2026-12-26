@@ -18,7 +18,7 @@ function frame(p) {
 
 // Explicit bindings for an axis-aligned +Z product. Do not infer joint membership
 // from proximity or from the presence of a fitting elsewhere in the order.
-function reviewMechanisms(rows,bindings,issues){
+export function reviewMechanisms(rows,bindings,issues){
   const part=(uid,kind,code)=>{
     const x=rows.get(uid);
     check(x?.kind===kind && (!code || x.name.split('\r').at(-1).split(/\s/)[0]===code),
@@ -62,6 +62,113 @@ function reviewMechanisms(rows,bindings,issues){
   }
 }
 
+// Independent strict checks shared with the partial, diagnostic order audit.
+export function referenceSource(r) {
+  return r?.sourceUnchanged === true && Number.isSafeInteger(r.source?.bytes) &&
+    r.source.bytes >= 5 && r.source.bytes <= 512*1024*1024 && text(r.source.sha256) &&
+    /^[0-9a-f]{64}$/.test(r.source.sha256);
+}
+
+export function referenceContour(elements) {
+  return Array.isArray(elements) && elements.every(e => {
+    if (e?.type === 'circle') return vector(e.center,2) && Number.isFinite(e.radius) && e.radius > 0;
+    return vector(e?.start,2) && vector(e.end,2) && (e.type === 'line' ||
+      (e.type === 'arc' && vector(e.center,2) && typeof e.ccw === 'boolean'));
+  });
+}
+
+export function inspectReferencePanel(p,issues){
+  const evidence=(ok,field)=>check(ok,'Incomplete panel evidence: '+field);
+  evidence(text(p.material),'material');
+  evidence(Number.isFinite(p.thickness) && p.thickness>0,'thickness');
+  evidence(vector(p.bounds?.min) && vector(p.bounds.max) && p.bounds.min.every((v,i)=>v<p.bounds.max[i]),'bounds');
+  evidence(typeof p.bent==='boolean','bent');
+  evidence(vector(p.localSize) && p.localSize.every(x=>x>0),'localSize');
+  evidence(Array.isArray(p.contour) && p.contour.length>0,'contour');
+  evidence(Array.isArray(p.bands) && p.bands.length===p.bandCount,'bands');
+  evidence(Array.isArray(p.cuts) && p.cuts.length===p.cutCount,'cuts');
+  evidence(Array.isArray(p.plastics) && p.plastics.length===p.plasticCount,'plastics');
+  let bendMetrics;
+  if(p.bent){
+    if(p.bend) {
+      bendMetrics=measureBend(p.bend);
+      // The flat contour can include arcs or holes. Only compare the span
+      // when all extrema are known to be endpoints of straight segments.
+      if(p.contour.every(x=>x.type==='line')){
+        let min=Infinity,max=-Infinity;
+        for(const edge of p.contour)for(const point of [edge.start,edge.end]){
+          check(vector(point,2),'Invalid developed contour point');
+          min=Math.min(min,point[0]);max=Math.max(max,point[0]);
+        }
+        bendMetrics.contourSpanMm=max-min;
+        if(!near(max-min,bendMetrics.lengthMm))issues.push({code:'BEND_SPAN_MISMATCH',uid:p.uid});
+      }
+    }
+    else issues.push({code:'BEND_TRAJECTORY_REQUIRED',uid:p.uid});
+  }
+  let finished=p.thickness;
+  for(const layer of p.plastics){
+    check([0,1].includes(layer.Side) && text(layer.Material) && Number.isFinite(layer.Thickness) &&
+      layer.Thickness>0,'Invalid face layer');
+    finished+=layer.Thickness;
+  }
+  if(!p.bent && !near(finished,p.localSize[2])) issues.push({code:'LAYER_STACK_MISMATCH',uid:p.uid});
+  for(const band of p.bands){
+    check(text(band.Material) && Number.isFinite(band.Thickness) && band.Thickness>=0 &&
+      Number.isFinite(band.Width),'Invalid band');
+    if(band.Thickness===0 || band.Width<=0) issues.push({code:'VERIFY_EDGE_PROCESS',uid:p.uid,edge:band.ElemIndex});
+  }
+  return {uid:p.uid,name:p.name,bounds:p.bounds,material:p.material,coreMm:p.thickness,
+    ...(bendMetrics?{bendMetrics}:{}),
+    layerSumMm:finished,bent:p.bent,bend:p.bend??null,contour:p.contour,cuts:p.cuts,
+    bands:p.bands,faces:p.plastics};
+}
+
+export function inspectReferenceBores(p,holes,rows){
+  check(Array.isArray(holes),'Incomplete panel evidence');
+  const transform=frame(p.worldPose);
+  return holes.map(h=>{
+    const carrier=rows.get(h.fastenerUid);
+    check(carrier?.kind==='fastener' && text(carrier.name) && vector(h.localEntry) && vector(h.localDirection) &&
+      near(Math.hypot(...h.localDirection),1) && same(transform(h.localEntry,true),h.position) &&
+      same(transform(h.localDirection,false),h.direction) && near(Math.hypot(...h.direction),1) &&
+      Number.isFinite(h.diameterMm) &&
+      h.diameterMm>0 && Number.isFinite(h.depthMm) && h.depthMm>0 && Number.isInteger(h.drillMode),
+      'Invalid bore, carrier or local/world transform');
+    return {...h,hardware:carrier.name};
+  });
+}
+
+export function inspectReferenceCarrier(f,holes,issues){
+  const {uid,name}=f;
+  check(Array.isArray(f.holeDefinitions),'Missing fastener definitions');
+  if(f.holeDefinitions.length){
+    const transform=frame(f.worldPose);
+    const remaining=holes.slice();
+    for(const h of f.holeDefinitions){
+      check(vector(h.position) && vector(h.direction) && near(Math.hypot(...h.direction),1) &&
+        Number.isFinite(h.diameterMm) && h.diameterMm>0 && Number.isFinite(h.depthMm) &&
+        h.depthMm>=0 && Number.isInteger(h.drillMode),'Invalid drilling definition');
+      const origin=transform(h.position,true),axis=transform(h.direction,false);
+      const matches=remaining.filter(k=>{
+        const delta=sub(k.position,origin),travel=dot(delta,axis);
+        return near(k.diameterMm,h.diameterMm) && same(k.direction,axis) &&
+          same(delta,axis.map(v=>v*travel)) && travel>=-0.001 &&
+          (h.drillMode!==2 || travel+k.depthMm<=h.depthMm+0.001);
+      });
+      if(matches.length===1) remaining.splice(remaining.indexOf(matches[0]),1);
+      else issues.push({code:matches.length?'AMBIGUOUS_DRILLING':'UNPAIRED_DEFINITION',
+        uid,name,origin,axis,diameterMm:h.diameterMm,depthMm:h.depthMm});
+    }
+    for(const hole of remaining) issues.push({code:'UNPAIRED_BORE',uid,name,hole});
+  }else if(holes.length) issues.push({code:'NO_DEFINITIONS',uid});
+  if(!/шкант\s*8\s*[xх×]\s*30\b/iu.test(name)) return;
+  const [a,b]=holes;
+  if(holes.length!==2 || a.panel===b.panel || !near(a.diameterMm,8) || !near(b.diameterMm,8) ||
+    !same(a.direction,b.direction.map(x=>-x)) || !same(a.position,b.position) ||
+    a.depthMm+b.depthMm<30-0.001) issues.push({code:'CHECK_DOWEL_PAIR',uid});
+}
+
 export function inspectReference(r,bindings=[]) {
   check(r?.purpose==='read-only-order-reference' && r.schemaVersion===1 && r.apiVersion===9 &&
     r.units==='mm' && r.sourceUnchanged===true && r.readIssues?.length===0 &&
@@ -76,94 +183,17 @@ export function inspectReference(r,bindings=[]) {
   const issues=[], panels=[];
   const carriers=new Map();
   for(const row of r.rows.filter(x=>x.kind==='fastener')){
-    check(Array.isArray(row.holeDefinitions),'Missing fastener definitions');
-    carriers.set(row.uid,{name:row.name,holes:[]});
+    carriers.set(row.uid,[]);
   }
   for(const p of bodies){
-    const holes=drilling.get(p.uid);
-    check(Array.isArray(holes) && text(p.material) && Number.isFinite(p.thickness) && p.thickness>0 &&
-      vector(p.bounds?.min) && vector(p.bounds.max) && p.bounds.min.every((v,i)=>v<p.bounds.max[i]) &&
-      typeof p.bent==='boolean' && vector(p.localSize) && p.localSize.every(x=>x>0) &&
-      Array.isArray(p.contour) && p.contour.length>0 &&
-      Array.isArray(p.bands) && p.bands.length===p.bandCount &&
-      Array.isArray(p.cuts) && p.cuts.length===p.cutCount &&
-      Array.isArray(p.plastics) && p.plastics.length===p.plasticCount,'Incomplete panel evidence');
-    let bendMetrics;
-    if(p.bent){
-      if(p.bend) {
-        bendMetrics=measureBend(p.bend);
-        // The flat contour can include arcs or holes. Only compare the span
-        // when all extrema are known to be endpoints of straight segments.
-        if(p.contour.every(x=>x.type==='line')){
-          let min=Infinity,max=-Infinity;
-          for(const edge of p.contour)for(const point of [edge.start,edge.end]){
-            check(vector(point,2),'Invalid developed contour point');
-            min=Math.min(min,point[0]);max=Math.max(max,point[0]);
-          }
-          bendMetrics.contourSpanMm=max-min;
-          if(!near(max-min,bendMetrics.lengthMm))issues.push({code:'BEND_SPAN_MISMATCH',uid:p.uid});
-        }
-      }
-      else issues.push({code:'BEND_TRAJECTORY_REQUIRED',uid:p.uid});
-    }
-    let finished=p.thickness;
-    for(const layer of p.plastics){
-      check([0,1].includes(layer.Side) && text(layer.Material) && Number.isFinite(layer.Thickness) &&
-        layer.Thickness>0,'Invalid face layer');
-      finished+=layer.Thickness;
-    }
-    if(!p.bent && !near(finished,p.localSize[2])) issues.push({code:'LAYER_STACK_MISMATCH',uid:p.uid});
-    for(const band of p.bands){
-      check(text(band.Material) && Number.isFinite(band.Thickness) && band.Thickness>=0 &&
-        Number.isFinite(band.Width),'Invalid band');
-      if(band.Thickness===0 || band.Width<=0) issues.push({code:'VERIFY_EDGE_PROCESS',uid:p.uid,edge:band.ElemIndex});
-    }
-    const transform=frame(p.worldPose);
-    const bores=holes.map(h=>{
-      const carrier=rows.get(h.fastenerUid);
-      check(carrier?.kind==='fastener' && text(carrier.name) && vector(h.localEntry) && vector(h.localDirection) &&
-        near(Math.hypot(...h.localDirection),1) && same(transform(h.localEntry,true),h.position) &&
-        same(transform(h.localDirection,false),h.direction) && Number.isFinite(h.diameterMm) &&
-        h.diameterMm>0 && Number.isFinite(h.depthMm) && h.depthMm>0 && Number.isInteger(h.drillMode),
-        'Invalid bore, carrier or local/world transform');
-      carriers.get(carrier.uid).holes.push({panel:p.uid,...h});
-      return {...h,hardware:carrier.name};
-    });
-    panels.push({uid:p.uid,name:p.name,bounds:p.bounds,material:p.material,coreMm:p.thickness,
-      ...(bendMetrics?{bendMetrics}:{}),
-      layerSumMm:finished,bent:p.bent,bend:p.bend??null,contour:p.contour,cuts:p.cuts,
-      bands:p.bands,faces:p.plastics,bores});
+    const panel=inspectReferencePanel(p,issues),holes=drilling.get(p.uid);
+    const bores=inspectReferenceBores(p,holes,rows);
+    for(const h of holes) carriers.get(h.fastenerUid).push({...h,panel:p.uid});
+    panels.push({...panel,bores});
   }
   check(r.summary.panels===panels.length &&
     r.summary.calculatedHoles===panels.reduce((s,p)=>s+p.bores.length,0),'Reference totals mismatch');
-  for(const [uid,{name,holes}] of carriers){
-    const f=rows.get(uid);
-    if(f.holeDefinitions.length){
-      const transform=frame(f.worldPose);
-      const remaining=holes.slice();
-      for(const h of f.holeDefinitions){
-        check(vector(h.position) && vector(h.direction) && near(Math.hypot(...h.direction),1) &&
-          Number.isFinite(h.diameterMm) && h.diameterMm>0 && Number.isFinite(h.depthMm) &&
-          h.depthMm>=0 && Number.isInteger(h.drillMode),'Invalid drilling definition');
-        const origin=transform(h.position,true),axis=transform(h.direction,false);
-        const matches=remaining.filter(k=>{
-          const delta=sub(k.position,origin),travel=dot(delta,axis);
-          return near(k.diameterMm,h.diameterMm) && same(k.direction,axis) &&
-            same(delta,axis.map(v=>v*travel)) && travel>=-0.001 &&
-            (h.drillMode!==2 || travel+k.depthMm<=h.depthMm+0.001);
-        });
-        if(matches.length===1) remaining.splice(remaining.indexOf(matches[0]),1);
-        else issues.push({code:matches.length?'AMBIGUOUS_DRILLING':'UNPAIRED_DEFINITION',
-          uid,name,origin,axis,diameterMm:h.diameterMm,depthMm:h.depthMm});
-      }
-      for(const hole of remaining) issues.push({code:'UNPAIRED_BORE',uid,name,hole});
-    }else if(holes.length) issues.push({code:'NO_DEFINITIONS',uid});
-    if(!/шкант\s*8\s*[xх×]\s*30\b/iu.test(name)) continue;
-    const [a,b]=holes;
-    if(holes.length!==2 || a.panel===b.panel || !near(a.diameterMm,8) || !near(b.diameterMm,8) ||
-      !same(a.direction,b.direction.map(x=>-x)) || !same(a.position,b.position) ||
-      a.depthMm+b.depthMm<30-0.001) issues.push({code:'CHECK_DOWEL_PAIR',uid});
-  }
+  for(const [uid,holes] of carriers)inspectReferenceCarrier(rows.get(uid),holes,issues);
   reviewMechanisms(rows,bindings,issues);
   return {panels,issues,mechanismsReviewed:bindings.length,engineeringApproved:false,productionApproved:false,
     attachmentVerified:false,manufacturingBlankSizesVerified:false};

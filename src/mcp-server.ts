@@ -8,6 +8,8 @@ import { FurnitureIntentError, furnitureIntentSchema, planFurnitureIntent } from
 import { ProductionRulesError, productionRulesInputSchema, checkProductionRules } from './production-rules.js';
 import {
   MeasuredToolError,
+  reviewOrderInputSchema,
+  reviewOrder,
   measuredEditInputSchema,
   editMeasuredProject,
   measuredProjectPlanInputSchema,
@@ -171,6 +173,11 @@ export function createServer(callBridge = createBridgeClient()) {
     inputSchema: measuredProjectPlanInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, measuredHandler(planMeasuredProject));
+  server.registerTool('bazis_review_order', {
+    description: 'Read-only offline review of an existing B3D snapshot. Supply snapshot alone (optional mechanism bindings) to audit panels and joints for defects, ambiguities and missing evidence. Supply base {recipe, receipt} from a verified package to compare manual changes by semantic ID with optional nextRecipe. No automatic merge, file access or native execution. compact=true bounds the findings.',
+    inputSchema: reviewOrderInputSchema,
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+  }, measuredHandler(reviewOrder));
   server.registerTool('bazis_edit_measured_project', {
     description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth, optional scope project for shared depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setFillers, setCountertop, setNiche, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addHardwareBinding (binding, optional calibrateFromFittingId for 70T3550, 956A1002 or MOVENTO) or removeHardwareBinding (id), addFitting or removeFitting. measured.hardwareBindings resolves pinned hinges, FLIPPER, 956A1002 (door and bodyPanelId), MOVENTO (drawer bottom), PAD or TARGET J10 from panelId after resize. Returns revised project, compliance, kinematics and semantic diff. Set compact=true for verdict, change counts, open questions and discrepancies only. The revised project is not stored.',
     inputSchema: measuredEditInputSchema,
