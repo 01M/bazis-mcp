@@ -4,13 +4,19 @@ Owner approved the complete architecture on 2026-12-14. [Architecture](native-fi
 
 ## Current progress snapshot (2026-12-26)
 
-| Phase | Status | Live-accepted BAZIS 2026.12.3 evidence | Key remaining gates |
+| Offline scope | Exact validation revision | Windows CI | Tests | Mutations |
+| --- | --- | --- | ---: | ---: |
+| Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
+| Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
+| Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
+
+| Phase | Status | Evidence by scope | Key remaining gates |
 | --- | --- | --- | --- |
-| Integrity gate | **Done (ongoing)** | `529/529` tests (`0` skipped), `235/235` source-only mutations on Windows Node `22.14.0` & `26` (`bdff856`); AST-verified `host.js`, candidate/published reloads, anchor recovery, closed XML comparator, independent 2D drawing verifier | Keep extending seeded properties & mutations with every new feature |
+| Integrity gate | **Done (ongoing)** | `540/540` tests (`0` skipped), `241/241` source-only mutations on Windows Node `22.14.0` & `26` (`9cfb42f`); AST-verified `host.js`, candidate/published reloads, anchor recovery, closed XML comparator, independent 2D drawing verifier | Keep extending seeded properties & mutations with every new feature |
 | **A — Foundation** | **Accepted for universal `MeasuredDraft` + legacy seeds** | Clean MOVENTO & hinged width/depth seeds; universal `MeasuredDraft` generator (`c1e5df2` → `a8080b1`), `25` MCP tools (`9832e03`), Stage 7.2 Resident Host `MeasuredDraft` batch (`de4fe79`) | Optional legacy height-adaptor replacement; keep backward compatibility |
-| **B — Native composition** | **Largely accepted** | Multi-module assemblies (`F1c`, `F2b`), shared-carcass partitions (`sections`), plinths (`between-sides`/`under-sides`), `overlay`/`inset`/`grooved` (`AddCut`) backs, hinged doors, `MOVENTO` drawers, 45° mitres (solid), `panelCurves` (`R1330` bent), carcass joinery (`PAD`/`TARGET J10`), `TAnimBlock3D` `+Z` animation | Per-section doors (`sections[*].doors`), live `parallelFaces` inter-module tie `.f3d` probe, corner/angled/worktop assemblies |
+| **B — Native composition** | **Largely accepted** | Multi-module assemblies (`F1c`, `F2b`), shared-carcass partitions (`sections`), plinths (`between-sides`/`under-sides`), `overlay`/`inset`/`grooved` (`AddCut`) backs, hinged doors, `MOVENTO` drawers, 45° mitres (solid), `panelCurves` (`R1330` bent), carcass joinery (`PAD`/`TARGET J10`), `TAnimBlock3D` `+Z` animation | Native verification of per-section doors (`sections[*].doors`), live `parallelFaces` inter-module tie `.f3d` probe, corner/angled/worktop assemblies |
 | **C — Engineering & production profile** | **Partial (offline + `.FDB` live)** | Deterministic GOST 16371 / 13025 / 2.302 + `ProductionProfile` checks (`gost-rules.mjs`), real `.FDB` material catalog binding (`workshop-catalog.mjs`), hardware compatibility gates (`TIP-ON`/unsprung hinge/`MOVENTO ≤16 mm`), strict closed XML (`D1`, `E2`, `F1`, `F2b`, Stage 7.3/7.4, Package 1) | Signed-off real workshop `shop-profile.json`, blank/enamel allowances, preferred inter-module tie `.f3d`, procurement/load sign-off |
-| **D — Design / edit / docs workflow** | **In progress** | Universal MCP plan/prepare/XML/drawings tools (`src/measured-tools.ts`, `26` tools), single-launch Resident Host batch dispatch (`Run-ResidentBatch.mjs`), closed XML `<СписокПазов>` & `<ПорядокОблицовкиПласти>` verification, deterministic ESKD A3/A4 assembly albums, collision-free panel drilling cards, BOM & layered DXF (`bdff856`) | Semantic editing & reconciliation of manual BAZIS edits, optional native `.ldw`/CNC export evidence where licensed |
+| **D — Design / edit / docs workflow** | **In progress** | Universal MCP plan/edit/prepare/XML/drawings tools (`src/measured-tools.ts`, `27` tools), single-launch Resident Host batch dispatch (`Run-ResidentBatch.mjs`), closed XML `<СписокПазов>` & `<ПорядокОблицовкиПласти>` verification, deterministic ESKD A3/A4 assembly albums, collision-free panel drilling cards, BOM & layered DXF (`bdff856`) | Reconciliation of manual BAZIS edits, optional native `.ldw`/CNC export evidence where licensed |
 | **E — Real order & measured benefit** | **Next major gate (Stage 9)** | Three real customer reference models audited & two reconstructed (`Stage 7.3` bath & radius desk) with full hardware & closed XML | One unseen real customer order end-to-end with workshop sign-off and measured commands/launches/elapsed time/rework |
 
 All four approval flags (`engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified`, `attachmentVerified`) remain `false`.
@@ -38,7 +44,7 @@ See [testing.md](testing.md).
 - [x] Verify native API 9 datum modes (`face=1`, `faceFace=2`, `faceButt=3`, `faceEdge=4`, `parallelFaces=5`, `box=6`), nested elastic `ObjectIsLimits` frames and calculated bore associations (`NewHoleDrilling`/`FindBodyInfo`).
 - [x] Implement multi-module layouts, shared-carcass partitions (`sections`), plinths (`between-sides`/`under-sides`), `overlay`/`inset`/`grooved` (`AddCut`) backs, hinged doors, parametric `MOVENTO` drawers, rigid & composite fittings (`BLUM` hinges/MOVENTO/TIP-ON, `FLIPPER`, `PAD`, `TARGET J10`, D5) and `TAnimBlock3D` opening animation.
 - [x] Combine hinged fronts, shelving, partitions, drawers, plinths, grooved backs and carcass joinery inside one universal `MeasuredDraft` pipeline with live BAZIS 2026.12.3 + closed XML acceptance (`F1c`, `F2b`, Stage 7.3/7.4, Package 1 `a8080b1`, Stage 7.2 `de4fe79`).
-- [ ] Add per-section doors (`sections[*].doors`) under shared top/bottom/partitions.
+- [x] Plan per-section doors offline (`sections[*].doors`) under shared top/bottom/partitions.
 - [ ] Live-verify `parallelFaces` inter-module tie mounting and closed XML with a real local `.f3d` tie on adjacent modules.
 - [ ] Extend composition to corner/built-in/worktop assemblies and additional drawer/front systems as required by real orders.
 
@@ -56,7 +62,9 @@ See [testing.md](testing.md).
 - [x] Establish strict closed production XML verification tied to exact `.b3d` / `recipe.json` / `receipt.json` (`Verify-MeasuredXml.mjs`, `Review-MeasuredBatch.mjs`, MCP `bazis_verify_measured_xml`).
 - [x] Enable multi-draft native execution on one manually launched Resident Host (`Stage 7.2`, `de4fe79`).
 - [x] Add deterministic 2D ESKD (`ГОСТ 2.302-68` / `ГОСТ 2.104`) A3/A4 assembly albums, vertical cross-sections, module sheets with isometric callouts, deduplicated collision-free panel drilling cards, BOM/material/edge-band estimation, SVG/HTML(PDF) & layered DXF R12 export (`Generate-MeasuredDrawings.mjs`, MCP `bazis_generate_measured_drawings`, `bdff856`).
-- [ ] Add semantic editing of existing measured projects with safe reconciliation against manual BAZIS edits, plus native drawing/CNC export evidence where licensed.
+- [x] Generate separate material schedules, three projected views, grouped bore cards and verified guillotine layouts.
+- [x] Edit measured intent in memory and compare compiled recipes.
+- [ ] Reconcile manual BAZIS edits and establish native drawing/CNC export evidence where licensed.
 
 ## E — Real order and measurable benefit (Stage 9)
 

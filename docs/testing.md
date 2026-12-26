@@ -13,7 +13,16 @@ Both commands are mandatory in [.github/workflows/ci.yml](../.github/workflows/c
 
 Each Windows CI job runs `npm test` and `npm run test:mutations` in parallel and fails if either exits non-zero. Before editing any mutant, the mutation runner executes each complete target test file once and verifies the named regression passes uniquely in TAP; each mutant then runs in a fresh subprocess with an anchored, escaped test-name filter. A skipped, missing, ambiguous or non-failing mutant fails CI.
 
-- **Current CI baseline (`bdff856`, [validation CI #51920430868](https://github.com/01M/bazis-mcp/actions/runs/51920430868)):** **529/529 tests passed (`0` skipped)** and **235/235 targeted source-only mutations killed** on both Windows Node `22.14.0` and `26`.
+
+## Offline increments · 2026-12-26
+
+| Offline scope | Exact validation revision | Windows CI | Tests | Mutations |
+| --- | --- | --- | ---: | ---: |
+| Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
+| Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
+| Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
+
+Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
 - A passing CI run or documentation-only commit never substitutes for live native BAZIS acceptance or engineering/production approval.
 
 ## What the suites establish
@@ -28,11 +37,11 @@ Each Windows CI job runs `npm test` and `npm run test:mutations` in parallel and
 | Stateful API 9 `MeasuredDraft` runtime | Bundled LF/CRLF `bridge/measured-draft-runtime.js` against a stateful synthetic API 9 test double covering fixture removal, `AddButt`, `AddPlastic`, `AddCut(freeForm)` bevel/groove trajectories, `panelCurves`, `TAnimBlock3D` animation, `ArrangeObjects` `UID -> Designation` restore, candidate/published reloads, anchor restoration and fault recovery. |
 | Resident Host, AST & mixed batches | `bridge/resident-host.js`, `scripts/resident-source-evidence.mjs`, `scripts/measured-resident-artifact.mjs`, `scripts/resident-batch.mjs`: TypeScript AST verification of reformatted `host.js` (including embedded `MeasuredDraft` library), `Symbol.for('bazis-mcp.resident-host')` & 60-min TTL guards, grant/fingerprint/output SHA-256 pinning, admission deadlines, post-restore revocation and all-four-`false` approval checks. |
 | Strict closed production XML | Zero-dependency `scripts/measured-xml-verify.mjs` + `saxes` CLI `Verify-MeasuredXml.mjs`: 1-to-1 panel bijection across grouped quantities, clipped cut sizes, edge bands, local bore positions/directions/types (`Глухое`/`Сквозное`), `<СписокПазов><Паз>` (`freeForm` `<Тип>0</Тип>` exact length/name/sign), hardware article counts, zero-width profile & duplicate detection; plus P1 bound XML intake (`tests/p1-xml-*.test.mjs`). |
-| MCP stdio & loopback HTTP transport | All 26 MCP tools (`src/mcp-server.ts`, `src/measured-tools.ts`, `src/response-contract.ts`) over real stdio & loopback HTTP against a synthetic bridge, enforcing read-only defaults, path/scope containment, pinned synthetic fixture and `authorizeLocalLabWrite: true`. |
+| MCP stdio & loopback HTTP transport | All 27 MCP tools (`src/mcp-server.ts`, `src/measured-tools.ts`, `src/response-contract.ts`) over real stdio & loopback HTTP against a synthetic bridge, enforcing read-only defaults, path/scope containment, pinned synthetic fixture and `authorizeLocalLabWrite: true`. |
 | ESKD 2D drawing packs & DXF | Pure `measured-drawings-model.mjs`, separate independent verifier `measured-drawings-verify.mjs` and SVG/HTML/DXF renderer `measured-drawings-render.mjs`: GOST 2.302-68 scales, A3/A4 assembly album, BOM, deduplicated panel drilling cards, anti-collision dimension/label solver (`labelOverlaps: 0`, `outOfBounds: 0`), CLI & MCP `bazis_generate_measured_drawings`. |
 | Legacy compatibility workers | Retained MOVENTO, hinged width/depth, calibrated mixed composition, shared-carcass v3–v5, private `rear16` extension and PowerShell operator regressions (`MoventoBatch.ps1`, `operator-common.ps1`). |
 
-## Targeted source-only mutation catalogue (235/235)
+## Targeted source-only mutation catalogue (241/241)
 
 The full mutation catalogue lives in [scripts/MutationIntegrity.mjs](../scripts/MutationIntegrity.mjs). Every defect fix must retain a minimal fixed regression, a seeded property where modelable offline, and a targeted mutation that dies on its exact named pure test inside the source-only sandbox:
 
@@ -42,10 +51,11 @@ The full mutation catalogue lives in [scripts/MutationIntegrity.mjs](../scripts/
 | Stateful `MeasuredDraft` runtime & mesh/bevel/groove/curve geometry | 45+ | `AddCut` bevel & groove trajectory bounds, `verifyGrooveMesh` cavity/area/corner, `verifyMitreBevelMesh`, `TAnimBlock3D`, `+Z` front orientation, `ArrangeObjects` designation restore, candidate reload, `panelCurves` CW/CCW & round commit topology, `Symbol.for` & 60-min resident TTL |
 | Resident Host, batches & publication | 30+ | Measured/worker fingerprint & grant SHA pinning, first-ACK deadline, active & post-restore revocation, anchor restoration, independent readback & all-four-`false` approvals, exclusive publication |
 | Production XML, GOST compliance & workshop `.FDB` catalog | 30+ | Cut sizes, band lengths, bore coordinates/types, `<СписокПазов>` `<Тип>0</Тип>` length/sign, rigid/composite hardware counts, duplicates, GOST Table 1/5.2.2/depth/scale, shop sheet limits, `.FDB` thickness/article/enamel markers |
-| ESKD 2D drawings, collision-free panel cards & DXF | 11 | GOST 2.302-68 scale gate, AABB label-overlap check, ESKD frame bounds, 1-to-1 panel bore & groove completeness, BOM board area & band-clipped cut size, approval flags, overlap solver, panel deduplication, DXF Y-up flip |
+| ESKD 2D drawings, collision-free panel cards & DXF | 13 | GOST 2.302-68 scale gate, AABB label-overlap check, ESKD frame bounds, 1-to-1 panel bore & groove completeness, BOM board area & band-clipped cut size, approval flags, overlap solver, panel deduplication, DXF Y-up flip |
+| Semantic recipe diff | 2 | Lost unchanged identity or missing fitting bores |
 | Legacy composition, shared carcass & dowel/hinge/depth oracles | 29+ | Source oracle, calibrated restoration, rigid basis/depth bounds, dowel representation, hinged front status, section numbering/drilling, XML model profiles |
 
-`235/235` confirms detection of this finite targeted defect set, not a 100% global mutation score.
+`241/241` confirms detection of this finite targeted defect set, not a 100% global mutation score.
 
 ## Historical defect properties
 

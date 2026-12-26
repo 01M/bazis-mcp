@@ -2,6 +2,20 @@
 
 This file is the canonical acceptance matrix and open-blocker tracker. See [NEXT_SESSION](../NEXT_SESSION.md) for active next steps, [Roadmap](native-first-roadmap.md) for full A–E delivery scope, [native results](archive/native-results.md) for detailed sanitized live observations, and [historical status checkpoints (2026-12-15 — 2026-12-22)](archive/status-history-2026-12.md) for archived chronological logs and earlier audits.
 
+## Offline increments · 2026-12-26
+
+| Offline scope | Exact validation revision | Windows CI | Tests | Mutations |
+| --- | --- | --- | ---: | ---: |
+| Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
+| Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
+| Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
+
+Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
+
+- Shared carcasses support section doors, explicit partition plate faces, opposing bore rejection, motion analysis and native animation recipes. Synthetic 71B3550 and 70T3550 patterns do not establish half-overlay compatibility. No new BAZIS session ran.
+- A3 private preview review covered material schedules, three wireframe projections, rotated rectangular drilling cards, bore groups and cutting maps. The 22-page album has 40 bores and four grooves. The 17-page album has 68 bores. Both report zero label overlaps and frame violations. Each uses three sheets under illustrative 2800 × 2070 stock with 4 mm kerf and 10 mm trim. Unoccupied shares are 76.12% and 77.59%. A title-block intrusion found during review was corrected before integration.
+- The in-memory editor recompiles measured intent and reports four diff categories. Manual native edits, calibration, bend allowances, shop sign-off and manufacturing release remain open.
+
 ## ESKD 2D drawing albums, collision-free panel drilling cards & DXF (`bdff856`) — 2026-12-26
 
 - **Implemented & Windows CI verified (`bdff856`, [validation CI #51920430868](https://github.com/01M/bazis-mcp/actions/runs/51920430868): 529/529 tests, 0 skipped, 235/235 source-only mutations on Windows Node `22.14.0` and `26`):**
@@ -102,6 +116,6 @@ Preserved as compatibility layer; full historical records live in [status-histor
 
 `engineeringApproved = false`, `productionApproved = false`, `manufacturingBlankSizesVerified = false`, `attachmentVerified = false`.
 
-Automated Windows CI (`Node 22.14.0` & `26`) currently enforces **529/529 tests (0 skipped)** and **235/235 targeted source-only mutations** on synthetic fixtures (CI does not run licensed BAZIS). Material database sign-off, blank allowances, procurement, motion/load sign-off, production drawings and human factory review remain mandatory before any model is released to manufacturing. A verified `.b3d` is an independently checked draft, not a certified production release.
+Automated Windows CI (`Node 22.14.0` & `26`) currently enforces **540/540 tests (0 skipped)** and **241/241 targeted source-only mutations** on synthetic fixtures (CI does not run licensed BAZIS). Material database sign-off, blank allowances, procurement, motion/load sign-off, production drawings and human factory review remain mandatory before any model is released to manufacturing. A verified `.b3d` is an independently checked draft, not a certified production release.
 
 See [testing](testing.md) for exact CI/mutation gates, [native acceptance](archive/native-acceptance.md) for required fresh evidence, and [roadmap](native-first-roadmap.md) for remaining scope.

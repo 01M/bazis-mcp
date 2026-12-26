@@ -29,7 +29,7 @@ See [docs/status.md](docs/status.md) for exact commit SHAs, CI runs, tested scop
 ```text
 Engineer / AI (drawings, surveys, ambiguity)
   -> Deterministic planners & verifiers (src/, scripts/)
-  -> TypeScript MCP server (stdio, 26 tools) -> loopback HTTP bridge (127.0.0.1:18765)
+  -> TypeScript MCP server (stdio, 27 tools) -> loopback HTTP bridge (127.0.0.1:18765)
   -> BAZIS Script API 9 native runtime (bridge/)
   -> Authorized private scratch models -> native save, reload, XML & independent checks
 ```
@@ -42,7 +42,7 @@ The ordinary bridge is strictly read-only. Native writes require a locally prepa
 
 | Directory | Responsibility |
 | --- | --- |
-| `src/` | TypeScript MCP server (`mcp-server.ts`, 26 tools), measured MCP adapters (`measured-tools.ts`), loopback bridge client, strict response contracts and offline cabinet/drawer/furniture planners |
+| `src/` | TypeScript MCP server (`mcp-server.ts`, 27 tools), measured MCP adapters (`measured-tools.ts`), loopback bridge client, strict response contracts and offline cabinet/drawer/furniture planners |
 | `bridge/` | Self-contained JS runtimes executed inside BAZIS Script API 9 (`bazis-bridge.js`, `measured-draft-runtime.js`, `resident-host.js`, `catalog-inspect-runtime.js`, `product-worker.js`, `cabinet-runtime.js`, `project-composition.js`, probes) |
 | `scripts/` | Deterministic planners & verifiers (`measured-design.mjs`, `measured-draft-plan.mjs`, `measured-fittings.mjs`, `measured-joinery.mjs`, `measured-xml-verify.mjs`, `workshop-catalog.mjs`, `panel-finish-geometry.mjs`, `opening-kinematics.mjs`, `gost-rules.mjs`, `mesh-collisions.mjs`, `catalog-fitting-check.mjs`), draft/host preparers & runners (`Prepare-MeasuredDraft.mjs`, `Prepare-ResidentHost.mjs`, `Run-ResidentBatch.mjs`, `Verify-MeasuredXml.mjs`, `Review-MeasuredBatch.mjs`), mutation runner (`MutationIntegrity.mjs`) and Windows operator helpers |
 | `tests/` | Automated unit tests, seeded property suites (`fixtures/property.mjs`) and synthetic runtime/transport regressions |
@@ -79,12 +79,47 @@ node scripts/Verify-MeasuredXml.mjs --recipe "<measured-dir>\recipe.json" --xml 
 
 Full operator commands and safety rules: [docs/operator-guide.md](docs/operator-guide.md).
 
-## MCP tool groups (26 tools)
+## Offline measured workflow
+
+`sections[*].doors` accepts the structured `overlay-single-left`, `overlay-single-right` and `overlay-double` specifications. Give each section a stable ID. A single leaf in section `a` with its left edge hinged has panel ID `door-left-a`. Outer edges use the carcass boundary. Interior edges use the partition centreline with each leaf's perimeter gap deducted. Overlay fronts share thickness and stand-off. Inset drawers remain inside the opening. Enable `animateOpenings`, supply `frontEdgeBand` for four clipped edges, and use `kinematics.enforce` to reject swing or travel conflicts. Supply pinned composite fittings with explicit carrier, mounting position, article patterns and world bores. Plate direction, bore overlap and groove clearance are checked. Half-overlay hardware suitability still needs catalog and native evidence.
+
+For `bazis_generate_measured_drawings` or CLI `--shop-profile`, an example stock profile is
+```json
+{"sheetSizeMm":[2800,2070],"kerfMm":4,"trimMm":10}
+```
+Dimensions are millimetres. Length is the sheet grain axis. The offline convention maps panel orientation 0 to local Y, 1 to X and 2 to free rotation. Set `grainByMaterial` keyed by exact material to `x`, `y` or `none` for explicit shop overrides. Confirm the convention with the workshop. Supply both kerf and per-side trim explicitly for real stock, as omitted allowances default to zero. First-fit decreasing area splits free rectangles by full-width strips, then crosscuts. The unoccupied share includes trim, kerf and reusable remnants. The estimate assumes rectangular blanks without bending allowances. SVG and DXF sheets are scaled drawings. No saw program or optimality certificate is generated.
+
+### Editing a project
+
+Call `bazis_edit_measured_project` with the same `measured` and compile options as `bazis_plan_measured_project` plus an ordered `operations` array. Example operations for an initially empty single opening of sufficient width are
+
+```json
+[
+  {"op":"resize","moduleId":"r/base","width":1000,"height":800,"depth":480},
+  {"op":"addSection","moduleId":"r/base","existingId":"left","section":{"id":"right","openingWidthMm":450,"shelfCount":1}},
+  {"op":"addShelf","moduleId":"r/base","sectionId":"left"},
+  {"op":"setDoors","moduleId":"r/base","sectionId":"left","doors":{"mode":"overlay-single-left","thicknessMm":16}},
+  {"op":"setEdge","edge":{"thicknessMm":1}}
+]
+```
+
+- Target `run/level` or `run/level/unit/id`. Width changes the run and its last affected opening. Height changes the shared level. Resize all affected runs in one batch to maintain total height. Depth is the overall envelope shared by all modules.
+- `addShelf` and `removeShelf` change the count and redistribute affected clear heights equally to 0.001 mm. Height and plinth edits also redistribute openings. Adding a section takes width from the last one. `removeSection` returns the opening and partition to a neighbour.
+- `addDrawer` takes `drawer`, `removeDrawer` takes `drawerId`. Set `doors`, `back`, `plinth` or `edge` to a specification or null with the matching set operation. `setMaterial` accepts `material` and optional full `panelId`. Complete material maps must match final identities and thicknesses. Explicit `addFitting` and `removeFitting` use `fitting` and `id`. Stale anchors fail validation.
+- Reuse the returned `measured` and `options` for subsequent edits. Inspect `ok`, `constraints`, `compliance`, `kinematics` and `diff`. The diff groups panels, holes, grooves and hardware by added, removed, changed and unchanged. Hole and groove identities include the local operation index. The editor never writes files or updates an open model.
+
+| Offline scope | Exact validation revision | Windows CI | Tests | Mutations |
+| --- | --- | --- | ---: | ---: |
+| Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
+| Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
+| Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
+
+## MCP tool groups (27 tools)
 
 | Group | Tools |
 | --- | --- |
 | Offline planning & checks | `bazis_plan_cabinet`, `bazis_plan_drawer`, `bazis_plan_furniture`, `bazis_check_production_rules` |
-| Measured draft, drawings & XML | `bazis_plan_measured_project`, `bazis_prepare_measured_draft`, `bazis_verify_measured_xml`, `bazis_generate_measured_drawings` |
+| Measured draft, drawings & XML | `bazis_edit_measured_project`, `bazis_plan_measured_project`, `bazis_prepare_measured_draft`, `bazis_verify_measured_xml`, `bazis_generate_measured_drawings` |
 | Read-only inspection | `bazis_ping`, `bazis_get_environment`, `bazis_get_model_info`, `bazis_get_model_tree`, `bazis_get_object`, `bazis_list_panels` |
 | Scoped laboratory (legacy) | `bazis_create_panel_in_block`, `bazis_save_lab_model`, `bazis_build_prepared_cabinet`, `bazis_save_prepared_cabinet` |
 | Product worker | `bazis_product_worker`, `bazis_plan_product`, `bazis_submit_product`, `bazis_product_job`, `bazis_shutdown_product_worker` |

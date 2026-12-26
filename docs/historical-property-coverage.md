@@ -209,8 +209,18 @@ Seeded tests vary rear perimeter inset and width, and perturb drilling position,
 - `drawing-pack-completeness` (32 seeded cases in `tests/measured-drawings.test.mjs`, pure zero-dependency source-only suite): varies cabinet dimensions (`500..1600 × 600..2200 × 320..650 mm`), panel thicknesses (`16/18/19/25 mm`), plinth heights, `A3`/`A4` paper formats, `+Z`/`-Z` orientation, doors, veneers and 45° mitre cuts; asserts 1-to-1 panel/cut-size/board-area/band/bore/groove BOM reconciliation via the independent verifier (`scripts/measured-drawings-verify.mjs`), strict GOST 2.302-68 scale compliance, exact deduplication of identical panels, `labelOverlaps === 0`, `outOfBounds === 0` and all four approval flags `false`.
 - `drawing-tight-bore-collision-free` (32 seeded cases in `tests/measured-drawings.test.mjs`): varies tight edge offsets (`6.5..15.5 mm`) and bore pitches (`16/24/32 mm`) on panel drilling cards and asserts zero overlapping dimension or bore-index labels (`labelOverlaps === 0`, `outOfBounds === 0`); targeted mutations `drawing-waive-gost-scale`, `drawing-waive-label-overlap`, `drawing-waive-out-of-bounds`, `drawing-waive-missing-bore`, `drawing-waive-missing-groove`, `drawing-waive-bom-area`, `drawing-waive-approvals`, `drawing-skip-overlap-solver`, `drawing-skip-panel-dedup`, `drawing-skip-cut-band-clip`, `drawing-corrupt-dxf-y-flip`. CLI (`Generate-MeasuredDrawings.mjs`) and real stdio MCP (`bazis_generate_measured_drawings`) are tested separately in `tests/measured-drawings-cli.test.mjs`. Offline 2D drawings never certify native `.ldw` output or manufacturing release.
 
-- Section fronts — section-doors and section-envelope vary leaf spans, depth closure and opposing plate heights. Native half-overlay catalog fit remains unverified.
+## Offline increments · 2026-12-26
 
-- Cutting sheets — seeded kerf and trim, deliberate overlap, grain swaps and drawing frame checks. Narrow drilling views retain original local evidence.
+| Offline scope | Exact validation revision | Windows CI | Tests | Mutations |
+| --- | --- | --- | ---: | ---: |
+| Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
+| Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
+| Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
 
-- Semantic editing — seeded module dimensions and shelf counts close integer micrometre chains. Independent diff fixtures vary bore and groove depths and reordering. Multi-run closure and facing hinges retain fixed negative cases.
+Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
+
+- Section fronts — section-doors and section-envelope vary leaf spans, depth closure and opposing plate heights. Mutations `section-envelope` and `section-face`. Native half-overlay catalog fit remains unverified.
+
+- Cutting sheets — seeded kerf and trim, deliberate overlap, grain swaps and drawing frame checks. Mutations `cut-ignore-overlap` and `cut-drop-rotation`. Narrow drilling views retain original local evidence.
+
+- Semantic editing — seeded module dimensions and shelf counts close integer micrometre chains. Independent diff fixtures vary bore and groove depths and reordering. Mutations `edit-ignore-holes` and `edit-lose-unchanged`. Multi-run closure and facing hinges retain fixed negative cases.
