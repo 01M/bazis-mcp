@@ -14,6 +14,11 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ["print-cover-metric","scripts/measured-drawings-verify.mjs","tests/measured-workshop-album.test.mjs","physical sheet, contents and printed schedule cannot contradict a valid profile",[["!same(cover.labels.filter(l=>l.kind==='metric').map(l=>l.text),metrics)","false"]]],
+ ["print-missing-ticks","scripts/measured-drawings-verify.mjs","tests/measured-workshop-album.test.mjs","physical sheet, contents and printed schedule cannot contradict a valid profile",[["sheet.dimensions.length && !sheet.primitives.lines.some","false && !sheet.primitives.lines.some"]]],
+ ["print-wrong-header","scripts/measured-drawings-verify.mjs","tests/measured-workshop-album.test.mjs","physical sheet, contents and printed schedule cannot contradict a valid profile",[["l.text===sheet.title && l.y<15","l.y<15"]]],
+ ["order-pdf-alias","scripts/order-album.mjs","tests/order-album.test.mjs","album issue binds exactly one canonical PDF and every binary byte when declared",[["report.albumPdf === 'album.pdf'","true"]]],
+ ["order-pdf-stale-hash","scripts/order-album.mjs","tests/order-album.test.mjs","album issue binds exactly one canonical PDF and every binary byte when declared",[["!Object.hasOwn(report.rendered ?? {}, 'album.pdf')","true"]]],
  ["axon-ignore-face-x","scripts/measured-drawings-verify.mjs","tests/measured-workshop-views.test.mjs","workshop views independently reject forged faces, stations, stock, hatching and position marks",[["Math.abs(at?.[0]-px)<=0.000501","true"]]],
  ["section-waive-hatching","scripts/measured-drawings-verify.mjs","tests/measured-workshop-views.test.mjs","workshop views independently reject forged faces, stations, stock, hatching and position marks",[["if (found.size!==count)","if (false)"]]],
  ["section-ignore-stock-width","scripts/measured-drawings-verify.mjs","tests/measured-workshop-views.test.mjs","workshop views independently reject forged faces, stations, stock, hatching and position marks",[["Math.abs(r.w-(end-start)*sc)<=0.005001","true"]]],

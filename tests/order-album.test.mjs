@@ -139,3 +139,33 @@ test('album refuses links and bounds inventory before reading file payloads', t 
     ({name:String(i), isFile:() => true, isDirectory:() => false})));
   assert.throws(observe, /oversized drawing inventory/);
 });
+
+test('album issue binds exactly one canonical PDF and every binary byte when declared', t => {
+  const {file, report, issue, observe} = album(t);
+  const legacy = issue();
+  const pdf = Buffer.from('%PDF-1.7\n%\xff\x00\xfe\x80\n%%EOF\n', 'latin1');
+  const save = () => fs.writeFileSync(file('drawings-report.json'), JSON.stringify(report));
+  report.rendered['album.pdf'] = sha(pdf);
+  save();
+  assert.throws(issue, /Unexpected drawing PDF digest/);
+  report.albumPdf = 'album.pdf';
+  save();
+  assert.throws(issue, /Missing or unexpected/);
+  fs.writeFileSync(file('album.pdf'), pdf);
+  const pin = issue();
+  assert.notEqual(legacy.sha256, pin.sha256);
+  property('drawing-pdf-byte', 6, ({int}) => {
+    const changed = Buffer.from(pdf);
+    changed[int(0, pdf.length - 1)] ^= 1 << int(0, 7);
+    fs.writeFileSync(file('album.pdf'), changed);
+    assert.throws(issue, /Rendered drawing bytes/);
+    assert.notEqual(observe().sha256, pin.sha256);
+  });
+  fs.writeFileSync(file('album.pdf'), pdf);
+  assert.deepEqual(issue(), pin);
+  for (const wrong of ['../album.pdf', 'print.pdf', 'album.html', null]) {
+    report.albumPdf = wrong;
+    save();
+    assert.throws(issue, /Invalid drawing PDF/);
+  }
+});

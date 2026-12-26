@@ -1,5 +1,5 @@
 // Deterministic CLI generator for ESKD 2D drawing packs (A3/A4 vector SVG sheets,
-// single printable offline HTML album for 1:1 PDF export, AutoCAD/BAZIS DXF R12
+// offline HTML & physical-size vector PDF albums, AutoCAD/BAZIS DXF R12
 // layers, BOM & independent verification report). Never launches BAZIS or grants
 // engineering/production approval.
 
@@ -11,6 +11,7 @@ import {drawingSources} from './order-album.mjs';
 import { compileMeasuredDraftRecipe, validateMeasuredDraftRecipe } from './measured-draft-plan.mjs';
 import { buildMeasuredDrawingPack } from './measured-drawings-model.mjs';
 import { verifyMeasuredDrawingPack } from './measured-drawings-verify.mjs';
+import { pdfInstalled, renderDrawingAlbumPdf } from './measured-drawings-pdf.mjs';
 import {
   renderDrawingAlbumHtml,
   renderDrawingSheetDxf,
@@ -50,6 +51,8 @@ function parseArgs(argv) {
       case '--paper': args.paper = next().toUpperCase(); break;
       case '--no-panel-sheets': args.includePanelSheets = false; break;
       case '--no-dxf': args.includeDxf = false; break;
+      case '--pdf': args.includePdf = true; break;
+      case '--no-pdf': args.includePdf = false; break;
       case '--animate': args.animate = true; break;
       default:
         throw new Error(`Unknown argument: ${flag}`);
@@ -57,7 +60,7 @@ function parseArgs(argv) {
   }
   if ((!args.recipe && !args.input) || (args.recipe && args.input) || !args.out) {
     throw new Error(
-      'Usage: node scripts/Generate-MeasuredDrawings.mjs (--recipe <RECIPE_JSON> | --input <MEASURED_JSON>) --out <PRIVATE_DIR> [--receipt <RECEIPT_JSON>] [--title-block <JSON>] [--paper A3|A4] [--no-panel-sheets] [--no-dxf]'
+      'Usage: node scripts/Generate-MeasuredDrawings.mjs (--recipe <RECIPE_JSON> | --input <MEASURED_JSON>) --out <PRIVATE_DIR> [--receipt <RECEIPT_JSON>] [--title-block <JSON>] [--paper A3|A4] [--no-panel-sheets] [--no-dxf] [--pdf|--no-pdf]'
     );
   }
   return args;
@@ -86,7 +89,8 @@ export function generateMeasuredDrawingsDirectory({
   outDir,
   paperFormat = 'A3',
   includePanelSheets = true,
-  includeDxf = true
+  includeDxf = true,
+  includePdf = pdfInstalled()
 }) {
   validateMeasuredDraftRecipe(recipe);
   const pack = buildMeasuredDrawingPack(recipe, {
@@ -109,7 +113,7 @@ export function generateMeasuredDrawingsDirectory({
   if (fs.lstatSync(target, { throwIfNoEntry: false })) throw Error('Drawings require a new output directory.');
   const staging = fs.mkdtempSync(path.join(parent, '.measured-drawings-'));
   try {
-    const report = writeAlbum(staging, pack, { ok, verdict, verification, includeDxf,
+    const report = writeAlbum(staging, pack, { ok, verdict, verification, includeDxf, includePdf,
       ...drawingSources(recipe,receipt,shopProfile) });
     fs.renameSync(staging, target);
     return report;
@@ -119,7 +123,7 @@ export function generateMeasuredDrawingsDirectory({
   }
 }
 
-function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf, sourceSha256 }) {
+function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf, includePdf, sourceSha256 }) {
   const rendered = {};
   function write(name, data) {
     fs.writeFileSync(path.join(dir, name), data, { encoding: 'utf8', flag: 'wx' });
@@ -149,6 +153,7 @@ function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf, sourceSh
   }
 
   write('album.html', renderDrawingAlbumHtml(pack));
+  if (includePdf) write('album.pdf', renderDrawingAlbumPdf(pack));
 
   const report = {
     schemaVersion: pack.schemaVersion,
@@ -159,6 +164,7 @@ function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf, sourceSh
     includePanelSheets: pack.includePanelSheets,
     includeDxf,
     albumHtml: 'album.html',
+    ...(includePdf ? { albumPdf: 'album.pdf' } : {}),
     sheetFiles,
     cutting: pack.cutting,
     bomTotals: pack.bom.totals,
@@ -206,7 +212,8 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       outDir: path.resolve(args.out),
       paperFormat: args.paper,
       includePanelSheets: args.includePanelSheets,
-      includeDxf: args.includeDxf
+      includeDxf: args.includeDxf,
+      includePdf: args.includePdf
     });
     console.log(JSON.stringify({
       ok: report.ok,
@@ -214,6 +221,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       verification: report.verification,
       projectId: report.projectId,
       paperFormat: report.paperFormat,
+      albumPdf: report.albumPdf ?? null,
       sheets: report.sheetFiles.length,
       uniquePanelSheets: report.verification.uniquePanelSheets,
       labelOverlaps: report.verification.labelOverlaps,

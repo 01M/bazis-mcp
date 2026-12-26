@@ -6,6 +6,8 @@
 - [Sections and views](../tests/measured-workshop-views.test.mjs) move a sink across signed datums, corrupt a visible face, station, stock segment, hatch, pivot, printed angle and leader target. A continuous section through an opening or an empty projection fails even if inventory totals agree.
 - [Detail cards](../tests/measured-workshop-cards.test.mjs) vary local axes, grain, bevel hand, drilling centres, diameter, entry, edge profile, cutout bridges and table continuation. A mirrored endpoint at zero retains the same plotted geometry. Include the true-size section whenever the declared operation and space allow it.
 
+The [PDF regression](../tests/measured-workshop-pdf.test.mjs) requires exact A3/A4 page transforms, a complete embedded character map, stable bytes and abort on an unsupported symbol. Seeded font advances compare against both installed weights. [Revision cases](../tests/order-album.test.mjs) vary the canonical PDF name, presence, declaration and bytes. A stale hash in an HTML-only issue fails. Printed cover metrics, sheet title and dimension ticks must survive publication.
+
 These controls check pure geometry and presentation. Registration in a particular DXF reader, printed legibility and human manufacturing approval remain unverified.
 
 ## Measured XML containers and numbered edges

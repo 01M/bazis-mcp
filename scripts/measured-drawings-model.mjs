@@ -1903,7 +1903,6 @@ function orientPanel(p) {
 
 // Keep drilling and machining coordinates at the precision of the recipe.
 // A face name alone is ambiguous after a mirrored assembly or a card rotation.
-const cardMm = v => String(round3(v)).replace('.', ',');
 const cardEntry = b => Math.abs(b.dz)>0.5 ? (b.dz>0?'Z−':'Z+') :
   Math.abs(b.dx)>0.5 ? (b.dx>0?'W1':'W2') : (b.dy>0?'L1':'L2');
 
@@ -1913,11 +1912,11 @@ function drillSchedule(sheet, profile, p, x, y, w, paper, titleBlockCfg) {
   const rowH = compact?4.5:5.9, fontMm = compact?2.3:2.75;
   const headers = ['№','Ø','Глуб.','X','Y','Z','Вход'];
   const groups = Map.groupBy(p.bores,b =>
-    'Ø'+cardMm(b.d)+' × '+(b.isThrough?'скв.':cardMm(b.t))+'   /   '+cardEntry(b));
+    'Ø'+fmtMm(b.d)+' × '+(b.isThrough?'скв.':fmtMm(b.t))+'   /   '+cardEntry(b));
   const rows = [...groups].flatMap(([key,holes])=>[
     [holes.length+' отв. '+key],...holes.map(b => [
-      String(b.index), cardMm(b.d), b.isThrough?'скв.':cardMm(b.t),
-      cardMm(b.x), cardMm(b.y), cardMm(b.z), cardEntry(b)
+      String(b.index), fmtMm(b.d), b.isThrough?'скв.':fmtMm(b.t),
+      fmtMm(b.x), fmtMm(b.y), fmtMm(b.z), cardEntry(b)
     ])
   ]);
   if (!rows.length) rows.push(['Без присадки']);
@@ -1957,7 +1956,7 @@ function addMachiningSection(s,p,table) {
   const depth=m?t:slot?.depthMm??face?.t;
   if (!(width>0 && depth>0 && width+40<table.w && depth<=t && y+t+12<s.tb.y)) return;
   const high=m?m.high:slot?slot.highFace:face.dz<0;
-  const code=m?'З'+(p.grooves.length+1):slot?'П'+(p.grooves.indexOf(slot)+1):'Ø'+cardMm(width);
+  const code=m?'З'+(p.grooves.length+1):slot?'П'+(p.grooves.indexOf(slot)+1):'Ø'+fmtMm(width);
   const profileLeft=round2(table.x+(table.w-(width+(m?28:36)))/2);
   const x=profileLeft+(m?.max?28:0);
   const sign=m?.max?-1:1, a=m?(m.max?x+width:x):x;
@@ -1985,8 +1984,8 @@ function addMachiningSection(s,p,table) {
   }
   const label=(text,y,kind)=>s.addLabel(text,table.x+table.w/2,y,2.9,{kind,align:'center'});
   label('Профиль операции   /   '+code+'   ·   М 1:1   ·   Z+ сверху',y-8,'profile-heading');
-  label((m?'Запил 45°':(slot?'Паз ':'Сверление Ø')+cardMm(width)+' × '+cardMm(depth)+
-    '    ·    остаток '+cardMm(t-depth))+'    ·    Z'+(high?'+':'−'),y+t+3,'profile-note');
+  label((m?'Запил 45°':(slot?'Паз ':'Сверление Ø')+fmtMm(width)+' × '+fmtMm(depth)+
+    '    ·    остаток '+fmtMm(t-depth))+'    ·    Z'+(high?'+':'−'),y+t+3,'profile-note');
 }
 
 function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop) {
@@ -2057,8 +2056,8 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop) {
     const code=edgeCode(axis,max);
     const line=edgeLine(axis,max,1.4);
     stroke(...line,'GROOVE',{style:'dashed'});
-    indicators.push({code,text:code+' · '+cardMm(band.thicknessMm),line,layer:'BAND'});
-    bandRows.push([code,catalogLabel(band.material),cardMm(band.thicknessMm)+' × '+cardMm(band.widthMm),
+    indicators.push({code,text:code+' · '+fmtMm(band.thicknessMm),line,layer:'BAND'});
+    bandRows.push([code,catalogLabel(band.material),fmtMm(band.thicknessMm)+' × '+fmtMm(band.widthMm),
       band.clipPanel?'да':'нет']);
   }
   const machining=[];
@@ -2108,9 +2107,9 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop) {
         [(gx1+gx2)/2,gy1,(gx1+gx2)/2,gy2] : [gx1,(gy1+gy2)/2,gx2,(gy1+gy2)/2],
         layer:'MACHINING'});
     machining.push([code,g.through?'Вырез скв.':('Паз Z'+(g.highFace?'+':'−')),
-      (g.axis?'Y':'X')+'   '+cardMm(g.startMm)+' … '+cardMm(g.endMm),
-      (g.axis?'X':'Y')+'   '+cardMm(g.centerMm),cardMm(g.widthMm),
-      g.through?'скв.':cardMm(g.depthMm)]);
+      (g.axis?'Y':'X')+'   '+fmtMm(g.startMm)+' … '+fmtMm(g.endMm),
+      (g.axis?'X':'Y')+'   '+fmtMm(g.centerMm),fmtMm(g.widthMm),
+      g.through?'скв.':fmtMm(g.depthMm)]);
   }
 
   // In plan a 45° cut runs in by exactly one finished thickness.
@@ -2120,7 +2119,7 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop) {
     stroke(...line,'MACHINING',{bevel:code,style:mc.high?'solid':'dashed'});
     indicators.push({code,text:code+' · 45°',line,layer:'MACHINING'});
     machining.push([code,'Запил 45°',edgeCode(mc.axis,mc.max)+'    Z'+(mc.high?'+':'−'),
-      '—',cardMm(p.finishedThicknessMm),'—']);
+      '—',fmtMm(p.finishedThicknessMm),'—']);
   }
 
   // Draw all bores (face, through, edge) with non-overlapping index numbers.
@@ -2166,17 +2165,17 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop) {
   };
   schedule('info','Деталь   /   '+profile.qty+' шт.',['Параметр','Значение'],[
     ['Поз. / обозначение',profile.positions.join(', ')+'  ('+p.designation+')'],
-    ['Основа',catalogLabel(p.material)+' ('+cardMm(p.coreThicknessMm)+' мм)'],
-    ['Габарит / заготовка',[L,W,p.finishedThicknessMm].map(cardMm).join('×')+' / '+
-      [p.cutLengthMm,p.cutWidthMm].map(cardMm).join('×')+' мм'],
+    ['Основа',catalogLabel(p.material)+' ('+fmtMm(p.coreThicknessMm)+' мм)'],
+    ['Габарит / заготовка',[L,W,p.finishedThicknessMm].map(fmtMm).join('×')+' / '+
+      [p.cutLengthMm,p.cutWidthMm].map(fmtMm).join('×')+' мм'],
     ['Кромки, мм',p.bandSummary],
     ['Обработка',p.machiningNote]
   ],[.30,.70]);
   if (p.plastics.length) {
     const layers=side=>p.plastics.filter(pl=>pl.side===side).map(pl=>
-      ['Пласть '+(side+1)+' · '+pl.textureOrientation,catalogLabel(pl.material),cardMm(pl.thicknessMm)]);
+      ['Пласть '+(side+1)+' · '+pl.textureOrientation,catalogLabel(pl.material),fmtMm(pl.thicknessMm)]);
     schedule('layers','Покрытия от основы',['Слой · код','Материал','Толщ., мм'],[
-      ...layers(0),['Основа',catalogLabel(p.material),cardMm(p.coreThicknessMm)],...layers(1)
+      ...layers(0),['Основа',catalogLabel(p.material),fmtMm(p.coreThicknessMm)],...layers(1)
     ],[.23,.58,.19]);
   }
   if (bandRows.length) schedule('bands','Облицовка торцов',['Торец','Материал','Толщ. × шир.','Вычет'],
@@ -2200,7 +2199,7 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop) {
     const margins=windows.map(g=>{
       const from=g.centerMm-g.widthMm/2,to=g.centerMm+g.widthMm/2;
       const [x1,x2,y1,y2]=g.axis===0?[g.startMm,g.endMm,from,to]:[from,to,g.startMm,g.endMm];
-      return ['В'+(p.grooves.indexOf(g)+1),...[x1,L-x2,y1,W-y2].map(cardMm)];
+      return ['В'+(p.grooves.indexOf(g)+1),...[x1,L-x2,y1,W-y2].map(fmtMm)];
     });
     schedule('webs','Перемычки от выреза до торцов, мм',['№','До W1','До W2','До L1','До L2'],
       margins,[.12,.22,.22,.22,.22]);

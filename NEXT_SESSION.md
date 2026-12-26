@@ -2,7 +2,8 @@
 
 ## Current verified baseline
 
-- **Code & CI (`193ab1a`, implementation `e754d19`):** [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/52006073363) green on Node `22.14.0` and `26` (**882/882 tests, 0 skipped, 827/827 source-only mutations**).
+- **Workshop sheets `027af7c`** passed [Windows validation](https://github.com/01M/bazis-mcp/actions/runs/52011461454) on Node 22.14.0 and 26 with 895 tests and 855 mutations. Use [the CLI](docs/measured-design.md#workshop-drawings) with `--pdf` for an offline issue with the PDF pinned to the order revision.
+- **Previous XML CI (`193ab1a`, implementation `e754d19`):** [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/52006073363) green on Node `22.14.0` and `26` (**882/882 tests, 0 skipped, 827/827 source-only mutations**).
 - **Grouped live acceptance (`d1b0c3e` native + `193ab1a` strict closed XML):** One manually launched `empty-seed` `Resident Host` (`1,961`-byte zero-root `.b3d`) ran all `6` distinct scenarios (`built-in` paired `400 × 350 mm` through cutouts, `resize-sections`, `resize-bottom`, `resize-400` `-Z`, `corner-left` `+Z/+X`, `corner-right` `-Z/-X` with upper `doorLift` fronts) in `2m 45s` (`6/6` `allReopened: true`, `anchorRestored: true`, clean `stop.json`). Standalone `Verify-MeasuredXml.mjs --strict-zero-width` on `193ab1a` then passed **`6/6` (`ok: true`, `issues: 0`, `edgeSideStatus: "verified"`, `unexpected: 0`)**, confirming all four `СписокКромок1..4` edge slots (`left/right/top/bottom`) across `+Z/-Z/+X/-X`. See [live evidence](docs/archive/native-results.md#grouped-empty-seed-resident-host-live-acceptance--xml-calibration-d1b0c3e--xml-e754d19--2026-12-26). Do not repeat these accepted scenarios. All four approvals remain `false`.
 
 ## Primary next steps

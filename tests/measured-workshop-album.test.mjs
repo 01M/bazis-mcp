@@ -41,6 +41,12 @@ test('physical sheet, contents and printed schedule cannot contradict a valid pr
     reject('SPEC_PANEL',p=>{rows(p)[0][8]='1';});
     reject('SPEC_PANEL_MISSING',p=>rows(p).pop());
     reject('ALBUM_INDEX',p=>{table(p.sheets[0],'album-index').rows[0][1]='8';});
+    reject('COVER_METRICS',p=>{p.sheets[0].labels.find(l=>l.kind==='metric').text='0';});
+    reject('DIMENSION_MARKS',p=>{
+      const m=page(p,'module');
+      m.primitives.lines=m.primitives.lines.filter(l=>l.layer!=='DIMENSION');
+    });
+    reject('SHEET_HEADING',p=>{page(p,'panel').labels.find(l=>l.kind==='header').text='other';});
     reject('PRINT_CONTROL',p=>{p.sheets[0].primitives.lines.find(l=>l.layer==='ACCENT'&&l.y1>p.sheets[0].titleBlockMm.y).x2--;});
     reject('PAPER_FRAME',p=>{p.sheets[0].paperMm[0]--;});
     reject('SHEET_STAMP',p=>{page(p,'module').labels.find(l=>l.kind==='status').text='OK';});

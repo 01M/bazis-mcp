@@ -1,0 +1,104 @@
+// Installed integration only. Source-only tests exercise the report contract
+// separately in order-album.test.mjs with synthetic binary observations.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { inflateSync } from 'node:zlib';
+import PDFDocument from 'pdfkit';
+import { makeAssemblyTransfer } from '../fixtures/measured-transfer.mjs';
+import { property } from '../fixtures/property.mjs';
+import { compileMeasuredDraftRecipe } from '../scripts/measured-draft-plan.mjs';
+import { generateMeasuredDrawingsDirectory } from '../scripts/Generate-MeasuredDrawings.mjs';
+import { buildMeasuredDrawingPack } from '../scripts/measured-drawings-model.mjs';
+import { renderDrawingAlbumPdf } from '../scripts/measured-drawings-pdf.mjs';
+import { robotoFile, textWidthMm } from '../scripts/measured-drawings-fonts.mjs';
+import { drawingSources, readOrderAlbum } from '../scripts/order-album.mjs';
+
+const recipe = compileMeasuredDraftRecipe({
+  source:'Шкаф Ø32 × 400', width:600, height:800, depth:360,
+  transfer:[makeAssemblyTransfer({id:'m1/cab', clearHeights:[280,472]})],
+  constraints:[], unresolved:[]
+}).recipe;
+
+function inspectPdf(pdf, count, w, h) {
+  const src = pdf.toString('latin1');
+  assert.ok(src.startsWith('%PDF-1.7') && src.endsWith('%%EOF\n'));
+  assert.doesNotMatch(src, /\/Subtype \/Image|\/JavaScript|\/URI\b/);
+  assert.match(src, /\/PrintScaling \/None/);
+  assert.match(src, /\/FontName \/[A-Z]+\+Roboto-Regular/);
+  assert.match(src, /\/FontName \/[A-Z]+\+Roboto-Bold/);
+  const boxes = [...src.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)];
+  assert.equal(boxes.length, count);
+  const streams = [...src.matchAll(/\/Length (\d+)\s+\/Filter \/FlateDecode\s+>>\nstream\n/g)].map(m => {
+    const start = m.index + m[0].length;
+    return inflateSync(pdf.subarray(start, start + Number(m[1]))).toString('latin1');
+  });
+  assert.ok(streams.some(s => s.includes('begincmap') && s.includes('<0428>')), 'Unicode map for Ш');
+  const pages = streams.filter(s => s.startsWith('1 0 0 -1 0 '));
+  assert.equal(pages.length, count);
+  const toMm = points => points * 25.4 / 72;
+  for (const [i, content] of pages.entries()) {
+    assert.ok(Math.abs(toMm(boxes[i][1]) - w) < 0.00001);
+    assert.ok(Math.abs(toMm(boxes[i][2]) - h) < 0.00001);
+    const [, height, sx, sy] = content.match(/^1 0 0 -1 0 ([\d.]+) cm[\s\S]*?\n([\d.]+) 0 0 ([\d.]+) 0 0 cm\n/);
+    assert.equal(height, boxes[i][2]);
+    assert.ok(Math.abs(toMm(sx) - 1) < 0.000001 && Math.abs(toMm(sy) - 1) < 0.000001);
+    assert.ok(content.includes(`20 5 m\n${w-5} 5 l\n${w-5} ${h-5} l\n20 ${h-5} l\nh\n`));
+    assert.match(content, /<\w{4}> Tj/);
+    assert.doesNotMatch(content, /<0000> Tj/); // .notdef
+  }
+}
+
+test('issued PDF retains physical frames on every A3 and A4 page, vector text and revision bytes', t => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'drawing-print-')));
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  for (const [paperFormat, w, h] of [['A3',420,297], ['A4',297,210]]) {
+    const outDir = path.join(root, paperFormat);
+    const options = {paperFormat, titleBlock:{date:'2026-03-01'}};
+    const report = generateMeasuredDrawingsDirectory({recipe, outDir, ...options});
+    assert.equal(report.ok, true, JSON.stringify(report.verification.issues));
+    assert.equal(report.albumPdf, 'album.pdf');
+    const pdf = fs.readFileSync(path.join(outDir, report.albumPdf));
+    const digest = createHash('sha256').update(pdf).digest('hex');
+    assert.equal(report.rendered['album.pdf'], digest);
+    const again = renderDrawingAlbumPdf(buildMeasuredDrawingPack(recipe, options));
+    assert.equal(createHash('sha256').update(again).digest('hex'), digest);
+    inspectPdf(pdf, report.sheetFiles.length, w, h);
+    const html = fs.readFileSync(path.join(outDir, report.albumHtml), 'utf8');
+    assert.equal(html.match(/data:font\/ttf;base64,/g)?.length, 2);
+    assert.doesNotMatch(html, /(?:href|src)\s*=\s*["']https?:|url\s*\(\s*["']?https?:/i);
+    const pin = readOrderAlbum(outDir, drawingSources(recipe, null, null));
+    assert.deepEqual(readOrderAlbum(outDir), pin);
+  }
+});
+
+test('Roboto layout advances match the installed PDF font for engineering text and seeded sizes', () => {
+  const doc = new PDFDocument({autoFirstPage:false});
+  const chars = 'Шкаф №1 · ЕЩЁ Йъ фю МДФ Ø16×3 ±0,25 мм² 45° — 100%';
+  function check(text, size, bold) {
+    doc.font(robotoFile(bold)).fontSize(size);
+    const width = [...text].reduce((sum,c) => sum + doc.widthOfString(c), 0);
+    assert.ok(Math.abs(textWidthMm(text, size, bold) - width) < 1e-6);
+  }
+  for (const bold of [true,false]) check(chars, 3.5, bold);
+  property('drawing-font-advance', 32, ({pick, int}) => {
+    check(Array.from({length:int(1,40)}, () => pick(chars)).join(''), int(15,85) / 10, pick([true,false]));
+  });
+  assert.equal(textWidthMm('МДФ\r16', 3), textWidthMm('МДФ 16', 3));
+  assert.equal(textWidthMm('МДФ\r\n16', 3), textWidthMm('МДФ 16', 3));
+  doc.end();
+});
+
+test('unknown glyphs abort PDF staging without publishing a partial revision', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'drawing-glyph-'));
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  const input = {recipe, outDir:path.join(root, 'album'), titleBlock:{productName:'Шкаф ⌀32'}};
+  assert.throws(() => generateMeasuredDrawingsDirectory(input), /Unsupported PDF glyph U\+2300 on sheet/);
+  assert.deepEqual(fs.readdirSync(root), []);
+  const htmlOnly = generateMeasuredDrawingsDirectory({...input, includePdf:false});
+  assert.equal(Object.hasOwn(htmlOnly, 'albumPdf'), false);
+  assert.equal(fs.existsSync(path.join(input.outDir, 'album.pdf')), false);
+});

@@ -702,7 +702,6 @@ function checkProfiles(pack, expected, addIssue) {
   return profiles;
 }
 
-const printedMm = n => String(Math.round(n*1000)/1000).replace('.',',');
 function printedMaterial(name) {
   const [base,code] = String(name??'').split(/\r\n?|\n/).map(v=>v.trim());
   return (code?code+' · ':'')+(base||'Не задан');
@@ -723,12 +722,12 @@ function checkMachiningSection(sheet,exp,table,issue) {
     if (contour.length||captions.length||hatch.length) issue('CARD_SECTION');
     return;
   }
-  const code=bevel?'З'+(grooves.length+1):slot?'П'+(grooves.indexOf(slot)+1):'Ø'+printedMm(size);
+  const code=bevel?'З'+(grooves.length+1):slot?'П'+(grooves.indexOf(slot)+1):'Ø'+mmText(size);
   const upper=bevel?bevel.high:slot?slot.highFace:face.dz<0;
   const right=bevel && sheet.sourceCoverage.rotated && bevel.axis===0 ? !bevel.max:bevel?.max;
   const label='Профиль операции   /   '+code+'   ·   М 1:1   ·   Z+ сверху';
-  const note=(bevel?'Запил 45°':(slot?'Паз ':'Сверление Ø')+printedMm(size)+' × '+printedMm(depth)+
-    '    ·    остаток '+printedMm(t-depth))+'    ·    Z'+(upper?'+':'−');
+  const note=(bevel?'Запил 45°':(slot?'Паз ':'Сверление Ø')+mmText(size)+' × '+mmText(depth)+
+    '    ·    остаток '+mmText(t-depth))+'    ·    Z'+(upper?'+':'−');
   if (captions.length!==2||!captions.some(l=>l.text===label&&l.checked)||
       !captions.some(l=>l.text===note&&l.checked)) issue('CARD_SECTION');
   // Normalize the physical contour back to a top-entering operation. The
@@ -784,7 +783,7 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
   if (typeof rotated !== 'boolean' || ![x,y,sc].every(Number.isFinite) || sc<=0 ||
       sc !== 1/Number(sheet.scale?.split(':')[1]) || !extents.every(Boolean) ||
       !same(c.finishedSizeMm,[L,W,T]) || !same(c.cutSizeMm,[exp.cutLengthMm,exp.cutWidthMm]) ||
-      info?.[2]?.[1] !== [w,h,T].map(printedMm).join('×')+' / '+[cw,ch].map(printedMm).join('×')+' мм')
+      info?.[2]?.[1] !== [w,h,T].map(mmText).join('×')+' / '+[cw,ch].map(mmText).join('×')+' мм')
     issue('CARD_SIZE_MISMATCH');
 
   const edges = rotated ? expectedEdges(panel,exp.block,true) : exp.edges;
@@ -820,17 +819,17 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
     return found.length===(rows.length?1:0) && found.every(t=>same(t.rows,rows)&&same(t.headers,headers));
   };
   const bandRows=edges.map(([code,b])=>[code,printedMaterial(b.material),
-    printedMm(b.thicknessMm)+' × '+printedMm(b.widthMm),b.clipPanel?'да':'нет']);
+    mmText(b.thicknessMm)+' × '+mmText(b.widthMm),b.clipPanel?'да':'нет']);
   if (!table('bands',bandRows,['Торец','Материал','Толщ. × шир.','Вычет'])) issue('CARD_BAND_TABLE');
   const layers=[];
   if (panel.plastics?.length) {
     for (const face of [0,1]) {
       for (const pl of panel.plastics.filter(a=>a.side===face)) layers.push([
-        'Пласть '+(1+face)+' · '+pl.textureOrientation,printedMaterial(pl.material),printedMm(pl.thicknessMm)]);
-      if (!face) layers.push(['Основа',printedMaterial(panel.material),printedMm(panel.coreThicknessMm)]);
+        'Пласть '+(1+face)+' · '+pl.textureOrientation,printedMaterial(pl.material),mmText(pl.thicknessMm)]);
+      if (!face) layers.push(['Основа',printedMaterial(panel.material),mmText(panel.coreThicknessMm)]);
     }
   }
-  if (info?.[1]?.[1]!==printedMaterial(panel.material)+' ('+printedMm(panel.coreThicknessMm)+' мм)' ||
+  if (info?.[1]?.[1]!==printedMaterial(panel.material)+' ('+mmText(panel.coreThicknessMm)+' мм)' ||
       !table('layers',layers,['Слой · код','Материал','Толщ., мм'])) issue('CARD_MATERIAL');
 
   // Recompute the cutting grain, not a veneer code. Clockwise cards exchange
@@ -878,7 +877,7 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
     checkTag(code,label,layer,onPaper(a+(d-a)*3/8),onPaper(b+(e-b)*3/8));
   }
   for (const [code,b] of edges)
-    atLine(code,code+' · '+printedMm(b.thicknessMm),'BAND',mark[code].map(onPaper));
+    atLine(code,code+' · '+mmText(b.thicknessMm),'BAND',mark[code].map(onPaper));
   const machining=[];
   const point=(u,v)=>rotated?[onPaper(x+v*sc),onPaper(y-(L-u)*sc)] : [onPaper(x+u*sc),onPaper(y-v*sc)];
   const windows=lines.filter(l=>l.window);
@@ -891,9 +890,9 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
     const alongY=(g.axis===1)!==rotated;
     const xy=(along,cross)=>g.axis===0?point(along,cross):point(cross,along);
     machining.push([code,g.through?'Вырез скв.':(g.highFace?'Паз Z+':'Паз Z−'),
-      (alongY?'Y   ':'X   ')+printedMm(a)+' … '+printedMm(b),
-      (alongY?'X   ':'Y   ')+printedMm(mid),printedMm(g.widthMm),
-      g.through?'скв.':printedMm(g.depthMm)]);
+      (alongY?'Y   ':'X   ')+mmText(a)+' … '+mmText(b),
+      (alongY?'X   ':'Y   ')+mmText(mid),mmText(g.widthMm),
+      g.through?'скв.':mmText(g.depthMm)]);
     const [x1,y1]=xy(g.startMm,g.centerMm-g.widthMm/2);
     const [x2,y2]=xy(g.endMm,g.centerMm+g.widthMm/2);
     const cx=onPaper((x1+x2)/2),cy=onPaper((y1+y2)/2);
@@ -903,7 +902,7 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
     } else {
       checkTag(code,code+'  СКВ.','MACHINING',cx,cy);
       const start=mid-g.widthMm/2,end=mid+g.widthMm/2;
-      webs.push([code,...(alongY?[start,w-end,a,h-b]:[a,w-b,start,h-end]).map(printedMm)]);
+      webs.push([code,...(alongY?[start,w-end,a,h-b]:[a,w-b,start,h-end]).map(mmText)]);
       const rect=sheet.primitives.rects.find(r=>r.cutoutSign===g.sign);
       if (!rect || rect.fill!=='panel' || rect.layer!=='CONTOUR') issue('CARD_WINDOW_MARK');
       for (const u of [x1,x2]) for (const v of [y1,y2]) {
@@ -932,7 +931,7 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
     if (!bevels.some(l=>l.bevel===code && l.layer==='MACHINING' &&
         l.style===(m.high?'solid':'dashed') && same(coords(l),span))) issue('CARD_BEVEL');
     atLine(code,code+' · 45°','MACHINING',span);
-    machining.push([code,'Запил 45°',side+(max?'2':'1')+(m.high?'    Z+':'    Z−'),'—',printedMm(T),'—']);
+    machining.push([code,'Запил 45°',side+(max?'2':'1')+(m.high?'    Z+':'    Z−'),'—',mmText(T),'—']);
   }
   if (!table('machining',machining,['№','Операция','Ход по оси','Центр','Шир.','Глуб.']))
     issue('CARD_OPERATIONS');
@@ -977,8 +976,8 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
     const [ux,uy]=rotated?[hole.dy,-hole.dx]:[hole.dx,hole.dy];
     const side=Math.abs(hole.dz)>0.5 ? (hole.dz<0?'Z+':'Z−') :
       Math.abs(ux)>0.5 ? (ux<0?'W2':'W1') : (uy<0?'L2':'L1');
-    const fields = [printedMm(hole.d),through?'скв.':printedMm(hole.t),
-      printedMm(u),printedMm(v),printedMm(hole.z),side];
+    const fields = [mmText(hole.d),through?'скв.':mmText(hole.t),
+      mmText(u),mmText(v),mmText(hole.z),side];
     const key='Ø'+fields[0]+' × '+fields[1]+'   /   '+side;
     expectedGroups.set(key,(expectedGroups.get(key)??0)+1);
     const idx = rows.findIndex(r=>same(r.slice(1),fields));
@@ -1093,9 +1092,14 @@ function verifyRegister(cuts,index,map,pack,issue) {
       !arrows.some(a=>a.x2-a.x1===38 && a.y1===a.y2)) issue('CUT_GRAIN',{index});
 }
 
-function verifyContents(pack,issue) {
+function verifyContents(pack,recipe,bores,bandMm,profiles,issue) {
   const {sheets}=pack, cover=sheets[0];
   if(cover?.kind!=='title') return issue('COVER_MISSING');
+  const {width,height,depth}=recipe.projectBoundsMm;
+  const metrics=[[width,height,depth].map(mmText).join('   ×   ')+'  мм',
+    String(recipe.assemblies.length),String(recipe.assemblies.reduce((n,a)=>n+a.panels.length,0)),
+    String(profiles.size),String((recipe.fittings??[]).length),String(bores),(Math.round(bandMm)/1000).toFixed(2)];
+  if (!same(cover.labels.filter(l=>l.kind==='metric').map(l=>l.text),metrics)) issue('COVER_METRICS');
   const index=cover.tables.filter(t=>t.id==='album-index');
   const groups={spec:'Спецификация',views:'Аксонометрия',overview:'Фасады и план',
     sections:'Разрезы',module:'Сборочные чертежи',panel:'Детали и присадка',cutting:'Карты раскроя'};
@@ -1235,7 +1239,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
 
   const profiles = checkProfiles(pack,expectedByIdentity,addIssue);
   verifySchedules(pack,profiles,expectedByIdentity,addIssue);
-  verifyContents(pack,addIssue);
+  verifyContents(pack,recipe,expectedBoresTotal,expectedBandLengthMm,profiles,addIssue);
   const bands = verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentity);
   verifyDoorSymbols(recipe, pack.sheets, options.kinematics, addIssue, bands);
   verifySpatialSheets(recipe,pack.sheets,expectedByIdentity,options.kinematics,addIssue);
@@ -1332,6 +1336,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
         !same(sheet.titleBlockMm,a3?{x:230,y:250,w:185,h:42}:{x:147,y:171,w:145,h:34}) ||
         !sheet.primitives.rects.some(r=>r.layer==='FRAME' && r.x===20 && r.y===5 && r.w===frame.w && r.h===frame.h))
       addIssue('PAPER_FRAME',{sheetNumber:sheet.sheetNumber});
+    if (idx>0 && !sheet.labels.some(l=>l.kind==='header' && l.text===sheet.title && l.y<15))
+      addIssue('SHEET_HEADING',{sheetNumber:sheet.sheetNumber});
     if (!sheet.labels.some(l=>l.kind==='status' && l.text.includes('НЕ В ПРОИЗВОДСТВО')) ||
         !sheet.labels.some(l=>l.kind==='stamp' && l.text===(sheet.scale?'М '+sheet.scale+'  ':'')+'Лист '+(idx+1)+' из '+pack.sheets.length))
       addIssue('SHEET_STAMP',{sheetNumber:sheet.sheetNumber});
@@ -1420,6 +1426,9 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       }
     }
 
+    // The rendered sheet must retain both annotation and actual dimension ink.
+    if(sheet.dimensions.length && !sheet.primitives.lines.some(l=>l.layer==='DIMENSION' && l.style==='tick'))
+      addIssue('DIMENSION_MARKS',{sheetNumber:sheet.sheetNumber});
     // Check every dimension annotation matches its numeric endpoints.
     for (const d of sheet.dimensions ?? []) {
       const span = round3(d.endMm - d.startMm);
