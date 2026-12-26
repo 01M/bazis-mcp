@@ -137,5 +137,6 @@ test('drilling continuations cannot lose a row or change their part number',()=>
   const continuation=p=>p.sheets.find(s=>s.kind==='drilling');
   assert.ok(continuation(pack));
   corrupt('CARD_BORE_TABLE',(_,p)=>continuation(p).tables[0].rows.pop());
+  corrupt('CARD_CONTINUATION_CAPTION',(_,p)=>{continuation(p).title='Присадка   /   Поз. 99';});
   corrupt('CARD_CONTINUATION',(_,p)=>{continuation(p).sourceCoverage.part++;});
 });

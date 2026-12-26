@@ -1017,7 +1017,25 @@ function fillAlbumIndex(drafts) {
   index.h=round2(index.headerH+index.rows.length*index.rowH);
 }
 
-function buildSpecSheets(bom, paper, titleBlockCfg) {
+// Machining equivalence allows one card, never a shared installation name.
+// Keep the relationship between the position, designation and caption intact.
+function panelUsages(bom) {
+  const panels=new Map(bom.panels.map(p=>[p.identity,p]));
+  return new Map(bom.uniquePanelProfiles.map(profile=>{
+    const uses=new Map();
+    for (const id of profile.identities) {
+      const p=panels.get(id);
+      const fields=[p.articlePosition,p.designation,p.name];
+      const key=JSON.stringify(fields);
+      const entry=uses.get(key);
+      if (entry) entry[3]=String(Number(entry[3])+1);
+      else uses.set(key,[...fields,'1']);
+    }
+    return [profile.profileIndex,[...uses.values()]];
+  }));
+}
+
+function buildSpecSheets(bom, paper, titleBlockCfg, usages) {
   const sheets = [];
   const wide=paper.name==='A3', startX=25, maxW=paper.widthMm-35;
   const colWidths = wide ? [31,53,54,15,45,39,47,74,27] : [21,37,37,10,33,27,31,48,18];
@@ -1025,18 +1043,14 @@ function buildSpecSheets(bom, paper, titleBlockCfg) {
 
   // Paginate material-grouped panel rows cleanly so nothing hits the title block.
   const allRows = [];
-  const captions=new Map(bom.panels.map(p=>[p.identity,p.name]));
   for (const grp of bom.uniquePanelProfiles) {
     const r = grp.representative;
-    allRows.push({key:JSON.stringify([r.material,r.coreThicknessMm]),
+    for(const use of usages.get(grp.profileIndex)) allRows.push({key:JSON.stringify([r.material,r.coreThicknessMm]),
       title:[r.materialBase,
         r.materialBase.includes(r.coreThicknessMm+' мм')?'':r.coreThicknessMm+' мм',
         r.materialBase.toLowerCase().includes(r.materialCode.toLowerCase())?'':r.materialCode
       ].filter(Boolean).join(' · '),row:[
-      grp.positions.join(','),
-      grp.designations.length === 1 ? r.designation : `${r.designation} (+${grp.qty - 1})`,
-      [...new Set(grp.identities.map(id=>captions.get(id)))].join(' / '),
-      String(grp.qty),
+      ...use,
       `${fmtMm(r.finishedLengthMm)}×${fmtMm(r.finishedWidthMm)}×${fmtMm(r.finishedThicknessMm)}`,
       `${fmtMm(r.cutLengthMm)}×${fmtMm(r.cutWidthMm)}`,
       r.machiningNote,
@@ -1047,7 +1061,7 @@ function buildSpecSheets(bom, paper, titleBlockCfg) {
 
   allRows.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
   const blockHeight=paper.heightMm-5-paper.titleBlockH-25;
-  const gap=wide?5:4, rowH=wide?6.7:5.5, headerH=wide?7.3:6, fontMm=wide?3.1:2.55;
+  const gap=wide?5:4, rowH=wide?6.7:5.3, headerH=wide?7.3:6, fontMm=wide?3.1:2.55;
   const headH=4.6+headerH;
   const leftW=wide?168:117, rightW=maxW-leftW-gap;
   const inventory=[
@@ -1090,8 +1104,11 @@ function buildSpecSheets(bom, paper, titleBlockCfg) {
   // Prefer intact material groups, balance the last two pages, and count
   // every title and header against the real available height.
   const totalH=groups.reduce((h,g)=>h+headH+g.length*rowH+gap,summaryH);
+  // A split material group needs a second heading. Round the break up to
+  // the next full row so the inventory does not spill onto a near-empty page.
+  const splitBudget=(totalH+headH+gap+rowH)/2;
   let target=totalH>blockHeight && totalH<2*blockHeight && summaryH<blockHeight/2
-    ? Math.min(end,20+totalH/2):end;
+    ? Math.min(end,20+splitBudget):end;
   for(const group of groups) {
     let at=0;
     while(at<group.length) {
@@ -1906,7 +1923,7 @@ function orientPanel(p) {
 const cardEntry = b => Math.abs(b.dz)>0.5 ? (b.dz>0?'Z−':'Z+') :
   Math.abs(b.dx)>0.5 ? (b.dx>0?'W1':'W2') : (b.dy>0?'L1':'L2');
 
-function drillSchedule(sheet, profile, p, x, y, w, paper, titleBlockCfg) {
+function drillSchedule(sheet, profile, p, x, y, w, paper, titleBlockCfg, caption) {
   const id = 'panel-'+profile.profileIndex+'-bores';
   const compact = paper.name==='A4';
   const rowH = compact?4.5:5.9, fontMm = compact?2.3:2.75;
@@ -1936,7 +1953,7 @@ function drillSchedule(sheet, profile, p, x, y, w, paper, titleBlockCfg) {
   column(sheet,x,y,w,0);
   let part=1;
   while (rows.length) {
-    const title='Присадка   /   Поз. '+profile.positions.join(', ')+'   ·   '+p.name;
+    const title='Присадка   /   Поз. '+profile.positions.join(', ')+'   ·   '+caption;
     const builder=createSheetBuilder({kind:'drilling',paper,titleBlockCfg,title,subtitle:'Размеры в мм  ·  без зеркального пересчёта'});
     const half=round2((builder.body.w-6)/2);
     for (let i=0; i<2 && rows.length; i++)
@@ -1988,12 +2005,15 @@ function addMachiningSection(s,p,table) {
     '    ·    остаток '+fmtMm(t-depth))+'    ·    Z'+(high?'+':'−'),y+t+3,'profile-note');
 }
 
-function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop) {
+function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
   const raw = profile.representative;
   const p = orientPanel(raw);
+  const shared=uses.length>1;
+  const names=[...new Set(uses.map(row=>row[2]))];
+  const caption=names.length<=2?names.join(' / '):'Общая карта обработки';
   const s = createSheetBuilder({
     kind: 'panel',
-    title: `Деталировка: Поз. ${profile.positions.join(',')} — ${p.name}`,
+    title: `Деталировка: Поз. ${profile.positions.join(',')} — ${caption}`,
     subtitle: (raw===p?'':'Поворот 90° по часовой · ') + `Кол-во: ${profile.qty} шт. · ${fmtMm(p.finishedLengthMm)}×${fmtMm(p.finishedWidthMm)}×${fmtMm(p.finishedThicknessMm)} мм`,
     paper,
     titleBlockCfg
@@ -2164,7 +2184,7 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop) {
     rightY=round2(box.y+box.h+(compact?3:5));
   };
   schedule('info','Деталь   /   '+profile.qty+' шт.',['Параметр','Значение'],[
-    ['Поз. / обозначение',profile.positions.join(', ')+'  ('+p.designation+')'],
+    ['Поз. / обозначение',profile.positions.join(', ')+'  ('+(shared?'см. спецификацию':p.designation)+')'],
     ['Основа',catalogLabel(p.material)+' ('+fmtMm(p.coreThicknessMm)+' мм)'],
     ['Габарит / заготовка',[L,W,p.finishedThicknessMm].map(fmtMm).join('×')+' / '+
       [p.cutLengthMm,p.cutWidthMm].map(fmtMm).join('×')+' мм'],
@@ -2204,7 +2224,10 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop) {
     schedule('webs','Перемычки от выреза до торцов, мм',['№','До W1','До W2','До L1','До L2'],
       margins,[.12,.22,.22,.22,.22]);
   }
-  const continuations=drillSchedule(s,profile,p,rightX,rightY,rightW,paper,titleBlockCfg);
+  // Never steal the last two drilling rows, or print a partial cross-reference.
+  if(shared && rightY+4.6+fit*(uses.length+1)+0.6+(compact?3:5)+14+2*fit<s.tb.y)
+    schedule('uses','Применяемость',['Поз.','Обозначение','Деталь','Шт.'],uses,[.12,.38,.4,.10]);
+  const continuations=drillSchedule(s,profile,p,rightX,rightY,rightW,paper,titleBlockCfg,caption);
   addMachiningSection(s,p,s.tables.at(-1));
   const borders=[
     {x:originX-.8,y:topY,w:1.6,h:drawH},{x:right-.8,y:topY,w:1.6,h:drawH},
@@ -2345,10 +2368,11 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
     date: String(tbIn.date ?? '—').trim()
   };
 
+  const usages=panelUsages(bom);
   const sectionCuts = deriveSectionCuts(recipe);
   const drafts = [
     buildTitleSheet(recipe, bom, paper, titleBlockCfg),
-    ...buildSpecSheets(bom, paper, titleBlockCfg),
+    ...buildSpecSheets(bom, paper, titleBlockCfg, usages),
     buildViews(recipe,bom,paper,titleBlockCfg),
     buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts),
     buildSectionsSheet(recipe, bom, paper, titleBlockCfg, sectionCuts),
@@ -2356,7 +2380,7 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
   ];
   if (includePanelSheets) {
     for (const profile of bom.uniquePanelProfiles) {
-      const card=buildPanelDrillingSheet(profile,paper,titleBlockCfg,options.shopProfile);
+      const card=buildPanelDrillingSheet(profile,paper,titleBlockCfg,options.shopProfile,usages.get(profile.profileIndex));
       drafts.push(card,...card.continuations);
     }
   }

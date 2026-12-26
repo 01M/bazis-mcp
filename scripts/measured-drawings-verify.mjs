@@ -1028,16 +1028,63 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
 
 // Reconstruct printable stock and operations from the recipe. The profile
 // partition has already been checked against the independent machining oracle.
+function expectedCaption(panel,slots) {
+  if(panel.name && panel.name!==panel.panelId) return panel.name;
+  const {role,hingeSide}=panelSemantics(panel,slots);
+  const hand=/-(left|right)$/.exec(panel.panelId)?.[1];
+  const side=hand==='left'?'левая':hand==='right'?'правая':'';
+  if(role==='side') return 'Боковина '+side;
+  if(role==='drawer-side') return 'Боковина ящика, '+side;
+  if(role==='door') return {left:'Фасад левый',right:'Фасад правый',top:'Фасад подъёмный'}[hingeSide]||panel.panelId;
+  return ({back:'Задняя стенка',bottom:'Дно',top:'Верхняя панель',partition:'Перегородка',
+    plinth:'Цоколь',countertop:'Столешница',filler:'Доборная планка',shelf:'Полка',
+    'corner-support':'Угловая опора','corner-filler':'Угловая планка',
+    'drawer-bottom':'Дно ящика','drawer-back':'Задняя стенка ящика',
+    'drawer-facade':'Фасад ящика','drawer-front':'Передняя стенка ящика'})[role]||panel.panelId;
+}
+
 function verifySchedules(pack,profiles,expected,issue) {
   const cards=new Map();
-  const captions=new Map(pack.bom.panels.map(p=>[p.identity,p.name]));
   for(const s of pack.sheets.filter(s=>s.kind==='panel'))
     for(const id of s.sourceCoverage.panelIdentities??[]) cards.set(id,String(s.sheetNumber));
   const records=[];
   for (const ids of profiles.values()) {
     const rec=expected.get(ids[0]), p=rec.panel;
-    const positions=[...new Set(ids.map(id=>expected.get(id).artPos))];
-    const designation=(p.designation||p.identity)+(ids.length===1?'':' (+'+(ids.length-1)+')');
+    const rows=[];
+    for(const id of ids) {
+      const {panel,artPos}=expected.get(id);
+      const name=expected.get(id).caption;
+      const designation=panel.designation||id;
+      const old=rows.find(r=>r[0]===artPos && r[1]===designation && r[2]===name);
+      if(old) old[3]=String(+old[3]+1);
+      else rows.push([artPos,designation,name,'1']);
+    }
+    const card=pack.sheets[Number(cards.get(p.identity))-1];
+    if(card){
+      const labels=[...new Set(rows.map(r=>r[2]))];
+      const caption=labels.length>2?'Общая карта обработки':labels.join(' / ');
+      const positions=Array.from(new Set(rows.map(r=>r[0])));
+      if(card.title!=='Деталировка: Поз. '+positions.join(',')+' — '+caption)
+        issue('CARD_CAPTION',{id:p.identity});
+      const prefix='panel-'+card.sourceCoverage.profileIndex+'-';
+      const info=card.tables.find(t=>t.id===prefix+'info');
+      const ref=rows.length>1?'см. спецификацию':rows[0][1];
+      if(info?.rows?.[0]?.[1]!==positions.join(', ')+'  ('+ref+')') issue('CARD_DESIGNATION',{id:p.identity});
+      if(info?.title!=='Деталь   /   '+ids.length+' шт.') issue('CARD_QUANTITY',{id:p.identity});
+      for(const s of pack.sheets.filter(s=>s.kind==='drilling' && s.sourceCoverage?.profileIndex===card.sourceCoverage.profileIndex)){
+        if(s.title!=='Присадка   /   Поз. '+positions.join(', ')+'   ·   '+caption)
+          issue('CARD_CONTINUATION_CAPTION',{id:p.identity});
+      }
+      const uses=card.tables.filter(t=>t.id===prefix+'uses');
+      const compact=card.paper==='A4', pitch=compact?4.6:6.6;
+      const earlier=card.tables.filter(t=>['info','layers','bands','machining','webs']
+        .some(suffix=>t.id===prefix+suffix) && t.x===info?.x);
+      const top=Math.round(100*Math.max(...earlier.map(t=>t.y+t.h)))/100+(compact?3:5);
+      const room=card.titleBlockMm.y-top;
+      const needed=rows.length>1 && room>4.6+pitch*(rows.length+1)+0.6+(compact?3:5)+14+2*pitch;
+      if(uses.length!==Number(needed) || uses.some(t=>!same(t.headers,['Поз.','Обозначение','Деталь','Шт.']) ||
+          !same(t.rows,rows))) issue('CARD_USES',{id:p.identity});
+    }
     const ops=(p.grooves??[]).map(g=>g.through?'Вырез '+mmText(g.endMm-g.startMm)+'×'+mmText(g.widthMm)
       :(g.sign||g.name||'Паз')+(g.highFace?' Z+':' Z−'));
     for(const m of p.mitreCuts??[]) ops.push(m.sign||'СП45');
@@ -1046,10 +1093,10 @@ function verifySchedules(pack,profiles,expected,issue) {
     const stock=name||'Не задан', core=p.coreThicknessMm+' мм';
     const title=[stock,stock.includes(core)?'':core,stock.toLowerCase().includes(code.toLowerCase())?'':code].filter(Boolean).join(' · ');
     const band=rec.edges.map(([side,b])=>side+'('+mmText(b.thicknessMm)+')').join(', ')||'—';
-    const info=[positions.join(','),designation,Array.from(new Set(ids.map(id=>captions.get(id)))).join(' / '),String(ids.length),
+    const sizes=[
       [rec.finishedLengthMm,rec.finishedWidthMm,rec.finishedThicknessMm].map(mmText).join('×'),
       [rec.cutLengthMm,rec.cutWidthMm].map(mmText).join('×'),ops.join(', ')||'—',band,cards.get(p.identity)??'—'];
-    records.push({title,info});
+    for(const row of rows) records.push({title,info:[...row,...sizes]});
   }
   const headers=['Поз.', 'Обозначение', 'Деталь', 'Шт.', 'Габарит, мм', 'Заготовка, мм', 'Обработка', 'Кромка L1, L2, W1, W2', 'Лист'];
   for(const t of pack.sheets.filter(s=>s.kind==='spec').flatMap(s=>s.tables).filter(t=>t.id.startsWith('spec-panels-'))) {
@@ -1149,6 +1196,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   let expectedGroovesTotal = 0;
 
   for (const asm of recipe.assemblies) {
+    const slots=drawerSlots(asm.spec);
     for (const p of asm.panels ?? []) {
       const [cutLen, cutWid] = expectedCutSizeMm(p);
       const areaM2 = round3((cutLen * cutWid) / 1e6);
@@ -1160,7 +1208,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       expectedBoresTotal += bores.length;
       expectedGroovesTotal += (p.grooves ?? []).length;
       expectedByIdentity.set(p.identity, {
-        panel:p, block:asm.blockOriginMm, edges:expectedEdges(p,asm.blockOriginMm,false),
+        panel:p, caption:expectedCaption(p,slots), block:asm.blockOriginMm, edges:expectedEdges(p,asm.blockOriginMm,false),
         material:p.material,core:p.coreThicknessMm,texture:p.textureOrientation,
         assemblyId: asm.id,
         finishedLengthMm: p.faceSizeMm[0],
@@ -1198,6 +1246,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
         (bp.role !== 'door' || bp.hingeSide !== p.hingeSide || bp.panelId !== p.panelId ||
          bp.openingAngleDeg !== p.openingAngleDeg || !same(bp.worldMinMm,p.worldMinMm) ||
          !same(bp.worldMaxMm,p.worldMaxMm))) addIssue('BOM_LIFT_MISMATCH', { identity: p.identity });
+    if(bp.name!==exp.caption || bp.designation!==(p.designation||p.identity))
+      addIssue('BOM_CAPTION',{identity:bp.identity});
     if (bp.assemblyId !== exp.assemblyId || bp.material !== exp.material || bp.frontFace !== p.frontFace ||
         bp.textureOrientation !== exp.texture || bp.coreThicknessMm !== exp.core ||
         bp.finishedLengthMm !== exp.finishedLengthMm || bp.finishedWidthMm !== exp.finishedWidthMm ||

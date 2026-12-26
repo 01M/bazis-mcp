@@ -105,3 +105,50 @@ test('offline vector output preserves complete text, fitted DXF baselines and cl
   assert.match(svg(spec),/lengthAdjust="spacingAndGlyphs"/);
   assert.ok(dxf(spec,{ascii:true}).split('\n').every(l=>l.length<=255));
 });
+
+test('property: shared cards retain every installation name and designation',()=>{
+  function check(count,paperFormat){
+    const recipe=job(0,620), a=recipe.assemblies[0], sample=a.panels[0];
+    a.panels=Array.from({length:count},(_,i)=>({...sample,
+      identity:'m/shelf-'+i,panelId:'shelf-'+i,
+      name:i%2?'Правая полка':'Левая полка',designation:'K-'+i,
+      worldMinMm:[0,684-i*50,0],worldMaxMm:[620,700-i*50,350],panelOriginMm:[0,684-i*50,350]}));
+    const {pack,reject}=exercise(recipe,{paperFormat});
+    const card=page(pack,'panel');
+    assert.equal(pack.sheets.filter(s=>s.kind==='panel').length,1);
+    assert.ok(card.title.includes('Левая полка / Правая полка'));
+    const rows=a.panels.map((p,i)=>[String(i+1),p.designation,p.name,'1']);
+    const specs=pack.sheets.filter(s=>s.kind==='spec').flatMap(s=>s.tables)
+      .filter(t=>t.id.startsWith('spec-panels-')).flatMap(t=>t.rows);
+    assert.deepEqual(specs.map(r=>r.slice(0,4)),rows);
+    assert.ok(specs.every(r=>r.at(-1)===String(card.sheetNumber)));
+    const uses=p=>table(page(p,'panel'),'panel-1-uses');
+    assert.deepEqual(uses(pack).rows,rows);
+    reject('CARD_USES',p=>{uses(p).rows[1][1]='K-0';});
+    reject('CARD_USES',p=>{const s=page(p,'panel');s.tables=s.tables.filter(t=>t.id!=='panel-1-uses');});
+    reject('CARD_CAPTION',p=>{page(p,'panel').title=card.title.split(' / ')[0];});
+    reject('CARD_DESIGNATION',p=>{table(page(p,'panel'),'panel-1-info').rows[0][1]=
+      rows.map(r=>r[0]).join(', ')+'  (K-0)';});
+    reject('CARD_QUANTITY',p=>{table(page(p,'panel'),'panel-1-info').title='Деталь   /   1 шт.';});
+    reject('BOM_CAPTION',p=>{p.bom.panels[1].name=p.bom.panels[0].name;});
+  }
+  check(2,'A3');
+  property('shared card references',12,({int,pick})=>check(int(2,5),pick(['A3','A4'])));
+});
+
+test('property: split material headers leave room for inventory on the second A4 page',()=>{
+  function check(count,firstGroup){
+    const recipe=job(2,620), a=recipe.assemblies[0], sample=a.panels[0];
+    a.panels=Array.from({length:count},(_,i)=>({...sample,
+      identity:'m/shelf-'+i,panelId:'shelf-'+i,material:i<firstGroup?'A':'B',
+      worldMinMm:[0,684-i*18,0],worldMaxMm:[620,700-i*18,350],panelOriginMm:[0,684-i*18,350]}));
+    const {pack}=exercise(recipe,{paperFormat:'A4',includePanelSheets:false});
+    const specs=pack.sheets.filter(s=>s.kind==='spec');
+    assert.equal(specs.length,2);
+    assert.ok(specs[1].tables.some(t=>t.id==='spec-hardware'));
+    assert.equal(specs.flatMap(s=>s.tables).filter(t=>t.id.startsWith('spec-panels-'))
+      .flatMap(t=>t.rows).length,count);
+  }
+  check(38,2);
+  property('split material pages',8,({int})=>check(int(35,38),int(1,4)));
+});
