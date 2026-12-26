@@ -10,11 +10,11 @@ Rehearse with `npm run build && node scripts/Prepare-ResidentAcceptance.mjs --dr
 
 ### Private inputs
 
-Set `BAZIS_ANCHOR` and `BAZIS_ACCEPTANCE` in the local shell. Use absolute local paths outside Git, ordinary directories without junctions or symlinks, and single-link files. Keep the JSON, catalog files, hashes, command output and reports private.
+On a clean PC, save **one** new empty `.b3d` in BAZIS 2026.12.3 using **Файл → Создать → Модель → Сохранить**. Close it without adding a frame, hidden panel or other object. Keep it outside Git and outside the disposable lab. Set `BAZIS_EMPTY_SEED` to its full local path and `BAZIS_ACCEPTANCE` to your private input directory in the PowerShell session. Use ordinary local directories without junctions, symlinks or cloud redirects, and single-link files. Keep all paths, files, hashes and generated commands private.
 
-- `--anchor` selects a numbered `hinged-<32hex>` or `movento-<32hex>` **run directory** directly under `%LOCALAPPDATA%\BazisMcpLab`. Choose an eligible entry from `./scripts/MoventoBatch.ps1 -Action Library`. The preparer checks its saved bytes and native reload records.
+- `--empty-seed` creates `%LOCALAPPDATA%\BazisMcpLab` if absent. One read supplies separate copies for `anchor.b3d` and each `Start-MeasuredDraft.b3d`. No saved job or numbered family is required. Offline preparation checks the binary `BZ85` header, size (5 bytes through 64 MiB) and SHA-256. Only the live script can establish `currentFileData.model.Count === 0`. Stop on any mismatch. Never use a customer file.
 - `--inputs` selects the directory containing these three UTF-8 JSON files.
-  - `acceptance.json` contains `pins`, `cores`, `edge` and optionally `fixture`. The fixture is the separately pinned synthetic B3D. Omit it to search existing lab copies by digest. Never substitute a customer model.
+  - `acceptance.json` contains `pins`, `cores` and `edge`. Omit `fixture` and all seed or anchor fields.
   - `catalog.json` is an array of `{catalogId, filename}` records, exactly one per distinct `catalogId`. Use absolute local paths to the corresponding `.f3d` or `.fr3d` files.
   - `materials.json` uses the [workshop catalog](../scripts/workshop-catalog.mjs) format with `schemaVersion: 1`, `sourceMode` of `manual` or `xml-export`, `engineeringApproved: false` and a `materials` array. Supply exact `name`, `article`, `kind` (`sheet` or `edge`) and measured `thicknessMm`. In `acceptance.json`, map each required sheet thickness (16 and 38, plus 18, 19 or 22 as used) under `cores` to the JSON string `"name\rarticle"`. Use the same syntax for `edge` and supply an edge record with thickness 1 mm and confirmed roll `widthMm` covering at least 38 mm. Inferred gauges and name-only matches block preparation.
 
@@ -34,10 +34,10 @@ Check the runner against the laboratory envelope. The 350 uses a 380 mm body and
 ### Prepare once, then run and review
 
 ```powershell
-npm run build && node scripts/Prepare-ResidentAcceptance.mjs --authorize --anchor "$env:BAZIS_ANCHOR" --inputs "$env:BAZIS_ACCEPTANCE"
+npm run build && node scripts/Prepare-ResidentAcceptance.mjs --authorize --empty-seed "$env:BAZIS_EMPTY_SEED" --inputs "$env:BAZIS_ACCEPTANCE"
 ```
 
-1. Require `ResidentAcceptancePrepared` and inspect the revision, `expiresAt`, selected cases and private `acceptance-report.json`. The new host and 5–8 measured packages share a revision. Each grant lasts at most 60 minutes. Skip the individual preparation commands in §3.3.
+1. Require `ResidentAcceptancePrepared` and `startMode: "empty-seed"` and inspect the revision, `expiresAt`, selected cases and private `acceptance-report.json`. The new host and 5–8 measured packages share a revision. Each grant lasts at most 60 minutes. Skip the individual preparation commands in §3.3.
 2. Only with separate live authorization, stop the ordinary bridge. In a dedicated BAZIS session open the **generated** `anchor.b3d`, run its `host.js` once and wait for `host-ready.json`. Run the printed `commands.run` (`Run-ResidentBatch.mjs`) once in PowerShell. Never run a measured script manually, edit a model or switch tabs during dispatch.
 3. Require `ResidentBatchVerified`, independent readback and restored host anchor for every ID. Stop the host and confirm `host-stopped.json` as in §3.3. Reopen each published copy separately. Inspect the paired 400 × 350 mm through cuts in the 38 mm worktop and 16 mm roof. Require all reveal faces and reject spanning triangles. Check both corner filler joints, seam bearing, rotated pilots and hinges, opposite drawer travel, horizontal axes of the whole and section lifts, opening direction and 90°/95° stops. Lift hardware and loads remain unverified.
 4. Close all animated fronts and drawers. Export one witnessed XML per package into the corresponding `measured-*` root. Run the printed `commands.review` (`Review-MeasuredBatch.mjs` with `--require-xml --strict-zero-width`). Require `allReopened: true` and every XML check. Compare the resized mounts, bores, `frameMm`, `outlineMm`, grain and edge indices after numbering and both reloads.
@@ -68,10 +68,10 @@ Export real workshop material names, codes and thicknesses from a local `.FDB` o
 node scripts/Export-WorkshopCatalog.mjs --fdb "C:\private\materials.fdb" --out "C:\private\workshop-materials.json"
 ```
 
-Inspect local `.f3d` / `.fr3d` catalog fittings in BAZIS without saving any `.b3d` (verifies live `FindDatumMode()`, member articles, triangle counts and bore definitions, then restores the pinned anchor):
+For a new fitting, use the same empty seed for an isolated in-memory inspection. Set `BAZIS_ITEMS` to the private JSON list of 1–16 local `.f3d` or `.fr3d` items. With the bridge and host stopped, open only the generated `Start-CatalogInspect.b3d` under `catalog-<32hex>` and run `Inspect-Catalog.js` once after separate authorization. Check every item and `anchorRestored` in `catalog-inspect.json`. No B3D is saved.
 
 ```powershell
-node scripts/Prepare-CatalogInspect.mjs --items "C:\private\catalog-items.json" --out "C:\private\inspect-run"
+node scripts/Prepare-CatalogInspect.mjs --items "$env:BAZIS_ITEMS" --empty-seed "$env:BAZIS_EMPTY_SEED"
 ```
 
 ## 3. Universal Measured Draft workflow (recommended)
@@ -91,7 +91,8 @@ Prepare a self-contained, syntax-checked, pinned API 9 draft bundle (default ori
 ```powershell
 node scripts/Prepare-MeasuredDraft.mjs `
   --input "C:\private\order.json" `
-  --out "C:\private\run-dir" `
+  --empty-seed "$env:BAZIS_EMPTY_SEED" --panel-materials "$env:BAZIS_PANEL_MATERIALS" `
+  --band "$env:BAZIS_BAND_MM" --band-material "$env:BAZIS_BAND_MATERIAL" `
   --material-catalog "C:\private\workshop-materials.json" `
   --catalog-manifest "C:\private\catalog.json" `
   --joinery "C:\private\joinery.json" `
@@ -99,22 +100,26 @@ node scripts/Prepare-MeasuredDraft.mjs `
   --animate --group-by-geometry --expires-minutes 480
 ```
 
-Open `Start-MeasuredDraft.b3d` in BAZIS, load and run `Build-MeasuredDraft.js` once without editing the model or switching tabs. Confirm `MeasuredDraftReopened` and `anchorRestored: true` in `receipt.json`.
+The command creates a new `measured-<32hex>` directory. For an order supply `--material` or `--panel-materials` for a complete per-panel map. Supply both band options, or use `--no-band` where the design permits. With `--veneer` supply `--veneer-material`. Use confirmed shop data. The diagnostic `--panel-lab` is explicitly synthetic.
+
+Open the generated `Start-MeasuredDraft.b3d` in BAZIS, load and run `Build-MeasuredDraft.js` once without editing the model or switching tabs. Confirm `MeasuredDraftReopened` and `anchorRestored: true` in `receipt.json`.
 
 ### 3.3 Resident Host batch workflow (Stage 7.2 — single manual anchor launch)
 
-Use a single host for 2–8 distinct packages on the same CI-green revision. First check `./scripts/MoventoBatch.ps1 -Action Library` for an eligible numbered hinged or MOVENTO component. Even measured-only sessions and `--launch-empty` need that verified anchor source. The pinned synthetic start fixture is separate. Local discovery checks `cabinet-*` and `measured-*` copies by size, link count and digest. A missing anchor blocks host preparation.
+For the grouped scenarios use the [single preparation command](#prepare-once-then-run-and-review). For a custom batch use one host and 2–8 distinct packages with the same seed bytes and clean revision. The host admits only measured drafts in this mode. `--launch-empty` separately authorizes loading the prepared anchor from an unsaved empty document. Leave it off for the normal manual launch.
+
+Legacy packages retain their original checkout and start mode. Only legacy hosts use a numbered hinged or MOVENTO run. The old grouped selector is `--anchor RUN_DIRECTORY` and the old draft selector is `--fixture FILE` or digest discovery. Keep these separate from `--empty-seed`.
 
 A resident grant is valid only on its authorized host route. Keep the script copy for evidence. Never run it manually, convert it to standalone, clear a marker or replace a job after a timeout. Stop the ordinary bridge before either route.
 
 1. **Prepare one dedicated Resident Host** (creates `$env:LOCALAPPDATA\BazisMcpLab\host-<32hex>` with private `anchor.b3d` and bundled `host.js`):
    ```powershell
-   node scripts/Prepare-ResidentHost.mjs --authorize
+   node scripts/Prepare-ResidentHost.mjs --authorize --empty-seed "$env:BAZIS_EMPTY_SEED"
    ```
 2. **Start the host once manually:** open the host's private `anchor.b3d` in a dedicated BAZIS session, load its generated `host.js` in the script editor and click Run once (do not edit or save over customer files). BAZIS 2026.12.3 reformats `host.js`; `Run-ResidentBatch.mjs` independently verifies the reformatted file against a clean-checkout reconstruction via TypeScript AST (`verifyResidentSource`) before dispatching any job.
 3. **Prepare a distinct `--resident` package for each draft** (strict 60-minute max TTL, written under `$env:LOCALAPPDATA\BazisMcpLab\measured-<32hex>`):
    ```powershell
-   node scripts/Prepare-MeasuredDraft.mjs --input "C:\private\item1.json" --material-catalog "C:\private\workshop-materials.json" --catalog-manifest "C:\private\catalog.json" --joinery "C:\private\joinery.json" --animate --resident
+   node scripts/Prepare-MeasuredDraft.mjs --input "$env:BAZIS_ORDER" --empty-seed "$env:BAZIS_EMPTY_SEED" --panel-materials "$env:BAZIS_PANEL_MATERIALS" --band "$env:BAZIS_BAND_MM" --band-material "$env:BAZIS_BAND_MATERIAL" --resident
    ```
 4. **Dispatch sequentially and verify independent readback + anchor restoration:**
    ```powershell
@@ -190,7 +195,7 @@ tool_timeout_sec = 15
 
 - Read tools obtain `modelContext` from `bazis_get_model_info` and pass it unchanged to tree/panels/object queries. On `MODEL_CONTEXT_CHANGED`, restart inspection.
 - To switch models, stop the read-only bridge first (`.\scripts\Test-NativeBridge.ps1 -Mode Shutdown`), confirm the port is released, activate the target saved model and start a fresh copy of `bazis-bridge.js`.
-- Measured MCP tools (`bazis_plan_measured_project`, `bazis_verify_measured_xml`) are pure read-only in-memory tools; `bazis_prepare_measured_draft` requires `authorizeLocalLabWrite: true` and writes only to a fresh `$env:LOCALAPPDATA\BazisMcpLab\measured-<32hex>` using the pinned synthetic fixture.
+- Start the MCP server with `BAZIS_EMPTY_SEED` set locally. Restart it after changing the checkout or local configuration. Call `bazis_prepare_measured_draft` with `emptySeed: true`, `authorizeLocalLabWrite: true` and optionally `resident: true`. Pass the measured order or an existing handle with materials already selected. Use `materialName` or `materialByPanel` and `frontEdgeBand: {thicknessMm, material}` or `null`. A seed path and raw seed bytes are never MCP parameters. The legacy `fixtureBase64` option is mutually exclusive.
 
 ## 5. Resume & failure diagnosis
 

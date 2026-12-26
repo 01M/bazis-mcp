@@ -70,6 +70,10 @@ test('grouped preparation demands explicit paths, separate dry run and quoted st
   const anchor=path.join(root,'movento-'+'a'.repeat(32));
   const args=['--authorize','--anchor',anchor,'--inputs',root];
   assert.deepEqual(acceptanceArgs(args),{dryRun:false,anchor,inputs:root});
+  const seed=path.join(root,'empty.b3d'),emptyArgs=['--authorize','--empty-seed',seed,'--inputs',root];
+  assert.deepEqual(acceptanceArgs(emptyArgs),{dryRun:false,emptySeed:seed,inputs:root});
+  for(const mixed of [[...emptyArgs,'--anchor',anchor],[...emptyArgs,'--fixture',seed],emptyArgs.slice(1)])
+    assert.throws(()=>acceptanceArgs(mixed));
   assert.deepEqual(acceptanceArgs(['--dry-run']),{dryRun:true});
   for (const bad of [[],args.slice(1),['--dry-run',...args],['--dry-run','--authorize'],
     ['--dry-run',...args.slice(1)],[...args,'--launch-empty'],args.with(2,'relative'),args.with(4,'relative')])

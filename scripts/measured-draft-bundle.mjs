@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { canonical as assertCanonical } from './local-files.mjs';
+import { canonical as assertCanonical, localLabPath, privateDirectory, readSingleLinkFile } from './local-files.mjs';
+import { emptySeedPin } from './empty-seed.mjs';
 import {
   MEASURED_IDENTITY_KEY,
   PINNED_SYNTHETIC_FIXTURE,
@@ -180,6 +181,15 @@ export function pinMeasuredCatalog(fittings, manifest) {
   });
 }
 
+// The offline planner and the explicit panel lab can use sample finishes.
+// A real order needs a sheet selection and a deliberate edge treatment.
+export function requireMeasuredMaterials({materialName,materialByPanel,frontEdgeBand,veneer}) {
+  if (!materialName?.trim() && !materialByPanel) throw Error('Supply a sheet material or a complete panel material map.');
+  if (frontEdgeBand !== null && (!frontEdgeBand?.material?.trim() || !Number.isFinite(frontEdgeBand.thicknessMm)))
+    throw Error('Supply edge thickness and material or explicitly select no band.');
+  if (veneer && !veneer.material?.trim()) throw Error('Supply the veneer material.');
+}
+
 export function prepareMeasuredDraftDirectory({
   outDir,
   plan,
@@ -188,8 +198,9 @@ export function prepareMeasuredDraftDirectory({
   kinematics = null,
   materialCatalogReport = null,
   fixtureBytes,
+  emptySeedBytes,
   catalogManifest = [],
-  expectedFixture = PINNED_SYNTHETIC_FIXTURE,
+  expectedFixture,
   expiresMinutes = 60,
   complianceOverride = false,
   allowPartial = false,
@@ -198,14 +209,21 @@ export function prepareMeasuredDraftDirectory({
   sources = loadMeasuredDraftSources()
 }) {
   validateMeasuredDraftRecipe(recipe);
-  if (!Buffer.isBuffer(fixtureBytes) || fixtureBytes.length === 0) {
-    throw new Error('Expected non-empty synthetic fixture buffer.');
-  }
-  const actualFixture = { bytes: fixtureBytes.length, sha256: sha256(fixtureBytes) };
-  if (actualFixture.bytes !== expectedFixture.bytes || actualFixture.sha256 !== expectedFixture.sha256) {
-    throw new Error(
-      `Fixture digest mismatch (expected ${expectedFixture.bytes} bytes / ${expectedFixture.sha256}; got ${actualFixture.bytes} bytes / ${actualFixture.sha256}). Never substitute a customer B3D.`
-    );
+  const empty = emptySeedBytes !== undefined;
+  let start;
+  if (empty) {
+    if (fixtureBytes !== undefined || expectedFixture !== undefined) throw Error('Conflicting start documents.');
+    if (typeof revision !== 'string' || !/^[a-f0-9]{40}$/.test(revision)) throw Error('Missing empty seed checkout revision.');
+    if (outDir !== path.join(localLabPath(), recipe.projectId)) throw Error('Empty seed requires the exact private measured directory.');
+    privateDirectory(path.dirname(outDir));
+    start = {emptySeed:emptySeedPin(emptySeedBytes)};
+  } else {
+    if (!Buffer.isBuffer(fixtureBytes) || fixtureBytes.length === 0) throw Error('Expected non-empty synthetic fixture buffer.');
+    const pin = expectedFixture === undefined ? PINNED_SYNTHETIC_FIXTURE : expectedFixture;
+    const fixture = {bytes:fixtureBytes.length, sha256:sha256(fixtureBytes)};
+    if (fixture.bytes !== pin.bytes || fixture.sha256 !== pin.sha256)
+      throw Error('Fixture digest mismatch. Never substitute a customer B3D.');
+    start = {fixture};
   }
   if (!Number.isInteger(expiresMinutes) || expiresMinutes < 1 || expiresMinutes > 480) {
     throw new Error('expiresMinutes must be an integer between 1 and 480.');
@@ -270,17 +288,20 @@ export function prepareMeasuredDraftDirectory({
     runDirectory: resolvedOut,
     startModelPath,
     outputPath,
-    fixture: actualFixture,
+    ...start,
+    ...(empty ? { revision } : {}),
     expiresAt,
     recipe
   };
 
   const bundled = bundleMeasuredDraftScript({ ...sources, grant });
-  const grantText = resident === true ? JSON.stringify(grant) : null;
+  const grantText = resident === true || empty ? JSON.stringify(grant) : null;
 
-  fs.writeFileSync(startModelPath, fixtureBytes, { flag: 'wx' });
+  fs.writeFileSync(startModelPath, empty ? emptySeedBytes : fixtureBytes, { flag: 'wx' });
+  if (empty && !readSingleLinkFile(startModelPath,start.emptySeed.bytes,{exactSize:true}).equals(emptySeedBytes))
+    throw Error('Empty seed copy differs.');
   fs.writeFileSync(scriptPath, bundled.script, { flag: 'wx' });
-  if (grantText !== null) {
+  if (resident === true) {
     fs.writeFileSync(path.join(resolvedOut, 'measured-grant.json'), grantText, { flag: 'wx' });
   }
   fs.writeFileSync(path.join(resolvedOut, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
@@ -295,17 +316,14 @@ export function prepareMeasuredDraftDirectory({
 
   const manifest = {
     schemaVersion: 1,
-    ...(resident === true ? {
-      resident: true,
-      revision,
-      grantSha256: sha256(grantText)
-    } : {}),
+    ...(resident === true ? {resident:true} : {}),
+    ...(grantText !== null ? {revision,grantSha256:sha256(grantText)} : {}),
     projectId: recipe.projectId,
     runDirectory: resolvedOut,
     startModelPath,
     scriptPath,
     outputPath,
-    fixture: actualFixture,
+    ...start,
     scriptSha256: bundled.scriptSha256,
     implementationSha256: bundled.implementationSha256,
     expiresAt,

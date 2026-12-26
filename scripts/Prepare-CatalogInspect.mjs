@@ -1,5 +1,5 @@
 // Prepare a read-only BAZIS Script API 9 catalog hardware inspection bundle
-// for 1..16 local .f3d/.fr3d files using the pinned synthetic fixture.
+// for 1..16 local .f3d/.fr3d files using an isolated copy of the start model.
 // Never commits or saves any B3D; keeps private paths strictly outside Git.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -7,7 +7,11 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { pathToFileURL } from 'node:url';
 import { PINNED_SYNTHETIC_FIXTURE } from './measured-draft-plan.mjs';
-import { canonical as assertCanonical, findPinnedFixture, readPinnedFixture, localLabPath } from './local-files.mjs';
+import {
+  canonical as assertCanonical, findPinnedFixture, readPinnedFixture, localLabPath,
+  ensureLocalLab, privateDirectory, readSingleLinkFile, requireLocal
+} from './local-files.mjs';
+import { emptySeedPin, readEmptySeed } from './empty-seed.mjs';
 
 const GRANT_MARKER = 'const catalogInspectGrant = null; // BAZIS_CATALOG_INSPECT_GRANT';
 
@@ -32,7 +36,8 @@ export function prepareCatalogInspectDirectory({
   outDir,
   items,
   fixtureBytes,
-  expectedFixture = PINNED_SYNTHETIC_FIXTURE,
+  expectedFixture,
+  emptySeedBytes,
   expiresMinutes = 480,
   runtimeSource = fs.readFileSync(new URL('../bridge/catalog-inspect-runtime.js', import.meta.url), 'utf8')
 }) {
@@ -42,9 +47,17 @@ export function prepareCatalogInspectDirectory({
   if (!Number.isInteger(expiresMinutes) || expiresMinutes < 1 || expiresMinutes > 480) {
     throw new Error('expiresMinutes must be an integer between 1 and 480.');
   }
-  const actualFixture = { bytes: fixtureBytes.length, sha256: sha256(fixtureBytes) };
-  if (actualFixture.bytes !== expectedFixture.bytes || actualFixture.sha256 !== expectedFixture.sha256) {
-    throw new Error('Fixture digest mismatch; never substitute a customer B3D.');
+  const empty = emptySeedBytes !== undefined;
+  let anchor;
+  if (empty) {
+    if (fixtureBytes !== undefined || expectedFixture !== undefined) throw Error('Conflicting catalog anchor modes.');
+    anchor = { emptySeed: emptySeedPin(emptySeedBytes) };
+  } else {
+    const pin = expectedFixture ?? PINNED_SYNTHETIC_FIXTURE;
+    if (!Buffer.isBuffer(fixtureBytes) || fixtureBytes.length !== pin.bytes || sha256(fixtureBytes) !== pin.sha256) {
+      throw new Error('Fixture digest mismatch; never substitute a customer B3D.');
+    }
+    anchor = { fixture: { bytes: pin.bytes, sha256: pin.sha256 } };
   }
 
   const seen = new Set();
@@ -55,16 +68,13 @@ export function prepareCatalogInspectDirectory({
       throw new Error('Invalid or duplicate catalogId: ' + String(id));
     }
     seen.add(id);
-    if (typeof filename !== 'string' || !path.isAbsolute(filename) || !/\.(f3d|fr3d)$/i.test(filename) ||
-        /^[/\\]{2}/.test(filename) || filename.slice(2).includes(':')) {
+    if (typeof filename !== 'string' || !/\.(f3d|fr3d)$/i.test(filename)) {
       throw new Error('Invalid local catalog filename for ' + id);
     }
-    assertCanonical(filename);
-    const st = fs.statSync(filename);
-    if (!st.isFile() || st.nlink !== 1 || st.size <= 4 || st.size > 64 * 1024 * 1024) {
-      throw new Error('Invalid catalog file state for ' + id);
-    }
-    const buf = fs.readFileSync(filename);
+    requireLocal(filename);
+    if (empty) privateDirectory(path.dirname(filename));
+    const buf = readSingleLinkFile(filename, 64 * 1024 * 1024, { nativeSpelling: empty });
+    if (buf.length <= 4) throw new Error('Invalid catalog file state for ' + id);
     return {
       catalogId: id,
       filename,
@@ -77,6 +87,12 @@ export function prepareCatalogInspectDirectory({
     };
   });
 
+  if (empty) {
+    const lab = ensureLocalLab();
+    outDir ??= path.join(lab, 'catalog-' + crypto.randomUUID().replaceAll('-', ''));
+    if (path.dirname(outDir) !== lab || !/^catalog-[a-f0-9]{32}$/.test(path.basename(outDir)) ||
+        path.resolve(outDir) !== outDir) throw Error('Expected a direct private catalog-<32hex> directory.');
+  }
   const resolvedOut = path.resolve(outDir);
   assertCanonical(path.dirname(resolvedOut));
   fs.mkdirSync(resolvedOut);
@@ -90,13 +106,15 @@ export function prepareCatalogInspectDirectory({
     mode: 'catalog-inspect',
     runDirectory: resolvedOut,
     startModelPath,
-    fixture: actualFixture,
+    ...anchor,
     expiresAt,
     items: pinnedItems
   };
 
   const bundled = bundleCatalogInspectScript(runtimeSource, grant);
-  fs.writeFileSync(startModelPath, fixtureBytes, { flag: 'wx' });
+  fs.writeFileSync(startModelPath, empty ? emptySeedBytes : fixtureBytes, { flag: 'wx' });
+  if (empty && !readSingleLinkFile(startModelPath,anchor.emptySeed.bytes,{exactSize:true}).equals(emptySeedBytes))
+    throw Error('Catalog seed copy differs.');
   fs.writeFileSync(scriptPath, bundled.script, { flag: 'wx' });
 
   const manifest = {
@@ -106,14 +124,17 @@ export function prepareCatalogInspectDirectory({
     startModelPath,
     scriptPath,
     scriptSha256: bundled.scriptSha256,
-    fixture: actualFixture,
+    ...anchor,
+    ...(empty ? { grantSha256: sha256(JSON.stringify(grant)) } : {}),
     expiresAt,
     itemCount: pinnedItems.length,
     items: pinnedItems.map(({ catalogId, bytes, sha256: digest, probeMode }) => ({
       catalogId, bytes, sha256: digest, probeMode
     })),
     engineeringApproved: false,
-    productionApproved: false
+    productionApproved: false,
+    manufacturingBlankSizesVerified: false,
+    attachmentVerified: false
   };
   fs.writeFileSync(path.join(resolvedOut, 'manifest.json'), JSON.stringify(manifest, null, 2), { flag: 'wx' });
   return manifest;
@@ -121,27 +142,33 @@ export function prepareCatalogInspectDirectory({
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const argv = process.argv.slice(2);
-  let itemsPath = null, outDir = null, fixturePath = null, expiresMinutes = 480;
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--items') itemsPath = argv[++i];
-    else if (argv[i] === '--out') outDir = argv[++i];
-    else if (argv[i] === '--fixture') {
-      fixturePath = argv[++i];
-      if (!fixturePath) throw Error('Missing value for --fixture');
+  const args = new Map();
+  for (let i = 0; i < argv.length; i += 2) {
+    const flag = argv[i], value = argv[i + 1];
+    if (!['--items', '--out', '--fixture', '--empty-seed', '--expires-minutes'].includes(flag) || args.has(flag)) {
+      throw new Error('Unknown or repeated argument: ' + flag);
     }
-    else if (argv[i] === '--expires-minutes') expiresMinutes = Number(argv[++i]);
-    else throw new Error('Unknown argument: ' + argv[i]);
+    if (!value?.trim() || value.startsWith('--')) throw Error('Missing value for ' + flag);
+    args.set(flag, value);
   }
-  if (!itemsPath || !outDir) {
-    throw new Error('Usage: node scripts/Prepare-CatalogInspect.mjs --items <ITEMS_JSON> --out <NEW_PRIVATE_DIR> [--fixture <B3D>] [--expires-minutes 480]');
+  const itemsPath = args.get('--items'), outDir = args.get('--out');
+  const fixturePath = args.get('--fixture'), seed = args.get('--empty-seed');
+  if (seed && fixturePath) throw Error('Conflicting catalog anchor modes.');
+  if (!itemsPath || (!seed && !outDir)) {
+    throw new Error('Usage: node scripts/Prepare-CatalogInspect.mjs --items <ITEMS_JSON> (--empty-seed <B3D> | --out <NEW_PRIVATE_DIR> [--fixture <B3D>]) [--expires-minutes 480]');
   }
-  const items = JSON.parse(fs.readFileSync(path.resolve(itemsPath), 'utf8').replace(/^\uFEFF/, ''));
+  const file = path.resolve(itemsPath);
+  if (seed) privateDirectory(path.dirname(file));
+  const data = seed ? readSingleLinkFile(file, 1024 * 1024) : fs.readFileSync(file);
+  const items = JSON.parse(data.toString('utf8').replace(/^\uFEFF/, ''));
   const manifest = prepareCatalogInspectDirectory({
     outDir,
     items,
-    fixtureBytes: fixturePath === null ? findPinnedFixture(localLabPath(), PINNED_SYNTHETIC_FIXTURE)
-      : readPinnedFixture(fixturePath, PINNED_SYNTHETIC_FIXTURE),
-    expiresMinutes
+    ...(seed ? { emptySeedBytes: readEmptySeed(seed) } : {
+      fixtureBytes: fixturePath ? readPinnedFixture(fixturePath, PINNED_SYNTHETIC_FIXTURE)
+        : findPinnedFixture(localLabPath(), PINNED_SYNTHETIC_FIXTURE)
+    }),
+    expiresMinutes: Number(args.get('--expires-minutes') ?? 480)
   });
   console.log(JSON.stringify(manifest, null, 2));
 }

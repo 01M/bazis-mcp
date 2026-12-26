@@ -1,5 +1,13 @@
 # Historical defect property coverage
 
+## Empty seed and clean lab
+
+- [Intake](../tests/empty-seed.test.mjs) rejects nonlocal paths, checkout ancestors, links, wrong lengths and high-bit lookalikes of `BZ85`. `binary-seed-pin` varies payloads and header bytes. `empty-seed-grant` varies the pin or checkout independently. Mixed declarations fail even when the bytes coincide.
+- [Draft runtime](../tests/measured-draft-runtime.test.mjs) covers reused native UIDs 105/106, one hidden root, a frame, an unrelated active document, file substitution across both reloads and a failed restore without retry. `empty draft pin and native count` varies model and disk evidence separately.
+- [Host](../tests/resident-host.test.mjs) and [catalog](../tests/catalog-inspect-runtime.test.mjs) exercise `resident-empty-batch` and `catalog-empty-seed`. A successful draft recovery cannot replace proof of the host's own empty anchor. The legacy automatic selector skips a measured-only host.
+- [Batch and XML](../tests/measured-batch.test.mjs) tests `empty-batch-copy`, stale receipts and revisions, tampered grants, standalone and resident publication, and strict closed XML. [MCP](../tests/measured-mcp-tools.test.mjs) refuses remote seed paths and conflicting fixture bytes. A [synthetic rehearsal](../tests/resident-acceptance-bundle.test.mjs) starts with no lab at all.
+- Native reproducer pending on 2026.12.3. Save a new empty model once, prepare [one grouped batch](operator-guide.md#grouped-acceptance-for-bazis-2026123), then with authorization run one host on its generated copy. Require zero roots and matching bytes at each start and restoration, both independent reload checks and a witnessed closed XML per result. Stop at the first discrepancy and preserve markers. No previous run is required.
+
 ## Grouped preparation and edge legend
 
 - In the overview, one 1 mm tape on 16 and 38 mm panels previously printed the same label twice. [Inventory regression](../tests/audit-inventory.test.mjs) requires exactly one row per width in the table, SVG and DXF. It removes, substitutes and duplicates rows and removes the table. `overview-edge-rolls` varies widths and gauges. Three source-only mutations cover the label, comparison and table presence.

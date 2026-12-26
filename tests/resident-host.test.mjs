@@ -6,31 +6,36 @@ import vm from 'node:vm';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {hostScriptVariants} from '../scripts/local-preparation.mjs';
+import {PINNED_SYNTHETIC_FIXTURE} from '../scripts/measured-draft-plan.mjs';
 const workerCode=fs.readFileSync(new URL('../bridge/product-worker.js',import.meta.url),'utf8');
 const hostCode=fs.readFileSync(new URL('../bridge/resident-host.js',import.meta.url),'utf8');
 const p=path.win32,sha=b=>crypto.createHash('sha256').update(b).digest('hex');
-function fixture(start='anchor',editor=x=>x){
+function fixture(start='anchor',editor=x=>x,options={}){
  const lab='C:\\Lab\\BazisMcpLab',dir=p.join(lab,'host-'+'a'.repeat(32)),anchor=p.join(dir,'anchor.b3d'),script=p.join(dir,'host.js');
  const files=new Map(),folders=new Set([lab,dir]),calls=[],bridges=[];
  const put=(f,b)=>files.set(f,Buffer.from(b)),json=(f,v)=>put(f,JSON.stringify(v)),get=f=>JSON.parse(files.get(f).toString());
- const data=Buffer.from('anchor model'),file={bytes:data.length,sha256:sha(data)},revision='a'.repeat(40),fingerprint='b'.repeat(64);
+ const {empty=false,count=0}=options;
+ const data=Buffer.from(options.data??(empty?'BZ85 empty anchor':'anchor model')),file={bytes:data.length,sha256:sha(data)},revision='a'.repeat(40),fingerprint='b'.repeat(64);
  const trusted='// Проверка\nconst example=1;\n';
  put(anchor,data);put(script,trusted);
- json(p.join(dir,'host.json'),{RunDirectory:dir,ModelPath:anchor,ScriptPath:script,Revision:revision,ScriptSha256:sha(files.get(script)),EditorScriptSha256:hostScriptVariants(trusted),LaunchEmptyAuthorized:start!=='anchor'});
+ json(p.join(dir,'host.json'),{RunDirectory:dir,ModelPath:anchor,ScriptPath:script,Revision:revision,ScriptSha256:sha(files.get(script)),EditorScriptSha256:hostScriptVariants(trusted),LaunchEmptyAuthorized:start!=='anchor',
+   AnchorFile:file,...(empty?{AnchorMode:'empty-seed'}:{}),...options.manifest});
  put(script,editor(trusted));
- const config={directory:dir,anchor,file,revision,fingerprints:{movento:fingerprint,hinged:fingerprint,project:fingerprint,measured:fingerprint},allowEmptyStartup:start!=='anchor'};
- const native=start==='anchor'?{filename:anchor}:{filename:start==='foreign'?'C:\\Customer\\order.b3d':'',model:{Count:start==='nonempty'?1:0}};let tick,continued=0,cancelled=0,links=1,now=Date.now(),afterLoad=()=>{},deferReady=false,aborted=0,measuredReceiptPatch={};
+ const config={directory:dir,anchor,file,revision,fingerprints:{movento:fingerprint,hinged:fingerprint,project:fingerprint,measured:fingerprint},allowEmptyStartup:start!=='anchor',
+   ...(empty?{anchorMode:'empty-seed'}:{})};
+ const native=start==='anchor'?{filename:anchor,model:{Count:count}}:{filename:start==='foreign'?'C:\\Customer\\order.b3d':'',model:{Count:start==='nonempty'?1:0}};let tick,continued=0,cancelled=0,links=1,now=Date.now(),afterLoad=()=>{},deferReady=false,aborted=0,measuredReceiptPatch={};
  const fake={existsSync:f=>files.has(f)||folders.has(f),lstatSync:()=>({isSymbolicLink:()=>false}),realpathSync:f=>f,
    statSync:f=>({isFile:()=>files.has(f),size:files.get(f)?.length,nlink:f===p.join(dir,'request.json')?links:1}),
    readFileSync:f=>{if(!files.has(f))throw Error('missing '+f);return files.get(f);},
    writeFileSync(f,b,o){assert.equal(o.flag,'wx');assert.ok(!files.has(f),'overwrite '+f);put(f,b);},
    unlinkSync:f=>{assert.ok(files.delete(f));}};
+ fake.realpathSync.native=f=>f;
  const ctx={Date:{now:()=>now},require:n=>n==='fs'?fake:n==='path'?path:n==='crypto'?crypto:null,process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Lab'}},
    apiVersion:{GetRealScriptApiVersion:()=>9},currentFileData:native,console:{error(){}},
    execution:{ContinueExecution(){continued++;},CancelExecution(){cancelled++;}},
    setInterval(f){tick=f;return 1;},clearInterval(){tick=null;},
-   productPlanner:{projectBaseIndex:()=>0},
-   modelIOOperations:{LoadModelFromFile(f){calls.push(f);native.filename=f;afterLoad();return files.has(f);}},
+   productPlanner:{projectBaseIndex:()=>0},measuredDraftPlan:{PINNED_SYNTHETIC_FIXTURE},
+   modelIOOperations:{LoadModelFromFile(f){calls.push(f);native.filename=f;native.model={Count:f===anchor?count:0};afterLoad();return files.has(f);}},
    runNativeSectionExtension(g,authorized){assert.equal(authorized,true);assert.equal(native.filename,g.base.path);
     put(p.join(g.directory,'candidate.b3d'),'BZ85 private extension');const b=files.get(p.join(g.directory,'candidate.b3d'));
     json(p.join(g.directory,'report.json'),{status:'SectionExtensionCompleted',restored:true,nativeMountVerified:true,published:false,candidateFile:{bytes:b.length,sha256:sha(b)}});},
@@ -41,8 +46,10 @@ function fixture(start='anchor',editor=x=>x){
     put(p.join(g.runDirectory,'candidate.b3d'),out);
     folders.add(p.dirname(g.outputPath));
     put(g.outputPath,out);
+    native.model={Count:options.draftCount??0};
     json(p.join(g.runDirectory,'receipt.json'),{schemaVersion:1,status:'MeasuredDraftReopened',projectId:g.recipe.projectId,
       outputPath:g.outputPath,file:{bytes:out.length,sha256:sha(out)},anchorRestored:true,
+      ...(empty?{emptySeed:g.emptySeed,revision:g.revision,grantSha256:sha(JSON.stringify(g))}:{}),
       engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false,
       ...measuredReceiptPatch});},
    startBazisBridge(options){bridges.push(options);options.onAbortReady(()=>{aborted++;});if(!deferReady)options.onReady();}};
@@ -83,15 +90,16 @@ function fixture(start='anchor',editor=x=>x){
  }
  function measured(letter,patch={}){
    const id='measured-'+letter.repeat(32),wd=p.join(lab,id),startModelPath=p.join(wd,'Start-MeasuredDraft.b3d'),
-     outputPath=p.join(wd,'export',id+'.b3d'),fixtureData=Buffer.from('BZ85 synthetic fixture');
+     outputPath=p.join(wd,'export',id+'.b3d'),fixtureData=patch.data??(empty?data:Buffer.from('BZ85 synthetic fixture'));
    folders.add(wd);put(startModelPath,fixtureData);
    const fixturePin={bytes:fixtureData.length,sha256:sha(fixtureData)},expiresAt=patch.expiresAt??(now+60000);
-   const grant={schemaVersion:1,mode:'measured-carcass-draft',resident:true,runDirectory:wd,startModelPath,outputPath,fixture:fixturePin,
+   const pin=empty?{emptySeed:fixturePin,revision}:{fixture:fixturePin};
+   const grant={schemaVersion:1,mode:'measured-carcass-draft',resident:true,runDirectory:wd,startModelPath,outputPath,...pin,
      expiresAt,recipe:{projectId:id},...(patch.grant??{})};
    json(p.join(wd,'measured-grant.json'),grant);
    const grantSha256=sha(files.get(p.join(wd,'measured-grant.json')));
    json(p.join(wd,'manifest.json'),{schemaVersion:1,resident:true,revision,projectId:id,runDirectory:wd,startModelPath,
-     outputPath,fixture:fixturePin,implementationSha256:fingerprint,grantSha256,expiresAt,
+     outputPath,...pin,implementationSha256:fingerprint,grantSha256,expiresAt,
      engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false,
      ...(patch.manifest??{})});
    json(p.join(dir,'request.json'),{measuredId:id,hostScriptSha256:sha(files.get(script)),grantSha256:patch.requestGrantSha256??grantSha256,startBefore:now+30000});
@@ -152,6 +160,97 @@ test('native auto-start may load the exact private anchor from an empty new docu
  assert.equal(f.native.filename,f.anchor);assert.deepEqual(f.calls,[f.anchor]);
  assert.throws(()=>fixture('foreign'),/empty unsaved/);
  assert.throws(()=>fixture('nonempty'),/empty unsaved/);
+});
+
+const emptyHost=(options={},start='anchor')=>fixture(start,undefined,{empty:true,...options});
+test('empty host requires a pinned empty document at startup and before dispatch',()=>{
+ for(const start of ['anchor','empty']){
+   for(const count of [1,2,-1,'0',null,NaN])assert.throws(()=>emptyHost({count},start),/empty native/);
+   const f=emptyHost({},start);
+   assert.equal(f.get(p.join(f.dir,'host-ready.json')).sourceVerificationRequired,true);
+   assert.equal(f.get(p.join(f.dir,'host-ready.json')).anchorMode,'empty-seed');
+   assert.deepEqual(f.calls,start==='empty'?[f.anchor]:[]);
+   f.native.model={Count:1};
+   const job=f.measured('b');f.run();
+   assert.equal(f.files.has(p.join(job.wd,'host-claimed')),false);
+   assert.equal(f.facts().cancelled,1);
+ }
+ for(const data of ['junk anchor',Buffer.from([0xc2,0x5a,0x38,0x35,0])])
+   assert.throws(()=>emptyHost({data}),/empty anchor format/);
+ for(const manifest of [{AnchorFile:{}},{AnchorMode:undefined},{AnchorMode:'other'}])
+   assert.throws(()=>emptyHost({manifest}),/anchor pin or mode/);
+});
+
+test('empty host refuses foreign seeds and legacy routes before loading',()=>{
+ const wrong={bytes:12,sha256:'a'.repeat(64)};
+ for(const patch of [
+   {data:Buffer.from('BZ85 other anchor')},{grant:{fixture:wrong}},{manifest:{fixture:wrong}},
+   {grant:{revision:'d'.repeat(40)}},{manifest:{emptySeed:wrong}},{grant:{emptySeed:wrong}},
+   {grant:{emptySeed:undefined,fixture:wrong},manifest:{emptySeed:undefined,fixture:wrong}}
+ ]){
+   const f=emptyHost(),m=f.measured('b',patch);f.run();
+   assert.equal(f.files.has(p.join(m.wd,'host-claimed')),false);
+   assert.equal(f.facts().cancelled,1);assert.deepEqual(f.calls,[]);
+ }
+ for(const route of ['request','extension']){
+   const f=emptyHost(),m=f[route]('d');f.run();
+   assert.equal(f.files.has(p.join(m.wd,'host-claimed')),false);
+   assert.equal(f.facts().cancelled,1);assert.deepEqual(f.calls,[]);
+ }
+ const f=fixture();
+ f.measured('d',{grant:{emptySeed:wrong}});f.run();
+ assert.equal(f.facts().cancelled,1);assert.deepEqual(f.calls,[]);
+});
+
+test('empty host proves the seed before native work and after anchor restoration',()=>{
+ for(const fault of ['host-bytes','seed-count','seed-bytes','returned-count','receipt','anchor-count','anchor-bytes','late-count','late-bytes']){
+   const f=emptyHost({draftCount:fault==='returned-count'?1:0}),m=f.measured('b');
+   const tamper=file=>f.put(file,'BZ85 empty anch0r');
+   if(fault==='receipt')f.patchMeasuredReceipt({emptySeed:undefined});
+   if(fault==='host-bytes')tamper(f.anchor);
+   f.afterLoad(()=>{
+     const current=f.native.filename;
+     const model=current===f.anchor?'anchor':'seed';
+     if(fault===model+'-count')f.native.model={Count:1};
+     if(fault===model+'-bytes')tamper(current);
+   });
+   f.run();
+   if(fault.startsWith('late-')){
+     f.acceptMeasured(m);
+     if(fault==='late-count')f.native.model={Count:1};
+     else tamper(f.anchor);
+     f.run();
+   }else assert.equal(f.files.has(p.join(m.wd,'host-native-complete.json')),false,fault);
+   if(fault.startsWith('seed-')||fault==='host-bytes')
+     assert.equal(f.files.has(p.join(m.wd,'draft-attempted')),false,fault);
+   assert.equal(f.files.has(p.join(m.wd,'host-complete.json')),false,fault);
+   assert.ok(f.files.has(p.join(f.dir,'request.json')),fault);
+   assert.equal(f.get(p.join(f.dir,'host-stopped.json')).retryAllowed,false,fault);
+   const calls=f.calls.length;f.run();assert.equal(f.calls.length,calls,fault);
+ }
+});
+
+test('property: empty host accepts a single exact seed throughout a measured batch or quarantines it',()=>{
+ property('resident-empty-batch',32,r=>{
+   const data=Buffer.from('BZ85 '+r.int(0,999999)),f=emptyHost({data});
+   const letters=r.shuffle([...('abcde012345')]).slice(0,r.int(5,8)),stop=r.int(0,letters.length);
+   for(const [i,letter] of letters.entries()){
+     const m=f.measured(letter);
+     if(i===stop){
+       const when=r.pick([f.anchor,m.startModelPath]);
+       f.afterLoad(()=>{if(f.native.filename===when)f.native.model={Count:r.int(1,50)};});
+       f.run();
+       assert.equal(f.facts().cancelled,1);
+       assert.equal(f.files.has(p.join(m.wd,'host-native-complete.json')),false);
+       break;
+     }
+     f.run();f.acceptMeasured(m);f.run();
+     assert.equal(f.get(p.join(m.wd,'host-complete.json')).anchorRestored,true);
+     assert.equal(f.native.filename,f.anchor);assert.equal(f.native.model.Count,0);
+     assert.deepEqual(f.files.get(f.anchor),data);assert.deepEqual(f.files.get(m.startModelPath),data);
+     assert.equal(f.files.has(p.join(f.dir,'request.json')),false);
+   }
+ });
 });
 
 test('reformatted host waits on the private anchor and rejects requests without matching verified source digest',()=>{

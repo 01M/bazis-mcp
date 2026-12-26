@@ -96,6 +96,24 @@ export function localLabPath() {
   return path.join(base, 'BazisMcpLab');
 }
 
+export function privateDirectory(dir) {
+  requireLocal(dir);
+  canonicalEvidence(dir, 'directory');
+  for (let p=dir;;p=path.dirname(p)) {
+    if (fs.lstatSync(path.join(p,'.git'),{throwIfNoEntry:false}) || path.basename(p).toLowerCase()==='.git')
+      throw Error('Private inputs and output must be outside Git');
+    if (path.dirname(p)===p) break;
+  }
+  return dir;
+}
+
+export function ensureLocalLab() {
+  const lab = localLabPath();
+  privateDirectory(process.env.LOCALAPPDATA);
+  if (!fs.lstatSync(lab, {throwIfNoEntry:false})) fs.mkdirSync(lab);
+  return privateDirectory(lab);
+}
+
 // The pin comes from the trusted preparer, never a CLI/MCP parameter.
 export function readPinnedFixture(filename, pin) {
   const file = path.resolve(filename);

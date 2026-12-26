@@ -77,6 +77,9 @@ function Test-ResidentHostBlocked([string]$Directory) {
     foreach($marker in 'request.json','batch-stopped.json','host-stopped.json','stop.json'){
         if(Test-Path -LiteralPath (Join-Path $Directory $marker)){return $true}
     }
+    # Legacy workers cannot consume a measured-only empty host.
+    $ready=Read-Report $Directory 'host-ready.json'
+    if($ready -and $ready.PSObject.Properties['anchorMode']){return $true}
     return $false
 }
 function Get-ReadyResidentHost([string]$Lab,[string]$Revision) {

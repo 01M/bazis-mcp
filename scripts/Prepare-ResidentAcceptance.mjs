@@ -9,7 +9,8 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import {pathToFileURL} from 'node:url';
 import {currentCleanRevision} from './product-worker-bundle.mjs';
-import {canonicalEvidence,readSingleLinkFile,readPinnedFixture,findPinnedFixture,localLabPath} from './local-files.mjs';
+import {ensureLocalLab,readSingleLinkFile,readPinnedFixture,findPinnedFixture,localLabPath} from './local-files.mjs';
+import {readEmptySeed} from './empty-seed.mjs';
 import {check,fileEvidence,newRun,prepareResidentHost,write} from './local-preparation.mjs';
 import {readResidentAnchor} from './Prepare-ResidentHost.mjs';
 import {compileMeasuredInput} from './Prepare-MeasuredDraft.mjs';
@@ -29,16 +30,23 @@ const json=(dir,name)=>JSON.parse(decode(bytes(path.join(dir,name))));
 const newId=()=>'measured-'+randomUUID().replaceAll('-','');
 const cleanHead=()=>currentCleanRevision({includeUntracked:true});
 
-function localInputs({anchor,inputs},stage) {
-  check(process.platform==='win32','Windows required');
+function localInputs({anchor,emptySeed,inputs},stage) {
+  stage('private JSON inputs');
+  privateDirectory(inputs);
+  const config=json(inputs,'acceptance.json');
+  const {pins,cores,edge,fixture}=config;
+  const catalog=json(inputs,'catalog.json'), materials=json(inputs,'materials.json');
+  check(!['anchor','seed','emptySeed'].some(k=>Object.hasOwn(config,k)),'Select the start document on the command line only.');
+  if (emptySeed!==undefined) {
+    stage('empty seed and private lab');
+    check(anchor===undefined && fixture===undefined,'Cannot combine start documents.');
+    const anchorBytes=readEmptySeed(emptySeed);
+    return {lab:ensureLocalLab(),anchorBytes,anchorMode:'empty-seed',pins,cores,edge,catalog,materials};
+  }
   stage('lab and selected anchor');
   const lab=privateDirectory(localLabPath());
   privateDirectory(anchor);
   const anchorBytes=readResidentAnchor(lab,anchor);
-  stage('private JSON inputs');
-  privateDirectory(inputs);
-  const {pins,cores,edge,fixture}=json(inputs,'acceptance.json');
-  const catalog=json(inputs,'catalog.json'), materials=json(inputs,'materials.json');
   stage('pinned synthetic fixture');
   if (fixture!==undefined) privateDirectory(path.dirname(fixture));
   const fixtureBytes=fixture===undefined ? findPinnedFixture(lab,PINNED_SYNTHETIC_FIXTURE)
@@ -46,11 +54,11 @@ function localInputs({anchor,inputs},stage) {
   return {lab,anchorBytes,fixtureBytes,expectedFixture:PINNED_SYNTHETIC_FIXTURE,pins,cores,edge,catalog,materials};
 }
 
-async function syntheticInputs(lab) {
+async function syntheticInputs(inputs) {
   const {syntheticAcceptancePins,syntheticCatalogBytes}=await import('../fixtures/resident-acceptance.mjs');
   const pins=syntheticAcceptancePins();
   const catalog=[...new Set(Object.values(pins).map(p=>p.catalogId))].map(catalogId=>{
-    const filename=path.join(lab,catalogId+'.fr3d');
+    const filename=path.join(inputs,catalogId+'.fr3d');
     fs.writeFileSync(filename,syntheticCatalogBytes(catalogId),{flag:'wx'});
     return {catalogId,filename};
   });
@@ -59,9 +67,12 @@ async function syntheticInputs(lab) {
   const band={kind:'edge',name:'Sample tape',article:'E1',thicknessMm:1,widthMm:43};
   const materials={schemaVersion:1,sourceMode:'manual',materials:[...sheets,band],engineeringApproved:false};
   const cores=Object.fromEntries(sheets.map(m=>[m.thicknessMm,m.name+'\r'+m.article]));
-  const fixtureBytes=Buffer.from('BZ85 offline rehearsal fixture');
-  return {lab,anchorBytes:Buffer.from('BZ85 offline rehearsal anchor'),fixtureBytes,
-    expectedFixture:fileEvidence(fixtureBytes),pins,cores,edge:band.name+'\r'+band.article,catalog,materials};
+  const seed=path.join(inputs,'empty-seed.b3d');
+  fs.writeFileSync(seed,Buffer.from('BZ85 offline rehearsal only'),{flag:'wx'});
+  write(path.join(inputs,'acceptance.json'),{pins,cores,edge:band.name+'\r'+band.article});
+  write(path.join(inputs,'catalog.json'),catalog);
+  write(path.join(inputs,'materials.json'),materials);
+  return acceptanceArgs(['--authorize','--empty-seed',seed,'--inputs',inputs]);
 }
 
 // Compare the JSON on the actual entrypoint with the externally verified
@@ -89,7 +100,7 @@ function inspectEntry(file,host,grant) {
     const config=JSON.parse(arg.getText(tree));
     check(tree.statements.at(-1).expression===calls[0] && config.directory===host.RunDirectory &&
       config.anchor===host.ModelPath && equal(config.file,host.AnchorFile) && config.revision===host.Revision &&
-      config.allowEmptyStartup===false,'Wrong host entrypoint');
+      config.anchorMode===host.AnchorMode && config.allowEmptyStartup===false,'Wrong host entrypoint');
     return config.fingerprints.measured;
   }
 }
@@ -126,20 +137,22 @@ function compileCases({lab,cores,edge,materials,catalog,pins},stage) {
 }
 
 function generate(input,revision,readRevision,dryRun,stage) {
-  const {lab,fixtureBytes,expectedFixture,anchorBytes}=input;
+  const {lab,fixtureBytes,expectedFixture,anchorBytes,anchorMode}=input;
   const {jobs,omitted}=compileCases(input,stage);
   stage('revision and host');
   check(readRevision()===revision,'Revision changed before preparation');
   const sources=loadMeasuredDraftSources();
   const dir=newRun(lab,'host-');
-  prepareResidentHost(dir,anchorBytes,revision);
+  prepareResidentHost(dir,anchorBytes,revision,false,anchorMode);
   const host=json(dir,'host.json');
-  check(equal(host.AnchorFile,fileEvidence(anchorBytes)) && verifyResidentSource(dir,host,revision)===host.ScriptSha256,
+  check(host.AnchorMode===anchorMode && equal(host.AnchorFile,fileEvidence(anchorBytes)) &&
+    verifyResidentSource(dir,host,revision)===host.ScriptSha256,
     'Host source or anchor mismatch');
   const implementation=inspectEntry(host.ScriptPath,host);
   const rows=jobs.map(({id,resize,...job})=>{
     stage('resident package / '+id);
-    prepareMeasuredDraftDirectory({...job,fixtureBytes,expectedFixture,resident:true,revision,sources});
+    prepareMeasuredDraftDirectory({...job,fixtureBytes,expectedFixture,
+      emptySeedBytes:anchorMode==='empty-seed'?anchorBytes:undefined,resident:true,revision,sources});
     const {manifest,grant}=verifyPreparedMeasuredDraft(lab,job.outDir,revision,{unconsumed:true,expectedFixture});
     check(implementation===manifest.implementationSha256 && equal(grant.recipe,JSON.parse(JSON.stringify(job.recipe))),
       'Host fingerprint or prepared recipe differs');
@@ -148,7 +161,7 @@ function generate(input,revision,readRevision,dryRun,stage) {
   });
   stage('independent batch review');
   const dirs=rows.map(r=>r.manifest.runDirectory);
-  const review=reviewMeasuredBatch(dirs,{fixture:expectedFixture});
+  const review=reviewMeasuredBatch(dirs,{fixture:expectedFixture,readRevision:()=>revision});
   const ids=checkBatchEvidence(revision,host,rows,review);
   const strict=reviewMeasuredArgs([...dirs,'--require-xml','--strict-zero-width']);
   check(equal(strict.dirs,dirs) && strict.options.requireXml && strict.options.strict &&
@@ -156,6 +169,7 @@ function generate(input,revision,readRevision,dryRun,stage) {
   check(readRevision()===revision,'Revision changed during verification');
   const commands=operatorCommands(dir,ids);
   const result={status:dryRun?'SyntheticPreflightOnly':'ResidentAcceptancePrepared',revision,
+    ...(anchorMode?{startMode:anchorMode}:{}),
     scenarios:rows.map(({id,manifest:m,calibration})=>({id,projectId:m.projectId,panels:m.totals.panels,
       calibrationSides:[...new Set(calibration.map(c=>c.side))]})),omitted,
     preflightOnly:true,scriptChecks:rows.length+1,edgeSideStatus:'unmapped',nativeVerified:false,
@@ -176,12 +190,16 @@ function generate(input,revision,readRevision,dryRun,stage) {
 export async function rehearseAcceptance(readRevision=cleanHead,stage=()=>{}) {
   const revision=readRevision();
   const root=privateDirectory(fs.realpathSync.native(tmpdir()));
-  const lab=fs.mkdtempSync(path.join(root,'resident-rehearsal-'));
+  const sandbox=fs.mkdtempSync(path.join(root,'resident-rehearsal-'));
+  const saved=process.env.LOCALAPPDATA;
   try {
-    canonicalEvidence(lab,'directory');
-    return generate(await syntheticInputs(lab),revision,readRevision,true,stage);
+    const args=await syntheticInputs(sandbox);
+    process.env.LOCALAPPDATA=sandbox;
+    return generate(localInputs(args,stage),revision,readRevision,true,stage);
   } finally {
-    fs.rmSync(lab,{recursive:true,force:true,maxRetries:3});
+    if (saved===undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA=saved;
+    fs.rmSync(sandbox,{recursive:true,force:true,maxRetries:3});
   }
 }
 
@@ -190,6 +208,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   const progress=value=>{stage=value;};
   try {
     const args=acceptanceArgs(process.argv.slice(2));
+    check(args.dryRun||process.platform==='win32','Windows required');
     stage='clean checkout';
     const revision=cleanHead();
     const output=args.dryRun ? await rehearseAcceptance(cleanHead,progress) :

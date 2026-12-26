@@ -7,6 +7,7 @@ import {loadMeasuredDraftSources} from './measured-draft-bundle.mjs';
 import {PINNED_SYNTHETIC_FIXTURE} from './measured-draft-plan.mjs';
 import {noApproval,isResidentMarker,verifyUnusedPackage,verifyResidentChain} from './measured-package-evidence.mjs';
 import {readMeasuredPackage,verifyPackagePublication} from './measured-resident-artifact.mjs';
+import {currentCleanRevision} from './product-worker-bundle.mjs';
 import {parseMeasuredBazisXml} from './Verify-MeasuredXml.mjs';
 import {verifyMeasuredXmlAgainstRecipe} from './measured-xml-verify.mjs';
 import {xmlReportWriter} from './measured-xml-reports.mjs';
@@ -57,13 +58,14 @@ function inspect(input,options,seen,index){
     }
     if(has('failure.json'))return {...failedReview(json),...(status.residentState?{...status,artifactState:'failed'}:{})};
     if(has('draft-attempted')&&!has('receipt.json'))return {state:'uncertain',...status};
-    const pkg=readMeasuredPackage(dir,{entries,sources:options.sources,expectedFixture:options.fixture,
+    const pkg=readMeasuredPackage(dir,{entries,sources:options.sources,expectedFixture:options.fixture,readRevision:options.readRevision,
       stage:value=>{stage=value;}});
     const {manifest:m,grant:{recipe}}=pkg;
     check(!seen.has(m.projectId),'Duplicate package');
     seen.add(m.projectId);
     const xml=entries.filter(name=>/\.xml$/i.test(name));
-    const info={...(recipe.verdict?{verdict:recipe.verdict}:{}),complianceOverride:m.complianceOverride===true,panelLab:recipe.panelLab===true};
+    const info={...(m.emptySeed?{startMode:'empty-seed',revision:m.revision}:{}),
+      ...(recipe.verdict?{verdict:recipe.verdict}:{}),complianceOverride:m.complianceOverride===true,panelLab:recipe.panelLab===true};
     if(info.panelLab&&(options.requireXml||xml.length))return {state:'blocked',stage:'lab-xml-unsupported',...status};
     if(!has('draft-attempted')){
       if(m.resident&&names.some(isResidentMarker))return {state:status.residentState,stage:'resident',...status};
@@ -103,11 +105,15 @@ function inspect(input,options,seen,index){
   }catch(error){return {state:'blocked',stage,...status,...(error.issueCount?{issues:error.issueCount}:{})};}
 }
 
-export function reviewMeasuredBatch(dirs,{fixture=PINNED_SYNTHETIC_FIXTURE,requireXml=false,strict=false,xmlReports}={}){
+export function reviewMeasuredBatch(dirs,{fixture=PINNED_SYNTHETIC_FIXTURE,requireXml=false,strict=false,xmlReports,
+  readRevision=currentCleanRevision}={}){
   check(Array.isArray(dirs)&&dirs.length>=1&&dirs.length<=32,'Provide 1 to 32 prepared directories');
   const writeReport=xmlReports===undefined?undefined:xmlReportWriter(dirs,xmlReports);
-  const options={fixture,requireXml:requireXml||strict||!!writeReport,strict,writeReport,sources:loadMeasuredDraftSources()},seen=new Set();
+  let revision;
+  const options={fixture,requireXml:requireXml||strict||!!writeReport,strict,writeReport,sources:loadMeasuredDraftSources(),
+    readRevision:()=>revision??=readRevision({includeUntracked:true})},seen=new Set();
   const results=dirs.map((dir,i)=>({index:i+1,...inspect(dir,options,seen,i+1)}));
+  if(revision)check(readRevision({includeUntracked:true})===revision,'Checkout changed during review.');
   const allReopened=results.every(r=>r.state==='reopened');
   const preflightOnly=!options.requireXml&&results.every(r=>r.state==='prepared');
   return {allReopened,preflightOnly,results,retryAllowed:false,...noApproval};

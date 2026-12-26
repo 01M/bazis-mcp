@@ -130,12 +130,14 @@ export const measuredDraftPrepareInputSchema = z.strictObject({
   ...sourceFields,
   authorizeLocalLabWrite: z.literal(true),
   catalogManifest: z.array(catalogManifestEntrySchema).max(1024).optional(),
+  emptySeed: z.literal(true).optional().describe('Use the local BAZIS_EMPTY_SEED file. No path or seed bytes accepted from MCP.'),
   fixtureBase64: z.string().min(1).max(64 * 1024).optional(),
   expiresMinutes: z.number().int().min(1).max(480).optional(),
   allowComplianceWarnings: z.boolean().optional(),
   allowPartial: z.boolean().optional(),
   resident: z.boolean().optional()
-}).refine(oneSource, sourceMessage);
+}).refine(oneSource, sourceMessage).refine(v => !v.emptySeed || v.fixtureBase64 === undefined,
+  'Choose exactly one start document.');
 
 export const measuredXmlVerifyInputSchema = z.strictObject({
   ...draftReference,
@@ -291,6 +293,7 @@ interface CompiledDraft {
 interface LoadedModules {
   localFiles: {
     localLabPath(): string;
+    ensureLocalLab(): string;
     canonical(target: string): void;
     findPinnedFixture(lab: string, pin: FixturePin): Buffer;
   };
@@ -302,6 +305,7 @@ interface LoadedModules {
     validateMeasuredDraftRecipe(recipe: unknown): unknown;
   };
   measuredBundle: {
+    requireMeasuredMaterials(options: Record<string, unknown>): void;
     prepareMeasuredDraftDirectory(options: Record<string, unknown>): Record<string, unknown>;
   };
   workshopCatalog: {
@@ -318,7 +322,7 @@ interface LoadedModules {
     ): Record<string, unknown>;
   };
   workerBundle: {
-    currentCleanRevision(): string;
+    currentCleanRevision(options?: {includeUntracked: boolean}): string;
   };
   drawingsModel: {
     buildMeasuredDrawingPack(recipe: unknown, options: Record<string, unknown>): {
@@ -442,7 +446,7 @@ function resolvePinnedFixtureBytes(
   } catch {
     throw new MeasuredToolError(
       'MISSING_SYNTHETIC_FIXTURE',
-      'No pinned synthetic fixture found in LOCALAPPDATA\\BazisMcpLab. Never substitute a customer B3D.'
+      'No pinned fixture found. To use an empty model configure BAZIS_EMPTY_SEED locally and select emptySeed=true.'
     );
   }
 }
@@ -528,35 +532,42 @@ export async function prepareMeasuredDraft(
   const parsed = resolveDraft(measuredDraftPrepareInputSchema.parse(input), store);
   const { localFiles, measuredDesign, measuredPlan, measuredBundle, workshopCatalog, workerBundle } = await loadModules();
   try {
-    const labRoot = resolveLabRoot(localFiles);
     const projectId = parsed.projectId ?? ('measured-' + crypto.randomUUID().replaceAll('-', ''));
-    const outDir = path.join(labRoot, projectId);
+    const options = compileOptions(parsed, projectId);
+    if (parsed.emptySeed) measuredBundle.requireMeasuredMaterials(options);
     const plan = measuredDesign.planMeasured(parsed.measured, parsed);
-    const compiled = measuredPlan.compileMeasuredDraftRecipe(plan, compileOptions(parsed, projectId));
+    const compiled = measuredPlan.compileMeasuredDraftRecipe(plan, options);
     const materialCatalogReport = parsed.materialCatalog
       ? workshopCatalog.validateRecipeMaterialsAgainstCatalog(compiled.recipe, parsed.materialCatalog)
       : null;
-    const expectedFixture = internalOverrides?.expectedFixture ?? measuredPlan.PINNED_SYNTHETIC_FIXTURE;
-    const fixtureBytes = resolvePinnedFixtureBytes(
-      localFiles,
-      labRoot,
-      expectedFixture,
-      parsed.fixtureBase64
-    );
     const resident = parsed.resident === true;
-    const revision = resident
-      ? (internalOverrides?.revisionOverride ?? workerBundle.currentCleanRevision())
+    const revision = resident || parsed.emptySeed
+      ? (internalOverrides?.revisionOverride ?? workerBundle.currentCleanRevision({includeUntracked:!!parsed.emptySeed}))
       : null;
+    let labRoot: string;
+    let start: {emptySeedBytes: Buffer} | {fixtureBytes: Buffer; expectedFixture: FixturePin};
+    if (parsed.emptySeed) {
+      const {readEmptySeed} = await import(new URL('../scripts/empty-seed.mjs', import.meta.url).href);
+      try {
+        start = {emptySeedBytes:readEmptySeed(process.env.BAZIS_EMPTY_SEED)};
+        labRoot = localFiles.ensureLocalLab();
+      } catch {
+        throw new MeasuredToolError('INVALID_EMPTY_SEED', 'Check the local BAZIS_EMPTY_SEED file and private lab directory.');
+      }
+    } else {
+      labRoot = resolveLabRoot(localFiles);
+      const expectedFixture = internalOverrides?.expectedFixture ?? measuredPlan.PINNED_SYNTHETIC_FIXTURE;
+      start = {expectedFixture,fixtureBytes:resolvePinnedFixtureBytes(localFiles, labRoot, expectedFixture, parsed.fixtureBase64)};
+    }
     const manifest = measuredBundle.prepareMeasuredDraftDirectory({
-      outDir,
+      outDir: path.join(labRoot, projectId),
       plan,
       recipe: compiled.recipe,
       compliance: compiled.compliance,
       kinematics: compiled.kinematics ?? null,
       materialCatalogReport,
-      fixtureBytes,
+      ...start,
       catalogManifest: parsed.catalogManifest ?? [],
-      expectedFixture,
       expiresMinutes: parsed.expiresMinutes ?? 60,
       complianceOverride: parsed.allowComplianceWarnings === true,
       allowPartial: parsed.allowPartial === true,

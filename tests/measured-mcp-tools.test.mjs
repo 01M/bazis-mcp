@@ -378,6 +378,43 @@ test('MCP stdio exposes measured planning, XML verification and scoped lab prepa
   }
 });
 
+test('MCP empty preparation takes only a locally configured seed and copies it to fresh standalone and resident runs',async t=>{
+  const home=fs.realpathSync.native(await mkdtemp(path.join(tmpdir(),'measured-mcp-seed-')));
+  const saved={LOCALAPPDATA:process.env.LOCALAPPDATA,BAZIS_EMPTY_SEED:process.env.BAZIS_EMPTY_SEED};
+  t.after(async()=>{
+    for(const [key,value] of Object.entries(saved)){
+      if(value===undefined) delete process.env[key];
+      else process.env[key]=value;
+    }
+    await rm(home,{recursive:true,force:true});
+  });
+  process.env.LOCALAPPDATA=home;
+  delete process.env.BAZIS_EMPTY_SEED;
+  const revision='7'.repeat(40),pin={revisionOverride:revision};
+  const args={authorizeLocalLabWrite:true,emptySeed:true,measured:sampleMeasuredInput(),
+    materialByPanel:samplePanelMaterials(),frontEdgeBand:null};
+  await assert.rejects(prepareMeasuredDraft(args,pin),{code:'INVALID_EMPTY_SEED'});
+  const data=Buffer.from('BZ85 synthetic MCP seed');
+  const seed=path.join(home,'empty.b3d');
+  fs.writeFileSync(seed,data);
+  process.env.BAZIS_EMPTY_SEED=seed;
+  for(const override of [{authorizeLocalLabWrite:false},{emptySeed:seed},{seedPath:seed},
+    {fixtureBase64:data.toString('base64')},{frontEdgeBand:undefined},{materialByPanel:undefined}])
+    await assert.rejects(prepareMeasuredDraft({...args,...override},pin));
+  const lab=path.join(home,'BazisMcpLab');
+  assert.equal(fs.existsSync(lab),false);
+  for(const resident of [false,true]){
+    const m=await prepareMeasuredDraft({...args,resident},pin);
+    assert.equal(m.revision,revision);
+    assert.equal(m.runDirectory,path.join(lab,m.projectId));
+    assert.deepEqual(m.emptySeed,{bytes:data.length,sha256:sha256(data)});
+    assert.equal(Object.hasOwn(m,'fixture'),false);
+    assert.deepEqual(fs.readFileSync(m.startModelPath),data);
+    if(resident)assert.equal(verifyPreparedMeasuredDraft(lab,m.runDirectory,revision,{unconsumed:true}).grantSha256,m.grantSha256);
+  }
+  assert.deepEqual(fs.readFileSync(seed),data);
+});
+
 test('prepareMeasuredDraft writes verified standalone and resident packages strictly inside LOCALAPPDATA\\BazisMcpLab', async () => {
   const tempRoot = fs.realpathSync(await mkdtemp(path.join(tmpdir(), 'bazis-mcp-prep-')));
   const prevLocal = process.env.LOCALAPPDATA;

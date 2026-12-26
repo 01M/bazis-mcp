@@ -4,36 +4,40 @@ import {isDeepStrictEqual} from 'node:util';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {check,canonical,read,hash,fileEvidence,same,write,workerSources} from './local-preparation.mjs';
+import {check,canonical,read,hash,fileEvidence,same,write,workerSources,verifyAnchorBinding} from './local-preparation.mjs';
+import {localLabPath} from './local-files.mjs';
 import {currentCleanRevision,prepareWorkerBundle} from './product-worker-bundle.mjs';
 import {verifyResidentSource} from './resident-source-evidence.mjs';
 import {equivalent,projectBaseIndex} from './reference-plan.mjs';
 import {executeResidentBatch,validateBatchIds,isVerifiedResidentReceipt} from './resident-batch.mjs';
 import {checkResidentMarkers} from './measured-package-evidence.mjs';
 const [hostArg,...ids]=process.argv.slice(2);
-check(process.platform==='win32'&&typeof hostArg==='string'&&path.isAbsolute(hostArg),'Usage: Run-ResidentBatch.mjs <host directory> <prepared worker or extension ID> <ID> [...]');
+check(process.platform==='win32'&&typeof hostArg==='string'&&path.isAbsolute(hostArg),'Usage: Run-ResidentBatch.mjs <host directory> <prepared measured, worker or extension ID> <ID> [...]');
 validateBatchIds(ids);
-const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),host=path.resolve(hostArg),revision=currentCleanRevision();
-canonical(lab);canonical(host);
+const lab=localLabPath(),host=path.resolve(hostArg),revision=currentCleanRevision();
 check(same(path.dirname(host),lab)&&/^host-[a-f0-9]{32}$/.test(path.basename(host)),'Wrong private host.');
+canonical(lab);canonical(host);
 const json=f=>JSON.parse(read(f,128*1024*1024,{singleLink:true}).toString('utf8'));
 const hm=json(path.join(host,'host.json'));
 const completed=[];let active=null,phase='preflight';
 const controller=fileURLToPath(new URL('./Run-ResidentSession.mjs',import.meta.url));
 async function preflight(id){
+ if(hm.AnchorMode==='empty-seed')check(currentCleanRevision({includeUntracked:true})===revision,'Changed batch checkout.');
  const dir=path.join(lab,id);canonical(dir);
  const ready=json(path.join(host,'host-ready.json'));
- check(ready.revision===revision&&ready.sourceVerificationRequired===true&&
+ check(ready.revision===revision&&ready.anchorMode===hm.AnchorMode&&ready.sourceVerificationRequired===true&&
   ready.scriptSha256===verifyResidentSource(host,hm,revision)&&
   !['request.json','stop.json','host-stopped.json','batch-stopped.json'].some(n=>fs.existsSync(path.join(host,n))),
   'Host not eligible for next request.');
  check(!['worker-attempted','draft-attempted','host-claimed','host-request.json','host-started.json','host-complete.json','resident-result.json','host-failure.json']
    .some(n=>fs.existsSync(path.join(dir,n))), 'Prepared worker consumed or uncertain.');
+ check(hm.AnchorMode!=='empty-seed'||id.startsWith('measured-'),'Empty host accepts measured drafts only.');
  if(id.startsWith('extension-probe-')){
   const {verifyPreparedExtension}=await import('./section-extension-artifact.mjs');verifyPreparedExtension(lab,dir,revision,{unconsumed:true});return;
  }
  if(id.startsWith('measured-')){
-  const {verifyPreparedMeasuredDraft}=await import('./measured-resident-artifact.mjs');verifyPreparedMeasuredDraft(lab,dir,revision,{unconsumed:true});return;
+  const {verifyPreparedMeasuredDraft}=await import('./measured-resident-artifact.mjs');
+  verifyAnchorBinding(hm,verifyPreparedMeasuredDraft(lab,dir,revision,{unconsumed:true}).manifest);return;
  }
  const s=json(path.join(dir,'session.json')),grantBytes=read(path.join(dir,'grant.json'),128*1024*1024,{singleLink:true}),
   grant=JSON.parse(grantBytes.toString('utf8'));

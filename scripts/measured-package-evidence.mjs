@@ -1,7 +1,7 @@
 // External evidence shared by resident admission and offline package review.
 // The native builder neither imports these predicates nor vouches for host reuse.
 import {isDeepStrictEqual as equal} from 'node:util';
-import {check} from './local-preparation.mjs';
+import {check,hash} from './local-preparation.mjs';
 import {isRoundCommitTransition,measuredVerdict,MEASURED_IDENTITY_KEY} from './measured-draft-plan.mjs';
 import {isVerifiedResidentReceipt} from './resident-batch.mjs';
 
@@ -11,10 +11,12 @@ export const draftOnly=o=>Object.keys(noApproval).every(k=>o?.[k]===false);
 
 export function parseMeasuredGrant(text,manifest,recipe){
   const supplied=JSON.parse(text);
-  const {resident,runDirectory,startModelPath,outputPath,fixture,expiresAt}=manifest;
+  const {resident,runDirectory,startModelPath,outputPath,fixture,emptySeed,revision,expiresAt}=manifest;
+  const empty=Object.hasOwn(manifest,'emptySeed');
+  check(empty!==Object.hasOwn(manifest,'fixture'),'Ambiguous start document.');
   const grant={schemaVersion:1,mode:'measured-carcass-draft',...(resident?{resident:true}:{}),
     ...(recipe.fittings?{catalog:supplied.catalog}:{}),identityKey:MEASURED_IDENTITY_KEY,
-    runDirectory,startModelPath,outputPath,fixture,expiresAt,recipe};
+    runDirectory,startModelPath,outputPath,...(empty?{emptySeed,revision}:{fixture}),expiresAt,recipe};
   check(equal(supplied,grant),'Measured draft grant, recipe or identity differs.');
   return grant;
 }
@@ -51,6 +53,9 @@ export function verifyPackagePolicy(m,recipe,plan,compliance,kinematics,material
 const phases=['numbering','numbering-check','reload-candidate','reload-published'];
 export function verifyDraftReceipt(receipt,grant){
   check(receipt.outputPath===grant.outputPath,'Measured draft output path differs.');
+  check(equal(receipt.emptySeed,grant.emptySeed)&&!Object.hasOwn(receipt,'fixture'),'Draft recovery pin differs.');
+  if(grant.emptySeed)check(receipt.revision===grant.revision&&receipt.grantSha256===hash(JSON.stringify(grant)),
+    'Draft receipt belongs to a different grant or revision.');
   verifyReceiptRecord(receipt,grant.recipe);
 }
 

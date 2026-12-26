@@ -12,15 +12,40 @@ function startResidentHost(config){
     const data=fs.readFileSync(f);check(data.length===st.size,'Host input changed.');return data;
   }
   const json=f=>JSON.parse(read(f,128*1024*1024).toString('utf8'));
+  const empty=config.anchorMode==='empty-seed';
+  const base=process.env.LOCALAPPDATA;
   check(process.platform==='win32'&&apiVersion.GetRealScriptApiVersion()===9&&
+    /^[a-z]:\\/i.test(base)&&!base.slice(2).includes(':')&&same(path.resolve(base),base)&&
+    !base.split(/[/\\]/).some(part=>part.toLowerCase()==='.git')&&
     same(path.dirname(dir),lab)&&/^host-[a-f0-9]{32}$/.test(path.basename(dir))&&
     same(config.anchor,path.join(dir,'anchor.b3d'))&&
     !globalThis[symbol]&&!globalThis[Symbol.for('bazis-mcp.bridge')],'Wrong private host context.');
-  canonical(dir);bytes(config.anchor,config.file);
+  canonical(dir);
   const manifest=json(path.join(dir,'host.json'));
   check(manifest.Revision===config.revision,'Host manifest revision differs.');
   check(same(manifest.ModelPath,config.anchor)&&same(manifest.RunDirectory,dir)&&
     same(manifest.ScriptPath,path.join(dir,'host.js')),'Host manifest paths differ.');
+  function sameSeed(pin){
+    return pin&&Object.keys(pin).length===2&&pin.bytes===config.file.bytes&&pin.sha256===config.file.sha256;
+  }
+  check((empty||!Object.hasOwn(config,'anchorMode'))&&manifest.AnchorMode===config.anchorMode&&
+    sameSeed(manifest.AnchorFile),'Host anchor pin or mode differs.');
+  function verifyAnchorFile(){
+    const data=bytes(config.anchor,config.file);
+    if(empty)check(same(fs.realpathSync.native(config.anchor),config.anchor)&&
+      data.subarray(0,4).toString('latin1')==='BZ85'&&
+      config.file.sha256!==measuredDraftPlan.PINNED_SYNTHETIC_FIXTURE.sha256,'Wrong empty anchor format.');
+  }
+  function verifyEmptyDocument(){
+    if(empty)check(currentFileData.model?.Count===0,'Expected an empty native document.');
+  }
+  function loadAnchor(){
+    verifyAnchorFile();
+    check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot load private host anchor.');
+    verifyAnchorFile();
+    verifyEmptyDocument();
+  }
+  verifyAnchorFile();
   const scriptHash=digest(read(manifest.ScriptPath,16*1024*1024));
   const exactPrepared=Array.isArray(manifest.EditorScriptSha256)&&manifest.EditorScriptSha256.includes(manifest.ScriptSha256)&&
     manifest.EditorScriptSha256.includes(scriptHash);
@@ -32,10 +57,8 @@ function startResidentHost(config){
     (initial===undefined||initial===null||initial==='')&&currentFileData.model?.Count===0),
     'Automatic launch requires an empty unsaved native document or the exact private anchor.');
   fs.writeFileSync(path.join(dir,'host-attempted'),'1',{flag:'wx'});
-  if(!anchored){
-    check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot open the private host anchor.');
-    bytes(config.anchor,config.file);
-  }
+  if(!anchored)loadAnchor();
+  else verifyEmptyDocument();
   let active=false,stopped=false,timer,pendingExtension=null,pendingMeasured=null,activeWorker=null,abortBridge=null;
   // A prepared grant does not authorize dispatch after the controller's deadline.
   function notRevoked(){
@@ -90,9 +113,7 @@ function startResidentHost(config){
     check(report.status==='SectionExtensionCompleted'&&report.restored===true&&report.nativeMountVerified===true&&report.published===false&&
       same(currentFileData.filename,g.base.path),'Private extension failed or uncertain.');
     verifyInputs();bytes(candidate,report.candidateFile);
-    bytes(config.anchor,config.file);
-    check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot restore anchor after extension.');
-    bytes(config.anchor,config.file);
+    loadAnchor();
     const receipt={extensionId:r.extensionId,revision:config.revision,grantSha256:r.grantSha256,
       reportSha256:digest(reportData),candidateFile:report.candidateFile,anchorRestored:true};
     pendingExtension={directory:wd,request:r,receipt,deadline:Date.now()+180000,verifyInputs};
@@ -114,7 +135,8 @@ function startResidentHost(config){
       digest(read(path.join(wd,'report.json'),128*1024*1024))===expected.reportSha256&&
       digest(read(path.join(wd,'extension-grant.json'),128*1024*1024))===expected.grantSha256,
       'Independent extension receipt differs; host reuse forbidden.');
-    p.verifyInputs();bytes(path.join(wd,'candidate.b3d'),expected.candidateFile);bytes(config.anchor,config.file);
+    p.verifyInputs();bytes(path.join(wd,'candidate.b3d'),expected.candidateFile);verifyAnchorFile();
+    verifyEmptyDocument();
     notRevoked();
     check(Date.now()<p.deadline&&!fs.existsSync(path.join(wd,'host-extension-rejected.json')),'Extension acceptance revoked before completion.');
     write(path.join(wd,'host-complete.json'),expected);
@@ -137,8 +159,11 @@ function startResidentHost(config){
       !['worker-attempted','batch-stopped.json','host-measured-acceptance.pending',
         'draft-attempted','host-claimed','host-request.json','host-native-complete.json','host-measured-acceptance.json','host-measured-rejected.json','host-complete.json','host-failure.json','resident-result.json','receipt.json','failure.json','candidate.b3d','export'].some(n=>fs.existsSync(path.join(wd,n))),
       'Invalid or consumed measured draft grant.');
+    check([m,g].every(o=>empty?!Object.hasOwn(o,'fixture')&&sameSeed(o.emptySeed):
+      !Object.hasOwn(o,'emptySeed')&&Object.hasOwn(o,'fixture'))&&
+      (!empty||g.revision===config.revision),'Measured seed or revision differs from host.');
     const verifyInputs=()=>{
-      check(bytes(g.startModelPath,g.fixture).subarray(0,4).toString('ascii')==='BZ85','Wrong measured draft fixture format.');
+      check(bytes(g.startModelPath,empty?g.emptySeed:g.fixture).subarray(0,4).toString('latin1')==='BZ85','Wrong measured draft start format.');
       if(Array.isArray(g.catalog)){
         for(const item of g.catalog)bytes(item.filename,{bytes:item.bytes,sha256:item.sha256});
       }
@@ -147,6 +172,8 @@ function startResidentHost(config){
     claim(r,wd);
     active=true;
     check(modelIOOperations.LoadModelFromFile(g.startModelPath)&&same(currentFileData.filename,g.startModelPath),'Cannot open measured draft start model.');
+    verifyEmptyDocument();
+    if(empty)verifyInputs();
     admissionOpen(r);
     runMeasuredDraftBuild(g,true);
     notRevoked();
@@ -154,14 +181,15 @@ function startResidentHost(config){
     check(draftReceipt.status==='MeasuredDraftReopened'&&draftReceipt.projectId===r.measuredId&&draftReceipt.anchorRestored===true&&
       draftReceipt.engineeringApproved===false&&draftReceipt.productionApproved===false&&
       draftReceipt.manufacturingBlankSizesVerified===false&&draftReceipt.attachmentVerified===false&&
+      (!empty||(sameSeed(draftReceipt.emptySeed)&&draftReceipt.revision===config.revision&&
+        draftReceipt.grantSha256===r.grantSha256))&&
       same(draftReceipt.outputPath,g.outputPath)&&same(currentFileData.filename,g.startModelPath),
       'Measured draft failed or uncertain.');
+    verifyEmptyDocument();
     verifyInputs();
-    check(bytes(candidate,draftReceipt.file).subarray(0,4).toString('ascii')==='BZ85','Invalid measured draft candidate B3D.');
-    check(bytes(g.outputPath,draftReceipt.file).subarray(0,4).toString('ascii')==='BZ85','Invalid measured draft output B3D.');
-    bytes(config.anchor,config.file);
-    check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot restore anchor after measured draft.');
-    bytes(config.anchor,config.file);
+    check(bytes(candidate,draftReceipt.file).subarray(0,4).toString('latin1')==='BZ85','Invalid measured draft candidate B3D.');
+    check(bytes(g.outputPath,draftReceipt.file).subarray(0,4).toString('latin1')==='BZ85','Invalid measured draft output B3D.');
+    loadAnchor();
     const measuredNativeReceipt={measuredId:r.measuredId,revision:config.revision,grantSha256:r.grantSha256,
       receiptSha256:digest(receiptData),candidateFile:draftReceipt.file,outputFile:draftReceipt.file,anchorRestored:true};
     pendingMeasured={directory:wd,request:r,receipt:measuredNativeReceipt,outputPath:g.outputPath,deadline:Date.now()+180000,verifyInputs};
@@ -186,7 +214,8 @@ function startResidentHost(config){
       digest(read(path.join(wd,'receipt.json'),256*1024*1024))===expected.receiptSha256&&
       digest(read(path.join(wd,'measured-grant.json'),128*1024*1024))===expected.grantSha256,
       'Independent measured draft acceptance differs; host reuse forbidden.');
-    p.verifyInputs();bytes(path.join(wd,'candidate.b3d'),expected.candidateFile);bytes(p.outputPath,expected.outputFile);bytes(config.anchor,config.file);
+    p.verifyInputs();bytes(path.join(wd,'candidate.b3d'),expected.candidateFile);bytes(p.outputPath,expected.outputFile);verifyAnchorFile();
+    verifyEmptyDocument();
     notRevoked();
     check(Date.now()<p.deadline&&!fs.existsSync(path.join(wd,'host-measured-rejected.json')),'Measured draft acceptance revoked before completion.');
     write(path.join(wd,'host-complete.json'),expected);
@@ -229,17 +258,20 @@ function startResidentHost(config){
       }
       notRevoked();
       check(same(currentFileData.filename,config.anchor),'Host anchor changed.');
+      verifyEmptyDocument();
       if(fs.existsSync(path.join(dir,'stop.json'))){
         check(!fs.existsSync(request),'Cannot stop with a pending request.');
+        verifyAnchorFile();
         write(path.join(dir,'host-stopped.json'),{status:'stopped'});stop();return;
       }
       if(!fs.existsSync(request))return;
       // The publisher links a complete request then removes its staging name.
       // Do not observe a transient two-link request as a consumed grant.
       canonical(request);if(fs.statSync(request).nlink===2)return;
-      bytes(config.anchor,config.file);
+      verifyAnchorFile();
       const r=json(request);
       admissionOpen(r);
+      check(!empty||Object.hasOwn(r,'measuredId'),'Empty host accepts measured drafts only.');
       if(Object.hasOwn(r,'extensionId')){
         check(Object.keys(r).length===4&&typeof r.extensionId==='string'&&/^extension-probe-[a-f0-9]{32}$/.test(r.extensionId)&&
           /^[a-f0-9]{64}$/.test(r.grantSha256??'')&&r.hostScriptSha256===scriptHash&&digest(read(manifest.ScriptPath,16*1024*1024))===scriptHash,
@@ -293,9 +325,7 @@ function startResidentHost(config){
                 return actual.state==='verified'&&actual.sha256===j.sha256&&actual.fixtureFree===true&&actual.positionsVerified===true;
               })&&worker.dispatch('productWorker',{}).remainingJobs===grant.maxJobs-2,
               'Independent acceptance not completed; host reuse forbidden.');
-            bytes(config.anchor,config.file);
-            check(modelIOOperations.LoadModelFromFile(config.anchor)&&same(currentFileData.filename,config.anchor),'Cannot restore private host anchor.');
-            bytes(config.anchor,config.file);
+            loadAnchor();
             const receiptRequest=json(request);
             check(receiptRequest.workerId===r.workerId&&receiptRequest.startBefore===r.startBefore&&receiptRequest.hostScriptSha256===scriptHash,'Host request changed during execution.');
             check(!stopped&&workerAuthorized(r,workerDir),'Controller revoked during anchor restoration.');
@@ -308,6 +338,6 @@ function startResidentHost(config){
   }
   globalThis[symbol]=true;
   execution.ContinueExecution();
-  write(path.join(dir,'host-ready.json'),{revision:config.revision,scriptSha256:scriptHash,sourceVerificationRequired:true});
+  write(path.join(dir,'host-ready.json'),{revision:config.revision,scriptSha256:scriptHash,anchorMode:config.anchorMode,sourceVerificationRequired:true});
   timer=setInterval(tick,500);
 }

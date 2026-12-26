@@ -2,7 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {canonical} from './local-files.mjs';
+import {isDeepStrictEqual} from 'node:util';
+import {canonical,privateDirectory,localLabPath,readSingleLinkFile} from './local-files.mjs';
+import {emptySeedPin} from './empty-seed.mjs';
 export {canonical};
 import {prepareWorkerBundle,workerFingerprint,bundleResidentHost,currentCleanRevision} from './product-worker-bundle.mjs';
 import {loadMeasuredDraftSources,bundleMeasuredDraftLibrary} from './measured-draft-bundle.mjs';
@@ -50,7 +52,20 @@ export function hostScriptVariants(script){
   const crlf=script.replace(/\n/g,'\r\n');
   return [...new Set([script,crlf,'\uFEFF'+script,'\uFEFF'+crlf].map(hash))];
 }
-export function residentHostSource(dir,file,revision,allowEmptyStartup=false){
+// A measured batch uses one physical seed, including the dedicated host.
+// Legacy numbered anchors continue to admit the pinned-fixture route.
+export function verifyAnchorBinding(host,draft){
+  const empty=host.AnchorMode==='empty-seed';
+  check((empty||!Object.hasOwn(host,'AnchorMode'))&&empty===Object.hasOwn(draft,'emptySeed')&&
+    (!empty||(!Object.hasOwn(draft,'fixture')&&host.AnchorFile&&isDeepStrictEqual(host.AnchorFile,draft.emptySeed))),
+    'Measured draft seed differs from the host anchor.');
+}
+export function residentHostSource(dir,file,revision,allowEmptyStartup=false,anchorMode){
+  if(anchorMode!==undefined){
+    check(anchorMode==='empty-seed'&&/^host-[a-f0-9]{32}$/.test(path.basename(dir))&&
+      same(path.dirname(dir),localLabPath()),'Invalid private empty host directory.');
+    privateDirectory(dir);
+  }
   const model=path.join(dir,'anchor.b3d');
   const measured=bundleMeasuredDraftLibrary(loadMeasuredDraftSources());
   const fingerprints={
@@ -58,13 +73,18 @@ export function residentHostSource(dir,file,revision,allowEmptyStartup=false){
       .map(([family,grant])=>[family,workerFingerprint(workerSources(grant),revision)])),
     measured:measured.implementationSha256
   };
-  const config={directory:dir,anchor:model,file,revision,fingerprints,allowEmptyStartup:allowEmptyStartup===true};
+  const config={directory:dir,anchor:model,file,anchorMode,revision,fingerprints,allowEmptyStartup:allowEmptyStartup===true};
   return bundleResidentHost({...workerSources({all:true}),extensionRuntime:source('../bridge/section-extension.js'),measuredRuntime:measured.code},source('../bridge/resident-host.js'),config);
 }
-export function prepareResidentHost(dir,data,revision=currentCleanRevision(),allowEmptyStartup=false){
-  const model=path.join(dir,'anchor.b3d'),scriptPath=path.join(dir,'host.js'),file=fileEvidence(data);
-  const script=residentHostSource(dir,file,revision,allowEmptyStartup);
-  fs.writeFileSync(model,data,{flag:'wx'});fs.writeFileSync(scriptPath,script,{flag:'wx'});
-  const session={RunDirectory:dir,ModelPath:model,ScriptPath:scriptPath,Revision:revision,ScriptSha256:hash(script),EditorScriptSha256:hostScriptVariants(script),AnchorFile:file,LaunchEmptyAuthorized:allowEmptyStartup===true};
+export function prepareResidentHost(dir,data,revision=currentCleanRevision(),allowEmptyStartup=false,anchorMode){
+  const model=path.join(dir,'anchor.b3d'),scriptPath=path.join(dir,'host.js');
+  const file=anchorMode==='empty-seed'?emptySeedPin(data):fileEvidence(data);
+  const script=residentHostSource(dir,file,revision,allowEmptyStartup,anchorMode);
+  fs.writeFileSync(model,data,{flag:'wx'});
+  if(anchorMode==='empty-seed')
+    check(readSingleLinkFile(model,file.bytes,{exactSize:true}).equals(data),'Empty anchor copy differs.');
+  fs.writeFileSync(scriptPath,script,{flag:'wx'});
+  const session={RunDirectory:dir,ModelPath:model,ScriptPath:scriptPath,Revision:revision,ScriptSha256:hash(script),EditorScriptSha256:hostScriptVariants(script),AnchorFile:file,
+    ...(anchorMode?{AnchorMode:anchorMode}:{}),LaunchEmptyAuthorized:allowEmptyStartup===true};
   write(path.join(dir,'host.json'),session);return session;
 }

@@ -99,7 +99,7 @@ export async function runOrderRevision(argv,{fixture}={}) {
     const expected=Object.fromEntries((recipe.fittings??[]).map(f=>[f.catalogId,f.sha256]));
     check(equal(expected,current.catalog.fittings??{}),'Supply the matching local --fittings manifest.');
     const manifest=json(path.join(paths.dir,'manifest.json'));
-    check(!manifest.resident||manifest.revision===codeRevision,'Resident code revision differs.');
+    check(!(manifest.resident||manifest.emptySeed)||manifest.revision===codeRevision,'Measured code revision differs.');
     const {measured,options={}}=intent;
     check(options&&typeof options==='object'&&!Array.isArray(options)&&
       Object.keys(intent).every(k=>k==='measured'||k==='options'),'Expected measured intent and compiler options.');

@@ -152,6 +152,9 @@ test('resident host selection ignores busy and revoked hosts before preparing wo
       foreach($name in $markers){Remove-Item -LiteralPath (Join-Path $blocked $name)}
     }
     if((Get-ReadyResidentHost $lab 'same') -ne $blocked){throw 'Idle host not selected'}
+    '{"revision":"same","anchorMode":"empty-seed"}' | Set-Content -LiteralPath (Join-Path $blocked 'host-ready.json')
+    if((Get-ReadyResidentHost $lab 'same') -ne $ready){throw 'Selected a measured-only host'}
+    Expect-Rejection {& $batch -Action Run -Worker -Family project -HostDirectory $blocked} 'busy or stopped'
   `);
 });
 

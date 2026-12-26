@@ -3,10 +3,60 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
+import crypto from 'node:crypto';
 import {tmpdir} from 'node:os';
 import ts from 'typescript';
 import {verifyFormatting,verifyResidentSource} from '../scripts/resident-source-evidence.mjs';
-import {prepareResidentHost,newRun,hash} from '../scripts/local-preparation.mjs';
+import {prepareResidentHost,newRun,hash,fileEvidence,verifyAnchorBinding} from '../scripts/local-preparation.mjs';
+import {prepareAuthorizedHost} from '../scripts/Prepare-ResidentHost.mjs';
+
+test('empty host preparation creates an isolated lab and binds host and measured packages to one seed',t=>{
+ const root=fs.realpathSync.native(fs.mkdtempSync(path.join(tmpdir(),'host-seed-'))),saved=process.env.LOCALAPPDATA;
+ t.after(()=>{
+   if(saved===undefined)delete process.env.LOCALAPPDATA;
+   else process.env.LOCALAPPDATA=saved;
+   fs.rmSync(root,{recursive:true,force:true});
+ });
+ process.env.LOCALAPPDATA=root;
+ const revision='a'.repeat(40),seed=path.join(root,'empty.b3d'),lab=path.join(root,'BazisMcpLab');
+ const data=Buffer.from('BZ85 empty source'),pin=fileEvidence(data),flags=['--authorize','--empty-seed',seed];
+ fs.writeFileSync(seed,data);
+ for(const args of [flags.slice(1),flags.slice(0,2),[...flags,'--launch-empty','--launch-empty'],
+   [...flags,...flags.slice(1)],[...flags,'--anchor',root],flags.with(2,'empty.b3d')]){
+   assert.throws(()=>prepareAuthorizedHost(args,revision));
+ }
+ assert.equal(fs.existsSync(lab),false);
+ const h=prepareAuthorizedHost(flags,revision);
+ assert.equal(path.dirname(h.RunDirectory),lab);
+ assert.deepEqual(fs.readdirSync(lab),[path.basename(h.RunDirectory)]);
+ assert.equal(h.AnchorMode,'empty-seed');assert.equal(h.LaunchEmptyAuthorized,false);
+ assert.deepEqual(h.AnchorFile,pin);
+ assert.equal(h.ModelPath,path.join(h.RunDirectory,'anchor.b3d'));
+ assert.equal(verifyResidentSource(h.RunDirectory,h,revision),h.ScriptSha256);
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h.RunDirectory,'host.json'))),h);
+ if(process.platform==='win32'){
+   // Run the unedited bundled entrypoint against the isolated synthetic lab.
+   // Only startup is exercised, with no timer, bridge, native loads or sockets.
+   vm.runInNewContext(fs.readFileSync(h.ScriptPath,'utf8'),{
+     require:name=>({fs,path,crypto})[name],process:{platform:'win32',env:{LOCALAPPDATA:root}},
+     currentFileData:{filename:h.ModelPath,model:{Count:0}},apiVersion:{GetRealScriptApiVersion:()=>9},
+     execution:{ContinueExecution(){}},setInterval:()=>1
+   });
+   const ready=JSON.parse(fs.readFileSync(path.join(h.RunDirectory,'host-ready.json')));
+   assert.equal(ready.anchorMode,'empty-seed');
+   assert.equal(ready.scriptSha256,h.ScriptSha256);
+ }
+ assert.throws(()=>verifyResidentSource(h.RunDirectory,{...h,AnchorMode:undefined},revision),/reconstruction differs/);
+ assert.throws(()=>verifyResidentSource(h.RunDirectory,{...h,AnchorFile:{...pin,bytes:pin.bytes+0.00001}},revision),/bytes differ/);
+ assert.doesNotThrow(()=>verifyAnchorBinding(h,{emptySeed:pin}));
+ for(const manifest of [{fixture:pin},{emptySeed:pin,fixture:pin},{emptySeed:{...pin,bytes:pin.bytes+1}}])
+   assert.throws(()=>verifyAnchorBinding(h,manifest));
+ assert.throws(()=>verifyAnchorBinding({AnchorFile:pin},{emptySeed:pin}));
+ fs.writeFileSync(h.ModelPath,'BZ85 empty sourc3');
+ assert.throws(()=>verifyResidentSource(h.RunDirectory,h,revision),/bytes differ/);
+ assert.deepEqual(fs.readFileSync(seed),data);
+});
 
 test('independent source verification permits formatting but not executable token or ASI changes',()=>{
  const code='const a=(()=>{\n// comment\nconst near=(a,b)=>Math.abs(a-b)<0.001;\nreturn {near};\n})();\n';

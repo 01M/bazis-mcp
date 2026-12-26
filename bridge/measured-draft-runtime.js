@@ -1,6 +1,6 @@
 /* Locally prepared multi-assembly measured-carcass native draft builder for
  * BAZIS Script API 9. Reuses only verified native primitives:
- *   - pinned synthetic fixture guard and removal by UID (never customer B3D),
+ *   - pinned empty scratch document or legacy synthetic fixture removal,
  *   - per-assembly native blocks and rectangular panels,
  *   - front clipped edge bands (AddButt) and optional face veneers (AddPlastic),
  *   - native ArrangeObjects with UID-keyed Designation preservation,
@@ -15,7 +15,8 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
   const crypto = require('crypto');
 
   const IDENTITY_KEY = measuredDraftPlan.MEASURED_IDENTITY_KEY;
-  const FIXTURE_MATERIAL = 'МДФ тестовый 16 мм\rLAB-MDF16';
+  const empty = Object.hasOwn(grant ?? {}, 'emptySeed');
+  const startFile = empty ? grant.emptySeed : grant?.fixture;
   const MAX_TTL_MS = 8 * 60 * 60 * 1000;
   const MAX_FILE_BYTES = 64 * 1024 * 1024;
   const COORD_EPS = 0.001;
@@ -31,11 +32,15 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
 
   function defaultCanonical(filename) {
     check(path.isAbsolute(filename) && same(path.resolve(filename), filename), 'Noncanonical path.');
+    if (empty) {
+      check(/^[a-z]:\\/i.test(filename) && !filename.slice(2).includes(':') &&
+        !filename.split('\\').some(part => /^\.git[. ]*$/i.test(part)), 'Expected local path outside Git metadata.');
+    }
     for (let cursor = filename; ; cursor = path.dirname(cursor)) {
       check(!fs.lstatSync(cursor).isSymbolicLink(), 'Link in draft path.');
       if (path.dirname(cursor) === cursor) break;
     }
-    check(same(fs.realpathSync(filename), filename), 'Noncanonical realpath.');
+    check(same(empty ? fs.realpathSync.native(filename) : fs.realpathSync(filename), filename), 'Noncanonical realpath.');
   }
 
   function defaultDigest(filename) {
@@ -51,6 +56,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     canonical: defaultCanonical,
     digest: defaultDigest,
     writeReport(filepath, obj) {
+      if (empty) io.canonical(path.dirname(filepath));
       fs.writeFileSync(filepath, JSON.stringify(obj, null, 2), { flag: 'wx' });
     }
   };
@@ -60,6 +66,39 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     check(actual.bytes === expected.bytes && actual.sha256 === expected.sha256,
       'B3D digest mismatch for ' + path.basename(filename));
     return actual.buffer;
+  }
+
+  function verifyStartFile() {
+    const data = verifyFileMatches(grant.startModelPath, startFile);
+    if (empty) {
+      check(data.subarray(0, 4).toString('latin1') === 'BZ85', 'Invalid empty seed header.');
+    }
+  }
+
+  function verifyEmptyPackage() {
+    const base = process.env.LOCALAPPDATA;
+    const id = grant.recipe?.projectId;
+    check(typeof base === 'string' && same(path.resolve(base), base) &&
+      typeof id === 'string' && /^measured-[a-f0-9]{32}$/.test(id) &&
+      same(grant.runDirectory, path.join(base, 'BazisMcpLab', id)) &&
+      same(grant.startModelPath, path.join(grant.runDirectory, 'Start-MeasuredDraft.b3d')) &&
+      same(grant.outputPath, path.join(grant.runDirectory, 'export', id + '.b3d')),
+      'Invalid private empty seed paths.');
+    check(grant.schemaVersion === 1 && grant.mode === 'measured-carcass-draft' && grant.identityKey === IDENTITY_KEY &&
+      typeof grant.revision === 'string' && /^[a-f0-9]{40}$/.test(grant.revision) &&
+      startFile.sha256 !== measuredDraftPlan.PINNED_SYNTHETIC_FIXTURE.sha256,
+      'Invalid empty seed grant.');
+    const data = io.digest(path.join(grant.runDirectory, 'manifest.json')).buffer;
+    const m = JSON.parse(data.toString('utf8'));
+    check(m.schemaVersion === 1 && m.revision === grant.revision && m.projectId === id &&
+      m.grantSha256 === sha256(JSON.stringify(grant)) &&
+      m.expiresAt === grant.expiresAt && m.resident === grant.resident &&
+      same(m.runDirectory, grant.runDirectory) && same(m.startModelPath, grant.startModelPath) &&
+      same(m.outputPath, grant.outputPath) && !Object.hasOwn(m, 'fixture') &&
+      m.emptySeed?.bytes === startFile.bytes && m.emptySeed.sha256 === startFile.sha256 &&
+      Object.keys(m.emptySeed).length === 2 && m.engineeringApproved === false && m.productionApproved === false &&
+      m.manufacturingBlankSizesVerified === false && m.attachmentVerified === false,
+      'Empty seed manifest differs from grant.');
   }
 
   function verifyEnvironmentAndGrant() {
@@ -78,10 +117,13 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     if (residentAuthorized === true) {
       check(grant.expiresAt <= now + 3600000, 'Resident measured draft exceeds 60-minute TTL bound.');
     }
+    check(empty !== Object.hasOwn(grant, 'fixture'), 'Expected exactly one measured draft start pin.');
     check(typeof grant.runDirectory === 'string' && typeof grant.startModelPath === 'string' &&
-      typeof grant.outputPath === 'string' && grant.fixture &&
-      Number.isSafeInteger(grant.fixture.bytes) && typeof grant.fixture.sha256 === 'string',
-      'Incomplete measured draft grant paths or fixture pin.');
+      typeof grant.outputPath === 'string' && startFile && Object.keys(startFile).length === 2 &&
+      Number.isSafeInteger(startFile.bytes) && startFile.bytes > 4 && startFile.bytes <= MAX_FILE_BYTES &&
+      typeof startFile.sha256 === 'string' && /^[a-f0-9]{64}$/.test(startFile.sha256),
+      'Incomplete measured draft grant paths or start pin.');
+    if (empty) verifyEmptyPackage();
     io.canonical(grant.runDirectory);
     io.canonical(grant.startModelPath);
     check(same(path.dirname(grant.startModelPath), grant.runDirectory),
@@ -106,6 +148,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
   }
 
   function verifyPinnedFixtureModel() {
+    const FIXTURE_MATERIAL = 'МДФ тестовый 16 мм\rLAB-MDF16';
     const model = currentFileData.model;
     check(model.Count === 2, 'Expected exact two-root pinned synthetic fixture.');
     const roots = Array.from({ length: model.Count }, (_, i) => model.Objects[i]);
@@ -526,7 +569,8 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     for (let i = 0; i < model.Count; i++) {
       const root = model.Objects[i];
       const rootUid = String(root.UID);
-      if (rootUid === '105' || rootUid === '106' || root.Name === 'BAZIS Lab' || root.Name === 'Габаритная рамка') {
+      // New documents can independently allocate these same UIDs.
+      if (!empty && (rootUid === '105' || rootUid === '106' || root.Name === 'BAZIS Lab' || root.Name === 'Габаритная рамка')) {
         hasFixtureRoot = true;
       }
       if (grant.recipe.fittings && (rigid(root) || isCompositeFittingRoot(root))) {
@@ -534,6 +578,8 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         continue;
       }
       check(objectTypeChecker.ObjectIsBlock(root) && root.List, 'Unexpected draft root.');
+      check(!seenUids.has(rootUid), 'Duplicate assembly UID.');
+      seenUids.add(rootUid);
       const rawId = objectData.GetObjectUserProperties(root).get(IDENTITY_KEY);
       const asmId = typeof rawId === 'string' && rawId.startsWith('assembly:')
         ? rawId.slice('assembly:'.length) : null;
@@ -761,12 +807,25 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     return verdict;
   }
 
+  function verifyStartDocument() {
+    verifyActiveDocument(grant.startModelPath);
+    verifyStartFile();
+    if (empty) {
+      check(currentFileData.model.Count === 0, 'Empty seed document must contain exactly zero objects.');
+    } else {
+      verifyPinnedFixtureModel();
+    }
+  }
+
   function restoreAnchor() {
     try {
-      verifyFileMatches(grant.startModelPath, grant.fixture);
+      if (empty) {
+        check([grant.startModelPath, candidatePath, grant.outputPath].some(file => same(file, currentFileData.filename)),
+          'Cannot restore over an unexpected active document.');
+      }
+      verifyStartFile();
       check(modelIOOperations.LoadModelFromFile(grant.startModelPath), 'Anchor LoadModelFromFile returned false.');
-      verifyActiveDocument(grant.startModelPath);
-      verifyPinnedFixtureModel();
+      verifyStartDocument();
       return { status: 'reopened-anchor-verified' };
     } catch (err) {
       return { status: 'not-verified', message: String(err.message).slice(0, 256) };
@@ -774,8 +833,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
   }
 
   verifyEnvironmentAndGrant();
-  verifyActiveDocument(grant.startModelPath);
-  verifyFileMatches(grant.startModelPath, grant.fixture);
+  verifyStartDocument();
   const recipeCurveByIdentity = new Map();
   for (const asm of grant.recipe.assemblies) {
     for (const p of asm.panels) {
@@ -799,10 +857,9 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
   for (const forbidden of [candidatePath, receiptPath, failurePath, grant.outputPath]) {
     check(!fs.existsSync(forbidden), 'Output or report already exists: ' + path.basename(forbidden));
   }
-  verifyPinnedFixtureModel();
-
   let stage = 'preflight';
   let started = false;
+  let anchorRecovery = null;
   let committing = false;
   let committed = false;
   let published = false;
@@ -817,15 +874,18 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     fs.writeFileSync(attemptMarker, '1', { flag: 'wx' });
     started = true;
 
-    stage = 'remove-fixture';
+    if (empty) verifyActiveDocument(grant.startModelPath);
     const model = currentFileData.model;
-    for (const uid of ['106', '105']) {
-      const matches = Array.from({ length: model.Count }, (_, i) => model.Objects[i])
-        .filter(o => String(o.UID) === uid);
-      check(matches.length === 1, 'Pinned fixture root missing before deletion: ' + uid);
-      objects3d.DeleteObject(matches[0]);
+    if (!empty) {
+      stage = 'remove-fixture';
+      for (const uid of ['106', '105']) {
+        const matches = Array.from({ length: model.Count }, (_, i) => model.Objects[i])
+          .filter(o => String(o.UID) === uid);
+        check(matches.length === 1, 'Pinned fixture root missing before deletion: ' + uid);
+        objects3d.DeleteObject(matches[0]);
+      }
     }
-    check(model.Count === 0, 'Pinned fixture removal left stray root objects.');
+    check(model.Count === 0, 'Draft construction requires an empty document.');
 
     stage = 'construct-assemblies';
     let activeMaterialKey = null;
@@ -1042,7 +1102,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     stage = 'commit';
     check(Date.now() < grant.expiresAt, 'Draft authorization expired before commit.');
     verifyActiveDocument(grant.startModelPath);
-    verifyFileMatches(grant.startModelPath, grant.fixture);
+    verifyStartFile();
     committing = true;
     historyOperations.CommitCurrentChanges('BAZIS MCP: measured carcass draft ' + grant.recipe.projectId);
     committed = true;
@@ -1051,9 +1111,14 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
 
     stage = 'save-candidate';
     check(Date.now() < grant.expiresAt, 'Draft authorization expired before candidate save.');
+    if (empty) {
+      verifyActiveDocument(grant.startModelPath);
+      io.canonical(dir);
+    }
     check(!fs.existsSync(candidatePath), 'Candidate file already exists.');
     modelIOOperations.SaveModelToFile(candidatePath);
     const savedDigest = io.digest(candidatePath);
+    if (empty) check(savedDigest.buffer.subarray(0, 4).toString('latin1') === 'BZ85', 'Invalid candidate header.');
     candidateFile = { bytes: savedDigest.bytes, sha256: savedDigest.sha256 };
     verifyActiveDocument(grant.startModelPath);
     checkStable(collectSnapshot(currentFileData.model),
@@ -1061,9 +1126,15 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
 
     stage = 'reload-candidate';
     check(Date.now() < grant.expiresAt, 'Draft authorization expired before candidate reload.');
+    if (empty) {
+      verifyActiveDocument(grant.startModelPath);
+      verifyStartFile();
+    }
+    verifyFileMatches(candidatePath, candidateFile);
     check(modelIOOperations.LoadModelFromFile(candidatePath), 'Candidate native LoadModelFromFile failed.');
     verifyActiveDocument(candidatePath);
     verifyFileMatches(candidatePath, candidateFile);
+    if (empty) verifyStartFile();
     const candidateSnapshot = collectSnapshot(currentFileData.model);
     checkStable(candidateSnapshot,
       'Candidate reopened semantics differ from committed snapshot.', 'Candidate reload');
@@ -1086,9 +1157,14 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
 
     stage = 'reload-published';
     check(Date.now() < grant.expiresAt, 'Draft authorization expired before published reload.');
+    if (empty) {
+      verifyActiveDocument(candidatePath);
+      verifyStartFile();
+    }
     check(modelIOOperations.LoadModelFromFile(grant.outputPath), 'Published native LoadModelFromFile failed.');
     verifyActiveDocument(grant.outputPath);
     verifyFileMatches(grant.outputPath, candidateFile);
+    if (empty) verifyStartFile();
     const publishedSnapshot = collectSnapshot(currentFileData.model);
     checkStable(publishedSnapshot,
       'Published reopened semantics differ from committed snapshot.', 'Published reload');
@@ -1097,7 +1173,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
       'Published reopened numbering check altered snapshot.');
 
     stage = 'restore-anchor';
-    const anchorRecovery = restoreAnchor();
+    anchorRecovery = restoreAnchor();
     check(anchorRecovery.status === 'reopened-anchor-verified',
       'Anchor model restoration failed: ' + (anchorRecovery.message ?? 'unknown'));
 
@@ -1106,6 +1182,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
       status: 'MeasuredDraftReopened',
       projectId: grant.recipe.projectId,
       outputPath: grant.outputPath,
+      ...(empty ? { emptySeed: startFile, revision: grant.revision, grantSha256: sha256(JSON.stringify(grant)) } : {}),
       file: candidateFile,
       totals: grant.recipe.totals,
       designationsRestoredCount,
@@ -1125,7 +1202,8 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     let recovery = { status: 'not-attempted' };
     let publication = published ? 'unverified-output-retained' : 'not-published';
     if (started) {
-      recovery = restoreAnchor();
+      // A failed restore is terminal. Never retry a load with uncertain state.
+      recovery = anchorRecovery ?? restoreAnchor();
       if (published && candidateFile) {
         try {
           verifyFileMatches(grant.outputPath, candidateFile);

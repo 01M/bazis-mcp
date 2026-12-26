@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {fileEvidence} from '../scripts/local-preparation.mjs';
+import {fileEvidence,hash} from '../scripts/local-preparation.mjs';
+import {prepareMeasuredArgs} from '../scripts/Prepare-MeasuredDraft.mjs';
+import {readMeasuredPackage,verifyMeasuredDraftArtifact} from '../scripts/measured-resident-artifact.mjs';
+import {noApproval} from '../scripts/measured-package-evidence.mjs';
 import {planMeasured} from '../scripts/measured-design.mjs';
 import {compileMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
 import {prepareMeasuredDraftDirectory} from '../scripts/measured-draft-bundle.mjs';
@@ -134,6 +137,95 @@ const closedXml='<Проект><Изделие><СписокЭлементов>'
       '<СписокКромок1><Кромка><Наименование>LAB PVC 1</Наименование><ДлинаБезСвеса>'+edge+'</ДлинаБезСвеса>'+
       '<Ширина>16</Ширина><Толщина>1</Толщина><Подрезать>Y</Подрезать></Кромка></СписокКромок1></Объект>';
   }).join('')+'</СписокЭлементов></Изделие></Проект>';
+
+test('one empty seed prepares standalone and resident orders through independent publication and closed XML',t=>{
+  const home=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'seed-batch-')));
+  const old=process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA=home;
+  t.after(()=>{
+    if(old===undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA=old;
+    fs.rmSync(home,{recursive:true,force:true});
+  });
+  const seed=path.join(home,'seed.b3d'),input=path.join(home,'input.json');
+  const data=Buffer.from('BZ85 batch mock');
+  fs.writeFileSync(seed,data);
+  fs.writeFileSync(input,JSON.stringify(batchInput()));
+  const revision='4'.repeat(40),readRevision=()=>revision;
+  const args=['--input',input,'--empty-seed',seed,'--material','Sheet\rS16','--band','1','--band-material','Tape'];
+  for(const extra of [['--fixture',seed],['--empty-seed',seed],['--front-plus-z','--front-minus-z'],
+    ['--no-band'],['--material','other'],['--veneer-material','other']])
+    assert.throws(()=>prepareMeasuredArgs([...args,...extra],readRevision));
+  const lab=path.join(home,'BazisMcpLab');
+  assert.equal(fs.existsSync(lab),false);
+  const dirs=[];
+  for(const resident of [false,true]){
+    const m=prepareMeasuredArgs(resident?[...args,'--resident']:args,readRevision);
+    const {runDirectory:dir,projectId,outputPath}=m;
+    dirs.push(dir);
+    const write=(name,obj)=>fs.writeFileSync(path.join(dir,name),typeof obj==='string'?obj:JSON.stringify(obj));
+    const review=(read=readRevision)=>reviewMeasuredBatch([dir],{readRevision:read}).results[0];
+    assert.equal(dir,path.join(lab,projectId));
+    assert.equal(m.revision,revision);
+    assert.deepEqual(m.emptySeed,fileEvidence(data));
+    assert.equal(Object.hasOwn(m,'fixture'),false);
+    assert.deepEqual(fs.readFileSync(m.startModelPath),data);
+    const {grant}=readMeasuredPackage(dir,{readRevision});
+    assert.deepEqual(grant.emptySeed,m.emptySeed);
+    assert.equal(JSON.stringify(grant).includes(seed.replaceAll('\\','\\\\')),false);
+    assert.equal(review().state,'prepared');
+    assert.equal(review(()=>'3'.repeat(40)).state,'blocked');
+    write('manifest.json',{...m,fixture:m.emptySeed});
+    assert.equal(review().state,'blocked');
+    write('manifest.json',{...m,grantSha256:'0'.repeat(64)});
+    assert.equal(review().state,'blocked');
+    write('manifest.json',m);
+    property('empty-batch-copy',6,({int})=>{
+      const changed=Buffer.from(data);
+      changed[int(4,changed.length-1)]^=int(1,255);
+      fs.writeFileSync(m.startModelPath,changed);
+      assert.equal(review().stage,'empty-seed');
+    });
+    fs.writeFileSync(m.startModelPath,data);
+    const {recipe}=grant,model=Buffer.from('BZ85 synthetic result'),file=fileEvidence(model);
+    const grantSha256=hash(JSON.stringify(grant));
+    const receipt={schemaVersion:1,status:'MeasuredDraftReopened',projectId,outputPath,file,
+      emptySeed:m.emptySeed,revision,grantSha256,totals:recipe.totals,anchorRestored:true,
+      inspection:exactSnapshotFromRecipe(recipe),...noApproval,
+      numberingEvidence:['numbering','numbering-check','reload-candidate','reload-published'].map(
+        (phase,i)=>({phase,mode:i?'check':'allObjects',verified:true}))};
+    write('draft-attempted','1');
+    fs.mkdirSync(path.dirname(outputPath));
+    fs.writeFileSync(outputPath,model);
+    fs.writeFileSync(path.join(dir,'candidate.b3d'),model);
+    for(const changed of [{emptySeed:undefined},{revision:'0'.repeat(40)},{grantSha256:'c'.repeat(64)}]){
+      write('receipt.json',{...receipt,...changed});
+      assert.equal(review().stage,'receipt');
+    }
+    write('receipt.json',receipt);
+    if(resident){
+      assert.equal(grantSha256,m.grantSha256);
+      const identity={measuredId:projectId,revision,grantSha256,receiptSha256:hash(JSON.stringify(receipt))};
+      const ack={...identity,candidateFile:file,outputFile:file,anchorRestored:true};
+      write('host-claimed','1');
+      write('host-native-complete.json',ack);
+      const result=verifyMeasuredDraftArtifact(lab,dir,revision);
+      assert.equal(result.independentReadbackVerified,true);
+      assert.equal(review().residentState,'uncertain');
+      write('host-measured-acceptance.json',{...identity,candidateSha256:file.sha256,outputSha256:file.sha256,
+        independentReadbackVerified:true,...noApproval});
+      write('host-complete.json',ack);
+      write('resident-result.json',{status:'ResidentMeasuredDraftVerified',measuredId:projectId,
+        independentReadbackVerified:true,anchorRestored:true,...noApproval});
+    }
+    assert.equal(review().state,'reopened');
+    write('closed.xml',closedXml.replaceAll('МДФ тестовый 16 мм','Sheet').replaceAll('LAB-MDF16','S16').replaceAll('LAB PVC 1','Tape'));
+  }
+  const result=reviewMeasuredBatch(dirs,{readRevision,strict:true,requireXml:true,xmlReports:true});
+  assert.equal(result.allReopened,true,JSON.stringify(result));
+  assert.ok(result.results.every(r=>r.xmlChecked&&r.startMode==='empty-seed'&&r.revision===revision));
+  assert.deepEqual(fs.readFileSync(seed),data);
+});
 
 test('required XML preserves the complete comparator report on success and mismatch outside the packages',t=>{
   const a=published(t,'a'),b=published(t,'b');

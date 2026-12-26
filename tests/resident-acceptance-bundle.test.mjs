@@ -10,6 +10,7 @@ test('synthetic resident rehearsal verifies nine generated entrypoints without a
   assert.equal(result.revision,rev);
   assert.equal(result.status,'SyntheticPreflightOnly');
   assert.equal(result.scriptChecks,9);
+  assert.equal(result.startMode,'empty-seed');
   assert.deepEqual(result.omitted,[]);
   assert.equal(result.preflightOnly,true);
   assert.equal(result.edgeSideStatus,'unmapped');

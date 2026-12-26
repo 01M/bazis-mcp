@@ -113,8 +113,10 @@ function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelT
 // The entrypoint has a null grant. Each case supplies its own grant, globals,
 // file system and fresh realm. Mutants still compile their own source on disk.
 let runtimeScript;
-function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roundStepsBefore = 11, roundStepsAfter = 7, clearDesignationsOnArrange = true, clearOnCheck = false, expiresMinutes = 30, residentHostActive = false, residentAuthorized = false }) {
-  const runDirectory = 'C:\\Lab\\BazisMcpLab\\measured-' + 'b'.repeat(32);
+function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roundStepsBefore = 11, roundStepsAfter = 7,
+    clearDesignationsOnArrange = true, clearOnCheck = false, expiresMinutes = 30, residentHostActive = false,
+    residentAuthorized = false, seedBytes = null, firstUid = 300 }) {
+  const runDirectory = winPath.join('C:\\Lab\\BazisMcpLab', seedBytes ? recipe.projectId : 'measured-' + 'b'.repeat(32));
   const startModelPath = winPath.join(runDirectory, 'Start-MeasuredDraft.b3d');
   const outputPath = winPath.join(runDirectory, 'export', recipe.projectId + '.b3d');
   const candidatePath = winPath.join(runDirectory, 'candidate.b3d');
@@ -128,7 +130,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     none: 0, box: 1, doorLeft: 2, doorRight: 3, doorFlap: 4, doorLift: 5,
     doorSlideLeft: 6, doorSlideRight: 7, facade: 8, handle: 9, support: 10
   };
-  const fixtureBytes = Buffer.from('BZ85 synthetic pinned measured-draft fixture');
+  const fixtureBytes = seedBytes ?? Buffer.from('BZ85 synthetic pinned measured-draft fixture');
   const fixtureDigest = {
     bytes: fixtureBytes.length,
     sha256: crypto.createHash('sha256').update(fixtureBytes).digest('hex')
@@ -361,8 +363,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     return asm;
   }
 
-  let nextUid = 300;
-  let activeMaterial = { name: 'МДФ тестовый 16 мм\rLAB-MDF16', t: 16 };
+  let nextUid = firstUid;
+  let activeMaterial = null;
 
   function makeList(kind, Name, UID, parent) {
     return {
@@ -864,6 +866,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     return root;
   }
 
+  const startModel = () => seedBytes ? makeList('model', 'model', 0, null) : makePinnedFixtureModel();
   const nativeDoc = {
     filename: fault === 'wrong-active-doc' ? 'C:\\Customer\\order.b3d' : startModelPath,
     model: fault === 'customer-model'
@@ -872,12 +875,12 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
           attach(m, makeList('block', 'Customer Closet', 999, m));
           return m;
         })()
-      : makePinnedFixtureModel()
+      : startModel()
   };
 
   const mockFs = {
     lstatSync: () => ({ isSymbolicLink: () => false }),
-    realpathSync: f => f,
+    realpathSync: Object.assign(f => f, {native: f => f}),
     statSync: f => ({ isFile: () => files.has(f), size: files.get(f)?.length ?? 0, nlink: 1 }),
     existsSync: f => files.has(f) || folders.has(f),
     readFileSync: f => {
@@ -924,12 +927,23 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     catalog:catalogEntries,
     startModelPath,
     outputPath,
-    fixture: fault === 'fixture-digest-mismatch'
+    ...(seedBytes ? {revision: 'a'.repeat(40)} : {}),
+    [seedBytes ? 'emptySeed' : 'fixture']: fault === 'fixture-digest-mismatch'
       ? { bytes: fixtureDigest.bytes, sha256: 'f'.repeat(64) }
       : fixtureDigest,
     expiresAt: fault === 'expired' ? Date.now() - 1000 : Date.now() + expiresMinutes * 60 * 1000,
     recipe
   };
+  if (seedBytes) {
+    const manifest = {
+      schemaVersion: 1, projectId: recipe.projectId, runDirectory, startModelPath, outputPath,
+      revision: grant.revision, expiresAt: grant.expiresAt, emptySeed: fixtureDigest,
+      grantSha256: crypto.createHash('sha256').update(JSON.stringify(grant)).digest('hex'),
+      ...(residentAuthorized ? {resident: true} : {}),
+      engineeringApproved: false, productionApproved: false, manufacturingBlankSizesVerified: false, attachmentVerified: false
+    };
+    files.set(winPath.join(runDirectory, 'manifest.json'), Buffer.from(JSON.stringify(manifest)));
+  }
 
   runtimeScript ??= new vm.Script(bundleMeasuredDraftScript({
     ...loadMeasuredDraftSources(), grant: null
@@ -1213,7 +1227,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
       SaveModelToFile(filepath) {
         events.push('save:' + winPath.basename(filepath));
         const serialized = serializeModel(nativeDoc.model);
-        files.set(filepath, Buffer.from(serialized, 'utf8'));
+        files.set(filepath, Buffer.from('BZ85' + serialized, 'utf8'));
       },
       LoadModelFromFile(filepath) {
         const base = winPath.basename(filepath);
@@ -1221,13 +1235,13 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         if (!files.has(filepath)) return false;
         nativeDoc.filename = filepath;
         if (filepath === startModelPath) {
-          nativeDoc.model = makePinnedFixtureModel();
+          nativeDoc.model = startModel();
           return true;
         }
         const corrupt =
           (fault === 'candidate-reload-corrupt' && filepath === candidatePath) ||
           (fault === 'published-reload-corrupt' && filepath === outputPath);
-        nativeDoc.model = deserializeModel(files.get(filepath).toString('utf8'), corrupt);
+        nativeDoc.model = deserializeModel(files.get(filepath).toString('utf8', 4), corrupt);
         const fitting=nativeDoc.model.Objects.find(o=>o.kind==='fastener');
         if(fitting && fault==='shift-mesh' && filepath===candidatePath) fitting.TriLists[0].Triangles[0].Vertex1.x+=0.1;
         if(fitting && fault==='lost-identity' && filepath===outputPath) fitting.properties.clear();
@@ -1365,6 +1379,205 @@ test('bundled native runtime builds multi-assembly veneered carcass, restores de
     harness.events.filter(e => e.startsWith('load:')),
     ['load:candidate.b3d', 'load:' + recipe.projectId + '.b3d', 'load:Start-MeasuredDraft.b3d']
   );
+});
+
+function emptyDraft({resident = false, ...options} = {}) {
+  const transfer = [makeAssemblyTransfer({ id: 'a/low', originMm: [0, 0, 0],
+    widthMm: 600, heightMm: 800, depthMm: 380, panelThicknessMm: 16, clearHeights: [768] })];
+  const {recipe} = compileMeasuredDraftRecipe({source: 'empty start', width: 600, height: 800, depth: 380, transfer},
+    {projectId: 'measured-' + 'c'.repeat(32), materialName: 'Oak', frontEdgeBand: null});
+  return createSyntheticBazisHarness({recipe, seedBytes: Buffer.from('BZ85 empty start'), firstUid: 105,
+    residentHostActive: resident, residentAuthorized: resident, ...options});
+}
+
+test('empty draft starts without deletion, allows fresh UIDs and verifies both reloads and restoration', () => {
+  for (const resident of [false, true]) {
+    const h = emptyDraft({resident, firstUid: resident ? 106 : 105});
+    const before = Buffer.from(h.files.get(h.startModelPath));
+    const result = h.run();
+    assert.equal(result.status, 'MeasuredDraftReopened');
+    assert.equal(result.anchorRestored, true);
+    assert.equal(result.inspection.fixtureFree, true);
+    assert.deepEqual(h.reports.get('receipt.json').emptySeed, h.grant.emptySeed);
+    assert.equal(result.revision, h.grant.revision);
+    assert.equal(result.grantSha256, crypto.createHash('sha256').update(JSON.stringify(h.grant)).digest('hex'));
+    assert.ok(result.numberingEvidence.length === 4 && result.numberingEvidence.every(e => e.verified));
+    assert.equal(verifyMeasuredDraftReadback(h.grant.recipe, result.inspection).ok, true);
+    assert.deepEqual(h.events.filter(e => /^(delete|load):/.test(e)), [
+      'load:candidate.b3d', 'load:' + h.grant.recipe.projectId + '.b3d', 'load:Start-MeasuredDraft.b3d']);
+    assert.deepEqual(h.files.get(h.candidatePath), h.files.get(h.outputPath));
+    assert.deepEqual(h.files.get(h.startModelPath), before);
+    assert.equal(h.nativeDoc.filename, h.startModelPath);
+    assert.equal(h.nativeDoc.model.Count, 0);
+    assert.throws(() => h.run(), /attempt already consumed/);
+  }
+});
+
+function refusedBeforeStart(h, reason) {
+  assert.throws(() => h.run(), reason);
+  assert.deepEqual(h.events, []);
+  assert.equal(h.files.has(winPath.join(h.grant.runDirectory, 'draft-attempted')), false);
+  assert.equal(h.files.has(h.outputPath), false);
+}
+
+test('empty draft rejects mixed pins, wrong revision, path, header, digest and nonempty documents before claiming', () => {
+  for (const kind of ['panel', 'frame']) {
+    const h = emptyDraft();
+    h.nativeDoc.model.Objects.push({kind, Visible: false, UID: 105});
+    refusedBeforeStart(h, /exactly zero objects/);
+  }
+  for (const value of [false, '0', undefined, null, NaN, -1]) {
+    const h = emptyDraft();
+    Object.defineProperty(h.nativeDoc.model, 'Count', {value});
+    refusedBeforeStart(h, /exactly zero objects/);
+  }
+  for (const edit of [
+    h => {
+      h.grant.fixture = h.grant.emptySeed;
+      const file = winPath.join(h.grant.runDirectory, 'manifest.json');
+      const manifest = JSON.parse(h.files.get(file));
+      manifest.grantSha256 = crypto.createHash('sha256').update(JSON.stringify(h.grant)).digest('hex');
+      h.files.set(file, Buffer.from(JSON.stringify(manifest)));
+    },
+    h => { h.grant.emptySeed.fixture = {}; },
+    h => { h.grant.revision = 'b'.repeat(40); },
+    h => { h.ctx.process.env.LOCALAPPDATA = 'C:\\Other'; },
+    h => { h.grant.recipe.projectId = 'measured-' + 'd'.repeat(32); },
+    h => { h.files.get(h.startModelPath)[5] ^= 1; },
+    h => { h.grant.startModelPath = winPath.join(h.grant.runDirectory, 'wrong.b3d'); },
+    h => { h.grant.outputPath = winPath.join(h.grant.runDirectory, 'export', 'wrong.b3d'); },
+    h => { h.ctx.require('fs').lstatSync = p => ({isSymbolicLink: () => p === h.grant.runDirectory}); },
+    h => { h.ctx.require('fs').realpathSync.native = p => p === h.startModelPath ? 'C:\\redirected.b3d' : p; },
+    h => {
+      const fs = h.ctx.require('fs'), stat = fs.statSync;
+      fs.statSync = p => ({...stat(p), nlink: p === h.startModelPath ? 2 : 1});
+    }
+  ]) {
+    const h = emptyDraft();
+    edit(h);
+    refusedBeforeStart(h, /pin|grant|manifest|paths|digest|Link|realpath|file state/);
+  }
+  for (const edit of [
+    m => { m.fixture = m.emptySeed; },
+    m => { m.revision = 'b'.repeat(40); },
+    m => { m.grantSha256 = '0'.repeat(64); },
+    m => { m.emptySeed.bytes++; },
+    m => { m.emptySeed.sha256 = '0'.repeat(64); },
+    m => { m.attachmentVerified = true; }
+  ]) {
+    const h = emptyDraft({resident: true});
+    const file = winPath.join(h.grant.runDirectory, 'manifest.json');
+    const manifest = JSON.parse(h.files.get(file));
+    edit(manifest);
+    h.files.set(file, Buffer.from(JSON.stringify(manifest)));
+    refusedBeforeStart(h, /manifest differs/);
+  }
+  refusedBeforeStart(emptyDraft({seedBytes: Buffer.from('BZ85')}), /pin/);
+  for (const seedBytes of [Buffer.from('B3D! invalid'), Buffer.from([0xc2, 0x5a, 0x38, 0x35, 0])]) {
+    refusedBeforeStart(emptyDraft({seedBytes}), /Invalid empty seed header/);
+  }
+});
+
+test('empty draft checks bytes before loading and refuses to restore over an unrelated document', () => {
+  for (const phase of ['save-candidate', 'reload-candidate', 'reload-published']) {
+    const h = emptyDraft();
+    const io = h.ctx.modelIOOperations, save = io.SaveModelToFile, fs = h.ctx.require('fs'), link = fs.linkSync;
+    io.SaveModelToFile = file => {
+      save(file);
+      if (phase === 'save-candidate') h.files.get(file)[0] ^= 0x80;
+      if (phase === 'reload-candidate') h.files.get(h.startModelPath)[4] ^= 1;
+    };
+    fs.linkSync = (src, dst) => {
+      link(src, dst);
+      if (phase === 'reload-published') h.files.get(h.startModelPath)[4] ^= 1;
+    };
+    assert.throws(() => h.run(), phase === 'save-candidate' ? /Invalid candidate header/ : /digest mismatch/);
+    assert.equal(h.reports.get('failure.json').stage, phase);
+    const expected = phase === 'save-candidate' ? ['load:Start-MeasuredDraft.b3d']
+      : phase === 'reload-published' ? ['load:candidate.b3d'] : [];
+    assert.deepEqual(h.events.filter(e => e.startsWith('load:')), expected);
+    assert.equal(h.files.has(h.outputPath), false);
+    assert.equal(h.reports.has('receipt.json'), false);
+  }
+  const h = emptyDraft({resident: true});
+  const io = h.ctx.modelIOOperations, load = io.LoadModelFromFile;
+  io.LoadModelFromFile = file => {
+    const ok = load(file);
+    if (file === h.candidatePath) h.nativeDoc.filename = 'C:\\Other\\model.b3d';
+    return ok;
+  };
+  assert.throws(() => h.run(), /Active BAZIS document does not match/);
+  assert.equal(h.reports.get('failure.json').recovery.status, 'not-verified');
+  assert.deepEqual(h.events.filter(e => e.startsWith('load:')), ['load:candidate.b3d']);
+  assert.equal(h.files.has(h.outputPath), false);
+});
+
+test('empty draft detects seed changes at each reload and never retries an uncertain restore', () => {
+  for (const phase of ['reload-candidate', 'reload-published', 'restore-anchor']) {
+    const h = emptyDraft({resident: true});
+    const target = {'reload-candidate': h.candidatePath, 'reload-published': h.outputPath,
+      'restore-anchor': h.startModelPath}[phase];
+    const io = h.ctx.modelIOOperations, load = io.LoadModelFromFile;
+    io.LoadModelFromFile = file => {
+      const ok = load(file);
+      if (file === target) h.files.get(h.startModelPath)[4] ^= 1;
+      return ok;
+    };
+    assert.throws(() => h.run(), /digest mismatch/);
+    const failure = h.reports.get('failure.json');
+    assert.equal(failure.stage, phase);
+    assert.equal(failure.recovery.status, 'not-verified');
+    assert.equal(failure.retryAllowed, false);
+    assert.equal(h.files.has(h.outputPath), false);
+    assert.equal(h.reports.has('receipt.json'), false);
+    assert.equal(h.events.filter(e => e === 'load:Start-MeasuredDraft.b3d').length, phase === 'restore-anchor' ? 1 : 0);
+  }
+  for (const fault of ['', 'candidate-reload-corrupt']) {
+    const h = emptyDraft({fault});
+    const io = h.ctx.modelIOOperations, load = io.LoadModelFromFile;
+    io.LoadModelFromFile = file => {
+      const ok = load(file);
+      if (file === h.startModelPath) h.nativeDoc.model.Objects.push({kind: 'frame', UID: 105});
+      return ok;
+    };
+    assert.throws(() => h.run(), fault ? /Candidate reload readback failed.*PANEL_POSITION_MISMATCH/ : /Anchor model restoration failed/);
+    const failure = h.reports.get('failure.json');
+    assert.equal(failure.recovery.status, 'not-verified');
+    assert.match(failure.recovery.message, /exactly zero objects/);
+    assert.equal(failure.retryAllowed, false);
+    assert.equal(h.events.filter(e => e === 'load:Start-MeasuredDraft.b3d').length, 1);
+    assert.equal(h.files.has(h.outputPath), false);
+    assert.equal(h.reports.has('receipt.json'), false);
+  }
+});
+
+test('property: empty draft admission and recovery depend on exact bytes and native emptiness independently', () => {
+  property('empty draft pin and native count', 12, r => {
+    const seedBytes = Buffer.concat([Buffer.from('BZ85'), Buffer.alloc(r.int(1, 512), r.int(0, 255))]);
+    const options = {resident: r.pick([true, false]), firstUid: r.int(100, 109), seedBytes};
+    const valid = emptyDraft(options);
+    const receipt = valid.run();
+    assert.equal(receipt.anchorRestored, true);
+    assert.equal(valid.nativeDoc.model.Count, 0);
+    assert.equal(verifyMeasuredDraftReadback(valid.grant.recipe, receipt.inspection).ok, true);
+    assert.deepEqual(valid.files.get(valid.candidatePath), valid.files.get(valid.outputPath));
+    assert.equal(valid.events.some(e => e.startsWith('delete:')), false);
+    const h = emptyDraft(options);
+    h.nativeDoc.model.Objects.push(...Array.from({length: r.int(1, 4)}, () => ({
+      UID: r.int(1, 500), kind: r.pick(['panel', 'block', 'frame']), Visible: r.pick([true, false])
+    })));
+    refusedBeforeStart(h, /exactly zero objects/);
+    const changed = emptyDraft({...options, seedBytes: Buffer.from(seedBytes)});
+    changed.files.get(changed.startModelPath)[r.int(0, seedBytes.length - 1)] ^= r.int(1, 255);
+    refusedBeforeStart(changed, /digest mismatch/);
+    const failed = emptyDraft({...options, fault: r.pick(['numbering-fail', 'candidate-reload-corrupt', 'published-reload-corrupt'])});
+    assert.throws(() => failed.run());
+    assert.equal(failed.reports.get('failure.json').recovery.status, 'reopened-anchor-verified');
+    assert.equal(failed.nativeDoc.model.Count, 0);
+    assert.equal(failed.nativeDoc.filename, failed.startModelPath);
+    assert.equal(failed.files.has(failed.outputPath), false);
+    assert.equal(failed.events.some(e => e.startsWith('delete:')), false);
+  });
 });
 
 test('bundled readback rejects persistent panel faults before numbering or saving', () => {

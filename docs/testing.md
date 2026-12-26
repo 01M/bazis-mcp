@@ -1,5 +1,15 @@
 # Testing and evidence integrity
 
+## Empty seed regression scope
+
+The [historical coverage map](historical-property-coverage.md#empty-seed-and-clean-lab) links the operator regressions. Run the following after building. Each test supplies isolated inputs. The grouped rehearsal writes one synthetic seed, exercises the same private JSON reader and creates its own lab. It retains no dispatchable output.
+
+```powershell
+node --test tests/empty-seed.test.mjs tests/resident-host.test.mjs tests/resident-source-evidence.test.mjs tests/resident-batch-cli.test.mjs tests/catalog-inspect-runtime.test.mjs tests/measured-draft-runtime.test.mjs tests/measured-batch.test.mjs tests/measured-mcp-tools.test.mjs
+```
+
+The 27 new source-only mutations cover binary header and length, mixed grants, silent material selection, the checkout, the host selector, UID reuse, document identity, reloads and restoration. Compilation, independent reconstruction and strict XML stay in the full suite. Use an NTFS environment with link support. Tests never open BAZIS. A real zero-root model and actual API 9 persistence remain unverified.
+
 ## Grouped resident rehearsal
 
 Use PowerShell 7 in a clean Git checkout with dependencies installed.
@@ -239,10 +249,10 @@ The measured runtime VM rejects a wrong execution route, ordinary bridge and pri
 | Workshop `.FDB` catalog binding | Provisional name-only and inferred matches retain explicit reasons. Pure `.FDB`/XML material string parsing and exact core/layer/band/thickness/article matching (`scripts/workshop-catalog.mjs`), rejecting unverified zero-thickness enamel markers. Does not write to BAZIS material DB. |
 | Catalog fittings & carcass joinery | Rigid (`face`/`faceFace`/`faceButt`/`faceEdge`) and composite (`TFurnAsm` hinges, `FLIPPER`, `TIP-ON`, `MOVENTO` `box`) mounting plans, `measured-joinery.mjs` (`faceFace` carcass seams, `parallel` inter-module seams, Z-normal plinth seams), collar/shank/datum precision (`catalog-fitting-check.mjs`), foreign-panel mesh collisions (`mesh-collisions.mjs`), bore-vs-groove collision rejection, through/blind residual checks and hardware compatibility gates. |
 | 3D mesh, bevels, grooves & kinematics | `verifyMitreBevelMesh`, `verifyMirroredBevelSeparation`, `verifyGrooveMesh`, `isRoundCommitTransition` (`panel-finish-geometry.mjs`) and simultaneous door/drawer sweep kinematics (`opening-kinematics.mjs`, `simplifiedPivotModel: true`). Pure geometry checks — not a BAZIS solid-kernel simulator. |
-| Stateful API 9 `MeasuredDraft` runtime | Bundled LF/CRLF `bridge/measured-draft-runtime.js` against a stateful synthetic API 9 test double covering fixture removal, `AddButt`, `AddPlastic`, `AddCut(freeForm)` bevel/groove trajectories, `panelCurves`, `TAnimBlock3D` animation, `ArrangeObjects` `UID -> Designation` restore, candidate/published reloads, anchor restoration and fault recovery. |
+| Stateful API 9 `MeasuredDraft` runtime | Bundled LF/CRLF `bridge/measured-draft-runtime.js` against a stateful synthetic API 9 test double covering empty starts, legacy fixture removal, `AddButt`, `AddPlastic`, `AddCut(freeForm)` bevel/groove trajectories, `panelCurves`, `TAnimBlock3D` animation, `ArrangeObjects` `UID -> Designation` restore, candidate/published reloads, anchor restoration and fault recovery. |
 | Resident Host, AST & mixed batches | `bridge/resident-host.js`, `scripts/resident-source-evidence.mjs`, `scripts/measured-resident-artifact.mjs`, `scripts/resident-batch.mjs`: TypeScript AST verification of reformatted `host.js` (including embedded `MeasuredDraft` library), `Symbol.for('bazis-mcp.resident-host')` & 60-min TTL guards, grant/fingerprint/output SHA-256 pinning, admission deadlines, post-restore revocation and all-four-`false` approval checks. |
 | Strict closed production XML | Zero-dependency `scripts/measured-xml-verify.mjs` + `saxes` CLI `Verify-MeasuredXml.mjs`: 1-to-1 panel bijection across ancestor quantities, clipped cut sizes, per-side face stacks, numbered edge slots with explicit unresolved orientation, unexpected hardware and local bore positions/directions/types (`Глухое`/`Сквозное`), `<СписокПазов><Паз>` (`freeForm` `<Тип>0</Тип>` exact length/name/sign), hardware article counts, zero-width profile & duplicate detection; plus P1 bound XML intake (`tests/p1-xml-*.test.mjs`). |
-| MCP stdio & loopback HTTP transport | 29 MCP tools (`src/mcp-server.ts`, `src/measured-tools.ts`, `src/response-contract.ts`) with real stdio discovery and calls, plus loopback transport against a synthetic bridge, enforcing read-only defaults, path/scope containment, pinned synthetic fixture and `authorizeLocalLabWrite: true`. |
+| MCP stdio & loopback HTTP transport | 29 MCP tools (`src/mcp-server.ts`, `src/measured-tools.ts`, `src/response-contract.ts`) with real stdio discovery and calls, plus loopback transport against a synthetic bridge, enforcing read-only defaults, path/scope containment, locally configured empty seed or pinned legacy fixture and `authorizeLocalLabWrite: true`. |
 | ESKD 2D drawing packs & DXF | Pure `measured-drawings-model.mjs`, separate independent verifier `measured-drawings-verify.mjs` and SVG/HTML/DXF renderer `measured-drawings-render.mjs`: GOST 2.302-68 scales, A3/A4 assembly album, BOM, deduplicated panel drilling cards, anti-collision dimension/label solver (`labelOverlaps: 0`, `outOfBounds: 0`), CLI & MCP `bazis_generate_measured_drawings`. |
 | Legacy compatibility workers | Retained MOVENTO, hinged width/depth, calibrated mixed composition, shared-carcass v3–v5, private `rear16` extension and PowerShell operator regressions (`MoventoBatch.ps1`, `operator-common.ps1`). |
 

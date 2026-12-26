@@ -118,8 +118,8 @@ test('property: report and ready-host selection respect exact revision, evidence
  const cases=[];
  property('operator-selection',12,r=>{
    const rows=Array.from({length:6},(_,i)=>({id:String(i+1).repeat(32),rank:i,hash:r.pick(['a','b','c']),
-     revision:r.pick(['r1','r2']),report:r.pick([true,false]),ready:r.pick([true,false]),stopped:r.pick([true,false])}));
-   const eligible=rows.filter(x=>x.report),hosts=rows.filter(x=>x.ready&&!x.stopped&&x.revision==='r1');
+     revision:r.pick(['r1','r2']),report:r.pick([true,false]),ready:r.pick([true,false]),stopped:r.pick([true,false]),empty:r.pick([true,false])}));
+   const eligible=rows.filter(x=>x.report),hosts=rows.filter(x=>x.ready&&!x.stopped&&!x.empty&&x.revision==='r1');
    cases.push({rows,latest:eligible.at(-1)?.id??'',hashed:eligible.filter(x=>x.hash==='b').at(-1)?.id??'',host:hosts.at(-1)?.id??''});
  });
  const data=Buffer.from(JSON.stringify(cases)).toString('base64'),quote=s=>"'"+s.replaceAll("'","''")+"'";
@@ -147,7 +147,11 @@ try{
        @{source=@{sha256=$row.hash}}|ConvertTo-Json -Compress|Set-Content -LiteralPath $p
        (Get-Item -LiteralPath $p).LastWriteTimeUtc=$stamp
      }
-     if($row.ready){@{revision=$row.revision}|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $hostDir 'host-ready.json')}
+     if($row.ready){
+       $ready=@{revision=$row.revision}
+       if($row.empty){$ready.anchorMode='empty-seed'}
+       $ready|ConvertTo-Json -Compress|Set-Content -LiteralPath (Join-Path $hostDir 'host-ready.json')
+     }
      if($row.stopped){'{}'|Set-Content -LiteralPath (Join-Path $hostDir 'host-stopped.json')}
      (Get-Item -LiteralPath $hostDir).CreationTimeUtc=$stamp
    }

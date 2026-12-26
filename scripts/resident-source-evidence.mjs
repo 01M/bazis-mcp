@@ -6,7 +6,8 @@ import ts from 'typescript';
 import vm from 'node:vm';
 import path from 'node:path';
 import {check,same,read,hash,residentHostSource,fileEvidence} from './local-preparation.mjs';
-import {equivalent} from './reference-plan.mjs';
+import {isDeepStrictEqual} from 'node:util';
+import {readEmptySeed} from './empty-seed.mjs';
 
 export function verifyFormatting(expected,actual){
   const decode=b=>new TextDecoder('utf-8',{fatal:true,ignoreBOM:false}).decode(b);
@@ -49,9 +50,10 @@ export function verifyResidentSource(dir,manifest,revision){
   check(manifest.Revision===revision&&same(manifest.RunDirectory,dir)&&
     same(manifest.ModelPath,path.join(dir,'anchor.b3d'))&&same(manifest.ScriptPath,path.join(dir,'host.js'))&&
     typeof manifest.LaunchEmptyAuthorized==='boolean','Host source manifest identity differs.');
-  const anchor=read(manifest.ModelPath,64*1024*1024,{singleLink:true});
-  check(equivalent(fileEvidence(anchor),manifest.AnchorFile),'Host anchor bytes differ.');
-  const expected=Buffer.from(residentHostSource(dir,manifest.AnchorFile,revision,manifest.LaunchEmptyAuthorized),'utf8');
+  const anchor=manifest.AnchorMode==='empty-seed'?readEmptySeed(manifest.ModelPath):
+    read(manifest.ModelPath,64*1024*1024,{singleLink:true});
+  check(isDeepStrictEqual(fileEvidence(anchor),manifest.AnchorFile),'Host anchor bytes differ.');
+  const expected=Buffer.from(residentHostSource(dir,manifest.AnchorFile,revision,manifest.LaunchEmptyAuthorized,manifest.AnchorMode),'utf8');
   check(hash(expected)===manifest.ScriptSha256,'Trusted host reconstruction differs.');
   const actual=read(manifest.ScriptPath,16*1024*1024,{singleLink:true});
   if(hash(expected)!==hash(actual))verifyFormatting(expected,actual);

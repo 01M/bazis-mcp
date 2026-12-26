@@ -5,17 +5,22 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
-import {check,same,canonical,read,write} from './local-preparation.mjs';
+import {check,same,canonical,read,write,verifyAnchorBinding} from './local-preparation.mjs';
+import {localLabPath} from './local-files.mjs';
 import {currentCleanRevision} from './product-worker-bundle.mjs';
 import {describeWorkerFailure} from './worker-diagnostics.mjs';
 import {verifyResidentSource} from './resident-source-evidence.mjs';
-const lab=path.join(process.env.LOCALAPPDATA,'BazisMcpLab'),host=path.resolve(process.argv[2]),dir=path.resolve(process.argv[3]);
+const lab=localLabPath(),host=path.resolve(process.argv[2]),dir=path.resolve(process.argv[3]);
 const revision=currentCleanRevision(),id=path.basename(dir),extension=/^extension-probe-[a-f0-9]{32}$/.test(id),measured=/^measured-[a-f0-9]{32}$/.test(id);
-canonical(host);canonical(dir);
 check(process.platform==='win32'&&same(path.dirname(host),lab)&&/^host-[a-f0-9]{32}$/.test(path.basename(host))&&
   same(path.dirname(dir),lab)&&(extension||measured||/^movento-worker-[a-f0-9]{32}$/.test(id)),'Invalid resident session paths.');
+canonical(host);canonical(dir);
 const json=f=>JSON.parse(read(f,128*1024*1024,{singleLink:true}).toString('utf8'));
 const hm=json(path.join(host,'host.json')),session=json(path.join(dir,extension?'probe.json':measured?'manifest.json':'session.json'));
+function checkCheckout(){
+  if(hm.AnchorMode==='empty-seed')
+    check(currentCleanRevision({includeUntracked:true})===revision,'Changed measured checkout.');
+}
 const request=path.join(host,'request.json'),started=path.join(dir,'host-started.json'),complete=path.join(dir,'host-complete.json');
 check(hm.Revision===revision&&json(path.join(host,'host-ready.json')).revision===revision&&
   (measured?session.revision:session.Revision)===revision&&same(hm.ScriptPath,path.join(host,'host.js'))&&
@@ -38,10 +43,13 @@ async function waitFor(f,ms,absoluteDeadline=Date.now()+ms){
 let stage='verify-host-source',submitted=false;
 try{
   const hostScriptSha256=verifyResidentSource(host,hm,revision),ready=json(path.join(host,'host-ready.json'));
-  check(ready.sourceVerificationRequired===true&&ready.scriptSha256===hostScriptSha256,'Host ready digest differs from independently verified source.');
+  check(ready.sourceVerificationRequired===true&&ready.anchorMode===hm.AnchorMode&&ready.scriptSha256===hostScriptSha256,'Host ready mode or digest differs from independently verified source.');
+  check(hm.AnchorMode!=='empty-seed'||measured,'Empty host accepts measured drafts only.');
   const adapter=extension?await import('./section-extension-artifact.mjs'):measured?await import('./measured-resident-artifact.mjs'):null;
   const prepared=extension?adapter.verifyPreparedExtension(lab,dir,revision,{unconsumed:true}):
     measured?adapter.verifyPreparedMeasuredDraft(lab,dir,revision,{unconsumed:true}):null;
+  if(measured)verifyAnchorBinding(hm,prepared.manifest);
+  checkCheckout();
   stage='publish-request';
   // Exclusive publication of a complete request: link a private temporary file,
   // then unlink its original name. The host never sees partially written JSON.
@@ -67,6 +75,7 @@ try{
     const native=await waitFor(path.join(dir,'host-native-complete.json'),900000);
     stage='independent-measured-acceptance';
     const result=adapter.verifyMeasuredDraftArtifact(lab,dir,revision);
+    checkCheckout();
     measuredEvidence=result.evidence;
     check(native.anchorRestored===true&&native.grantSha256===result.grantSha256&&native.receiptSha256===result.receiptSha256&&
       native.candidateFile?.sha256===result.candidateSha256&&native.outputFile?.sha256===result.outputSha256,
@@ -92,6 +101,11 @@ try{
   stage='restore-anchor';
   const result=await waitFor(complete,30000);
   check(result.anchorRestored===true,'Host anchor restoration unverified.');
+  if(hm.AnchorMode==='empty-seed'){
+    const restored=json(path.join(host,'host.json'));
+    check(verifyResidentSource(host,restored,revision)===hostScriptSha256,'Restored host is not the admitted host.');
+    if(measured)verifyAnchorBinding(restored,prepared.manifest);
+  }
   const end=Date.now()+5000;
   while(fs.existsSync(request)&&Date.now()<end)await delay(100);
   check(!fs.existsSync(request),'Host request cleanup uncertain.');
@@ -104,6 +118,7 @@ try{
     measured?{status:'ResidentMeasuredDraftVerified',measuredId:id,anchorRestored:true,independentReadbackVerified:true,
       engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false}:
     {status:'ResidentSessionVerified',workerId:id,anchorRestored:true};
+  checkCheckout();
   write(path.join(dir,'resident-result.json'),summary);
   console.log(JSON.stringify(summary));
 }catch(error){

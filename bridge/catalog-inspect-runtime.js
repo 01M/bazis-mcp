@@ -1,7 +1,7 @@
 /* Read-only native BAZIS Script API 9 catalog hardware inspector.
  * Probes local pinned .f3d/.fr3d files against a disposable in-memory panel rig
- * started from the pinned synthetic fixture. Never commits, never saves any B3D,
- * always reloads and verifies the unchanged pinned fixture before exiting.
+ * started from a private empty seed or the legacy pinned fixture. Never commits
+ * or saves a B3D. Reopens and checks the unchanged private anchor after probing.
  */
 function runCatalogInspect(grant) {
   'use strict';
@@ -11,42 +11,56 @@ function runCatalogInspect(grant) {
 
   const MAX_TTL_MS = 8 * 60 * 60 * 1000;
   const MAX_FILE_BYTES = 64 * 1024 * 1024;
+  const approvals = { engineeringApproved: false, productionApproved: false,
+    manufacturingBlankSizesVerified: false, attachmentVerified: false };
   const check = (ok, msg) => { if (!ok) throw new Error(msg); };
   const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
   const vec = v => geometry3d.VectorMake(v[0], v[1], v[2]);
   const arr = v => [v.x, v.y, v.z];
   const sha256 = buf => crypto.createHash('sha256').update(buf).digest('hex');
 
-  function defaultCanonical(filename) {
+  function canonical(filename) {
     check(path.isAbsolute(filename) && same(path.resolve(filename), filename), 'Noncanonical path.');
+    if (empty) {
+      check(/^[A-Za-z]:\\/.test(filename) && !filename.slice(2).includes(':') &&
+        !filename.split('\\').some(p => /^\.git[. ]*$/i.test(p)), 'Expected local path outside Git metadata.');
+    }
     for (let cursor = filename; ; cursor = path.dirname(cursor)) {
       check(!fs.lstatSync(cursor).isSymbolicLink(), 'Link in path.');
       if (path.dirname(cursor) === cursor) break;
     }
-    check(same(fs.realpathSync(filename), filename), 'Noncanonical realpath.');
+    check(same(empty ? fs.realpathSync.native(filename) : fs.realpathSync(filename), filename), 'Noncanonical realpath.');
   }
 
-  function defaultDigest(filename) {
-    io.canonical(filename);
+  function readFile(filename, limit = MAX_FILE_BYTES) {
+    canonical(filename);
     const st = fs.statSync(filename);
-    check(st.isFile() && st.nlink === 1 && st.size > 4 && st.size <= MAX_FILE_BYTES, 'Invalid file state.');
+    check(st.isFile() && st.nlink === 1 && st.size > 4 && st.size <= limit, 'Invalid file state.');
     const buf = fs.readFileSync(filename);
     check(buf.length === st.size, 'File changed during read.');
-    return { bytes: st.size, sha256: sha256(buf) };
+    return buf;
   }
 
-  const io = {
-    canonical: defaultCanonical,
-    digest: defaultDigest,
-    writeReport(filepath, obj) {
-      fs.writeFileSync(filepath, JSON.stringify(obj, null, 2), { flag: 'wx' });
-    }
-  };
+  function writeReport(report) {
+    canonical(grant.runDirectory);
+    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), { flag: 'wx' });
+  }
 
   function verifyFileMatches(filename, expected) {
-    const actual = io.digest(filename);
-    check(actual.bytes === expected.bytes && actual.sha256 === expected.sha256,
+    const buf = readFile(filename);
+    check(buf.length === expected.bytes && sha256(buf) === expected.sha256,
       'Digest mismatch for ' + path.basename(filename));
+    return buf;
+  }
+
+  function verifyAnchorFile() {
+    const buf = verifyFileMatches(grant.startModelPath, empty ? grant.emptySeed : grant.fixture);
+    if (empty) check(buf.toString('latin1', 0, 4) === 'BZ85', 'Invalid catalog seed header.');
+  }
+
+  function verifyAnchorModel() {
+    if (empty) check(currentFileData.model.Count === 0, 'Catalog seed must have zero root objects.');
+    else verifyPinnedFixture();
   }
 
   function verifyPinnedFixture() {
@@ -64,10 +78,12 @@ function runCatalogInspect(grant) {
 
   function restoreAnchor() {
     try {
-      verifyFileMatches(grant.startModelPath, grant.fixture);
+      check(same(currentFileData.filename, grant.startModelPath), 'Active document mismatch before restore.');
+      verifyAnchorFile();
       check(modelIOOperations.LoadModelFromFile(grant.startModelPath), 'Anchor LoadModelFromFile returned false.');
       check(same(currentFileData.filename, grant.startModelPath), 'Active document mismatch after restore.');
-      verifyPinnedFixture();
+      verifyAnchorFile();
+      verifyAnchorModel();
       return { status: 'reopened-anchor-verified' };
     } catch (err) {
       return { status: 'not-verified', message: String(err.message).slice(0, 256) };
@@ -101,19 +117,36 @@ function runCatalogInspect(grant) {
     return p;
   }
 
-  check(grant && grant.mode === 'catalog-inspect', 'Invalid catalog inspect grant.');
+  check(grant && grant.schemaVersion === 1 && grant.mode === 'catalog-inspect', 'Invalid catalog inspect grant.');
+  const empty = Object.hasOwn(grant, 'emptySeed');
+  check(empty !== Object.hasOwn(grant, 'fixture'), 'Expected one catalog anchor mode.');
   check(process.platform === 'win32' && apiVersion.GetRealScriptApiVersion() === 9,
     'Requires Windows BAZIS Script API 9.');
+  check(!globalThis[Symbol.for('bazis-mcp.bridge')] && !globalThis[Symbol.for('bazis-mcp.resident-host')],
+    'Stop the bridge and resident host before catalog inspection.');
   const now = Date.now();
   check(Number.isSafeInteger(grant.expiresAt) && grant.expiresAt > now && grant.expiresAt <= now + MAX_TTL_MS,
     'Catalog inspect authorization expired or exceeds TTL.');
   check(Array.isArray(grant.items) && grant.items.length >= 1 && grant.items.length <= 16,
     'Expected 1..16 catalog items.');
-  io.canonical(grant.runDirectory);
-  io.canonical(grant.startModelPath);
+  if (empty) {
+    const base = process.env.LOCALAPPDATA;
+    check(typeof base === 'string' && same(path.resolve(base), base) &&
+      same(path.dirname(grant.runDirectory), path.join(base, 'BazisMcpLab')) &&
+      /^catalog-[a-f0-9]{32}$/.test(path.basename(grant.runDirectory)) &&
+      same(grant.startModelPath, path.join(grant.runDirectory, 'Start-CatalogInspect.b3d')), 'Wrong private catalog path.');
+    canonical(grant.runDirectory);
+    const m = JSON.parse(readFile(path.join(grant.runDirectory, 'manifest.json'), 1024 * 1024).toString('utf8'));
+    check(grant.emptySeed && m.emptySeed && !Object.hasOwn(m, 'fixture') && m.mode === grant.mode && m.schemaVersion === 1 &&
+      same(m.runDirectory, grant.runDirectory) && same(m.startModelPath, grant.startModelPath) &&
+      m.emptySeed.bytes === grant.emptySeed.bytes && m.emptySeed.sha256 === grant.emptySeed.sha256 &&
+      Object.keys(grant.emptySeed).length === 2 && Object.keys(m.emptySeed).length === 2 &&
+      m.expiresAt === grant.expiresAt && m.grantSha256 === sha256(JSON.stringify(grant)) &&
+      Object.keys(approvals).every(k => m[k] === false), 'Catalog manifest or grant mismatch.');
+  } else canonical(grant.runDirectory);
   check(same(currentFileData.filename, grant.startModelPath), 'Open Start-CatalogInspect.b3d first.');
-  verifyFileMatches(grant.startModelPath, grant.fixture);
-  verifyPinnedFixture();
+  verifyAnchorFile();
+  verifyAnchorModel();
 
   const attemptMarker = path.join(grant.runDirectory, 'inspect-attempted');
   const reportPath = path.join(grant.runDirectory, 'catalog-inspect.json');
@@ -121,12 +154,16 @@ function runCatalogInspect(grant) {
   fs.writeFileSync(attemptMarker, '1', { flag: 'wx' });
 
   const results = [];
+  let recovery;
   try {
     const model = currentFileData.model;
-    for (const uid of ['106', '105']) {
-      const m = Array.from({ length: model.Count }, (_, i) => model.Objects[i]).find(o => String(o.UID) === uid);
-      check(m, 'Fixture root missing.');
-      objects3d.DeleteObject(m);
+    if (!empty) {
+      for (const uid of ['106', '105']) {
+        const m = Array.from({ length: model.Count }, (_, i) => model.Objects[i]).find(o => String(o.UID) === uid);
+        check(m, 'Fixture root missing.');
+        objects3d.DeleteObject(m);
+      }
+      check(model.Count === 0, 'Fixture removal left unexpected objects.');
     }
 
     // Build disposable +Z right-handed in-memory panel rig (never committed, never saved).
@@ -162,6 +199,7 @@ function runCatalogInspect(grant) {
         verifyFileMatches(item.filename, item);
         const info = fastenerOperations.CreateFurnitureInfo(item.filename);
         check(info && same(info.FileName, item.filename), 'CreateFurnitureInfo failed.');
+        verifyFileMatches(item.filename, item);
         const dmVal = info.FindDatumMode();
         const dmName = resolveDatumName(dmVal);
         entry.datumModeValue = dmVal;
@@ -340,38 +378,38 @@ function runCatalogInspect(grant) {
         entry.rawDefinitions = rawDefinitions;
         entry.globalDefinitions = globalDefinitions;
         entry.calculatedBores = calculatedBores;
-        entry.ok = true;
-
         objects3d.DeleteObject(mounted);
+        verifyFileMatches(item.filename, item);
+        entry.ok = true;
       } catch (err) {
         entry.error = String(err.message);
       }
       results.push(entry);
     }
 
-    const recovery = restoreAnchor();
+    recovery = restoreAnchor();
     const report = {
       schemaVersion: 1,
       status: recovery.status === 'reopened-anchor-verified' ? 'CatalogInspectCompleted' : 'CatalogInspectAnchorFailed',
       anchorRestored: recovery.status === 'reopened-anchor-verified',
+      recovery,
       datumModes: fastenerOperations.datumMode ?? {},
       rigBounds,
       results,
-      engineeringApproved: false,
-      productionApproved: false
+      ...approvals
     };
-    io.writeReport(reportPath, report);
+    writeReport(report);
     return report;
   } catch (error) {
-    const recovery = restoreAnchor();
+    recovery ??= restoreAnchor();
     try {
-      io.writeReport(reportPath, {
+      writeReport({
         schemaVersion: 1,
         status: 'CatalogInspectFailed',
         message: String(error.message),
         results,
         recovery,
-        engineeringApproved: false
+        ...approvals
       });
     } catch {
       // Preserve primary error.

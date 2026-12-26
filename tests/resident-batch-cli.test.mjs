@@ -15,12 +15,17 @@ test('batch CLI revokes only after dispatch and requires both completion records
  for(const f of ['Run-ResidentBatch.mjs','resident-batch.mjs']){
    fs.copyFileSync(new URL('../scripts/'+f,import.meta.url),path.join(root,f));
  }
- for(const f of ['reference-plan','local-preparation','measured-package-evidence']){
+ for(const f of ['reference-plan','local-files','local-preparation','measured-package-evidence']){
    put(f+'.mjs',"export * from "+JSON.stringify(new URL('../scripts/'+f+'.mjs',import.meta.url).href)+";");
  }
- put('product-worker-bundle.mjs',"export const currentCleanRevision=()=>'revision',prepareWorkerBundle=()=>{throw Error()};");
+ put('product-worker-bundle.mjs',"export const currentCleanRevision=o=>o?.includeUntracked&&process.env.FAULT==='checkout'?'stale':'revision',prepareWorkerBundle=()=>{throw Error()};");
  put('resident-source-evidence.mjs',"export const verifyResidentSource=()=>process.env.FAULT==='source'?'different':'match';");
- put('measured-resident-artifact.mjs',"export function verifyPreparedMeasuredDraft(){}");
+ put('measured-resident-artifact.mjs',String.raw`
+   export function verifyPreparedMeasuredDraft(lab,dir){
+     const wrong=process.env.FAULT==='mixed-seed'&&dir.endsWith('c');
+     return {manifest:{emptySeed:{bytes:16,sha256:(wrong?'b':'a').repeat(64)}}};
+   }
+ `);
  put('Run-ResidentSession.mjs',`
    import fs from 'node:fs';
    import path from 'node:path';
@@ -39,7 +44,7 @@ test('batch CLI revokes only after dispatch and requires both completion records
      manufacturingBlankSizesVerified:false,attachmentVerified:false});
  `);
  // A valid terminal receipt can coexist with a late, contradictory marker.
- const faults=['source','exit','request','revision','anchor','readback','digest','success',
+ const faults=['source','mixed-seed','checkout','mode','exit','request','revision','anchor','readback','digest','success',
    'failure.json','host-measured-rejected.json','host-failure.json','host-measured-acceptance.pending','lost'];
  property('late-resident-marker',3,({int,pick})=>{
    faults.push(pick(['host-','HOST-'])+'unknown-'+faults.length+'-'+int(0,9999)+'.json');
@@ -49,8 +54,9 @@ test('batch CLI revokes only after dispatch and requires both completion records
    const ids=['b','c'].map(k=>'measured-'+k.repeat(32));
    fs.mkdirSync(host,{recursive:true});
    for(const id of ids)fs.mkdirSync(path.join(lab,id));
-   fs.writeFileSync(path.join(host,'host.json'),'{}');
-   fs.writeFileSync(path.join(host,'host-ready.json'),JSON.stringify({revision:'revision',scriptSha256:'match',sourceVerificationRequired:true}));
+   fs.writeFileSync(path.join(host,'host.json'),JSON.stringify({AnchorMode:'empty-seed',AnchorFile:{bytes:16,sha256:'a'.repeat(64)}}));
+   fs.writeFileSync(path.join(host,'host-ready.json'),JSON.stringify({revision:'revision',scriptSha256:'match',sourceVerificationRequired:true,
+     anchorMode:fault==='mode'?undefined:'empty-seed'}));
    const result=spawnSync(process.execPath,['--no-warnings','Run-ResidentBatch.mjs',host,...ids],{
      cwd:root,env:{...process.env,LOCALAPPDATA:home,FAULT:fault},encoding:'utf8',timeout:15000});
    const stopped=path.join(host,'batch-stopped.json');
@@ -64,8 +70,10 @@ test('batch CLI revokes only after dispatch and requires both completion records
    const report=JSON.parse(result.stderr);
    assert.equal(report.retryAllowed,false);
    assert.deepEqual(report.completed,[]);
-   assert.equal(report.active,fault==='source'?null:ids[0]);
-   assert.equal(fs.existsSync(stopped),fault!=='source');
+   const preflight=['source','mixed-seed','checkout','mode'].includes(fault);
+   assert.equal(report.active,preflight?null:ids[0]);
+   assert.equal(fs.existsSync(stopped),!preflight);
+   if(preflight)assert.deepEqual(fs.readdirSync(path.join(lab,ids[0])),[]);
    assert.deepEqual(fs.readdirSync(path.join(lab,ids[1])),[]);
  }
 });

@@ -26,7 +26,7 @@ The goal is an AI-assisted furniture engineering workflow: move from measurement
 | ESKD 2D assembly albums, collision-free panel drilling cards & BOM (`Generate-MeasuredDrawings.mjs`, MCP `bazis_generate_measured_drawings`) | Implemented / CI verified: GOST 2.302-68 scales, GOST 2.104 A3/A4 vector SVG, 1:1 printable HTML album (PDF), layered AutoCAD/BAZIS DXF R12, material/hardware BOM, deduplicated panel drilling cards with anti-collision dimension solver, independent zero-overlap verifier (`labelOverlaps: 0`, `outOfBounds: 0`) |
 | Legacy single-family & shared-carcass workers (MOVENTO, hinged, calibrated mixed, v3–v5 shared carcass) | Historical native acceptance preserved as compatibility layer (see [docs/status.md](docs/status.md)) |
 
-The current admission protocol, role-aware recipes, sampled motion limits and new drawing checks have offline coverage. Earlier native runs apply to their recorded revisions. A resident batch still requires a verified numbered hinged or MOVENTO anchor, including when every requested job uses MeasuredDraft.
+The current admission protocol, role-aware recipes, sampled motion limits and new drawing checks have offline coverage. Earlier native runs apply to their recorded revisions. Measured-only batches can start from a single operator-saved empty `.b3d`.
 
 See [docs/status.md](docs/status.md) for exact commit SHAs, CI runs, tested scopes and open native/shop blockers.
 
@@ -72,23 +72,12 @@ For mutation concurrency and the one-worker fallback see [the test guide](docs/t
 
 ### Universal measured-draft workflow (private scratch outside Git)
 
-Choose the execution route when preparing the package. Standalone uses its own start model and script. `--resident` binds the grant to the host and a clean revision for at most 60 minutes. Never run its copy of `Build-MeasuredDraft.js` manually. Both routes require the pinned synthetic fixture. The host also needs a verified numbered hinged or MOVENTO anchor source, even for an all-measured batch. Check availability with `./scripts/MoventoBatch.ps1 -Action Library`. No customer document can serve as a substitute.
+Save one empty `.b3d` in BAZIS 2026.12.3 using **Файл → Создать → Модель → Сохранить**. Set `BAZIS_EMPTY_SEED` and `BAZIS_ACCEPTANCE` as in [private inputs](docs/operator-guide.md#private-inputs). The lab can be absent. Use a clean checkout with dependencies installed.
 
-The following commands show separate steps for an authorized run. Prepare two distinct drafts for a batch. Restore the host anchor after each, then export one closed XML per package for final review.
+With local authorization prepare the host and 5–8 measured scenarios together. The command never starts BAZIS.
 
 ```powershell
-# 1. Optional: export workshop .FDB material strings to a private JSON catalog
-node scripts/Export-WorkshopCatalog.mjs --fdb "C:\private\materials.fdb" --out "C:\private\workshop-materials.json"
-
-# 2. Prepare a locally authorized resident draft package (all private paths outside Git)
-node scripts/Prepare-MeasuredDraft.mjs --input "C:\private\order.json" --material-catalog "C:\private\workshop-materials.json" --catalog-manifest "C:\private\catalog.json" --joinery "C:\private\joinery.json" --animate --resident
-
-# 3. Prepare one host. Open its private anchor.b3d and run its generated host.js once.
-node scripts/Prepare-ResidentHost.mjs --authorize
-# After the manual launch and readiness handshake
-node scripts/Run-ResidentBatch.mjs "<host-dir>" "<measured-id-1>" "<measured-id-2>"
-# After closing the host and exporting XML from each closed model
-node scripts/Review-MeasuredBatch.mjs "<measured-dir-1>" "<measured-dir-2>" --require-xml --strict-zero-width
+npm run build && node scripts/Prepare-ResidentAcceptance.mjs --authorize --empty-seed "$env:BAZIS_EMPTY_SEED" --inputs "$env:BAZIS_ACCEPTANCE"
 ```
 
 A draft receipt proves restoration of its start document. Resident review separately requires the host completion and independent acceptance records. Failed or uncertain sessions stay consumed. `Verify-MeasuredXml.mjs` compares supplied data only. See the [operator guide](docs/operator-guide.md) for admission, shutdown and review.

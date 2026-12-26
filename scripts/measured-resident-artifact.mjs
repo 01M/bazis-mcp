@@ -4,6 +4,8 @@ import path from 'node:path';
 import {isDeepStrictEqual as equal} from 'node:util';
 import ts from 'typescript';
 import {check,canonical,read,same,hash,fileEvidence} from './local-preparation.mjs';
+import {localLabPath,privateDirectory,readSingleLinkFile} from './local-files.mjs';
+import {currentCleanRevision} from './product-worker-bundle.mjs';
 import {verifyFormatting} from './resident-source-evidence.mjs';
 import {PINNED_SYNTHETIC_FIXTURE,validateMeasuredDraftRecipe,
   verifyMeasuredDraftReadback} from './measured-draft-plan.mjs';
@@ -60,13 +62,15 @@ function verifyScript(actual,grantBytes,m,recipe,sources){
 }
 
 export function readMeasuredPackage(dir,{expectedFixture=PINNED_SYNTHETIC_FIXTURE,expectedRevision,
-  sources=loadMeasuredDraftSources(),entries,stage=()=>{}}={}){
+  readRevision=currentCleanRevision,sources=loadMeasuredDraftSources(),entries,stage=()=>{}}={}){
   canonical(dir);
   entries??=fs.readdirSync(dir);
   const names=entries.map(name=>name.toLowerCase());
   const evidence=new Map();
+  const readFile=(name,limit)=>name==='Start-MeasuredDraft.b3d'
+    ? readSingleLinkFile(path.join(dir,name),limit,{nativeSpelling:empty}) : read(path.join(dir,name),limit,{singleLink:true});
   const bytes=(name,limit=16*MiB)=>{
-    const data=read(path.join(dir,name),limit,{singleLink:true});
+    const data=readFile(name,limit);
     evidence.set(name,{limit,data});
     return data;
   };
@@ -74,7 +78,7 @@ export function readMeasuredPackage(dir,{expectedFixture=PINNED_SYNTHETIC_FIXTUR
   const json=(name,limit)=>JSON.parse(text(name,limit));
   const stable=()=>{
     for(const [name,{limit,data}] of evidence)
-      check(read(path.join(dir,name),limit,{singleLink:true}).equals(data),
+      check(readFile(name,limit).equals(data),
         'Measured draft evidence changed during verification.');
     if(evidence.has('receipt.json'))check(equal(fs.readdirSync(path.join(dir,'export')),
       [path.basename(m.outputPath)]),'Changed output inventory.');
@@ -82,9 +86,17 @@ export function readMeasuredPackage(dir,{expectedFixture=PINNED_SYNTHETIC_FIXTUR
   };
   stage('manifest');
   const m=json('manifest.json'),recipe=json('recipe.json');
+  const empty=Object.hasOwn(m,'emptySeed');
+  check(empty!==Object.hasOwn(m,'fixture'),'Expected one start pin.');
   const resident=m.resident===true;
   if(expectedRevision!==undefined)check(resident&&m.revision===expectedRevision,'Wrong resident mode or revision.');
   validateMeasuredDraftRecipe(recipe);
+  if(empty){
+    check(dir===path.join(localLabPath(),recipe.projectId)&&typeof m.revision==='string'&&
+      /^[a-f0-9]{40}$/.test(m.revision)&&m.revision===(expectedRevision??readRevision({includeUntracked:true})),
+      'Wrong empty seed location or checkout.');
+    privateDirectory(dir);
+  }
   const startModelPath=path.join(dir,'Start-MeasuredDraft.b3d');
   const outputPath=path.join(dir,'export',recipe.projectId+'.b3d');
   check(m.schemaVersion===1&&draftOnly(m)&&m.projectId===recipe.projectId&&m.runDirectory===dir&&
@@ -100,16 +112,21 @@ export function readMeasuredPackage(dir,{expectedFixture=PINNED_SYNTHETIC_FIXTUR
   const optional=name=>names.includes(name)?json(name):undefined;
   verifyPackagePolicy(m,recipe,json('plan.json',128*MiB),json('compliance-report.json'),
     optional('kinematics-report.json'),optional('material-catalog-report.json'));
-  stage('fixture');
-  const model=bytes('Start-MeasuredDraft.b3d');
-  check(equal(m.fixture,expectedFixture)&&equal(fileEvidence(model),expectedFixture)&&
-    (!resident||model.subarray(0,4).toString('ascii')==='BZ85'),'Pinned synthetic fixture bytes differ.');
+  stage(empty?'empty-seed':'fixture');
+  const model=bytes('Start-MeasuredDraft.b3d',empty?64*MiB:16*MiB);
+  if(empty){
+    check(model.length>4&&model.toString('latin1',0,4)==='BZ85'&&
+      m.emptySeed?.sha256!==PINNED_SYNTHETIC_FIXTURE.sha256&&equal(fileEvidence(model),m.emptySeed),
+      'Empty seed header or pin differs.');
+  }else check(equal(m.fixture,expectedFixture)&&equal(fileEvidence(model),expectedFixture)&&
+    (!resident||model.toString('latin1',0,4)==='BZ85'),'Pinned synthetic fixture bytes differ.');
   stage('source');
   const actual=bytes('Build-MeasuredDraft.js');
   const grantBytes=resident?bytes('measured-grant.json',128*MiB):null;
   const grantSha256=resident?hash(grantBytes):undefined;
   if(resident)check(m.grantSha256===grantSha256,'Measured draft grant digest differs.');
   const {grant,rebuilt}=verifyScript(actual,grantBytes,m,recipe,sources);
+  if(empty)check(m.grantSha256===hash(JSON.stringify(grant)),'Empty seed grant digest differs.');
   check(m.implementationSha256===rebuilt.implementationSha256&&m.scriptSha256===rebuilt.scriptSha256,
     'Trusted measured draft reconstruction differs.');
   stage('catalog');
@@ -146,11 +163,11 @@ export function verifyPackagePublication(pkg){
   stage('publication');
   const folder=path.dirname(grant.outputPath),basename=path.basename(grant.outputPath);
   canonical(folder);
-  const limit=(manifest.resident?64:512)*MiB;
+  const limit=(manifest.resident||manifest.emptySeed?64:512)*MiB;
   const candidate=bytes('candidate.b3d',limit),output=bytes(path.join('export',basename),limit);
   const candidateFile=fileEvidence(candidate),outputFile=fileEvidence(output);
   check(equal(fs.readdirSync(folder),[basename]),'Unexpected output inventory.');
-  check((!manifest.resident||candidate.subarray(0,4).toString('ascii')==='BZ85')&&
+  check((!(manifest.resident||manifest.emptySeed)||candidate.length>4&&candidate.toString('latin1',0,4)==='BZ85')&&
     candidate.equals(output)&&equal(candidateFile,receipt.file)&&equal(outputFile,receipt.file),
     'Measured draft candidate or published B3D bytes differ from receipt.');
   stage('readback');

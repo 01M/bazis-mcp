@@ -1,30 +1,19 @@
 // Offline admission and operator instructions. No dispatch, shell or native calls.
-import fs from 'node:fs';
 import path from 'node:path';
-import {canonicalEvidence,requireLocal} from './local-files.mjs';
-import {check} from './local-preparation.mjs';
+import {requireLocal} from './local-files.mjs';
+export {privateDirectory} from './local-files.mjs';
+import {check,verifyAnchorBinding} from './local-preparation.mjs';
 import {draftOnly} from './measured-package-evidence.mjs';
 import {validateBatchIds} from './resident-batch.mjs';
 
 export function acceptanceArgs(args) {
   if (args.length===1 && args[0]==='--dry-run') return {dryRun:true};
-  if (args.length!==5 || args[0]!=='--authorize' || args[1]!=='--anchor' || args[3]!=='--inputs')
-    throw Error('Use --dry-run or --authorize --anchor RUN_DIRECTORY --inputs PRIVATE_DIRECTORY');
-  const anchor=args[2],inputs=args[4];
-  requireLocal(anchor);
+  if (args.length!==5 || args[0]!=='--authorize' || !['--empty-seed','--anchor'].includes(args[1]) || args[3]!=='--inputs')
+    throw Error('Use --dry-run or --authorize --empty-seed FILE.b3d --inputs PRIVATE_DIRECTORY');
+  const source=args[2],inputs=args[4];
+  requireLocal(source);
   requireLocal(inputs);
-  return {dryRun:false,anchor,inputs};
-}
-
-export function privateDirectory(dir) {
-  requireLocal(dir);
-  canonicalEvidence(dir,'directory');
-  for (let p=dir;;p=path.dirname(p)) {
-    check(!fs.lstatSync(path.join(p,'.git'),{throwIfNoEntry:false}) && path.basename(p).toLowerCase()!=='.git',
-      'Private inputs and output must be outside Git');
-    if (path.dirname(p)===p) break;
-  }
-  return dir;
+  return args[1]==='--empty-seed' ? {dryRun:false,emptySeed:source,inputs} : {dryRun:false,anchor:source,inputs};
 }
 
 // A single visible front band identifies one of the four *local* sides.
@@ -53,6 +42,9 @@ export function checkBatchEvidence(revision,host,rows,review) {
   const sides=new Set(),cases=new Set();
   for (const [i,row] of rows.entries()) {
     const {id,manifest:m,calibration}=row, status=review.results[i];
+    verifyAnchorBinding(host,m);
+    if(host.AnchorMode==='empty-seed')
+      check(status.startMode===host.AnchorMode && status.revision===revision,'Wrong reviewed seed mode or revision');
     check(!cases.has(id),'Duplicate scenario');
     cases.add(id);
     check(m.revision===revision && m.resident===true && draftOnly(m) && m.ok===true &&
