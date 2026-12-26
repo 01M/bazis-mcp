@@ -1,4 +1,6 @@
 import { panelSemantics } from './measured-panel-semantics.mjs';
+import { compileCarcassJoinery } from './measured-joinery.mjs';
+import { runnerSite,runnerCalibration,validateRunnerBinding } from './measured-runner-binding.mjs';
 // Offsets are measured in the finished panel frame. This source is also
 // bundled into the worker for validation of the resolved, pinned recipe.
 const mm = value => Math.round(value * 1000) / 1000;
@@ -22,22 +24,64 @@ function checkCalibration(c) {
     '70T3550 requires a local cup and pilot calibration for the pinned overlay hinge and 173L6100 plate');
 }
 
+function bindingKind(article) {
+  switch(article) {
+    case '71B3550': case '70T3550': return 'hinge';
+    case 'FLIPPER': return 'shelfSupport';
+    case '956A1002': return 'ejector';
+    case '2 16230 10 BL': case 'TARGETJ10/P16/M6': return 'connector';
+    case '760H3500S': case '760H4000S': return 'runner';
+    default: throw Error('Hardware binding: unsupported article or binding field');
+  }
+}
+
+export function bindingOwns(binding,fitting,assemblies) {
+  if (fitting.kind !== bindingKind(binding.article)) return false;
+  if (fitting.panelIds.includes(binding.panelId)) return true;
+  if (fitting.kind !== 'runner') return false;
+  // A legacy carrier-only pair cannot establish a second moving drawer.
+  const asm=assemblies.find(a=>a.panels.some(p=>p.identity===binding.panelId));
+  const parts=asm.panels.filter(p=>fitting.panelIds.includes(p.identity));
+  if (!parts.length) return false;
+  const other=parts.filter(p=>p.role==='drawer-bottom' && p.drawerId);
+  check(other.length===1 && parts.every(p=>!p.drawerId || p.drawerId===other[0].drawerId),
+    'manual runner requires a distinct drawer owner');
+  return false;
+}
+
 export function validateHardwareBindings(bindings) {
   check(Array.isArray(bindings) && bindings.length <= 128,'invalid binding list');
-  const ids = new Set(), targets = new Set(), catalogs = new Map();
+  const ids = new Set(), targets = new Set(), catalogs = new Map(), articles = new Map();
   for (const b of bindings) {
-    const shelf = b?.article === 'FLIPPER';
-    const extra = shelf ? ['frontInsetMm','rearInsetMm'] :
-      b?.article === '70T3550' ? ['calibration','endOffsetMm'] : ['endOffsetMm'];
-    check(only(b,['id','article','catalogId','sha256','panelId','manualSites',...extra]) &&
-      (shelf || b.article === '71B3550' || b.article === '70T3550'),'unsupported article or binding field');
+    const kind=bindingKind(b?.article);
+    const extra = kind === 'shelfSupport' || kind === 'connector' ? ['frontInsetMm','rearInsetMm'] :
+      kind === 'ejector' ? ['bodyPanelId','calibration'] : kind === 'runner' ? ['calibration'] :
+      b.article === '70T3550' ? ['calibration','endOffsetMm'] : ['endOffsetMm'];
+    check(only(b,['id','article','catalogId','sha256','panelId','manualSites',...extra]),
+      'unsupported article or binding field');
     check(id(b.id) && b.id.length <= 52 && !ids.has(b.id) && id(b.catalogId) &&
       typeof b.sha256 === 'string' && /^[0-9a-f]{64}$/.test(b.sha256),'invalid or duplicate ID or catalog pin');
     ids.add(b.id);
+    const target=kind+'|'+b.panelId;
     check(typeof b.panelId === 'string' && b.panelId.length > 0 && b.panelId.length <= 256 &&
-      !targets.has(b.panelId),'missing or duplicate target panel');
-    targets.add(b.panelId);
-    if (shelf) {
+      !targets.has(target),'missing or duplicate target panel');
+    targets.add(target);
+    const c = b.calibration;
+    let profile = [b.article,b.sha256,c?.cupOffsetMm,c?.pilotOffsetMm,c?.pilotPitchMm,c?.platePitchMm].join('|');
+    if (kind === 'runner') {
+      profile=validateRunnerBinding(b);
+    } else if (kind === 'connector') {
+      check(positive(b.frontInsetMm) && positive(b.rearInsetMm),'explicit connector insets required');
+    } else if (kind === 'ejector') {
+      const offset=n=>n===0 || positive(n);
+      check(typeof b.bodyPanelId === 'string' && b.bodyPanelId.length>0 && b.bodyPanelId.length<=256 &&
+        only(c,['doorInsetMm','boreFromInnerMm','mountFromInnerMm','mountFromDoorRearMm']) &&
+        positive(c.doorInsetMm) && positive(c.boreFromInnerMm) &&
+        offset(c.mountFromInnerMm) && c.mountFromInnerMm<=16 &&
+        offset(c.mountFromDoorRearMm) && c.mountFromDoorRearMm<=2,
+        '956A1002 requires carrier and local mount calibration');
+      profile=[b.article,b.sha256,c.boreFromInnerMm,c.mountFromInnerMm,c.mountFromDoorRearMm].join('|');
+    } else if (kind === 'shelfSupport') {
       for (const d of [b.frontInsetMm,b.rearInsetMm]) {
         check(d === undefined || (positive(d) && d >= 7.5),'invalid FLIPPER inset');
       }
@@ -45,10 +89,10 @@ export function validateHardwareBindings(bindings) {
       if (b.article === '70T3550') checkCalibration(b.calibration);
       check(b.endOffsetMm === undefined || positive(b.endOffsetMm),'invalid hinge end offset');
     }
-    const c = b.calibration;
-    const profile = [b.article,b.sha256,c?.cupOffsetMm,c?.pilotOffsetMm,c?.pilotPitchMm,c?.platePitchMm].join('|');
     check(!catalogs.has(b.catalogId) || catalogs.get(b.catalogId) === profile,'conflicting catalog profile');
     catalogs.set(b.catalogId,profile);
+    check(!articles.has(b.sha256) || articles.get(b.sha256)===b.article,'conflicting article for catalog file');
+    articles.set(b.sha256,b.article);
     if (b.manualSites !== undefined) {
       check(Array.isArray(b.manualSites) && b.manualSites.length > 0 && b.manualSites.length <= 4 &&
         b.manualSites.every(id) && new Set(b.manualSites).size === b.manualSites.length,'invalid manualSites');
@@ -144,17 +188,80 @@ function supports(asm,b,shelf,f) {
   });
 }
 
+// Stage 7.3 establishes the long composite's 76 mm definition and the
+// 2 mm air gap. Mount coordinates must come from the pinned local kit.
+function magnetic(asm,b,door,f) {
+  const {role,hingeSide}=panelSemantics(door);
+  check(role==='door' && ['left','right'].includes(hingeSide),'expected a hinged door');
+  const body=asm.panels.find(p=>p.identity===b.bodyPanelId);
+  const bottom=body?.panelId==='bottom';
+  const left=hingeSide==='left', c=b.calibration;
+  check(bottom || body?.panelId===(left?'side-right':'side-left'),'expected bottom or closing side');
+  flat(door,2);
+  flat(body,bottom?1:0);
+  const rear=f===1?door.worldMinMm[2]:door.worldMaxMm[2];
+  const front=f===1?body.worldMaxMm[2]:body.worldMinMm[2];
+  check(size(body,bottom?1:0)===16 && equal(f*(rear-front),2) && size(body,2)>74,
+    '956A1002 needs a 16 mm carrier, a 2 mm gap and blind bore clearance');
+  check(c.boreFromInnerMm>=5 && c.boreFromInnerMm<=11 && (!bottom || c.boreFromInnerMm===9),
+    'invalid 956A1002 bore offset for carrier');
+  const closingEdge=left?door.worldMaxMm[0]:door.worldMinMm[0];
+  const inner=left?body.worldMinMm[0]:body.worldMaxMm[0];
+  const xy=d=>bottom
+    ? [mm(closingEdge+(left?-1:1)*c.doorInsetMm),mm(body.worldMaxMm[1]-d)]
+    : [mm(inner+(left?1:-1)*d),mm(door.worldMaxMm[1]-c.doorInsetMm)];
+  const bore=xy(c.boreFromInnerMm), mount=xy(c.mountFromInnerMm);
+  check(bore.every((v,i)=>v>=door.worldMinMm[i] && v<=door.worldMaxMm[i] &&
+    v-5>=body.worldMinMm[i] && v+5<=body.worldMaxMm[i]),'956A1002 misses door or carrier');
+  return {id:b.id,catalogId:b.catalogId,sha256:b.sha256,kind:'ejector',assembly:'composite',
+    mechanism:'magnetic',requiredMemberPatterns:['956A1002','955.1008'],meshPolicy:'required',
+    datumMode:'faceFace',panelIds:[body.identity,door.identity],
+    position:[...mount,mm(rear-f*c.mountFromDoorRearMm)],
+    bores:[{panelId:body.identity,at:[...bore,front],axis:[0,0,-f],d:10,t:74,drillMode:2,definitionStandoffMm:2}]};
+}
+
+// Stage 7.4. Keep the seam frame, handedness and bore clipping in the
+// existing joinery compiler. The front and rear sites retain separate datums.
+function connectors(asm,b,edge,frontFacing) {
+  const pad=b.article==='2 16230 10 BL';
+  flat(edge,1);
+  check(edge.panelId===(pad?'bottom':'top') && size(edge,1)===16,'expected 16 mm bottom PAD or top TARGET J10');
+  const hands=['left','right'];
+  const seams=hands.map(hand=>{
+    const side=asm.panels.find(p=>p.panelId==='side-'+hand);
+    flat(side,0);
+    check(size(side,0)===16 && b.frontInsetMm+b.rearInsetMm <
+      Math.min(side.worldMaxMm[2],edge.worldMaxMm[2])-Math.max(side.worldMinMm[2],edge.worldMinMm[2]),
+      'connector needs a 16 mm side and distinct ordered offsets');
+    return {receiverPanelId:side.identity,edgePanelId:edge.identity};
+  });
+  const mating=(target,d,t)=>({target,fromFace:'mating',d,t,drillMode:2});
+  const group={catalogId:b.catalogId,sha256:b.sha256,kind:'connector',assembly:'rigid',
+    meshPolicy:'drilling-only',seams,...(pad
+      ? {datumMode:'face',rotationAngle:0,panelOrder:'receiver-first',edgeFace:'mid',
+        localBores:[mating('receiver',5,11.5),mating('edge',8,30)]}
+      : {datumMode:'faceFace',panelOrder:'edge-first',edgeFace:'inner',
+        localBores:[mating('edge',10,40),
+          {target:'edge',fromFace:'edgeMountFace',alongEdgeMm:20,d:10,t:8,drillMode:2},
+          mating('receiver',8,13)]})};
+  return ['front','rear'].flatMap(end=>{
+    const offsets=end==='front'?{zOffsetsFromFrontMm:[b.frontInsetMm]}:{zOffsetsFromRearMm:[b.rearInsetMm]};
+    return compileCarcassJoinery([asm],[{...group,idPrefix:end,...offsets}],{frontFacing})
+      .map((mount,i)=>({...mount,id:b.id+'-'+hands[i]+'-'+end,requiredMemberPatterns:[b.article]}));
+  });
+}
+
 // A named manual override can translate a site along the mounting line.
 // Other hardware or drilling patterns belong in fully manual fittings.
-function verifyMount(fitting,replacement) {
-  check(replacement && replacement.panelIds[0] === fitting.panelIds[0] &&
+function verifyMount(fitting,replacement,free=fitting.kind==='hinge'?1:2) {
+  check(replacement && replacement.panelIds.length===2 && replacement.panelIds[0] === fitting.panelIds[0] &&
     replacement.panelIds[1] === fitting.panelIds[1],'manual override must preserve the mounting pair');
   check(replacement.catalogId === fitting.catalogId && replacement.sha256 === fitting.sha256 &&
     replacement.assembly === fitting.assembly && replacement.mechanism === fitting.mechanism &&
+    replacement.rotationAngle === fitting.rotationAngle &&
     replacement.datumMode === fitting.datumMode && replacement.meshPolicy === fitting.meshPolicy &&
     JSON.stringify(replacement.requiredMemberPatterns) === JSON.stringify(fitting.requiredMemberPatterns),
     'manual site must preserve the pinned hardware profile');
-  const free = fitting.kind === 'hinge' ? 1 : 2;
   const delta = replacement.position[free] - fitting.position[free];
   const translated = (a,b) => a.every((v,k)=>equal(v + (k === free ? delta : 0), b[k]));
   check(translated(fitting.position,replacement.position) && fitting.bores.length === replacement.bores.length &&
@@ -168,6 +275,30 @@ function verifyMount(fitting,replacement) {
 // local offsets. This never elevates a recipe to native evidence.
 export function calibrationFromMount(recipe,binding,sourceId) {
   const source = recipe.fittings?.find(f=>f.id === sourceId);
+  if(bindingKind(binding.article)==='runner')return runnerCalibration(recipe,binding,source);
+  if(binding.article==='956A1002'){
+    check(binding.calibration===undefined && !binding.manualSites && source?.kind==='ejector' &&
+      source.panelIds[0]===binding.bodyPanelId && source.panelIds[1]===binding.panelId &&
+      source.bores.length===1,'invalid 956A1002 calibration source');
+    const asm=recipe.assemblies.find(a=>a.panels.some(p=>p.identity===binding.panelId));
+    const door=asm?.panels.find(p=>p.identity===binding.panelId);
+    const body=asm?.panels.find(p=>p.identity===binding.bodyPanelId);
+    check(door && body,'missing magnetic calibration pair');
+    const bottom=body.panelId==='bottom', left=panelSemantics(door).hingeSide==='left';
+    const fromInner=point=>mm(bottom?body.worldMaxMm[1]-point[1]:
+      left?point[0]-body.worldMinMm[0]:body.worldMaxMm[0]-point[0]);
+    const [x,y,z]=source.position;
+    const calibration={
+      doorInsetMm:mm(bottom?(left?door.worldMaxMm[0]-x:x-door.worldMinMm[0]):door.worldMaxMm[1]-y),
+      boreFromInnerMm:fromInner(source.bores[0].at),mountFromInnerMm:fromInner(source.position),
+      mountFromDoorRearMm:mm(recipe.frontFacing==='+Z'?door.worldMinMm[2]-z:z-door.worldMaxMm[2])
+    };
+    const [site]=compileHardwareBindings(recipe.assemblies,[{...binding,calibration}],{frontFacing:recipe.frontFacing});
+    // Migrating a fixed mount cannot use the translation allowed for manual overrides.
+    check(site.position.every((v,i)=>v===source.position[i]),'magnetic mount changed during calibration');
+    verifyMount(site,source,bottom?0:1);
+    return calibration;
+  }
   check(binding.article === '70T3550' && binding.calibration === undefined && !binding.manualSites &&
     source?.kind === 'hinge' && source.panelIds[1] === binding.panelId,'invalid 70T3550 calibration source');
   const [x] = source.position;
@@ -192,19 +323,39 @@ export function compileHardwareBindings(assemblies,bindings,{frontFacing,manual=
     const owners = assemblies.filter(a=>a.panels.some(p=>p.identity === b.panelId));
     check(owners.length === 1,'unknown or ambiguous panel '+b.panelId);
     const asm = owners[0], panel = asm.panels.find(p=>p.identity === b.panelId);
-    const sites = b.article === 'FLIPPER' ? supports(asm,b,panel,f) : hinges(asm,b,panel,f);
+    const kind=bindingKind(b.article);
+    let sites;
+    switch(kind){
+      case 'runner': sites=[runnerSite(asm,b,panel,f)];break;
+      case 'ejector': sites=[magnetic(asm,b,panel,f)];break;
+      case 'connector': sites=connectors(asm,b,panel,frontFacing);break;
+      case 'shelfSupport': sites=supports(asm,b,panel,f);break;
+      default: sites=hinges(asm,b,panel,f);
+    }
     const overrides = new Set(b.manualSites ?? []);
-    const supplied = manual.filter(m=>m.kind === sites[0].kind && m.panelIds.includes(b.panelId));
+    const supplied = manual.filter(m=>bindingOwns(b,m,assemblies));
     check(supplied.length === overrides.size && supplied.every(m=>overrides.has(m.id)),
       'explicit manualSites required for additional fittings on '+b.panelId);
     for (const fitting of sites) {
       if (!overrides.delete(fitting.id)) resolved.push(fitting);
       else {
         const replacement = supplied.find(m=>m.id === fitting.id);
-        verifyMount(fitting,replacement);
+        if(kind==='ejector'){
+          const free=asm.panels.find(p=>p.identity===b.bodyPanelId).panelId==='bottom'?0:1;
+          verifyMount(fitting,replacement,free);
+          const v=replacement.bores[0].at[free];
+          check(v>=panel.worldMinMm[free] && v<=panel.worldMaxMm[free],'manual ejector misses door');
+        } else verifyMount(fitting,replacement);
       }
     }
     check(!overrides.size,'unknown manual site on '+b.panelId);
+    if (kind==='connector' && supplied.length) {
+      const z=id=>(supplied.find(m=>m.id===id) ?? sites.find(m=>m.id===id)).position[2];
+      for (const hand of ['left','right']) {
+        const prefix=b.id+'-'+hand+'-';
+        check(f*(z(prefix+'front')-z(prefix+'rear'))>0,'reversed manual connector sites');
+      }
+    }
   }
   return resolved;
 }

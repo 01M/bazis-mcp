@@ -7,13 +7,15 @@ import {fileEvidence} from '../scripts/local-preparation.mjs';
 import {planMeasured} from '../scripts/measured-design.mjs';
 import {compileMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
 import {prepareMeasuredDraftDirectory} from '../scripts/measured-draft-bundle.mjs';
-import {reviewMeasuredBatch} from '../scripts/Review-MeasuredBatch.mjs';
+import {reviewMeasuredBatch,reviewMeasuredArgs} from '../scripts/Review-MeasuredBatch.mjs';
+import {parseMeasuredBazisXml} from '../scripts/Verify-MeasuredXml.mjs';
+import {verifyMeasuredXmlAgainstRecipe} from '../scripts/measured-xml-verify.mjs';
 import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
 import {property} from '../fixtures/property.mjs';
 
 const fixtureBytes=Buffer.from('synthetic pinned fixture'),fixture=fileEvidence(fixtureBytes);
 function prepare(t,id){
-  const tmp=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'batch-review-')));
+  const tmp=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'batch-review-')));
   t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
   const dir=path.join(tmp,'case');
   const plan=planMeasured({source:'synthetic batch',width:650,height:810,depth:390,
@@ -82,8 +84,9 @@ test('standalone grant extraction accepts multiline JSON only in the trusted dec
   }
 });
 
-test('batch collection verifies independent readback, both digests and required XML',t=>{
-  const {dir,m,recipe,write,inspect}=prepare(t,'a');
+function published(t,id){
+  const prepared=prepare(t,id);
+  const {m,recipe,write}=prepared;
   const model='synthetic model';
   write('draft-attempted','1');
   write('candidate.b3d',model);
@@ -96,6 +99,11 @@ test('batch collection verifies independent readback, both digests and required 
     anchorRestored:true,inspection:exactSnapshotFromRecipe(recipe),
     engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false};
   write('receipt.json',receipt);
+  return {...prepared,receipt,model};
+}
+
+test('batch collection verifies independent readback, both digests and required XML',t=>{
+  const {dir,m,write,inspect,receipt,model}=published(t,'a');
   assert.equal(inspect().state,'reopened');
   assert.equal(reviewMeasuredBatch([dir],{fixture,requireXml:true}).results[0].state,'missing-xml');
   write('candidate.b3d',model+'x');
@@ -111,4 +119,88 @@ test('batch collection verifies independent readback, both digests and required 
   write('receipt.json',receipt);
   write('invalid.xml','<invalid>');
   assert.equal(inspect().stage,'xml');
+});
+
+const closedXml='<Проект><Изделие><СписокЭлементов>'+
+  ['side-left','side-right','bottom','top','shelf-1'].map((name,i)=>{
+    const [x,y,cutX,cutY,edge]=i<2?[390,810,389,810,810]:[618,390,618,389,618];
+    return '<Объект><ТипОбъекта>Панель</ТипОбъекта><Наименование>'+name+'</Наименование>'+
+      '<Длина_детали_без_облицовки>'+cutX+'</Длина_детали_без_облицовки>'+
+      '<Ширина_детали_без_облицовки>'+cutY+'</Ширина_детали_без_облицовки>'+
+      '<Длина_готовой_детали>'+x+'</Длина_готовой_детали><Ширина_готовой_детали>'+y+'</Ширина_готовой_детали>'+
+      '<ОбщаяТолщина>16</ОбщаяТолщина><Количество>1</Количество><Позиция>'+(i+1)+'</Позиция>'+
+      '<ОсновнойМатериал><Наименование>МДФ тестовый 16 мм</Наименование><Код>LAB-MDF16</Код></ОсновнойМатериал>'+
+      '<СписокКромок1><Кромка><Наименование>LAB PVC 1</Наименование><ДлинаБезСвеса>'+edge+'</ДлинаБезСвеса>'+
+      '<Ширина>16</Ширина><Толщина>1</Толщина><Подрезать>Y</Подрезать></Кромка></СписокКромок1></Объект>';
+  }).join('')+'</СписокЭлементов></Изделие></Проект>';
+
+test('required XML preserves the complete comparator report on success and mismatch outside the packages',t=>{
+  const a=published(t,'a'),b=published(t,'b');
+  const bad=closedXml.replace('<Позиция>2','<Позиция>99').replace('side-left','secret-name');
+  a.write('order.xml',closedXml);
+  b.write('order.xml',bad);
+  const dirs=[a.dir,b.dir];
+  const before=dirs.map(dir=>fs.readdirSync(dir));
+  const run=(...args)=>{
+    const parsed=reviewMeasuredArgs(args);
+    return reviewMeasuredBatch(parsed.dirs,{...parsed.options,fixture});
+  };
+  const api=reviewMeasuredBatch(dirs,{fixture,requireXml:true});
+  assert.equal(api.results[0].xmlReport,undefined);
+  assert.deepEqual(fs.readdirSync(path.dirname(a.dir)),['case']);
+  const batch=run('--strict-zero-width',...dirs,'--require-xml');
+  assert.equal(batch.allReopened,false);
+  assert.deepEqual(batch.results.map(r=>r.state),['reopened','blocked']);
+  assert.doesNotMatch(JSON.stringify(batch),/secret-name|batch-review-|[a-f0-9]{64}|order\.xml/);
+  for(const [i,item] of [a,b].entries()){
+    const ref=batch.results[i].xmlReport;
+    assert.equal(ref.besidePackage,i+1);
+    const folder=path.join(path.dirname(item.dir),ref.directory);
+    assert.deepEqual(fs.readdirSync(folder),[ref.file]);
+    const data=JSON.parse(fs.readFileSync(path.join(folder,ref.file),'utf8'));
+    const expected=verifyMeasuredXmlAgainstRecipe(item.recipe,parseMeasuredBazisXml(i?bad:closedXml),
+      {receipt:item.receipt,failOnZeroWidthProfiles:true});
+    assert.deepEqual(data,JSON.parse(JSON.stringify(expected)));
+    assert.equal(data.ok,i===0);
+    assert.equal(data.totals.xmlBands,5);
+    assert.equal(data.edgeSideStatus,'unmapped');
+  }
+  assert.deepEqual(dirs.map(dir=>fs.readdirSync(dir)),before);
+  const explicit=path.join(path.dirname(a.dir),'secret-name');
+  const result=run(a.dir,'--xml-reports',explicit,'--require-xml');
+  assert.equal(result.allReopened,true);
+  assert.deepEqual(result.results[0].xmlReport,{explicit:true,file:'xml-01.json'});
+  assert.equal(JSON.parse(fs.readFileSync(path.join(explicit,'xml-01.json'),'utf8')).ok,true);
+  const again=run(a.dir,'--xml-reports',explicit);
+  assert.equal(again.allReopened,false);
+  assert.equal(again.results[0].stage,'xml-report');
+  assert.doesNotMatch(JSON.stringify(again),/secret-name/);
+  assert.throws(()=>reviewMeasuredArgs([a.dir,'--xml-reports','--require-xml']));
+  assert.throws(()=>reviewMeasuredArgs([a.dir,'--xml-reports',explicit,'--xml-reports',explicit]));
+});
+
+test('XML publication requires one parseable export, intact candidate and unchanged package evidence',t=>{
+  const a=published(t,'a');
+  const target=path.join(path.dirname(a.dir),'reports');
+  const blocked=stage=>{
+    const r=reviewMeasuredBatch([a.dir],{fixture,requireXml:true,xmlReports:target});
+    assert.equal(r.allReopened,false);
+    assert.equal(r.results[0].stage??r.results[0].state,stage);
+    assert.equal(r.results[0].xmlReport,undefined);
+    assert.equal(fs.existsSync(target),false);
+  };
+  blocked('missing-xml');
+  a.write('order.xml','<invalid>');
+  blocked('xml');
+  a.write('order.xml',closedXml);
+  a.write('candidate.b3d',a.model+'x');
+  blocked('publication');
+  a.write('candidate.b3d',a.model);
+  const read=fs.readFileSync;
+  t.mock.method(fs,'readFileSync',(file,...opts)=>{
+    const bytes=read(file,...opts);
+    if(file===path.join(a.dir,'order.xml'))a.write('candidate.b3d',a.model+'x');
+    return bytes;
+  });
+  blocked('xml');
 });

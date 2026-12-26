@@ -191,6 +191,33 @@ test('MCP stdio exposes measured planning, XML verification and scoped lab prepa
     assert.equal(planned.manufacturingBlankSizesVerified, false);
     assert.equal(planned.attachmentVerified, false);
 
+    // Compact changes only the response on the three read-only project tools.
+    const names = ['bazis_plan_measured_project','bazis_edit_measured_project','bazis_generate_measured_drawings'];
+    const listed = (await call('tools/list')).result.tools;
+    assert.deepEqual(listed.filter(t=>t.inputSchema.properties?.compact).map(t=>t.name).sort(),[...names].sort());
+    for (const name of names) {
+      const args = {measured:sampleMeasuredInput(),compact:true};
+      if (name===names[1]) args.operations=[{op:'setMaterial',material:'New board'}];
+      const reply = await call('tools/call',{name,arguments:args});
+      assert.equal(reply.result.isError ?? false,false,reply.result.content[0].text);
+      const result = JSON.parse(reply.result.content[0].text);
+      assert.equal(result.compact,true);
+      assert.equal(result.summary.totals.panels,10);
+      assert.equal(result.productionApproved,false);
+      assert.ok(!result.recipe && !result.sheets && !result.measured);
+    }
+    const denied = await call('tools/call',{name:names[2],arguments:{
+      measured:sampleMeasuredInput(),compact:true,includeHtml:true}});
+    assert.equal(denied.result.isError,true);
+    const invalid = await call('tools/call',{name:names[1],arguments:{
+      measured:sampleMeasuredInput(),compact:true,operations:Array.from({length:32},()=>({op:'bad'}))}});
+    assert.equal(invalid.result.isError,true);
+    const message = JSON.parse(invalid.result.content[0].text);
+    assert.equal(message.code,'INVALID_MEASURED_EDIT');
+    assert.equal(message.truncated,true);
+    assert.equal(message.message.length,512);
+    assert.equal(message.productionApproved,false);
+
     // 1b. Plan measured project WITH joinery compilation over MCP stdio
     const joinedReply = await call('tools/call', {
       name: 'bazis_plan_measured_project',

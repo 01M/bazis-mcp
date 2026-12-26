@@ -53,12 +53,15 @@ const baseMeasuredFields = {
   materialCatalog: z.record(z.string(), z.unknown()).optional()
 };
 
+const compact = z.boolean().optional().describe('Report bounded counts, questions and discrepancies without raw arrays. Omit for the full result.');
+
 export const measuredEditInputSchema = z.strictObject({
   ...baseMeasuredFields,
+  compact,
   operations: z.array(z.record(z.string(),z.unknown())).min(1).max(128)
 });
 
-export const measuredProjectPlanInputSchema = z.strictObject(baseMeasuredFields);
+export const measuredProjectPlanInputSchema = z.strictObject({ ...baseMeasuredFields, compact });
 
 export const measuredDraftPrepareInputSchema = z.strictObject({
   ...baseMeasuredFields,
@@ -92,6 +95,7 @@ const titleBlockSchema = z.strictObject({
 
 export const measuredDrawingsInputSchema = z.strictObject({
   ...baseMeasuredFields,
+  compact,
   measured: z.record(z.string(), z.unknown()).optional(),
   recipe: z.record(z.string(), z.unknown()).optional(),
   receipt: z.record(z.string(), z.unknown()).optional(),
@@ -104,6 +108,9 @@ export const measuredDrawingsInputSchema = z.strictObject({
 }).refine(
   v => (v.recipe !== undefined) !== (v.measured !== undefined),
   { message: 'Provide exactly one of recipe or measured.' }
+).refine(
+  v => !v.compact || !(v.includeSvg || v.includeDxf || v.includeHtml),
+  { message: 'Compact drawings cannot include SVG, DXF or HTML.' }
 );
 
 export class MeasuredToolError extends Error {
@@ -328,6 +335,11 @@ function withCatalog(verdict: DraftVerdict, report: MaterialCatalogReport | null
   return report && !report.ok ? {...verdict, ok:false, status:'blocked', catalogOk:false} : verdict;
 }
 
+async function compactResult(result: object) {
+  const { compactMeasuredResult } = await import(new URL('../scripts/measured-compact.mjs', import.meta.url).href);
+  return compactMeasuredResult(result);
+}
+
 export async function planMeasuredProject(input: unknown) {
   const parsed = measuredProjectPlanInputSchema.parse(input);
   const { measuredDesign, measuredPlan, workshopCatalog } = await loadModules();
@@ -336,16 +348,17 @@ export async function planMeasuredProject(input: unknown) {
     const plan = measuredDesign.planMeasured(parsed.measured, parsed);
     if (!plan.transfer.length) {
       const verdict = measuredPlan.measuredVerdict(plan,{ok:false},null);
-      return {ok:false, verdict, plan, projectId, recipe:null, compliance:null, kinematics:null,
+      const result = {ok:false, verdict, plan, projectId, recipe:null, compliance:null, kinematics:null,
         materialCatalogReport:null, engineeringApproved:false, productionApproved:false,
         manufacturingBlankSizesVerified:false, attachmentVerified:false};
+      return parsed.compact ? await compactResult(result) : result;
     }
     const compiled = measuredPlan.compileMeasuredDraftRecipe(plan, compileOptions(parsed, projectId));
     const materialCatalogReport = parsed.materialCatalog
       ? workshopCatalog.validateRecipeMaterialsAgainstCatalog(compiled.recipe, parsed.materialCatalog)
       : null;
     const verdict = withCatalog(compiled.verdict, materialCatalogReport);
-    return {
+    const result = {
       ok: verdict.ok, verdict,
       projectId: compiled.recipe.projectId,
       plan,
@@ -358,6 +371,7 @@ export async function planMeasuredProject(input: unknown) {
       manufacturingBlankSizesVerified: false as const,
       attachmentVerified: false as const
     };
+    return parsed.compact ? await compactResult(result) : result;
   } catch (error) {
     if (error instanceof MeasuredToolError) throw error;
     throw new MeasuredToolError(
@@ -458,17 +472,20 @@ export async function generateMeasuredDrawings(input: unknown) {
   try {
     let recipe: Record<string, unknown>;
     let kinematics: KinematicsSummary | null = null;
+    let plan: {transfer: unknown[]} | undefined;
+    let compliance: ComplianceSummary | undefined;
     if (parsed.recipe !== undefined) {
       measuredPlan.validateMeasuredDraftRecipe(parsed.recipe);
       recipe = parsed.recipe;
     } else {
       const projectId = parsed.projectId ?? ('measured-' + crypto.randomUUID().replaceAll('-', ''));
-      const plan = measuredDesign.planMeasured(parsed.measured, parsed);
+      plan = measuredDesign.planMeasured(parsed.measured, parsed);
       const compiled = measuredPlan.compileMeasuredDraftRecipe(
         plan,
         compileOptions(parsed as z.infer<typeof measuredProjectPlanInputSchema>, projectId)
       );
       recipe = compiled.recipe;
+      compliance = compiled.compliance;
       kinematics = compiled.kinematics ?? null;
     }
 
@@ -488,6 +505,12 @@ export async function generateMeasuredDrawings(input: unknown) {
       receipt: parsed.receipt ?? null
     });
 
+    const ok = verification.ok && (verdict?.ok ?? materialCatalogReport?.ok ?? true);
+    if (parsed.compact) return await compactResult({
+      ok, verdict, materialCatalogReport, recipe, plan, compliance, verification,
+      projectId: pack.projectId, paperFormat: pack.paperFormat, cutting: pack.cutting
+    });
+
     const sheets = pack.sheets.map(sheet => ({
       sheetNumber: sheet.sheetNumber,
       kind: sheet.kind,
@@ -499,7 +522,7 @@ export async function generateMeasuredDrawings(input: unknown) {
     }));
 
     return {
-      ok: verification.ok && (verdict?.ok ?? materialCatalogReport?.ok ?? true),
+      ok,
       verdict, materialCatalogReport,
       schemaVersion: pack.schemaVersion,
       projectId: pack.projectId,
@@ -533,13 +556,15 @@ export async function editMeasuredProject(input: unknown) {
   try {
     const editor = await import(new URL('../scripts/measured-edit.mjs', import.meta.url).href);
     const options = compileOptions(parsed, parsed.projectId ?? 'measured-' + '0'.repeat(32));
-    const result = editor.editMeasuredProject(parsed.measured, parsed.operations, options);
-    if (!parsed.materialCatalog) return result;
-    const {workshopCatalog} = await loadModules();
-    const materialCatalogReport = workshopCatalog.validateRecipeMaterialsAgainstCatalog(result.recipe, parsed.materialCatalog);
-    const verdict = withCatalog(result.verdict,materialCatalogReport);
-    return {...result, options:{...result.options,materialCatalog:parsed.materialCatalog},
-      materialCatalogReport, verdict, ok: verdict.ok};
+    let result = editor.editMeasuredProject(parsed.measured, parsed.operations, options);
+    if (parsed.materialCatalog) {
+      const {workshopCatalog} = await loadModules();
+      const materialCatalogReport = workshopCatalog.validateRecipeMaterialsAgainstCatalog(result.recipe, parsed.materialCatalog);
+      const verdict = withCatalog(result.verdict,materialCatalogReport);
+      result = {...result, options:{...result.options,materialCatalog:parsed.materialCatalog},
+        materialCatalogReport, verdict, ok: verdict.ok};
+    }
+    return parsed.compact ? await compactResult(result) : result;
   } catch (error) {
     throw new MeasuredToolError('INVALID_MEASURED_EDIT', error instanceof Error ? error.message : String(error));
   }

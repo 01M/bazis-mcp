@@ -2,7 +2,7 @@
 // universal measured-carcass native BAZIS drafts (suitable for source-only
 // mutation sandboxes). Never approves manufacturing blanks, hardware or site fit.
 import { drawerSlots, decodePanelSlot, panelSemantics } from './measured-panel-semantics.mjs';
-import { compileHardwareBindings } from './measured-hardware-bindings.mjs';
+import { compileHardwareBindings,bindingOwns } from './measured-hardware-bindings.mjs';
 import { validateFittingLayout, verifyFittingEvidence } from './measured-fittings.mjs';
 import { compileCarcassJoinery } from './measured-joinery.mjs';
 import {
@@ -1480,9 +1480,8 @@ function verifyBoundHardware(recipe) {
     byId.delete(mount.id);
   }
   for (const fitting of byId.values()) {
-    const target = bindings.find(b=>b.panelId === fitting.panelIds[1] &&
-      fitting.kind === (b.article === 'FLIPPER' ? 'shelfSupport' : 'hinge'));
-    check(!target || target.manualSites?.includes(fitting.id),'Unbound extra hardware on '+fitting.panelIds[1]);
+    const target = bindings.find(b=>bindingOwns(b,fitting,recipe.assemblies));
+    check(!target || target.manualSites?.includes(fitting.id),'Unbound extra hardware on '+target?.panelId);
   }
 }
 

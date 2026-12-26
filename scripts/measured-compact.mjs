@@ -1,0 +1,104 @@
+// Presentation only. Decisions and counts come from the full offline checks.
+// An imported recipe can carry arbitrary metadata. Never spread it into a reply.
+const numbers = (record, keys) => Object.fromEntries(keys
+  .filter(k => Number.isFinite(record?.[k])).map(k => [k, record[k]]));
+const flag = value => typeof value === 'boolean' ? value : null;
+const zoneKinds = ['planned', 'reserved', 'unresolved', 'previewOnly'];
+const optionalCounts = ['assemblies','panels','bands','totalBandLengthMm','veneers',
+  'mitreCuts','grooves','curvedPanels','animatedBlocks','fittings','calculatedHoles'];
+
+export function compactMeasuredResult(result) {
+  const {recipe, verdict, compliance, materialCatalogReport: catalog, verification, diff} = result;
+  const constraints = result.plan?.constraints ?? result.constraints ?? [];
+  const zones = verdict?.zones ?? [];
+  const issues = verdict?.issues ?? [];
+  if (!Array.isArray(zones) || !Array.isArray(issues) || (verdict != null &&
+      (typeof verdict.ok !== 'boolean' || !['complete','partial','blocked'].includes(verdict.status)))) {
+    throw Error('Invalid design verdict for compact output');
+  }
+
+  const summary = {
+    frontFacing: recipe?.frontFacing ?? result.plan?.frontFacing ?? null,
+    boundsMm: numbers(recipe?.projectBoundsMm ?? result.plan, ['width','height','depth']),
+    totals: recipe ? numbers(recipe.totals, optionalCounts) : null,
+    zones: verdict ? Object.fromEntries(zoneKinds.map(kind => [kind, zones.filter(z => z.status === kind).length])) : null,
+    catalog: catalog ? {ok:catalog.ok, matchLevel:catalog.matchLevel,
+      materialCatalogVerified:catalog.materialCatalogVerified, provisional:catalog.provisionalMatches.length} : null
+  };
+  if (diff) summary.diff = Object.fromEntries(['panels','holes','grooves','hardware'].map(kind => [
+    kind, Object.fromEntries(['added','removed','changed','unchanged'].map(action => [action, diff[kind][action].length]))
+  ]));
+  if (verification) {
+    summary.paperFormat = result.paperFormat;
+    summary.verification = {ok:verification.ok, ...numbers(verification, [
+      'sheetCount','panelCount','uniquePanelSheets','expectedBoresTotal','expectedGroovesTotal',
+      'labelOverlaps','outOfBounds','nonStandardScales'
+    ])};
+    summary.cutting = result.cutting ? numbers(result.cutting, ['sheetCount','wastePercent','kerfMm','trimMm']) : null;
+  }
+
+  const discrepancies = [], openQuestions = [];
+  const omitted = {discrepancies:0, openQuestions:0};
+  let truncated = false;
+  function add(target, path, code, item = {}) {
+    if (target.length === 8) {
+      omitted[target === discrepancies ? 'discrepancies' : 'openQuestions']++;
+      truncated = true;
+      return;
+    }
+    const row = {path, code};
+    for (const k of ['id','identity','targetId','assemblyId','field','axis']) {
+      if (typeof item[k] === 'string') row[k] = item[k];
+    }
+    for (const k of ['ids','reasons','sizeMm','sheetLimitMm','allowedCoreThicknessesMm']) {
+      if (Array.isArray(item[k])) {
+        row[k] = item[k].slice(0, 5).filter(x => typeof x === 'string' || Number.isFinite(x));
+        if (row[k].length !== item[k].length) truncated = row.truncated = true;
+      }
+    }
+    Object.assign(row, numbers(item, ['residualMm','gapMm','minGapMm','maxGapMm','actualMm','limitMm',
+      'coreMm','spanMm','maxSpanMm','recipeThicknessMm','catalogThicknessMm','sheetNumber','expectedCount','actualCount']));
+    // Keep an exact path rather than a potentially ambiguous prefix of a long identity.
+    if (typeof code !== 'string' || Buffer.byteLength(JSON.stringify(row)) > 512) {
+      target.push({path, code:typeof code === 'string' && code.length <= 64 ? code : 'SEE_FULL_RESULT', truncated:true});
+      truncated = true;
+    } else target.push(row);
+  }
+
+  const byId = new Map(constraints.map(c => [c.id, c]));
+  issues.forEach((issue, i) => {
+    const target = ['assumed','datumUnknown'].includes(issue.code) ? openQuestions : discrepancies;
+    add(target, 'verdict.issues[' + i + ']', issue.code, byId.get(issue.id) ?? issue);
+  });
+  zones.forEach((zone, i) => {
+    if (zone.status === 'unresolved' || zone.status === 'previewOnly') {
+      add(openQuestions, 'verdict.zones[' + i + ']', zone.status, zone);
+    }
+  });
+  if (!verdict) add(openQuestions, 'verdict', 'MISSING_DESIGN_VERDICT');
+  if (recipe === null) add(discrepancies, 'plan.transfer', 'NO_TRANSFER');
+  else if (!compliance && verdict?.complianceOk === false) {
+    add(discrepancies, 'verdict.complianceOk', 'COMPLIANCE_BLOCKED');
+  }
+  for (const [path, list] of [
+    ['compliance.gostIssues', compliance?.gostIssues],
+    ['compliance.shopIssues', compliance?.shopIssues],
+    ['materialCatalogReport.issues', catalog?.issues],
+    ['verification.issues', verification?.issues]
+  ]) list?.forEach((issue, i) => add(discrepancies, path + '[' + i + ']', issue.code, issue));
+  compliance?.unverified?.forEach((code,i) => add(openQuestions, 'compliance.unverified[' + i + ']', code));
+  catalog?.provisionalMatches.forEach((m,i) =>
+    add(openQuestions, 'materialCatalogReport.provisionalMatches[' + i + ']', 'PROVISIONAL_MATERIAL', m));
+  constraints.forEach((c,i) => {
+    if (c.status === 'frontUnknown') add(openQuestions, (result.plan ? 'plan.' : '') + 'constraints[' + i + ']', c.status, c);
+  });
+
+  return {
+    compact:true, ok:result.ok === true, projectId:result.projectId ?? recipe.projectId,
+    verdict:verdict ? {ok:verdict.ok, status:verdict.status, partial:flag(verdict.partial),
+      complianceOk:flag(verdict.complianceOk), kinematicsOk:flag(verdict.kinematicsOk),
+      catalogOk:flag(catalog?.ok ?? verdict.catalogOk), issueCount:issues.length} : null,
+    summary, openQuestions, discrepancies, omitted, truncated,
+    engineeringApproved:false, productionApproved:false, manufacturingBlankSizesVerified:false, attachmentVerified:false
+  };
+}

@@ -39,6 +39,7 @@ export function loadMeasuredDraftSources() {
     placementSource: read('./catalog-fitting-check.mjs'),
     fittingSource: read('./measured-fittings.mjs'),
     bindingSource: read('./measured-hardware-bindings.mjs'),
+    runnerSource: read('./measured-runner-binding.mjs'),
     joinerySource: read('./measured-joinery.mjs'),
     kinematicsSource: read('./opening-kinematics.mjs'),
     gostSource: read('./gost-rules.mjs'),
@@ -50,7 +51,7 @@ export function loadMeasuredDraftSources() {
 }
 
 function buildMeasuredDraftCore({
-  semanticsSource, curveSource, curveSpecSource, bindingSource,
+  semanticsSource, curveSource, curveSpecSource, bindingSource, runnerSource,
   meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
   gostSource,
   finishSource,
@@ -67,7 +68,7 @@ function buildMeasuredDraftCore({
     ['semantics',toLf(semanticsSource)],
     ['curves',toLf(curveSource)], ['curveSpec',toLf(curveSpecSource)],
     ['mesh',toLf(meshSource)], ['placement',toLf(placementSource)], ['fittings',toLf(fittingSource)],
-    ['bindings',toLf(bindingSource)], ['joinery',toLf(joinerySource)],
+    ['bindings',toLf(bindingSource)], ['runners',toLf(runnerSource)], ['joinery',toLf(joinerySource)],
     ['kinematics', toLf(kinematicsSource)],
     ['gost', toLf(gostSource)],
     ['finish', toLf(finishSource)],
@@ -84,7 +85,10 @@ function buildMeasuredDraftCore({
     '  const verifyCatalogFittingPlacement = (() => {',stripEsmSyntax(placementSource),'return verifyCatalogFittingPlacement; })();',
     '  const {validateFittingLayout,resolveFittingMesh,verifyFittingEvidence} = (() => {',
     stripEsmSyntax(fittingSource),'return {validateFittingLayout,resolveFittingMesh,verifyFittingEvidence}; })();',
-    '  const compileHardwareBindings = (() => {',stripEsmSyntax(bindingSource),'return compileHardwareBindings; })();',
+    '  const {runnerSite,runnerCalibration,validateRunnerBinding} = (() => {',
+    stripEsmSyntax(runnerSource),'return {runnerSite,runnerCalibration,validateRunnerBinding}; })();',
+    '  const {compileHardwareBindings,bindingOwns} = (() => {',
+    stripEsmSyntax(bindingSource),'return {compileHardwareBindings,bindingOwns}; })();',
     '  const {validateJoinerySpec,compileCarcassJoinery} = (() => {',
     stripEsmSyntax(joinerySource),'return {validateJoinerySpec,compileCarcassJoinery}; })();',
     '  const {analyzeOpeningKinematics,resolveDoorAngleDeg} = (() => {',
@@ -124,21 +128,8 @@ export function bundleMeasuredDraftLibrary(sources) {
   return { code, implementationSha256 };
 }
 
-export function bundleMeasuredDraftScript({
-  semanticsSource, curveSource, curveSpecSource, bindingSource,
-  meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
-  gostSource,
-  finishSource,
-  complianceSource,
-  planSource,
-  runtimeSource,
-  grant
-}) {
-  const { normalizedRuntime, planBundle, implementationSha256 } = buildMeasuredDraftCore({
-    semanticsSource, curveSource, curveSpecSource, bindingSource,
-    meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
-    gostSource, finishSource, complianceSource, planSource, runtimeSource
-  });
+export function bundleMeasuredDraftScript({grant,...sources}) {
+  const { normalizedRuntime, planBundle, implementationSha256 } = buildMeasuredDraftCore(sources);
 
   const injectedRuntime = normalizedRuntime.replace(
     GRANT_MARKER,

@@ -73,7 +73,7 @@ export function readSingleLinkFile(file, max, { exactSize = false, nativeSpellin
   }
 }
 
-function requireLocal(target) {
+export function requireLocal(target) {
   if (!target || !path.isAbsolute(target) || /^[/\\]{2}/.test(target) ||
       (process.platform === 'win32' && path.parse(target).root.length === 1) ||
       target.slice(path.parse(target).root.length).includes(':')) {

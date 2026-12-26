@@ -1,4 +1,4 @@
-// Local, read-only inspection. Neither dispatch nor retry a native session.
+// Packages stay read-only. Optional private XML reports never dispatch or retry a native session.
 import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -9,6 +9,7 @@ import {noApproval,isResidentMarker,verifyUnusedPackage,verifyResidentChain} fro
 import {readMeasuredPackage,verifyPackagePublication} from './measured-resident-artifact.mjs';
 import {parseMeasuredBazisXml} from './Verify-MeasuredXml.mjs';
 import {verifyMeasuredXmlAgainstRecipe} from './measured-xml-verify.mjs';
+import {xmlReportWriter} from './measured-xml-reports.mjs';
 
 const bytes=(file,limit=16*1024*1024)=>read(file,limit,{singleLink:true});
 const decode=b=>new TextDecoder('utf-8',{fatal:true}).decode(b);
@@ -38,7 +39,7 @@ function failedReview(json){
   return result;
 }
 
-function inspect(input,options,seen){
+function inspect(input,options,seen,index){
   let stage='directory';
   const status={};
   try{
@@ -93,24 +94,51 @@ function inspect(input,options,seen){
     if(m.resident)status.residentState='verified';
     const xmlScope={edgeSideStatus:report.edgeSideStatus,hardwareIdentityStatus:report.hardwareIdentityStatus,
       unexpectedHardwareRows:report.hardwareInventory.unexpected.length};
+    if(options.writeReport){
+      try{xmlScope.xmlReport=options.writeReport(index,report);}
+      catch{return {state:'blocked',stage:'xml-report',issues:report.issues.length,...xmlScope,...status};}
+    }
     if(!report.ok)return {state:'blocked',stage,issues:report.issues.length,...xmlScope,...status};
     return {...info,...status,state:'reopened',xmlChecked:true,zeroWidthProfiles:report.totals.zeroWidthProfiles,...xmlScope};
   }catch(error){return {state:'blocked',stage,...status,...(error.issueCount?{issues:error.issueCount}:{})};}
 }
 
-export function reviewMeasuredBatch(dirs,{fixture=PINNED_SYNTHETIC_FIXTURE,requireXml=false,strict=false}={}){
+export function reviewMeasuredBatch(dirs,{fixture=PINNED_SYNTHETIC_FIXTURE,requireXml=false,strict=false,xmlReports}={}){
   check(Array.isArray(dirs)&&dirs.length>=1&&dirs.length<=32,'Provide 1 to 32 prepared directories');
-  const options={fixture,requireXml:requireXml||strict,strict,sources:loadMeasuredDraftSources()},seen=new Set();
-  const results=dirs.map((dir,i)=>({index:i+1,...inspect(dir,options,seen)}));
+  const writeReport=xmlReports===undefined?undefined:xmlReportWriter(dirs,xmlReports);
+  const options={fixture,requireXml:requireXml||strict||!!writeReport,strict,writeReport,sources:loadMeasuredDraftSources()},seen=new Set();
+  const results=dirs.map((dir,i)=>({index:i+1,...inspect(dir,options,seen,i+1)}));
   const allReopened=results.every(r=>r.state==='reopened');
   const preflightOnly=!options.requireXml&&results.every(r=>r.state==='prepared');
   return {allReopened,preflightOnly,results,retryAllowed:false,...noApproval};
 }
 
+export function reviewMeasuredArgs(args){
+  const dirs=[];
+  let xmlReports,requireXml=false,strict=false;
+  for(let i=0;i<args.length;i++){
+    const arg=args[i];
+    if(arg==='--require-xml')requireXml=true;
+    else if(arg==='--strict-zero-width')strict=true;
+    else if(arg==='--xml-reports'){
+      check(xmlReports===undefined&&args[i+1]&&!args[i+1].startsWith('--'),'Choose one report directory.');
+      xmlReports=args[++i];
+    }else{
+      check(!arg.startsWith('--'),'Unknown review option.');
+      dirs.push(arg);
+    }
+  }
+  return {dirs,options:{requireXml,strict,xmlReports:xmlReports??(requireXml?true:undefined)}};
+}
+
 if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url){
-  const args=process.argv.slice(2);
-  const result=reviewMeasuredBatch(args.filter(a=>!['--require-xml','--strict-zero-width'].includes(a)),
-    {requireXml:args.includes('--require-xml'),strict:args.includes('--strict-zero-width')});
-  console.log(JSON.stringify(result,null,2));
-  if(!result.allReopened&&!result.preflightOnly) process.exitCode=1;
+  try{
+    const {dirs,options}=reviewMeasuredArgs(process.argv.slice(2));
+    const result=reviewMeasuredBatch(dirs,options);
+    console.log(JSON.stringify(result,null,2));
+    if(!result.allReopened&&!result.preflightOnly)process.exitCode=1;
+  }catch{
+    console.error('Usage: Review-MeasuredBatch.mjs DIR [...] [--require-xml] [--strict-zero-width] [--xml-reports NEW_ABSOLUTE_DIR]');
+    process.exitCode=1;
+  }
 }

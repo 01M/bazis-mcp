@@ -54,6 +54,13 @@ function measuredHandler(run: (args: unknown) => Promise<unknown>) {
       return { content: [{ type: 'text', text: JSON.stringify(await run(args)) }] };
     } catch (error) {
       if (!(error instanceof MeasuredToolError)) throw error;
+      if ('compact' in args && args.compact === true) {
+        return { isError: true, content: [{ type: 'text', text: JSON.stringify({
+          compact: true, ok: false, code: error.code, message: error.message.slice(0, 512),
+          truncated: error.message.length > 512, engineeringApproved: false, productionApproved: false,
+          manufacturingBlankSizesVerified: false, attachmentVerified: false
+        }) }] };
+      }
       return { isError: true, content: [{ type: 'text',
         text: JSON.stringify({ code: error.code, message: error.message }) }] };
     }
@@ -160,12 +167,12 @@ export function createServer(callBridge = createBridgeClient()) {
     }
   });
   server.registerTool('bazis_plan_measured_project', {
-    description: 'Offline universal measured-project compiler: runs planMeasured, carcass/section/plinth/grooved-back/joinery compilation, panel-relative measured.hardwareBindings for 71B3550, calibrated 70T3550 and FLIPPER, GOST and optional shop ProductionProfile compliance, opening kinematics and optional in-memory workshop material catalog validation. Purely read-only: never touches files, never launches BAZIS, and keeps all four approval flags false.',
+    description: 'Offline universal measured-project compiler: runs planMeasured, carcass/section/plinth/grooved-back/joinery compilation, panel-relative measured.hardwareBindings for 71B3550, calibrated 70T3550, FLIPPER, calibrated TIP-ON 956A1002 and MOVENTO 760H3500S/760H4000S, bottom PAD and top TARGET J10, GOST and optional shop ProductionProfile compliance, opening kinematics and optional in-memory workshop material catalog validation. Set compact=true for the verdict, totals, open questions and discrepancies without the plan and recipe. Purely read-only: never touches files, never launches BAZIS, and keeps all four approval flags false.',
     inputSchema: measuredProjectPlanInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, measuredHandler(planMeasuredProject));
   server.registerTool('bazis_edit_measured_project', {
-    description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth, optional scope project for shared depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setFillers, setCountertop, setNiche, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addHardwareBinding (binding, optional calibrateFromFittingId for 70T3550) or removeHardwareBinding (id), addFitting or removeFitting. measured.hardwareBindings resolves pinned 71B3550, calibrated 70T3550 or FLIPPER from panelId after resize. Returns revised project, compliance, kinematics and semantic diff.',
+    description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth, optional scope project for shared depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setFillers, setCountertop, setNiche, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addHardwareBinding (binding, optional calibrateFromFittingId for 70T3550, 956A1002 or MOVENTO) or removeHardwareBinding (id), addFitting or removeFitting. measured.hardwareBindings resolves pinned hinges, FLIPPER, 956A1002 (door and bodyPanelId), MOVENTO (drawer bottom), PAD or TARGET J10 from panelId after resize. Returns revised project, compliance, kinematics and semantic diff. Set compact=true for verdict, change counts, open questions and discrepancies only. The revised project is not stored.',
     inputSchema: measuredEditInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, measuredHandler(editMeasuredProject));
@@ -180,7 +187,7 @@ export function createServer(callBridge = createBridgeClient()) {
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, measuredHandler(verifyMeasuredXml));
   server.registerTool('bazis_generate_measured_drawings', {
-    description: 'Offline deterministic ESKD 2D drawing pack generator (GOST 2.302-68 scales, GOST 2.104 A3/A4 sheets, assembly overview, vertical sections, module sheets with isometric callouts, collision-free panel drilling/machining cards, material/hardware BOM, independent zero-overlap verification, and optional SVG/HTML/DXF R12 output). Purely read-only in memory: never touches disk, never launches BAZIS, and keeps all four approval flags false.',
+    description: 'Offline deterministic ESKD 2D drawing pack generator (GOST 2.302-68 scales, GOST 2.104 A3/A4 sheets, assembly overview, vertical sections, module sheets with isometric callouts, collision-free panel drilling/machining cards, material/hardware BOM, independent zero-overlap verification, and optional SVG/HTML/DXF R12 output). Set compact=true for verified counts, verdict, open questions and discrepancies without sheets. Omit artifact flags in this mode. Purely read-only in memory: never touches disk, never launches BAZIS, and keeps all four approval flags false.',
     inputSchema: measuredDrawingsInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, measuredHandler(generateMeasuredDrawings));
