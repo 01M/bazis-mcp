@@ -13,6 +13,10 @@ Both commands are mandatory in [.github/workflows/ci.yml](../.github/workflows/c
 
 Each Windows CI job runs both commands in parallel and fails if either exits non-zero. The mutation runner checks every edit against clean source first. Before changing files it runs each complete target suite and each distinct file/name pair with the exact filter the mutant will use. A named regression must pass uniquely in both clean contexts. The mutant must exit 1 with only that top-level failure. A missing, ambiguous or skipped result fails the gate.
 
+## Replaying engineering counterexamples
+
+Use the [two focused test commands and scope notes](engineering-audit.md#воспроизведение-без-базис). For comparison, run the same named tests with seed `20261226` against the original `bridge`, `scripts` and `fixtures` from `5fa5cd1` in a separate temporary directory. Both full gates are still required. Synthetic bundle success exercises the script on test doubles only.
+
 ## Replaying agent decisions
 
 The [six cases and scoring rules](historical-property-coverage.md#agent-decision-evals) use the existing Node suites. The first command checks edit anchors and IDs only. It launches no test processes and cannot certify a kill. The second runs the focused regressions, including a real synthetic batch subprocess. The full gates remain required.

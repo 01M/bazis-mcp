@@ -24,10 +24,11 @@ const sampleXml = `\uFEFF<?xml version="1.0" encoding="utf-8"?>
         <ОбщаяТолщина>16</ОбщаяТолщина>
         <Количество>1</Количество>
         <Позиция>5</Позиция>
-        <ОсновнойМатериал><Наименование>МДФ тестовый 16 мм</Наименование></ОсновнойМатериал>
+        <ОсновнойМатериал><Наименование>МДФ тестовый 16 мм</Наименование><Код>LAB-MDF16</Код></ОсновнойМатериал>
         <СписокКромок1>
           <Кромка>
             <Наименование>LAB PVC 1</Наименование>
+            <Код>LAB-EDGE1</Код>
             <ДлинаБезСвеса>450</ДлинаБезСвеса>
             <Ширина>16</Ширина>
             <Толщина>1</Толщина>
@@ -73,7 +74,7 @@ const sampleRecipe = {
       finishedThicknessMm: 16,
       panelOriginMm: [16, 0, 20],
       localX: [0, 0, 1], localY: [0, 1, 0], localZ: [-1, 0, 0],
-      bands: [{ edge: 'front', material: 'LAB PVC 1', thicknessMm: 1, widthMm: 16, lengthMm: 450, clipPanel: true, sign: 'E1' }],
+      bands: [{ edge: 'front', material: 'LAB PVC 1\rLAB-EDGE1', thicknessMm: 1, widthMm: 16, lengthMm: 450, clipPanel: true, sign: 'E1' }],
       plastics: []
     }]
   }],
@@ -115,6 +116,10 @@ test('parses BOM-prefixed BAZIS specification XML and verifies recipe via CLI', 
 
 test('measured SAX to verdict closes five counterexamples without inferring an edge side', () => {
   const verify = text => verifyMeasuredXmlAgainstRecipe(sampleRecipe,parseMeasuredBazisXml(text));
+  for (const article of ['LAB-MDF16', 'LAB-EDGE1']) {
+    assert.equal(verify(sampleXml.replace(article, 'foreign')).ok, false);
+    assert.equal(verify(sampleXml.replace(`<Код>${article}</Код>`, '')).ok, false);
+  }
   const axis = '<НаправлениеX>0</НаправлениеX>';
   for (const replacement of ['', '<НаправлениеX> </НаправлениеX>']) {
     assert.equal(verify(sampleXml.replace(axis,replacement)).ok,false);

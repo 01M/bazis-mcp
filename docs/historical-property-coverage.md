@@ -1,5 +1,18 @@
 # Historical defect property coverage
 
+## Adversarial engineering cases
+
+The [counterexample register](engineering-audit.md) maps fixed examples to generated invariants and named mutations. With seed `20261226`, the 24 added controls gave 24 assertion failures on the `5fa5cd1` sources and 24 passes after repair. The 51 added mutations run in the existing source-only sandbox.
+
+| Tests | Independent variation |
+| --- | --- |
+| `measured-draft-plan`, `measured-draft-runtime` | Exchange square axes, skew a corner without changing bounds, drop a face or edge, substitute grain or pinned roll width, balance opposite edge length errors. The synthetic bundle must fail before numbering even when the defect is persistent. |
+| `audit-motion` | Change obstacle identity separately from its shape. Vary adjacency, front direction, travel, gap and order. Test contact, independent travel and common drawer ownership under work limits. |
+| `audit-xml` | Keep names or counts while changing pins, signs, copies, receipt identity and project. Include valid repeated positions. |
+| `audit-inventory`, `audit-cards` | Change stock and tool profiles independently of names and quantities. Change actual table cells, dimensions, circles, edge strokes and groove projections while leaving coverage unchanged. Retain controls for equal curves, distinct mitre names and half-millimetre stock totals. |
+
+Direct acceptance of native transforms, catalog widths, machining, file persistence and XML calibration remains open for the revised bundle.
+
 ## Agent decision evals
 
 Scope through `7e5dbc2` (248 reachable commits). Reviewed the Git history and selected diffs, [native experiments](archive/native-results.md), [mesh investigation](archive/active-mesh-investigation.md), existing properties and six earlier local top-level agent sessions in this project. Of 1,900 tool outputs in those sessions, 326 contained a truncation marker. This measures context pressure, without estimating wasted tokens or operator time. No transcripts or private artifacts are required for replay.

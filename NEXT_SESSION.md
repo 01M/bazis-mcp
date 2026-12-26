@@ -10,6 +10,8 @@ The measured bundle fingerprint changed. New resident work needs a new revision-
 
 ## Next offline task
 
+Read the [engineering counterexamples](docs/engineering-audit.md) before comparing an old receipt. Check core and edge pins, signed mitre declarations and complete identity coverage. The new worker measures global basis offsets and rectangular outlines. Historical snapshots without those fields cannot demonstrate the new checks. Keep historical results bound to their original revision.
+
 Reconcile the new strict XML report with any available historical private export, matching recipe and receipt. Preserve original files. Report the first failing path, parent multiplier, slot, face or hardware classification. Do not waive discrepancies. Keep the custom nesting and rendering scope frozen.
 
 For an offline baseline, build and run `node --test tests/measured-verdict.test.mjs tests/measured-xml-cli.test.mjs tests/measured-hardware-edit.test.mjs`. The [double-door example](docs/measured-design.md#panel-relative-hardware-bindings) should preserve IDs after a 900→920 mm resize. Expect four moved sites, fourteen changed bores, seven matched panels and 28 matching bores for both front directions. The stale pilot must fail. Absolute overrides stay explicit. A 70T3550 group needs its own pinned offsets or `calibrateFromFittingId` from the original project.

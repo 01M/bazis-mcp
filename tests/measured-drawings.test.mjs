@@ -399,6 +399,7 @@ test('independent verifier detects forged door symbols even if BOM agrees', () =
 test('builds complete A3 ESKD album + deduplicated panel drilling sheets and passes independent verification with zero overlaps', () => {
   const recipe = makeRichRecipe({ withDoor: true, withVeneer: true, withMitre: true });
   const receipt = {
+    projectId: recipe.projectId,
     inspection: {
       assemblies: [{
         panels: recipe.assemblies[0].panels.map((p, idx) => ({

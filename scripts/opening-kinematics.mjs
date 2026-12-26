@@ -136,7 +136,7 @@ function checkComparisonBudget(doors, drawers, obstacles) {
   }
   for (const front of [...doors, ...drawers]) {
     for (const o of obstacles) {
-      if (front.id !== o.id && yOverlaps(front, o)) reserve(front.count);
+      if (yOverlaps(front, o)) reserve(front.count);
     }
   }
   for (const [i, a] of doors.entries()) {
@@ -191,10 +191,18 @@ export function analyzeOpeningKinematics({
   check(doorLimiters && typeof doorLimiters === 'object' && !Array.isArray(doorLimiters), 'invalid doorLimiters');
 
   // Bound input lengths first, so all subsequent products are safe integers.
-  const dCount = doors.length, rCount = drawers.length;
+  const dCount = doors.length;
+  let rCount = drawers.length;
   let sampleTotal = obstacles.length;
   check(4 * dCount + 2 * rCount + sampleTotal <= MAX_SAMPLES, 'sample budget exceeded');
-  const pairs = dCount * (dCount - 1) / 2 + dCount * rCount + (dCount + rCount) * obstacles.length;
+  for (const dr of drawers) {
+    if (dr?.additionalParts === undefined) continue;
+    check(Array.isArray(dr.additionalParts), 'invalid additional drawer parts');
+    rCount += dr.additionalParts.length;
+  }
+  check(4 * dCount + 2 * rCount + sampleTotal <= MAX_SAMPLES, 'sample budget exceeded');
+  const movers = dCount + rCount;
+  const pairs = movers * (movers - 1) / 2 + movers * obstacles.length;
   check(pairs <= MAX_PAIRS, 'pair budget exceeded');
 
   const seen = new Set();
@@ -216,18 +224,26 @@ export function analyzeOpeningKinematics({
   });
   for (const id of Object.keys(doorLimiters)) check(seen.has(id), `doorLimiters references unknown door: ${id}`);
 
-  const normDrawers = Array.from(drawers, dr => {
+  const normDrawers = [];
+  for (const dr of drawers) {
     validateBox(dr, 'drawer');
-    check(!seen.has(dr.id), `duplicate id: ${dr.id}`);
-    seen.add(dr.id);
     check(Number.isFinite(dr.travelMm) && dr.travelMm > 0 && dr.travelMm <= 1500, `invalid travelMm on ${dr.id}`);
     const count = sampleCount(dr.travelMm, travelStepMm);
-    sampleTotal += count;
-    check(sampleTotal <= MAX_SAMPLES, 'sample budget exceeded');
-    return { ...dr, count };
-  });
+    for (const part of [dr, ...(dr.additionalParts ?? [])]) {
+      validateBox(part, 'drawer part');
+      check(!seen.has(part.id), `duplicate id: ${part.id}`);
+      seen.add(part.id);
+      sampleTotal += count;
+      check(sampleTotal <= MAX_SAMPLES, 'sample budget exceeded');
+      normDrawers.push({ ...part, motionId: dr.id, travelMm: dr.travelMm, count });
+    }
+  }
 
-  for (const o of obstacles) validateBox(o, 'obstacle');
+  for (const o of obstacles) {
+    validateBox(o, 'obstacle');
+    check(!seen.has(o.id), `duplicate id: ${o.id}`);
+    seen.add(o.id);
+  }
   checkComparisonBudget(normDoors, normDrawers, obstacles);
   for (const d of normDoors) {
     d.samples = samples(d.count, d.effectiveMaxDeg, stepDeg, deg => doorPolygonXZ(d, deg));
@@ -244,7 +260,7 @@ export function analyzeOpeningKinematics({
   // 1. Independent door swing vs static obstacles (and closed other fronts).
   for (const d of normDoors) {
     for (const o of normObstacles) {
-      if (o.id === d.id || !yOverlaps(d, o)) continue;
+      if (!yOverlaps(d, o)) continue;
       for (const a of d.samples) {
         if (polygonsOverlapStrictly(a.poly, o.poly)) {
           independentConflicts.push({ kind: 'door-vs-obstacle', doorId: d.id, obstacleId: o.id, firstConflictAngleDeg: a.value });
@@ -257,7 +273,7 @@ export function analyzeOpeningKinematics({
   // 2. Independent drawer pull vs static obstacles.
   for (const dr of normDrawers) {
     for (const o of normObstacles) {
-      if (o.id === dr.id || !yOverlaps(dr, o)) continue;
+      if (!yOverlaps(dr, o)) continue;
       for (const p of dr.samples) {
         if (polygonsOverlapStrictly(p.poly, o.poly)) {
           independentConflicts.push({ kind: 'drawer-vs-obstacle', drawerId: dr.id, obstacleId: o.id, firstConflictPullMm: p.value });
@@ -341,11 +357,29 @@ export function analyzeOpeningKinematics({
     }
   }
 
-  const conflicts = [...independentConflicts, ...simultaneousConflicts];
+  // 5. Independent slides along -Z. Any common point of the two swept
+  // intervals can be reached by the two bodies at independently chosen pulls.
+  // Parts of a single drawer always share the same pull.
+  for (const [i, a] of normDrawers.entries()) {
+    for (let j = i + 1; j < normDrawers.length; j++) {
+      const b = normDrawers[j];
+      if (a.motionId === b.motionId || !yOverlaps(a, b)) continue;
+      if (Math.min(a.maxMm[0], b.maxMm[0]) - Math.max(a.minMm[0], b.minMm[0]) <= OVERLAP_EPS) continue;
+      if (a.maxMm[2] - a.minMm[2] <= OVERLAP_EPS || b.maxMm[2] - b.minMm[2] <= OVERLAP_EPS) continue;
+      const start = Math.max(a.minMm[2] - a.travelMm, b.minMm[2] - b.travelMm);
+      if (Math.min(a.maxMm[2], b.maxMm[2]) - start > OVERLAP_EPS) {
+        simultaneousConflicts.push({kind:'drawer-vs-drawer', firstDrawerId:a.id, secondDrawerId:b.id});
+      }
+    }
+  }
+
+  // Keep moving-pair diagnostics (including their limiter candidates) visible
+  // before the additional fixed-panel envelope conflicts.
+  const conflicts = [...simultaneousConflicts, ...independentConflicts];
   return {
     ok: conflicts.length === 0,
     checkedDoors: normDoors.length,
-    checkedDrawers: normDrawers.length,
+    checkedDrawers: drawers.length,
     checkedObstacles: normObstacles.length,
     independentConflicts,
     simultaneousConflicts,

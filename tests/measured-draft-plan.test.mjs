@@ -93,6 +93,69 @@ function makeAssemblyTransfer({
 
 
 
+test('readback binds the local frame, four real edges and finish to the panel', () => {
+  function exercise(width, depth, frontFacing) {
+    const { recipe } = compileMeasuredDraftRecipe({source:'panel evidence', width:width+35, height:800, depth:depth+25,
+      transfer:[makeAssemblyTransfer({id:'a/base',widthMm:width,depthMm:depth,originMm:[35,0,25]})]}, {frontFacing});
+    const base = exactSnapshotFromRecipe(recipe);
+    const verify = snapshot => verifyMeasuredDraftReadback(recipe, snapshot);
+    assert.equal(verify(base).ok, true);
+    for (const [code, change] of [
+      ['PANEL_TEXTURE_MISMATCH', p => p.textureOrientation = 1],
+      ['PANEL_FRONT_FACE_MISMATCH', p => delete p.frontFace],
+      ['BAND_DATA_MISMATCH', p => delete p.bands[0].edge],
+      ['PANEL_FRAME_MISMATCH', p => [p.frameMm[1],p.frameMm[2]] = [p.frameMm[2],p.frameMm[1]]],
+      ['PANEL_CONTOUR_MISMATCH', p => {
+        // Trapezoid with the same four segments, extents and front band.
+        for (const edge of p.outlineMm) for (const v of edge) if (v[1] === 800 &&
+          v[0] === (frontFacing === '+Z' ? 0 : depth)) v[1] -= 5;
+      }],
+      ['PANEL_CONTOUR_MISMATCH', p => p.outlineMm[3] = p.outlineMm[1]]
+    ]) {
+      const bad = structuredClone(base);
+      change(bad.assemblies[0].panels[0]);
+      assert.ok(verify(bad).issues.some(i => i.code === code), code);
+    }
+  }
+  exercise(600, 800, '+Z');
+  property('panel evidence against equal counts and extents', 12, r =>
+    exercise(r.int(500,900), r.int(320,650), r.pick(['+Z','-Z'])));
+});
+
+test('a pinned veneer roll width must survive panel readback', () => {
+  function exercise(materialWidthMm) {
+    const {recipe} = compileMeasuredDraftRecipe({source:'roll',width:600,height:800,depth:360,
+      transfer:[makeAssemblyTransfer({id:'a/base',panelThicknessMm:17})]},
+      {veneer:{frontMm:1,materialWidthMm}});
+    const snapshot = exactSnapshotFromRecipe(recipe);
+    assert.equal(verifyMeasuredDraftReadback(recipe,snapshot).ok,true);
+    const veneer = snapshot.assemblies[0].panels[0].veneers[0];
+    for (const width of [0,materialWidthMm-1,undefined]) {
+      veneer.materialWidthMm = width;
+      assert.ok(verifyMeasuredDraftReadback(recipe,snapshot).issues.some(i=>i.code==='VENEER_DATA_MISMATCH'));
+    }
+  }
+  exercise(1200);
+  property('explicit veneer stock',10,r=>exercise(r.int(900,1500)));
+});
+
+test('front band length and datum follow the actual edge even with matching totals', () => {
+  function exercise(depth, frontFacing) {
+    const {recipe} = compileMeasuredDraftRecipe({source:'front edge',width:600,height:800,depth,
+      transfer:[makeAssemblyTransfer({id:'a/base',depthMm:depth})]}, {frontFacing});
+    const [side,,bottom] = recipe.assemblies[0].panels;
+    side.bands[0].lengthMm -= 10;
+    bottom.bands[0].lengthMm += 10;
+    assert.throws(() => validateMeasuredDraftRecipe(recipe), /band length/);
+    side.bands[0].lengthMm += 10;
+    bottom.bands[0].lengthMm -= 10;
+    bottom.frontPlaneZ = depth - bottom.frontPlaneZ;
+    assert.throws(() => validateMeasuredDraftRecipe(recipe), /front band datum/);
+  }
+  exercise(400, '-Z');
+  property('opposite edge and balanced length errors', 12, r => exercise(r.int(300,600),r.pick(['+Z','-Z'])));
+});
+
 test('compiles multi-assembly fractional shelves, removable shelf gap, two-sided veneers and shop checks', () => {
   const plan = {
     source: 'synthetic multi-carcass test',

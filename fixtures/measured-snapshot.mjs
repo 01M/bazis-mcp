@@ -17,6 +17,9 @@ export function exactSnapshotFromRecipe(recipe, { withPositions = true } = {}) {
         coreThicknessMm: p.coreThicknessMm,
         finishedSizeMm: [...p.faceSizeMm],
         positionMm: [...p.panelOriginMm],
+        frameMm: [[0,0,0],p.localX,p.localY,p.localZ].map(dir =>
+          dir.map((v,k) => asm.blockOriginMm[k] + p.panelOriginMm[k] + v*100)),
+        ...(!p.curve ? {outlineMm: rectangle(...p.faceSizeMm)} : {}),
         boundsMinMm: [...p.worldMinMm],
         boundsMaxMm: [...p.worldMaxMm],
         bent: false,
@@ -39,4 +42,8 @@ export function exactSnapshotFromRecipe(recipe, { withPositions = true } = {}) {
       }))
     }))
   };
+}
+
+function rectangle(w,h) {
+  return [[[0,0],[w,0]],[[w,0],[w,h]],[[w,h],[0,h]],[[0,h],[0,0]]];
 }

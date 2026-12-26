@@ -648,6 +648,11 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
           coreThicknessMm: child.Thickness,
           finishedSizeMm: faceSize,
           positionMm: arr(child.Position),
+          // Sample the actual native transform, including all parent blocks.
+          // Fixed offsets avoid conflating a bent panel's GSize with its flat length.
+          frameMm: [[0,0,0], [100,0,0], [0,100,0], [0,0,100]]
+            .map(point => arr(child.ToGlobal(vec(point)))),
+          ...(curve ? {} : { outlineMm: segments.map(s => [s.a,s.b]) }),
           boundsMinMm: arr(child.GabMin),
           boundsMaxMm: arr(child.GabMax),
           bent: child.Bent,

@@ -3,6 +3,7 @@
 // Runs inside the source-only mutation sandbox (no external packages).
 
 import { parseNum as num } from './specification-xml.mjs';
+import { checkedReceiptPositions } from './measured-receipt-positions.mjs';
 
 const EPS = 0.001;
 const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= EPS;
@@ -10,6 +11,17 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 function baseMaterial(name) {
   return String(name ?? '').split(/[\r\n]/)[0].trim();
+}
+
+// A stock article can be carried on the second line or in a separate XML code.
+// Never let a matching display name override a missing or conflicting pin.
+function articleMatches(spec, material, code) {
+  const [, pin, extraPin] = String(spec ?? '').split(/\r\n?|\n/);
+  const [, embedded, extraCode] = String(material ?? '').split(/\r\n?|\n/);
+  if (extraPin !== undefined || extraCode !== undefined) return false;
+  const article = embedded?.trim();
+  if (article && code && article !== code) return false;
+  return !pin?.trim() || pin.trim() === (code || article);
 }
 
 function expectedCutSizeMm(panel) {
@@ -90,7 +102,8 @@ function matchBands(expectedBands, actualBands) {
       near(exp.lengthMm, num(act.lengthMm)) &&
       near(exp.widthMm, num(act.widthMm)) &&
       Boolean(exp.clipPanel) === act.clipPanel &&
-      baseMaterial(exp.material) === baseMaterial(act.material)
+      baseMaterial(exp.material) === baseMaterial(act.material) &&
+      articleMatches(exp.material, act.material, act.code)
     );
     if (idx < 0) {
       return { ok: false, reason: `missing expected band ${exp.edge} len=${exp.lengthMm} t=${exp.thicknessMm}` };
@@ -132,12 +145,15 @@ function matchGrooves(expectedGrooves, expectedMitreCuts, actualGrooves) {
     for (let k = 0; k < qty; k++) expanded.push(row);
   }
   const remaining = expanded.slice();
+  // The freeForm declaration identifies a mitre. Only the independent native
+  // mesh check establishes its geometry. XML overrun encoding is uncalibrated.
   for (const mc of expectedMitreCuts ?? []) {
     const idx = remaining.findIndex(g =>
-      (mc.sign && String(g.sign ?? '').trim() === mc.sign) ||
-      (mc.name && String(g.name ?? '').trim() === mc.name)
+      String(g.type).trim() === '0' && g.sign === mc.sign && g.name === mc.name &&
+      num(g.lengthMm) > 0 && num(g.widthMm) === 0 && num(g.depthMm) === 0
     );
-    if (idx >= 0) remaining.splice(idx, 1);
+    if (idx < 0) return {ok:false, reason:`missing expected freeForm mitre ${mc.sign} ${mc.name}`};
+    remaining.splice(idx, 1);
   }
   if (expectedGrooves.length !== remaining.length) {
     return { ok: false, reason: `groove count ${remaining.length} !== ${expectedGrooves.length}` };
@@ -153,16 +169,11 @@ function matchGrooves(expectedGrooves, expectedMitreCuts, actualGrooves) {
           Number.isFinite(act.lengthMm) && Math.abs(act.lengthMm-expLen)<=0.001 &&
           ((width===0 && depth===0) || (near(width,exp.widthMm) && near(depth,exp.depthMm)));
       }
-      const signOrNameOk =
-        (exp.sign && String(act.sign ?? '').trim() === exp.sign) ||
-        (exp.name && String(act.name ?? '').trim() === exp.name);
-      if (!signOrNameOk) return false;
+      if (act.sign !== exp.sign || act.name !== exp.name) return false;
       const isFreeFormZero =
         String(act.type ?? '').trim() === '0' &&
         num(act.widthMm) === 0 &&
-        num(act.depthMm) === 0 &&
-        (!exp.sign || String(act.sign ?? '').trim() === exp.sign) &&
-        (!exp.name || String(act.name ?? '').trim() === exp.name);
+        num(act.depthMm) === 0;
       const lenOk = Math.abs(num(act.lengthMm) - expLen) <= 0.05;
       const wOk = isFreeFormZero || Math.abs(num(act.widthMm) - exp.widthMm) <= 0.05;
       const dOk = isFreeFormZero || Math.abs(num(act.depthMm) - exp.depthMm) <= 0.05;
@@ -183,6 +194,9 @@ function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false) {
   }
   if (expected.materialBase !== baseMaterial(xmlPanel.material)) {
     mismatches.push(`material ${baseMaterial(xmlPanel.material)} !== ${expected.materialBase}`);
+  }
+  if (!articleMatches(expected.material, xmlPanel.material, xmlPanel.materialCode)) {
+    mismatches.push('missing or conflicting panel material article');
   }
   if (!near(expected.finishedLengthMm, num(xmlPanel.finishedLengthMm)) ||
       !near(expected.finishedWidthMm, num(xmlPanel.finishedWidthMm))) {
@@ -221,17 +235,6 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     throw new TypeError('Expected parsed BAZIS XML object with panels and hardware arrays');
   }
 
-  const receiptArtPos = new Map();
-  if (options.receipt?.inspection?.assemblies) {
-    for (const asm of options.receipt.inspection.assemblies) {
-      for (const p of asm.panels ?? []) {
-        if (typeof p.identity === 'string' && typeof p.articlePosition === 'string') {
-          receiptArtPos.set(p.identity, p.articlePosition);
-        }
-      }
-    }
-  }
-
   const expectedPanels = [];
   for (const asm of recipe.assemblies) {
     for (const p of asm.panels) {
@@ -239,6 +242,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       expectedPanels.push({
         identity: p.identity,
         name: p.name,
+        material: p.material,
         materialBase: baseMaterial(p.material),
         finishedLengthMm: p.faceSizeMm[0],
         finishedWidthMm: p.faceSizeMm[1],
@@ -254,8 +258,10 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     }
   }
 
-  // Expand grouped XML panel rows by integer quantity.
   const issues = [];
+  const receiptArtPos = checkedReceiptPositions(recipe, options.receipt, issues);
+
+  // Expand grouped XML panel rows by integer quantity.
   const expandedXmlPanels = [];
   let xmlPanelCount = 0;
   for (const row of parsedXml.panels) {
@@ -455,6 +461,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       possibleDuplicates: possibleDuplicates.length
     },
     productQuantity: parsedXml.productQuantity ?? null,
+    ...(expectedPanels.some(p => p.mitreCuts.length) ? {mitreGeometryVerified:false} : {}),
     // Numbered slots are evidence, not a universal mapping to geometric edges.
     edgeSideStatus: totalXmlBands || totalExpectedBands ? 'unmapped' : 'not-applicable',
     edgeSlots: parsedXml.panels.filter(p => p.bands?.length)

@@ -78,7 +78,7 @@ function makeSyntheticRecipeAndXml({
   const xml = {
     panels: [
       {
-        name: 'side-left', position: '1', quantity: 1, material: 'МДФ тестовый 16 мм',
+        name: 'side-left', position: '1', quantity: 1, material: 'МДФ тестовый 16 мм', materialCode: 'LAB-MDF16',
         finishedLengthMm: depth, finishedWidthMm: height,
         cutLengthMm: depth - bandThickness, cutWidthMm: height, thicknessMm: t,
         bands: [{ material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: t, lengthMm: height, clipPanel: true }],
@@ -89,7 +89,7 @@ function makeSyntheticRecipeAndXml({
         ]
       },
       {
-        name: 'side-right', position: '2', quantity: 1, material: 'МДФ тестовый 16 мм',
+        name: 'side-right', position: '2', quantity: 1, material: 'МДФ тестовый 16 мм', materialCode: 'LAB-MDF16',
         finishedLengthMm: depth, finishedWidthMm: height,
         cutLengthMm: depth - bandThickness, cutWidthMm: height, thicknessMm: t,
         bands: [{ material: 'LAB PVC 1', thicknessMm: bandThickness, widthMm: t, lengthMm: height, clipPanel: true }],
@@ -97,7 +97,7 @@ function makeSyntheticRecipeAndXml({
         holes: withSupport ? [{ x: 50, y: 400, z: t, d: 5, t: 9, type: 'Глухое', dx: 0, dy: 0, dz: -1 }] : []
       },
       {
-        name: 'door-left', position: '3', quantity: 1, material: 'МДФ 18 мм',
+        name: 'door-left', position: '3', quantity: 1, material: 'МДФ 18 мм', materialCode: 'DRAFT-MDF18',
         finishedLengthMm: doorW, finishedWidthMm: doorH,
         cutLengthMm: doorW - 2 * bandThickness, cutWidthMm: doorH - 2 * bandThickness, thicknessMm: 18,
         bands: [
@@ -110,7 +110,7 @@ function makeSyntheticRecipeAndXml({
         holes: withHinges ? [{ x: 20.5, y: 98, z: 18, d: 35, t: 13, type: 'Глухое', dx: 0, dy: 0, dz: -1 }] : []
       },
       {
-        name: 'back', position: '4', quantity: 1, material: 'МДФ 10 мм',
+        name: 'back', position: '4', quantity: 1, material: 'МДФ 10 мм', materialCode: 'DRAFT-MDF10',
         finishedLengthMm: innerW, finishedWidthMm: height - 2 * t,
         cutLengthMm: innerW, cutWidthMm: height - 2 * t, thicknessMm: 10,
         bands: [], plastics: [], holes: []
@@ -410,13 +410,13 @@ test('XML verification validates panel grooves (count, sign, length, width, dept
   const xml = {
     panels: [
       {
-        name: 'side-left', position: '1', quantity: 1, material: 'МДФ 16 мм',
+        name: 'side-left', position: '1', quantity: 1, material: 'МДФ 16 мм', materialCode: 'MDF16',
         finishedLengthMm: 380, finishedWidthMm: 800, cutLengthMm: 380, cutWidthMm: 800, thicknessMm: 16,
         bands: [], plastics: [], holes: [],
         grooves: [{ type: 'Паз', name: 'Паз под заднюю стенку', sign: 'П4x8', quantity: 1, lengthMm: 784, widthMm: 4, depthMm: 8 }]
       },
       {
-        name: 'bottom', position: '2', quantity: 1, material: 'МДФ 16 мм',
+        name: 'bottom', position: '2', quantity: 1, material: 'МДФ 16 мм', materialCode: 'MDF16',
         finishedLengthMm: 568, finishedWidthMm: 380, cutLengthMm: 568, cutWidthMm: 380, thicknessMm: 16,
         bands: [], plastics: [], holes: [], grooves: []
       }
@@ -495,7 +495,7 @@ test('XML verification accepts freeForm type=0 zero width/depth only with exact 
     };
     const makeXml = groove => ({
       panels: [{
-        name: 'bottom', position: '1', quantity: 1, material: 'МДФ 16 мм',
+        name: 'bottom', position: '1', quantity: 1, material: 'МДФ 16 мм', materialCode: 'MDF16',
         finishedLengthMm: startMm + lenMm + 20, finishedWidthMm: 400,
         cutLengthMm: startMm + lenMm + 20, cutWidthMm: 400, thicknessMm: 16,
         bands: [], plastics: [], holes: [],

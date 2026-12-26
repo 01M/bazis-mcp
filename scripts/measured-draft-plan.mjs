@@ -477,7 +477,8 @@ export function measuredVerdict(plan, compliance, kinematics) {
     }
   }
   for (const conflict of kinematics?.conflicts ?? []) {
-    const ids = [conflict.doorId,conflict.drawerId,conflict.firstDoorId,conflict.secondDoorId].filter(Boolean);
+    const ids = [conflict.doorId,conflict.drawerId,conflict.firstDrawerId,conflict.secondDrawerId,
+      conflict.firstDoorId,conflict.secondDoorId,conflict.obstacleId].filter(Boolean);
     const issue = {code:conflict.kind, ids};
     issues.push(issue);
     for (const zone of zones) {
@@ -1116,9 +1117,17 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       : { minMm: min, maxMm: max };
     const derivedDoors = [];
     const derivedDrawers = [];
+    const fixedPanels = [];
     for (const asm of assemblies) {
       for (const p of asm.panels) {
-        if (p.role !== 'door') continue;
+        if (p.role !== 'door') {
+          // Use finished envelopes in the same frame as the sweep. Drawer
+          // parts travel with their owner and must not be static obstacles.
+          if (p.drawerId === undefined) {
+            fixedPanels.push({id:p.identity, ...toKinBounds(p.worldMinMm, p.worldMaxMm)});
+          }
+          continue;
+        }
         derivedDoors.push({
           id: p.identity,
           ...toKinBounds(p.worldMinMm, p.worldMaxMm),
@@ -1133,6 +1142,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
             derivedDrawers.push({
               id: facade.identity,
               ...toKinBounds(facade.worldMinMm, facade.worldMaxMm),
+              // A front and its box have different X/Y footprints. A single
+              // bounding box would also fill the empty space behind the lip.
+              additionalParts: asm.panels.filter(p => p.drawerId === dr.id && p !== facade)
+                .map(p => ({ id: p.identity, ...toKinBounds(p.worldMinMm, p.worldMaxMm) })),
               travelMm: dr.nominalLengthMm
             });
           } else {
@@ -1154,7 +1167,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       doors: [...derivedDoors, ...(kCfg.extraDoors ?? [])],
       doorLimiters: kCfg.doorLimiters,
       drawers: [...derivedDrawers, ...(kCfg.drawers ?? [])],
-      obstacles: kCfg.obstacles ?? [],
+      obstacles: [...(kCfg.obstacles ?? []), ...fixedPanels],
       ...(kCfg.stepDeg !== undefined ? { stepDeg: kCfg.stepDeg } : {}),
       ...(kCfg.travelStepMm !== undefined ? { travelStepMm: kCfg.travelStepMm } : {})
     });
@@ -1565,6 +1578,7 @@ export function validateMeasuredDraftRecipe(recipe) {
       seenIdentities.add(p.identity);
       seenDesignations.add(p.designation);
       check(typeof p.material === 'string' && p.material.trim().length > 0, 'Invalid panel material');
+      check([0,1,2].includes(p.textureOrientation) && [0,1].includes(p.frontFace), 'Invalid panel finish orientation');
       check(validateOrthonormalRightHanded(p.localX, p.localY, p.localZ), 'Invalid panel basis in recipe');
       if(recipe.panelLab){
         const i=panelsCount;
@@ -1595,6 +1609,8 @@ export function validateMeasuredDraftRecipe(recipe) {
       let backVeneerUm = 0;
       for (const pl of p.plastics) {
         check(pl && typeof pl.material === 'string' && pl.material.trim().length > 0, 'Invalid veneer material');
+        toUm(pl.materialWidthMm,{allowZero:true});
+        check([0,1,2].includes(pl.textureOrientation),'Invalid veneer texture orientation');
         const tUm = toUm(pl.thicknessMm, { allowZero: false });
         if (pl.isFront === true && pl.side === 0) frontVeneerUm += tUm;
         else if (pl.isFront === false && pl.side === 1) backVeneerUm += tUm;
@@ -1636,10 +1652,14 @@ export function validateMeasuredDraftRecipe(recipe) {
         seenBandEdges.add(b.edge);
         toUm(b.thicknessMm, { allowZero: false });
         check(toUm(b.widthMm, { allowZero: false }) === finishedUm, 'Band width does not match finished thickness');
+        if (b.edge === 'front') {
+          check(p.localZ[2] === 0 && toUm(p.frontPlaneZ, {allowZero:true, allowNegative:true}) ===
+            (frontPlusZ ? worldMaxUm : worldMinUm)[2], 'Invalid front band datum');
+        }
         const expectedLenUm = isFourEdgeFront
           ? (b.edge === 'left' || b.edge === 'right' ? heightUm : widthUm)
-          : toUm(b.lengthMm, { allowZero: false });
-        check(toUm(b.lengthMm, { allowZero: false }) === expectedLenUm, 'Door band length mismatch');
+          : (p.localX[2] === 0 ? widthUm : heightUm);
+        check(toUm(b.lengthMm, { allowZero: false }) === expectedLenUm, 'Panel band length mismatch');
         bandLengthUm += toUm(b.lengthMm, { allowZero: false });
         bandsCount++;
       }
@@ -1950,6 +1970,27 @@ function checkLabMesh(exp,act,blockOriginMm=[0,0,0]) {
     equalVec(act.finishedSizeMm,max.map((x,i)=>x-min[i])),'Curve mesh bounds');
 }
 
+function matchesPanelFrame(panel, block, frame) {
+  const origin = panel.panelOriginMm.map((n,i) => block[i] + n);
+  return Array.isArray(frame) && frame.length === 4 && equalVec(origin,frame[0]) &&
+    [panel.localX,panel.localY,panel.localZ].every((axis,i) =>
+      equalVec(origin.map((n,k) => n + axis[k]*100), frame[i+1]));
+}
+
+function matchesRectangle([w,h], outline) {
+  if (!Array.isArray(outline) || outline.length !== 4) return false;
+  const corners = [[0,0],[w,0],[w,h],[0,h]];
+  const edges = outline.slice();
+  for (const [i,a] of corners.entries()) {
+    const b = corners[(i+1)%4];
+    const k = edges.findIndex(e => Array.isArray(e) && e.length === 2 &&
+      ((equalVec(a,e[0]) && equalVec(b,e[1])) || (equalVec(b,e[0]) && equalVec(a,e[1]))));
+    if (k < 0) return false;
+    edges.splice(k,1);
+  }
+  return true;
+}
+
 export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions = true } = {}) {
   validateMeasuredDraftRecipe(recipe);
   const issues = [];
@@ -2090,7 +2131,13 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
           contourSegments: act.contourSegments
         });
       }
-      if (act.frontFace !== undefined && act.frontFace !== exp.frontFace) {
+      if (!matchesPanelFrame(exp, expectedAsm.blockOriginMm, act.frameMm))
+        fail('PANEL_FRAME_MISMATCH', {identity:exp.identity, actual:act.frameMm});
+      if (!exp.curve && !matchesRectangle(exp.faceSizeMm, act.outlineMm))
+        fail('PANEL_CONTOUR_MISMATCH', {identity:exp.identity, actual:act.outlineMm});
+      if (act.textureOrientation !== exp.textureOrientation)
+        fail('PANEL_TEXTURE_MISMATCH', {identity:exp.identity, expected:exp.textureOrientation, actual:act.textureOrientation});
+      if (act.frontFace !== exp.frontFace) {
         fail('PANEL_FRONT_FACE_MISMATCH', {
           identity: exp.identity,
           expected: exp.frontFace,
@@ -2161,7 +2208,7 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
           checkedBands++;
           const idx = remainingBands.findIndex(ab =>
             ab &&
-            (eb.edge === 'front' ? (ab.edge === undefined || ab.edge === 'front') : ab.edge === eb.edge) &&
+            ab.edge === eb.edge &&
             ab.material === eb.material &&
             near(ab.thicknessMm, eb.thicknessMm) &&
             near(ab.widthMm, eb.widthMm) &&
@@ -2195,6 +2242,7 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
             av &&
             av.material === ev.material &&
             near(av.thicknessMm, ev.thicknessMm) &&
+            (ev.materialWidthMm === 0 || near(av.materialWidthMm,ev.materialWidthMm)) &&
             av.side === ev.side &&
             av.textureOrientation === ev.textureOrientation
           );

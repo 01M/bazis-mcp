@@ -61,8 +61,12 @@ function baseMaterial(name) {
 }
 
 function materialCode(name) {
-  const parts = String(name ?? '').split(/[\r\n]/);
+  const parts = String(name ?? '').split(/\r\n?|\n/);
   return parts.length > 1 ? parts[1].trim() : '';
+}
+
+function catalogLabel(name, code = materialCode(name)) {
+  return (code ? code+' · ' : '') + baseMaterial(name);
 }
 
 function estimateTextWidthMm(text, fontMm) {
@@ -139,7 +143,8 @@ export function resolvePanelBandSides(panel, blockOriginMm) {
         code: side === 'bottom' ? 'L1' : side === 'top' ? 'L2' : side === 'left' ? 'W1' : 'W2',
         thicknessMm: band.thicknessMm,
         sign: band.sign || String(band.thicknessMm),
-        material: baseMaterial(band.material),
+        material: band.material,
+        widthMm: band.widthMm,
         lengthMm: band.lengthMm,
         clipPanel: Boolean(band.clipPanel)
       };
@@ -152,7 +157,7 @@ export function formatBandSummary(bandSides) {
   const codes = [];
   for (const key of ['bottom', 'top', 'left', 'right']) {
     const b = bandSides[key];
-    if (b) codes.push(`${b.code}(${fmtMm(b.thicknessMm)})`);
+    if (b) codes.push(`${{bottom:'L1',top:'L2',left:'W1',right:'W2'}[key]}(${fmtMm(b.thicknessMm)})`);
   }
   return codes.length ? codes.join(', ') : '—';
 }
@@ -213,18 +218,19 @@ export function projectPanelLocalBores(panel, blockOriginMm, fittings) {
 function panelProfileSignature(item) {
   const bands = ['bottom', 'top', 'left', 'right'].map(k => {
     const b = item.bandSides[k];
-    return b ? [k, b.thicknessMm, b.material, b.clipPanel] : null;
+    return b ? [k, b.thicknessMm, b.widthMm, b.material, b.clipPanel, b.sign] : null;
   });
-  const plastics = (item.plastics ?? []).map(p => [p.side, p.thicknessMm, baseMaterial(p.material)]);
+  const plastics = item.plastics.map(p => [p.side, p.materialWidthMm, p.thicknessMm, p.material, p.textureOrientation]);
   const grooves = (item.grooves ?? []).map(g => [
-    g.sign || g.name, g.axis, g.centerMm, g.startMm, g.endMm, g.widthMm, g.depthMm, g.highFace
+    g.sign, g.name, g.axis, g.centerMm, g.startMm, g.endMm, g.widthMm, g.depthMm, g.highFace, g.through, g.stopped
   ]);
-  const mitres = (item.mitreCuts ?? []).map(m => [m.sign || m.name, m.axis, m.max, m.high]);
-  const curve = item.curve ? [item.curve.kind, item.curve.radiusMm, item.curve.ccw ?? null] : null;
+  const mitres = (item.mitreCuts ?? []).map(m => [m.sign, m.name, m.axis, m.max, m.high, m.mirrorGroup]);
+  const curve = item.curve ? [item.curve.kind, item.curve.radiusMm, item.curve.ccw, item.curve.direction] : null;
   const bores = item.bores.map(b => [b.x, b.y, b.z, b.dx, b.dy, b.dz, b.d, b.t, b.kindLabel]);
   return JSON.stringify({
     material: item.material,
     grain:item.textureOrientation,
+    frontFace:item.frontFace,
     core: item.coreThicknessMm,
     finished: item.finishedThicknessMm,
     face: [item.finishedLengthMm, item.finishedWidthMm],
@@ -294,7 +300,8 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
       const artPos = receiptArtPos.get(p.identity) ?? String(seqPos);
       seqPos++;
       const grooveTags = [
-        ...(p.grooves ?? []).map(g => g.through ? 'Вырез '+fmtMm(g.endMm-g.startMm)+'×'+fmtMm(g.widthMm) : g.sign || g.name || 'Паз'),
+        ...(p.grooves ?? []).map(g => g.through ? 'Вырез '+fmtMm(g.endMm-g.startMm)+'×'+fmtMm(g.widthMm) :
+          (g.sign || g.name || 'Паз') + (g.highFace ? ' Z+' : ' Z−')),
         ...(p.mitreCuts ?? []).map(m => m.sign || 'СП45'),
         ...(p.curve ? [`${p.curve.kind === 'bend' ? 'Гиб' : 'Рад.'} R${fmtMm(p.curve.radiusMm)}`] : [])
       ];
@@ -310,6 +317,7 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
         articlePosition: artPos,
         material: p.material,
         textureOrientation: p.textureOrientation,
+        frontFace: p.frontFace,
         materialBase: baseMaterial(p.material),
         materialCode: materialCode(p.material),
         coreThicknessMm: p.coreThicknessMm,
@@ -322,11 +330,11 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
         finishedAreaM2: round3((p.faceSizeMm[0] * p.faceSizeMm[1]) / 1e6),
         bandSides,
         bandSummary: formatBandSummary(bandSides),
-        bands: p.bands ?? [],
-        plastics: p.plastics ?? [],
-        grooves: p.grooves ?? [],
-        mitreCuts: p.mitreCuts ?? [],
-        curve: p.curve ?? null,
+        bands: structuredClone(p.bands ?? []),
+        plastics: structuredClone(p.plastics ?? []),
+        grooves: structuredClone(p.grooves ?? []),
+        mitreCuts: structuredClone(p.mitreCuts ?? []),
+        curve: structuredClone(p.curve ?? null),
         machiningNote: grooveTags.length ? grooveTags.join(', ') : '—',
         bores,
         worldMinMm: p.worldMinMm,
@@ -367,10 +375,10 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
   }
   const uniquePanelProfiles = [...profileMap.values()];
 
-  // Material area summary (m2) grouped by base material + core thickness.
+  // Display names need not be unique across catalog articles.
   const materialMap = new Map();
   for (const rec of panelRecords) {
-    const key = `${rec.materialBase} (${fmtMm(rec.coreThicknessMm)} мм)`;
+    const key = JSON.stringify([rec.material, rec.coreThicknessMm]);
     let entry = materialMap.get(key);
     if (!entry) {
       entry = {
@@ -396,11 +404,13 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
   for (const rec of panelRecords) {
     for (const band of rec.bands) {
       const mat = baseMaterial(band.material);
-      const key = `${mat}|${band.thicknessMm}`;
+      const key = JSON.stringify([band.material, band.thicknessMm, band.widthMm]);
       let entry = bandMap.get(key);
       if (!entry) {
         entry = {
           material: mat,
+          code: materialCode(band.material),
+          widthMm: band.widthMm,
           thicknessMm: band.thicknessMm,
           count: 0,
           lengthMm: 0,
@@ -410,7 +420,7 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
       }
       entry.count++;
       entry.lengthMm = round3(entry.lengthMm + band.lengthMm);
-      entry.lengthM = round3(entry.lengthMm / 1000);
+      entry.lengthM = Math.round(entry.lengthMm) / 1000;
       totalBandLengthMm = round3(totalBandLengthMm + band.lengthMm);
     }
   }
@@ -423,7 +433,7 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
     );
     const article = patterns.length ? patterns.join(' + ') : (f.catalogId || f.kind || '—');
     const name = f.name || f.catalogId || f.kind || 'Фурнитура';
-    const key = `${f.catalogId || ''}|${f.kind || ''}|${article}`;
+    const key = JSON.stringify([f.catalogId || '', f.kind || '', article]);
     let entry = hwMap.get(key);
     if (!entry) {
       entry = {
@@ -458,7 +468,7 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
       uniqueProfiles: uniquePanelProfiles.length,
       totalBoardAreaM2,
       totalBandLengthMm,
-      totalBandLengthM: round3(totalBandLengthMm / 1000),
+      totalBandLengthM: Math.round(totalBandLengthMm) / 1000,
       fittings: (recipe.fittings ?? []).length,
       bores: totalBores,
       grooves: totalGrooves
@@ -1026,7 +1036,7 @@ function buildSpecSheets(bom, paper, titleBlockCfg) {
     if (isFirst) {
       // Material & edge band estimate on left, hardware table on right/below.
       const matRows = bom.materials.map(m => [
-        m.material,
+        catalogLabel(m.material,m.code),
         `${fmtMm(m.coreThicknessMm)} мм`,
         String(m.panelCount),
         `${m.cutAreaM2.toFixed(3)} м²`
@@ -1045,7 +1055,7 @@ function buildSpecSheets(bom, paper, titleBlockCfg) {
       });
 
       const bandRows = bom.edgeBands.length
-        ? bom.edgeBands.map(b => [b.material, `${fmtMm(b.thicknessMm)} мм`, String(b.count), `${b.lengthM.toFixed(2)} м`])
+        ? bom.edgeBands.map(b => [catalogLabel(b.material,b.code), `${fmtMm(b.thicknessMm)}×${fmtMm(b.widthMm)} мм`, String(b.count), `${b.lengthM.toFixed(2)} м`])
         : [['Без кромления', '—', '0', '0.00 м']];
       s.addTable({
         id: 'spec-bands',
@@ -1053,7 +1063,7 @@ function buildSpecSheets(bom, paper, titleBlockCfg) {
         x: startX,
         y: round2(matBox.y + matBox.h + 4),
         colWidths: paper.name === 'A3' ? [76, 22, 18, 28] : [58, 18, 14, 24],
-        headers: ['Кромка', 'Толщ.', 'Отрез.', 'Длина'],
+        headers: ['Кромка', 'Толщ.×шир.', 'Отрез.', 'Длина'],
         rows: bandRows,
         rowH: 4.4,
         headerH: 5.0,
@@ -1474,7 +1484,7 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
   const tblCols = [12, round2(rightW * 0.25), 11, round2(rightW * 0.24), round2(rightW * 0.14), round2(rightW - 23 - rightW * 0.63)];
   const modProfiles = new Map();
   for (const p of asmPanels) {
-    const key = `${p.articlePosition}|${p.name}|${p.finishedLengthMm}|${p.finishedWidthMm}|${p.bandSummary}`;
+    const key = JSON.stringify([p.articlePosition,p.name,p.profileSignature]);
     const prev = modProfiles.get(key);
     if (prev) prev.qty++;
     else modProfiles.set(key, { p, qty: 1 });
@@ -1818,7 +1828,7 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg) {
   // Compact panel summary info box.
   const infoRows = [
     ['Позиции / Обозн.', `${profile.positions.join(', ')}  (${p.designation})`],
-    ['Материал основы', `${p.materialBase} (${fmtMm(p.coreThicknessMm)} мм)`],
+    ['Материал основы', `${catalogLabel(p.material)} (${fmtMm(p.coreThicknessMm)} мм)`],
     ['Размер готовый / заготовка', `${fmtMm(L)}×${fmtMm(W)}×${fmtMm(p.finishedThicknessMm)} / ${fmtMm(p.cutLengthMm)}×${fmtMm(p.cutWidthMm)} мм`],
     ['Кромка (L1,L2,W1,W2)', p.bandSummary],
     ['Пазы / запилы / гибы', p.machiningNote]
@@ -1840,9 +1850,9 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg) {
   // Layer stack table (core + veneers, when present).
   if (p.plastics.length > 0) {
     const layerRows = [
-      ...p.plastics.filter(pl => pl.side === 0).map(pl => ['Пласть 1', baseMaterial(pl.material), `${fmtMm(pl.thicknessMm)} мм`]),
-      ['Основа', p.materialBase, `${fmtMm(p.coreThicknessMm)} мм`],
-      ...p.plastics.filter(pl => pl.side === 1).map(pl => ['Пласть 2', baseMaterial(pl.material), `${fmtMm(pl.thicknessMm)} мм`])
+      ...p.plastics.filter(pl => pl.side === 0).map(pl => ['Пласть 1 · '+pl.textureOrientation, catalogLabel(pl.material), `${fmtMm(pl.thicknessMm)} мм`]),
+      ['Основа', catalogLabel(p.material), `${fmtMm(p.coreThicknessMm)} мм`],
+      ...p.plastics.filter(pl => pl.side === 1).map(pl => ['Пласть 2 · '+pl.textureOrientation, catalogLabel(pl.material), `${fmtMm(pl.thicknessMm)} мм`])
     ];
     const layerBox = s.addTable({
       id: `panel-${profile.profileIndex}-layers`,
@@ -1850,7 +1860,7 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg) {
       x: rightX,
       y: rightY,
       colWidths: [round2(rightW * 0.22), round2(rightW * 0.58), round2(rightW * 0.20)],
-      headers: ['Слой', 'Материал', 'Толщ.'],
+      headers: ['Слой · код текстуры', 'Материал', 'Толщ.'],
       rows: layerRows,
       rowH: 4.1,
       headerH: 4.5,
@@ -2006,7 +2016,8 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg) {
         boreCount: p.bores.length,
         bores: raw.bores.map(b => ({ index: b.index, x: b.x, y: b.y, z: b.z, d: b.d, t: b.t, kindLabel: b.kindLabel })),
         grooveCount: p.grooves.length,
-        grooves: raw.grooves.map(g => ({ sign: g.sign || g.name,through:g.through,startMm:g.startMm,endMm:g.endMm, axis: g.axis, centerMm: g.centerMm, widthMm: g.widthMm, depthMm: g.depthMm })),
+        grooves: raw.grooves.map(g => ({ sign: g.sign || g.name, highFace:g.highFace, stopped:g.stopped,
+          through:g.through,startMm:g.startMm,endMm:g.endMm, axis: g.axis, centerMm: g.centerMm, widthMm: g.widthMm, depthMm: g.depthMm })),
         mitreCutCount: p.mitreCuts.length,
         bandSummary: p.bandSummary
       }

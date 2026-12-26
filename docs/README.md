@@ -9,6 +9,7 @@ Start with [NEXT_SESSION.md](../NEXT_SESSION.md) for the active handoff and [sta
 | [native-first-v2.md](native-first-v2.md) | Owner-approved target architecture and 2026-12-18 hybrid execution decision |
 | [order-workflow.md](order-workflow.md) | Four-stage delivery sequence from survey to editable order and reuse |
 | [measured-design.md](measured-design.md) | Measured elevation schema, micrometre chains, fractional shelves and transfer layout |
+| [Engineering audit](engineering-audit.md) | Adversarial examples for readback, motion, XML, BOM and machining cards, with reproductions and limits (Russian) |
 | [gost-rules.md](gost-rules.md) | Deterministic `ГОСТ 16371-2014`, `ГОСТ 13025.1-85`, `ГОСТ 2.302-68` and shop `ProductionProfile` checks |
 | [native-api9-observations.md](native-api9-observations.md) | Sanitized BAZIS Script API 9 findings (veneer/mitre, numbering, `.f3d` mesh datums, XML audit) |
 | [research-audit.md](research-audit.md) | 16 measured-furniture research claims separating vendor docs, offline checks and open native work |

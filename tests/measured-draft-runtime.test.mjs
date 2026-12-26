@@ -1347,6 +1347,42 @@ test('bundled native runtime builds multi-assembly veneered carcass, restores de
   );
 });
 
+test('bundled readback rejects persistent panel faults before numbering or saving', () => {
+  const transfer = makeAssemblyTransfer({
+    id: 'a/b', originMm: [0, 0, 0], widthMm: 600, heightMm: 400, depthMm: 400,
+    panelThicknessMm: 16, clearHeights: [368]
+  });
+  const { recipe } = compileMeasuredDraftRecipe({
+    source: 'square sides', width: 600, height: 400, depth: 400, transfer: [transfer]
+  }, { frontEdgeBand: null });
+  assert.equal(createSyntheticBazisHarness({ recipe }).run().status, 'MeasuredDraftReopened');
+  // Each fault is present at the first Build. The square side keeps its XYZ bounds
+  // even when the local axes are exchanged or one corner is inset by 20 mm.
+  for (const [code, corrupt] of [
+    ['PANEL_TEXTURE_MISMATCH', p => { p.TextureOrientation = 1; }],
+    ['PANEL_FRONT_FACE_MISMATCH', p => { delete p.FrontFace; }],
+    ['PANEL_FRAME_MISMATCH', p => { [p.axes[0], p.axes[1]] = [p.axes[1], p.axes[0]]; }],
+    ['PANEL_CONTOUR_MISMATCH', p => {
+      p.Contour.Clear();
+      for (const line of [[0,0,400,0], [400,0,400,400], [400,400,20,400], [20,400,0,0]])
+        p.Contour.AddLine(...line);
+    }]
+  ]) {
+    const h = createSyntheticBazisHarness({ recipe });
+    const create = h.ctx.objects3d.NewPanel;
+    h.ctx.objects3d.NewPanel = (...args) => {
+      h.ctx.objects3d.NewPanel = create;
+      const panel = create(...args);
+      const build = panel.Build.bind(panel);
+      panel.Build = () => { build(); corrupt(panel); };
+      return panel;
+    };
+    assert.throws(() => h.run(), new RegExp('Pre-numbering readback failed: .*' + code));
+    assert.equal(h.events.some(e => /^(arrange|commit|save):/.test(e)), false);
+    assert.equal(h.files.has(h.outputPath), false);
+  }
+});
+
 test('native runtime rejects unauthorized document, customer model, digest mismatch, expiry and replay before any mutation', () => {
   const plan = {
     source: 'synthetic guard test',

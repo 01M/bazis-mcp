@@ -4,6 +4,9 @@
 // out-of-frame geometry, or colliding dimension labels.
 
 import { isStandardDrawingScale } from './gost-rules.mjs';
+import { isDeepStrictEqual as same } from 'node:util';
+import { verifyDrawingInventory } from './drawing-inventory.mjs';
+import { checkedReceiptPositions } from './measured-receipt-positions.mjs';
 import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
 
 const EPS = 0.05;
@@ -39,7 +42,8 @@ function expectedLocalBores(panel, blockOriginMm, fittings) {
       const dz = round3(dot(b.axis, panel.localZ));
       const mode = b.calculatedDrillMode ?? b.drillMode;
       const kindLabel = mode === 1 ? 'скв.' : Math.abs(dz) > 0.5 ? (dz > 0 ? 'лиц.' : 'тыл.') : 'торц.';
-      out.push({ x, y, z, d: round3(b.d), t: round3(b.t), kindLabel });
+      out.push({ x, y, z, dx:dot(b.axis,panel.localX), dy:dot(b.axis,panel.localY), dz,
+        d: round3(b.d), t: round3(b.t), kindLabel });
     }
   }
   return out;
@@ -69,7 +73,7 @@ function boxInsideFrame(box, frame, eps = 0.15) {
   );
 }
 
-function matchBoreList(expected, actual) {
+function matchBoreList(expected, actual, withAxes = false) {
   if (!Array.isArray(actual) || actual.length !== expected.length) return false;
   const used = new Array(actual.length).fill(false);
   for (const e of expected) {
@@ -80,6 +84,7 @@ function matchBoreList(expected, actual) {
       Math.abs(a.z - e.z) <= EPS &&
       Math.abs(a.d - e.d) <= EPS &&
       Math.abs(a.t - e.t) <= EPS &&
+      (!withAxes || (a.dx===e.dx && a.dy===e.dy && a.dz===e.dz)) &&
       a.kindLabel === e.kindLabel
     );
     if (idx < 0) return false;
@@ -95,7 +100,8 @@ function matchGrooveList(expected, actual) {
     const idx = actual.findIndex((a, i) =>
       !used[i] &&
       a.axis === e.axis && a.through===e.through &&
-      (!e.through || (a.sign===e.sign && a.startMm===e.startMm && a.endMm===e.endMm)) &&
+      a.sign === (e.sign || e.name) && a.highFace === e.highFace && a.stopped === e.stopped &&
+      a.startMm === e.startMm && a.endMm === e.endMm &&
       Math.abs(a.centerMm - e.centerMm) <= EPS &&
       Math.abs(a.widthMm - e.widthMm) <= EPS &&
       Math.abs(a.depthMm - e.depthMm) <= EPS
@@ -248,6 +254,139 @@ function verifyDoorSymbols(recipe, sheets, kinematics, addIssue) {
   if (arcs.length !== expectedArcs || lines.length !== expectedLines) addIssue('DOOR_SYMBOL_COUNT');
 }
 
+const mmText = v => String(Math.round(v*10)/10).replace('.', ',');
+const onPaper = v => Math.round(v*100)/100;
+
+// Recover the local edge from the world datum, without using bandSides or the
+// profile signature. Rotating (x,y) to (y,L-x) also rotates the four edge codes.
+function expectedEdges(p, block, rotated) {
+  const sides = ['bottom','top','left','right'];
+  const labels = rotated ? ['W1','W2','L2','L1'] : ['L1','L2','W1','W2'];
+  const entries = [];
+  for (const band of p.bands ?? []) {
+    let side = band.edge;
+    if (side === 'front') {
+      const low = Math.abs(p.frontPlaneZ - block[2] - p.panelOriginMm[2]) <= 0.001;
+      side = p.localX[2] ? (low?'left':'right') : (low?'bottom':'top');
+    }
+    entries.push([labels[sides.indexOf(side)],band]);
+  }
+  return entries.sort(([a],[b])=>a.localeCompare(b));
+}
+
+function sameProfile(a,b) {
+  const x = a.panel, y = b.panel;
+  const geometry = p => p.curve ? {...p.curve,id:undefined} : null;
+  return x.material === y.material && x.coreThicknessMm === y.coreThicknessMm &&
+    x.frontFace === y.frontFace && x.textureOrientation === y.textureOrientation &&
+    same(x.faceSizeMm,y.faceSizeMm) && same(x.plastics??[],y.plastics??[]) &&
+    same(a.edges,b.edges) && same(x.mitreCuts??[],y.mitreCuts??[]) &&
+    same(geometry(x),geometry(y)) &&
+    matchGrooveList(a.grooves,b.grooves) && matchBoreList(a.bores,b.bores,true);
+}
+
+function checkProfiles(pack, expected, addIssue) {
+  const remaining = new Set(expected.keys());
+  const profiles = new Map();
+  for (const group of pack.bom?.uniquePanelProfiles ?? []) {
+    const ids = group.identities;
+    const first = expected.get(group.representative?.identity);
+    if (!first || !Array.isArray(ids) || !ids.includes(first.panel.identity) ||
+        group.qty !== ids.length || profiles.has(group.profileIndex) ||
+        ids.some(id => !remaining.delete(id) || !sameProfile(first,expected.get(id)))) {
+      addIssue('BOM_PROFILE_MISMATCH',{profile:group.profileIndex});
+      continue;
+    }
+    profiles.set(group.profileIndex,ids);
+  }
+  if (remaining.size || profiles.size !== pack.bom?.totals?.uniqueProfiles)
+    addIssue('BOM_PROFILE_MISMATCH');
+  return profiles;
+}
+
+function checkCard(sheet, exp, addIssue) {
+  const c = sheet.sourceCoverage, sc = sheet.scaleRatio;
+  const {originX:x,botY:y,rotated,profileIndex} = c;
+  const {panel,finishedLengthMm:L,finishedWidthMm:W,finishedThicknessMm:T} = exp;
+  const issue = code => addIssue(code,{identity:panel.identity,sheetNumber:sheet.sheetNumber});
+  const [w,h] = rotated ? [W,L] : [L,W];
+  const prefix = 'panel-'+profileIndex+'-';
+  const info = sheet.tables.find(t=>t.id===prefix+'info')?.rows;
+  const [cw,ch] = rotated ? [exp.cutWidthMm,exp.cutLengthMm] : [exp.cutLengthMm,exp.cutWidthMm];
+  const extents = [w,h].map((span,i) => {
+    const d = sheet.dimensions.filter(v => v.chainId==='p-'+profileIndex+(i?'-W':'-L'));
+    return d.length === 1 && d[0].orientation === (i?'vertical':'horizontal') &&
+      d[0].startMm === 0 && d[0].endMm === span && d[0].text === mmText(span) &&
+      sheet.labels.some(l=>l.kind==='dimension' && l.text===d[0].text && l.x===d[0].labelBox?.x && l.y===d[0].labelBox?.y);
+  });
+  if (typeof rotated !== 'boolean' || ![x,y,sc].every(Number.isFinite) || sc<=0 ||
+      sc !== 1/Number(sheet.scale?.split(':')[1]) || !extents.every(Boolean) ||
+      !same(c.finishedSizeMm,[L,W,T]) || !same(c.cutSizeMm,[exp.cutLengthMm,exp.cutWidthMm]) ||
+      info?.[2]?.[1] !== [w,h,T].map(mmText).join('×')+' / '+[cw,ch].map(mmText).join('×')+' мм')
+    issue('CARD_SIZE_MISMATCH');
+
+  const edges = rotated ? expectedEdges(panel,exp.block,true) : exp.edges;
+  const summary = edges.map(([label,b])=>label+'('+mmText(b.thicknessMm)+')').join(', ') || '—';
+  const marks = sheet.primitives.lines.filter(l=>l.layer==='GROOVE');
+  const top = onPaper(y-onPaper(h*sc)), right = onPaper(x+onPaper(w*sc));
+  const mark = {L1:[x,y-1.4,right,y-1.4], L2:[x,top+1.4,right,top+1.4],
+    W1:[x+1.4,top,x+1.4,y], W2:[right-1.4,top,right-1.4,y]};
+  if (c.bandSummary !== summary || info?.[3]?.[1] !== summary || marks.length !== edges.length ||
+      edges.some(([label])=>!marks.some(l=>same([l.x1,l.y1,l.x2,l.y2],mark[label]?.map(onPaper)))))
+    issue('CARD_BAND_MISMATCH');
+
+  // Check the physical rectangles, including stopped blind slots. A through
+  // window also has its own signed projection check below.
+  const grooves = sheet.primitives.rects.filter(r=>r.layer==='GROOVE');
+  const project = (u,v) => rotated ? [v,round3(L-u)] : [u,v];
+  for (const g of exp.grooves.filter(g=>!g.through)) {
+    const corner = (along,cross) => g.axis===0 ? project(along,cross) : project(cross,along);
+    const [u,v] = corner(g.startMm,g.centerMm-g.widthMm/2);
+    const [a,b] = corner(g.endMm,g.centerMm+g.widthMm/2);
+    const idx = grooves.findIndex(r=>Math.abs(r.x-x-Math.min(u,a)*sc)<=0.005001 &&
+      Math.abs(r.y-y+Math.max(v,b)*sc)<=0.005001 && Math.abs(r.w-Math.abs(u-a)*sc)<=0.010001 &&
+      Math.abs(r.h-Math.abs(v-b)*sc)<=0.010001);
+    if (idx<0) issue('CARD_GROOVE_GEOMETRY');
+    else grooves.splice(idx,1);
+  }
+  if (grooves.length) issue('CARD_GROOVE_GEOMETRY');
+
+  // Match each table row, physical centre and edge-bore travel exactly once.
+  const tables = sheet.tables.filter(t=>/^panel-\d+-bores(?:-[12])?$/.test(t.id));
+  const rows = tables.flatMap(t=>t.rows).filter(r=>r.length>1);
+  const circles = sheet.primitives.circles.filter(v=>v.layer.startsWith('BORE_'));
+  const paths = sheet.primitives.lines.filter(v=>v.layer==='BORE_EDGE');
+  const indices = new Set();
+  if (!tables.length || c.boreCount !== exp.bores.length ||
+      (exp.bores.length && tables.some(t=>!same(t.headers,['№','Ø','H','X','Y','Z','Тип'])))) issue('CARD_BORE_TABLE');
+  for (const hole of exp.bores) {
+    const [u,v] = project(hole.x,hole.y);
+    const [cx,cy] = [onPaper(x+u*sc),onPaper(y-v*sc)];
+    const through = hole.kindLabel==='скв.', edge = hole.kindLabel==='торц.';
+    const fields = [mmText(hole.d),through?'скв.':mmText(hole.t),mmText(u),mmText(v),mmText(hole.z),hole.kindLabel];
+    const idx = rows.findIndex(r=>same(r.slice(1),fields));
+    const index = idx < 0 ? NaN : Number(rows.splice(idx,1)[0][0]);
+    if (!Number.isInteger(index) || index<1 || index>exp.bores.length || indices.has(index)) issue('CARD_BORE_TABLE');
+    indices.add(index);
+    const layer = edge?'BORE_EDGE':through?'BORE_THROUGH':'BORE_FACE';
+    const radius = edge?0.7:Math.max(0.9,onPaper(hole.d*sc/2));
+    for (const r of through?[radius,onPaper(radius*0.55)]:[radius]) {
+      const k = circles.findIndex(p=>p.cx===cx && p.cy===cy && p.r===r && p.layer===layer);
+      if (k<0) issue('CARD_BORE_GEOMETRY');
+      else circles.splice(k,1);
+    }
+    if (edge) {
+      const [du,dv] = rotated ? [hole.dy,-hole.dx] : [hole.dx,hole.dy];
+      const k = paths.findIndex(p=>p.x1===cx && p.y1===cy &&
+        p.x2===onPaper(x+(u+du*hole.t)*sc) && p.y2===onPaper(y-(v+dv*hole.t)*sc));
+      if (k<0) issue('CARD_BORE_GEOMETRY');
+      else paths.splice(k,1);
+    }
+  }
+  if (rows.length) issue('CARD_BORE_TABLE');
+  if (circles.length || paths.length) issue('CARD_BORE_GEOMETRY');
+}
+
 export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   const issues = [];
   const addIssue = (code, detail) => issues.push({ code, ...detail });
@@ -272,16 +411,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   }
 
   // 2. Independently derive ground-truth panel, cut-size, board-area, band, groove, and bore inventory.
-  const receiptArtPos = new Map();
-  if (options.receipt?.inspection?.assemblies) {
-    for (const asm of options.receipt.inspection.assemblies) {
-      for (const p of asm.panels ?? []) {
-        if (typeof p.identity === 'string' && typeof p.articlePosition === 'string' && p.articlePosition.trim()) {
-          receiptArtPos.set(p.identity, p.articlePosition.trim());
-        }
-      }
-    }
-  }
+  const receiptArtPos = checkedReceiptPositions(recipe, options.receipt, issues);
 
   const expectedByIdentity = new Map();
   let expectedBoardAreaM2 = 0;
@@ -301,6 +431,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       expectedBoresTotal += bores.length;
       expectedGroovesTotal += (p.grooves ?? []).length;
       expectedByIdentity.set(p.identity, {
+        panel:p, block:asm.blockOriginMm, edges:expectedEdges(p,asm.blockOriginMm,false),
         material:p.material,core:p.coreThicknessMm,texture:p.textureOrientation,
         assemblyId: asm.id,
         finishedLengthMm: p.faceSizeMm[0],
@@ -311,7 +442,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
         areaM2,
         bores,
         grooves: p.grooves ?? [],
-        artPos: receiptArtPos.get(p.identity)
+        artPos: receiptArtPos.get(p.identity) ?? String(expectedByIdentity.size+1)
       });
     }
   }
@@ -333,7 +464,18 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       continue;
     }
     seenBomIds.add(bp.identity);
-    if (Math.abs(bp.cutLengthMm - exp.cutLengthMm) > EPS || Math.abs(bp.cutWidthMm - exp.cutWidthMm) > EPS) {
+    const p = exp.panel;
+    if (bp.assemblyId !== exp.assemblyId || bp.material !== exp.material || bp.frontFace !== p.frontFace ||
+        bp.textureOrientation !== exp.texture || bp.coreThicknessMm !== exp.core ||
+        bp.finishedLengthMm !== exp.finishedLengthMm || bp.finishedWidthMm !== exp.finishedWidthMm ||
+        bp.finishedThicknessMm !== exp.finishedThicknessMm ||
+        !same(bp.bands,p.bands??[]) || !same(bp.plastics,p.plastics??[]) ||
+        !same(bp.grooves,exp.grooves) || !same(bp.mitreCuts,p.mitreCuts??[]) ||
+        (p.curve?.id !== undefined && p.curve.id !== p.panelId) ||
+        !same(bp.curve,p.curve??null) || !matchBoreList(exp.bores,bp.bores,true))
+      addIssue('BOM_PROFILE_MISMATCH',{identity:bp.identity});
+    if (![bp.cutLengthMm,bp.cutWidthMm].every(Number.isFinite) ||
+        Math.abs(bp.cutLengthMm - exp.cutLengthMm) > EPS || Math.abs(bp.cutWidthMm - exp.cutWidthMm) > EPS) {
       addIssue('BOM_CUT_SIZE_MISMATCH', {
         identity: bp.identity,
         expected: [exp.cutLengthMm, exp.cutWidthMm],
@@ -362,6 +504,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     addIssue('BOM_HARDWARE_COUNT_MISMATCH', { expected: expectedFittings, actual: hwQtySum });
   }
 
+  const profiles = checkProfiles(pack,expectedByIdentity,addIssue);
+  verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentity);
   verifyDoorSymbols(recipe, pack.sheets, options.kinematics, addIssue);
   const views=pack.sheets.filter(s=>s.kind==='views');
   if (views.length!==1 || !views[0].primitives.lines.length ||
@@ -526,6 +670,11 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     if (sheet.kind === 'panel') {
       const cov = sheet.sourceCoverage ?? {};
       const ids = Array.isArray(cov.panelIdentities) ? cov.panelIdentities : [];
+      const positions = [...new Set(ids.map(id=>expectedByIdentity.get(id)?.artPos))];
+      const positionCell = sheet.tables.find(t=>t.id==='panel-'+cov.profileIndex+'-info')?.rows?.[0]?.[1];
+      if (!same(cov.positions,positions) || !positionCell?.startsWith(positions.join(', ')+'  ('))
+        addIssue('CARD_POSITION_MISMATCH',{sheetNumber:sheet.sheetNumber});
+      if (!same(profiles.get(cov.profileIndex),ids)) addIssue('BOM_PROFILE_MISMATCH',{sheetNumber:sheet.sheetNumber});
       if (cov.qty !== ids.length || ids.length === 0) {
         addIssue('PANEL_SHEET_QTY_MISMATCH', { sheetNumber: sheet.sheetNumber, qty: cov.qty, identities: ids.length });
       }
@@ -539,6 +688,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
           addIssue('PANEL_SHEET_UNKNOWN_IDENTITY', { sheetNumber: sheet.sheetNumber, identity: id });
           continue;
         }
+        checkCard(sheet, exp, addIssue);
         if (!matchBoreList(exp.bores, cov.bores)) {
           addIssue('PANEL_SHEET_BORES_MISMATCH', {
             sheetNumber: sheet.sheetNumber,

@@ -356,7 +356,7 @@ test('measured design compiles plinth, grooved back, multi-section partitions an
   assert.equal(recipe.totals.grooves, 4);
   assert.equal(recipe.totals.animatedBlocks, 3); // 2 doors + 1 section drawer!
 
-  // Build genuine BAZIS XML containing <СписокПазов><Паз> for all 4 grooved carcass panels and parse via parseMeasuredBazisXml.
+  // Synthetic BAZIS XML with <СписокПазов><Паз> for all 4 grooved carcass panels.
   const panels = recipe.assemblies[0].panels;
   const xmlRows = panels.map((p, idx) => {
     const grooveXml = (p.grooves ?? []).map(g => {
@@ -373,7 +373,7 @@ test('measured design compiles plinth, grooved back, multi-section partitions an
       <Длина_детали_без_облицовки>${p.faceSizeMm[0]}</Длина_детали_без_облицовки>
       <Ширина_детали_без_облицовки>${p.faceSizeMm[1]}</Ширина_детали_без_облицовки>
       <ОбщаяТолщина>${p.finishedThicknessMm}</ОбщаяТолщина>
-      <ОсновнойМатериал><Наименование>${p.material.split('\r')[0]}</Наименование></ОсновнойМатериал>
+      <ОсновнойМатериал><Наименование>${p.material.split('\r')[0]}</Наименование><Код>${p.material.split('\r')[1] ?? ''}</Код></ОсновнойМатериал>
       <СписокПазов>${grooveXml}</СписокПазов>
     </Объект>`;
   }).join('\n');
