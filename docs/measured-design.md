@@ -1,5 +1,9 @@
 # Measured elevation to review geometry
 
+### Orthogonal opening envelopes
+
+The standalone analyzer accepts a world `frontFacing` of `-Z` (legacy default), `+Z`, `-X` or `+X` per mover. A left pivot is at minimum world width (X on Z fronts, Z on X fronts). A nonnegative `handleProjectionMm` reserves the whole front, moving with it about the original pivot. Attached drawer parts share the selected stroke. The XZ broad phase runs after testing Y overlap. Independent drawer strokes use the complete swept rectangles. Door conflicts and door versus pull use the configured grid and exact endpoints. An explicit direction also enables a whole-degree limiter against fixed obstacles. A zero limit has no usable opening. Recheck the entire layout with the proposed limits. A sampled clearance does not certify a physical hinge or a localized handle.
+
 ## Large measured orders
 
 The compiler accepts up to 64 assemblies, 1,024 physical panels, 1,024 panel-relative bindings and 2,048 resolved fittings including manual sites and joinery. An order observation accepts up to 1,024 catalog pins. Per-site checks, byte limits and allocation guards still apply. A 24-unit synthetic layout with three six-part drawers per body and inset backs needs 552 panels.

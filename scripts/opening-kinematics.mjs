@@ -1,5 +1,5 @@
 // Pure zero-dependency simultaneous door-swing and drawer-travel clash analyzer.
-// Shared Cartesian mm frame: +X right, +Y up, +Z into cabinet (-Z out into room).
+// Shared Cartesian mm frame, +Y up. Each front opens along its own signed X or Z.
 // Uses a simplified rigid-pivot planar model; real hinge kinematics remain separate.
 
 const OVERLAP_EPS = 0.001;
@@ -38,16 +38,48 @@ export function resolveDoorAngleDeg(d, doorLimiters = {}) {
   return limiter;
 }
 
-// Rotate door XZ footprint around its rear outer hinge corner by angleDeg (0..180).
-// +X right, +Z into cabinet (-Z into room).
-export function doorPolygonXZ(door, angleDeg) {
-  check(Number.isFinite(angleDeg) && angleDeg >= 0 && angleDeg <= 180, 'invalid door angle');
+// The original -Z frame remains the default. A projection reserves the whole
+// front face, including the pull. The projection follows the same motion as
+// its owner, so no moving handle is also counted as a fixed obstacle.
+function movingEnvelope(item, facing = '-Z') {
+  check(['-Z', '+Z', '-X', '+X'].includes(facing), `invalid frontFacing on ${item.id}`);
+  const axis = facing[1] === 'X' ? 0 : 2;
+  const sign = facing[0] === '+' ? 1 : -1;
+  const {handleProjectionMm: projection = 0} = item;
+  check(Number.isFinite(projection) && projection >= 0, `invalid handleProjectionMm on ${item.id}`);
+  const minMm = [...item.minMm], maxMm = [...item.maxMm];
+  if (projection) {
+    const front = sign > 0 ? maxMm : minMm;
+    const extended = front[axis] + sign * projection;
+    check(Number.isFinite(extended) && extended !== front[axis], `invalid projected bounds on ${item.id}`);
+    front[axis] = extended;
+  }
+  return {minMm, maxMm, axis, sign, dx: axis === 0 ? sign : 0, dz: axis === 2 ? sign : 0};
+}
+
+// Hinge side is relative to increasing world width (X on Z fronts, Z on X
+// fronts). Offset components are world [dX,dZ]. The rear edge is unchanged
+// when extending the front, so the pivot stays fixed at the panel corner.
+function doorMotion(door) {
+  const envelope = movingEnvelope(door, door.frontFacing);
+  const {minMm, maxMm, axis, sign} = envelope;
+  const left = door.hingeSide === 'left';
+  check(left || door.hingeSide === 'right', `invalid hingeSide on ${door.id}`);
+  const offset = door.pivotOffsetMm === undefined ? [0, 0] : door.pivotOffsetMm;
+  check(Array.isArray(offset) && offset.length === 2 &&
+    Number.isFinite(offset[0]) && Number.isFinite(offset[1]), `invalid pivotOffsetMm on ${door.id}`);
+  const widthEnd = (left ? minMm : maxMm)[2 - axis];
+  const rear = (sign > 0 ? minMm : maxMm)[axis];
+  const px = (axis === 0 ? rear : widthEnd) + offset[0];
+  const pz = (axis === 2 ? rear : widthEnd) + offset[1];
+  const s = (left ? 1 : -1) * (axis === 0 ? sign : -sign);
+  return {...envelope, px, pz, s};
+}
+
+function swing(door, angleDeg) {
   const [x0, , z0] = door.minMm;
   const [x1, , z1] = door.maxMm;
-  const s = door.hingeSide === 'left' ? 1 : -1;
-  const [ox, oz] = door.pivotOffsetMm ?? [0, 0];
-  const px = (door.hingeSide === 'left' ? x0 : x1) + ox;
-  const pz = z1 + oz;
+  const {px, pz, s} = door;
   const rad = angleDeg * Math.PI / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
@@ -62,24 +94,23 @@ export function doorPolygonXZ(door, angleDeg) {
   });
 }
 
+export function doorPolygonXZ(door, angleDeg) {
+  check(Number.isFinite(angleDeg) && angleDeg >= 0 && angleDeg <= 180, 'invalid door angle');
+  return swing(doorMotion(door), angleDeg);
+}
+
 export function drawerPolygonXZ(drawer, pullMm) {
   check(Number.isFinite(pullMm) && pullMm >= 0, 'invalid drawer pull');
-  const [x0, , z0] = drawer.minMm;
-  const [x1, , z1] = drawer.maxMm;
-  return [
-    [x0, z0 - pullMm],
-    [x1, z0 - pullMm],
-    [x1, z1 - pullMm],
-    [x0, z1 - pullMm]
-  ];
+  const {minMm, maxMm, dx, dz} = movingEnvelope(drawer, drawer.frontFacing);
+  const x0 = minMm[0] + dx * pullMm, x1 = maxMm[0] + dx * pullMm;
+  const z0 = minMm[2] + dz * pullMm, z1 = maxMm[2] + dz * pullMm;
+  return [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 }
 
 // A disk centred on the actual pivot encloses all four arcs, including
 // off-grid limiter endpoints. Round outwards, independently of contact EPS.
 function doorSweepBounds(d) {
-  const [ox, oz] = d.pivotOffsetMm ?? [0, 0];
-  const x = (d.hingeSide === 'left' ? d.minMm : d.maxMm)[0] + ox;
-  const z = d.maxMm[2] + oz;
+  const {px:x, pz:z} = d;
   const radius = Math.hypot(Math.max(Math.abs(x - d.minMm[0]), Math.abs(x - d.maxMm[0])),
     Math.max(Math.abs(z - d.minMm[2]), Math.abs(z - d.maxMm[2])));
   check(Number.isFinite(radius), 'invalid door sweep');
@@ -88,7 +119,9 @@ function doorSweepBounds(d) {
 }
 
 function boxSweepBounds(box, travel = 0) {
-  return { x0: box.minMm[0], x1: box.maxMm[0], z0: box.minMm[2] - travel, z1: box.maxMm[2] };
+  const x = travel && box.dx * travel, z = travel && box.dz * travel;
+  return { x0: box.minMm[0] + Math.min(0,x), x1: box.maxMm[0] + Math.max(0,x),
+    z0: box.minMm[2] + Math.min(0,z), z1: box.maxMm[2] + Math.max(0,z) };
 }
 
 function xzOverlaps(a, b) {
@@ -133,7 +166,7 @@ export function polygonsOverlapStrictly(polyA, polyB, eps = OVERLAP_EPS) {
 // Keep a rounded opposite edge too if its normal is not exactly redundant:
 // at the strict threshold even one ulp can change a limiter recommendation.
 function doorObb(door, angle) {
-  const vertices = doorPolygonXZ(door, angle);
+  const vertices = swing(door, angle);
   const [[ax, az], [bx, bz], [cx, cz], [dx, dz]] = vertices;
   const axes = [];
   for (let i = 0; i < 4; i++) {
@@ -165,7 +198,8 @@ function obbOverlap(a, b) {
 }
 
 function overlapsBox(a, b, pull = 0) {
-  const x0 = b.minMm[0], x1 = b.maxMm[0], z0 = b.minMm[2] - pull, z1 = b.maxMm[2] - pull;
+  const u = pull && b.dx * pull, v = pull && b.dz * pull;
+  const x0 = b.minMm[0] + u, x1 = b.maxMm[0] + u, z0 = b.minMm[2] + v, z1 = b.maxMm[2] + v;
   if (Math.min(a.x1, x1) - Math.max(a.x0, x0) <= OVERLAP_EPS ||
       Math.min(a.z1, z1) - Math.max(a.z0, z0) <= OVERLAP_EPS) return false;
   for (const {x, z, min, max} of a.axes) {
@@ -200,8 +234,13 @@ function firstDoorPull(poly, dr, step) {
 }
 
 function firstObstaclePull(dr, o, step) {
-  if (Math.min(dr.maxMm[0], o.maxMm[0]) - Math.max(dr.minMm[0], o.minMm[0]) <= OVERLAP_EPS) return null;
-  const lo = dr.minMm[2], hi = dr.maxMm[2], end = o.maxMm[2];
+  const axis = dr.axis, width = 2 - axis;
+  if (Math.min(dr.maxMm[width], o.maxMm[width]) - Math.max(dr.minMm[width], o.minMm[width]) <= OVERLAP_EPS) return null;
+  // Project both signed world intervals into the negative pull direction.
+  const lo = dr.sign < 0 ? dr.minMm[axis] : -dr.maxMm[axis];
+  const hi = dr.sign < 0 ? dr.maxMm[axis] : -dr.minMm[axis];
+  const begin = dr.sign < 0 ? o.minMm[axis] : -o.maxMm[axis];
+  const end = dr.sign < 0 ? o.maxMm[axis] : -o.minMm[axis];
   // The leading face enters at pull > lo - end + EPS. Check both sides
   // of that grid boundary and the clamped final sample with the original
   // subtraction order. For numerical edge cases the reserved grid remains
@@ -212,7 +251,7 @@ function firstObstaclePull(dr, o, step) {
   const last = uncertain ? dr.count - 1 : Math.min(dr.count - 1, index + 2);
   for (let i = uncertain ? 0 : Math.max(0, index - 1); i <= last; i++) {
     const pull = sampleAt(i, dr.count, dr.travelMm, step);
-    if (Math.min(hi - pull, end) - Math.max(lo - pull, o.minMm[2]) > OVERLAP_EPS) return pull;
+    if (Math.min(hi - pull, end) - Math.max(lo - pull, begin) > OVERLAP_EPS) return pull;
   }
   return null;
 }
@@ -230,6 +269,7 @@ function checkComparisonBudget(doors, drawers, obstacles, activePairs) {
       if (!reachable(front, o)) continue;
       check(++activePairs <= MAX_PAIRS, 'pair budget exceeded');
       reserve(front.count);
+      if (front.limitAgainstFixed) reserve(front.wholeCount);
     }
   }
   for (const [i, a] of doors.entries()) {
@@ -306,17 +346,15 @@ export function analyzeOpeningKinematics({
     validateBox(d, 'door');
     check(!seen.has(d.id), `duplicate id: ${d.id}`);
     seen.add(d.id);
-    check(d.hingeSide === 'left' || d.hingeSide === 'right', `invalid hingeSide on ${d.id}`);
+    const motion = doorMotion(d);
     const effectiveMaxDeg = resolveDoorAngleDeg(d, doorLimiters);
-    if (d.pivotOffsetMm !== undefined) {
-      check(Array.isArray(d.pivotOffsetMm) && d.pivotOffsetMm.length === 2 &&
-        d.pivotOffsetMm.every(Number.isFinite), `invalid pivotOffsetMm on ${d.id}`);
-    }
     const count = sampleCount(effectiveMaxDeg, stepDeg);
     const wholeCount = Math.floor(effectiveMaxDeg) + 1;
     sampleTotal += count + wholeCount;
     check(sampleTotal <= MAX_SAMPLES, 'sample budget exceeded');
-    return { ...d, effectiveMaxDeg, count, wholeCount, sweep: doorSweepBounds(d), whole: [] };
+    // Preserve the legacy -Z report and comparison budget when no frame is supplied.
+    return { id:d.id, ...motion, effectiveMaxDeg, count, wholeCount, sweep: doorSweepBounds(motion),
+      whole: [], limitAgainstFixed: d.frontFacing !== undefined };
   });
   for (const id of Object.keys(doorLimiters)) check(seen.has(id), `doorLimiters references unknown door: ${id}`);
 
@@ -331,7 +369,11 @@ export function analyzeOpeningKinematics({
       seen.add(part.id);
       sampleTotal += count;
       check(sampleTotal <= MAX_SAMPLES, 'sample budget exceeded');
-      normDrawers.push({ ...part, motionId: dr.id, travelMm: dr.travelMm, count, sweep: boxSweepBounds(part, dr.travelMm) });
+      check(part.frontFacing === undefined || part.frontFacing === (dr.frontFacing ?? '-Z'),
+        `conflicting frontFacing on ${part.id}`);
+      const motion = movingEnvelope(part, dr.frontFacing);
+      normDrawers.push({ id:part.id, ...motion, motionId: dr.id, travelMm: dr.travelMm, count,
+        sweep: boxSweepBounds(motion, dr.travelMm) });
     }
   }
 
@@ -339,7 +381,8 @@ export function analyzeOpeningKinematics({
     validateBox(o, 'obstacle');
     check(!seen.has(o.id), `duplicate id: ${o.id}`);
     seen.add(o.id);
-    return { ...o, sweep: boxSweepBounds(o) };
+    const envelope = o.handleProjectionMm === undefined ? o : movingEnvelope(o, o.frontFacing);
+    return { id:o.id, minMm:envelope.minMm, maxMm:envelope.maxMm, sweep: boxSweepBounds(envelope) };
   });
   checkComparisonBudget(normDoors, normDrawers, normObstacles, pairs);
   for (const d of normDoors) {
@@ -358,7 +401,15 @@ export function analyzeOpeningKinematics({
       if (!reachable(d, o)) continue;
       for (const a of d.samples) {
         if (overlapsBox(a.poly, o)) {
-          independentConflicts.push({ kind: 'door-vs-obstacle', doorId: d.id, obstacleId: o.id, firstConflictAngleDeg: a.value });
+          const hit = { kind: 'door-vs-obstacle', doorId: d.id, obstacleId: o.id, firstConflictAngleDeg: a.value };
+          if (d.limitAgainstFixed) {
+            hit.maxSafeDoorLimiterDeg = 0;
+            for (let deg = 1; deg < a.value; deg++) {
+              if (overlapsBox(wholeAt(d, deg), o)) break;
+              hit.maxSafeDoorLimiterDeg = deg;
+            }
+          }
+          independentConflicts.push(hit);
           break;
         }
       }
@@ -441,17 +492,18 @@ export function analyzeOpeningKinematics({
     }
   }
 
-  // 5. Independent slides along -Z. Any common point of the two swept
-  // intervals can be reached by the two bodies at independently chosen pulls.
+  // 5. Independent cardinal slides sweep rectangles, even for perpendicular
+  // pairs. The overlap must fit inside each body as well as both sweeps.
   // Parts of a single drawer always share the same pull.
   for (const [i, a] of normDrawers.entries()) {
     for (let j = i + 1; j < normDrawers.length; j++) {
       const b = normDrawers[j];
       if (a.motionId === b.motionId || !yOverlaps(a, b)) continue;
-      if (Math.min(a.maxMm[0], b.maxMm[0]) - Math.max(a.minMm[0], b.minMm[0]) <= OVERLAP_EPS) continue;
-      if (a.maxMm[2] - a.minMm[2] <= OVERLAP_EPS || b.maxMm[2] - b.minMm[2] <= OVERLAP_EPS) continue;
-      const start = Math.max(a.minMm[2] - a.travelMm, b.minMm[2] - b.travelMm);
-      if (Math.min(a.maxMm[2], b.maxMm[2]) - start > OVERLAP_EPS) {
+      if (Math.min(a.sweep.x1, b.sweep.x1) - Math.max(a.sweep.x0, b.sweep.x0) <= OVERLAP_EPS) continue;
+      if (a.maxMm[a.axis] - a.minMm[a.axis] <= OVERLAP_EPS ||
+          b.maxMm[b.axis] - b.minMm[b.axis] <= OVERLAP_EPS) continue;
+      const start = Math.max(a.sweep.z0, b.sweep.z0);
+      if (Math.min(a.sweep.z1, b.sweep.z1) - start > OVERLAP_EPS) {
         simultaneousConflicts.push({kind:'drawer-vs-drawer', firstDrawerId:a.id, secondDrawerId:b.id});
       }
     }
