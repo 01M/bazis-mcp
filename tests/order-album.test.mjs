@@ -140,6 +140,26 @@ test('album refuses links and bounds inventory before reading file payloads', t 
   assert.throws(observe, /oversized drawing inventory/);
 });
 
+test('workshop table is bound to the same revision with an exact name and digest', t=>{
+  const {file,report,issue}=album(t);
+  const save=()=>fs.writeFileSync(file('drawings-report.json'),JSON.stringify(report));
+  report.rendered['workshop.json']=sha('{}');
+  save();
+  assert.throws(issue,/Unexpected workshop digest/);
+  report.workshopFile='../workshop.json';
+  save();
+  assert.throws(issue,/Invalid workshop file/);
+  report.workshopFile='workshop.json';
+  save();
+  assert.throws(issue,/Missing or unexpected/);
+  fs.writeFileSync(file('workshop.json'),'{}');
+  issue();
+  property('stock byte',5,({int})=>{
+    fs.writeFileSync(file('workshop.json'),JSON.stringify({qty:int(1,99)}));
+    assert.throws(issue,/Rendered drawing bytes/);
+  });
+});
+
 test('album issue binds exactly one canonical PDF and every binary byte when declared', t => {
   const {file, report, issue, observe} = album(t);
   const legacy = issue();

@@ -525,6 +525,21 @@ export function measuredVerdict(plan, compliance, kinematics) {
     ...(plan.unresolved ?? []).map(id => ({id, status:'unresolved'}))
   ]).map(({id, status}) => ({id, status, issues:[]}));
   const issues = [];
+  // Retain the existing 2 mm design gate for overlay drawer reveals. Clause
+  // 5.2.2 covers inset drawers only and an overlay drawer is not a door.
+  for (const {id,spec} of plan.transfer ?? []) {
+    for (const compartment of [spec,...(spec?.sections ?? [])]) {
+      for (const drawer of compartment?.drawers ?? []) {
+        if (drawer.front?.mode !== 'overlay') continue;
+        const gapMm = drawer.front.perimeterGapMm ?? 2;
+        if (toUm(gapMm, {allowZero:true}) <= 2000) continue;
+        const issue = {code:'OVERLAY_DRAWER_REVEAL_EXCEEDED',ids:[id + '/' + drawer.id + '-facade'],
+          gapMm,limitMm:2};
+        issues.push(issue);
+        zones.find(z => z.id === id)?.issues.push(issue);
+      }
+    }
+  }
   for (const c of plan.constraints ?? []) {
     if (!['outsideRange','overrun','unallocated','datumUnknown','assumed'].includes(c.status)) continue;
     const issue = {code:c.status, id:c.id};
@@ -1008,12 +1023,11 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
             }
           }
         }
-        if (!dr?.front) continue;
-        const inset = dr.front.mode === 'inset';
+        if (dr?.front?.mode !== 'inset') continue;
         extraOpeningGapsForGost.push({
           id: `${entry.id}/${dr.id}-front-gap`,
-          kind: inset ? 'inset-drawer' : 'door',
-          gapMm: dr.front.perimeterGapMm ?? (inset ? 1.5 : 2)
+          kind: 'inset-drawer',
+          gapMm: dr.front.perimeterGapMm ?? 1.5
         });
       }
     }
@@ -1119,18 +1133,17 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const extra = options.complianceExtras ?? {};
   check(!unusedMaterials.size, 'Unknown panel in material map');
   const compliance = evaluateMeasuredCompliance(
-    {
-      ...plan,
-      transfer: [] // avoid double-counting raw unveneered/untrimmed panels
-    },
+    plan,
     {
       shopProfile,
+      compiledShop: {
+        panels: extraPanelsForShop,
+        shelves: extraShelvesForShop,
+        removableShelves: extraRemovableShelvesForShop
+      },
       extras: {
         ...extra,
         overallDimensions:[...installedDimensions,...(extra.overallDimensions??[])],
-        panels: [...extraPanelsForShop, ...(extra.panels ?? [])],
-        shelves: [...extraShelvesForShop, ...(extra.shelves ?? [])],
-        removableShelves: [...extraRemovableShelvesForShop, ...(extra.removableShelves ?? [])],
         ...(extraOpeningGapsForGost.length || extra.openingGaps?.length
           ? { openingGaps: [...extraOpeningGapsForGost, ...(extra.openingGaps ?? [])] }
           : {})
@@ -1138,8 +1151,6 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     }
   );
 
-  compliance.derivedPanels = extraPanelsForShop.length;
-  compliance.derivedShelves = extraShelvesForShop.length;
   const rawFittings = plan.fittings === undefined ? [] : plan.fittings;
   const mirroredFittings = frontPlusZ ? rawFittings.map(f => mirrorFittingToFrontPlusZ(f, plan.depth)) : rawFittings;
   const joinerySpec = options.joinery ?? plan.joinery ?? null;

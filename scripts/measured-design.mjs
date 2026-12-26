@@ -26,6 +26,7 @@ const site=z.strictObject({height:length,source:evidence,commonDatum:z.boolean()
 const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
   checks:unique(chain).optional(),
   cabinet:z.strictObject({shelfThicknessMm:cabinetSpecSchema.shape.shelfThicknessMm,
+    kitchenUse:z.enum(['base','wall']).optional(),
     plinth:cabinetSpecSchema.shape.plinth,
     fillers:cabinetSpecSchema.shape.fillers,countertop:cabinetSpecSchema.shape.countertop,niche:cabinetSpecSchema.shape.niche,
     back:cabinetSpecSchema.shape.back,doors:cabinetSpecSchema.shape.doors,
@@ -203,7 +204,7 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
         check(start===x+w,key+' module width residual mm '+(x+w-start)/1000);
       }else if(l.cabinet){
         check(l.cabinet.depthMm*1000<=depth,key+' exceeds available depth');
-        const {front,clearHeights,...body}=l.cabinet;
+        const {front,clearHeights,kitchenUse,...body}=l.cabinet;
         const joint=joints?.get(key);
         const setback=!tierDepth && ((y>0 && !front) || (!!corner && !joint));
         const offset=depth-available+measuredFrontOffsetUm(body,available,front,key,setback);
@@ -276,7 +277,7 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
             'Planner and measured role differ on ' + p.panelId);
           Object.assign(p, part);
         }
-        transfer.push({id:key,spec,...compare(nominal),layout,...(corner?{wing}:{})});
+        transfer.push({id:key,spec,...compare(nominal),layout,...(kitchenUse?{kitchenUse}:{}),...(corner?{wing}:{})});
       }else if(l.bays){
         // Horizontal members span the run. Uprights terminate at the adjacent rails.
         let bottom=0;

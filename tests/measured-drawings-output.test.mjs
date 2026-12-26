@@ -50,6 +50,15 @@ test('drawing CLI keeps negative project and sheet results distinct in JSON and 
     const report = JSON.parse(fs.readFileSync(path.join(target, 'drawings-report.json'), 'utf8'));
     assert.deepEqual(summary.verification, report.verification);
     assert.equal(report.cutting.lengthMm, 2750);
+    assert.equal(fs.existsSync(path.join(target,'workshop.json')),expected);
+    if (expected) {
+      assert.equal(report.workshopFile,'workshop.json');
+      const rows=JSON.parse(fs.readFileSync(path.join(target,'workshop.json'),'utf8'));
+      assert.equal(rows.projectId,recipe.projectId);
+      assert.equal(rows.panels[0].identity,recipe.assemblies[0].panels[0].identity);
+      assert.equal(rows.productionApproved,false);
+      assert.equal(rows.total.sheetCount,1);
+    }
     for (const data of [summary, report]) {
       assert.equal(data.ok, expected);
       assert.deepEqual(data.verdict, recipe.verdict);

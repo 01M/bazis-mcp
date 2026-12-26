@@ -267,11 +267,46 @@ function verifyCornerPlan(recipe, sheet, addIssue) {
     if (p.panelId === 'countertop') for (const g of p.grooves ?? []) if (g.through) consume(p,g,g.sign);
   }
   if (rects.length) addIssue('CORNER_PLAN_EXTRA');
-  for (const [chainId,size] of [['ov-total-x',width],['ov-depth',depth]]) {
+  const spans=[['ov-total-x',width],['ov-plan-x',width],['ov-depth',depth]];
+  if (recipe.corner) {
+    const reach=(wing,k,plus,size)=>Math.max(...recipe.assemblies.filter(a=>a.wing===wing)
+      .flatMap(a=>a.panels).filter(p=>p.panelId!=='corner-support')
+      .map(p=>plus?p.worldMaxMm[k]:round3(size-p.worldMinMm[k])));
+    const east=recipe.corner.turn==='left', b=reach('B',0,east,width);
+    spans.push(['ov-a-depth',reach('A',2,recipe.frontFacing==='+Z',depth)],['ov-b-depth',b,east?0:round3(width-b)]);
+  }
+  for (const [chainId,size,start=0] of spans) {
     const dims = sheet.dimensions.filter(d => d.chainId === chainId);
-    if (dims.length !== 1 || dims[0].startMm !== 0 || dims[0].endMm !== size || dims[0].text !== mmText(size))
+    if (dims.length !== 1 || !(size>0) || dims[0].startMm !== start || dims[0].endMm !== round3(start+size) ||
+        dims[0].orientation!==(chainId==='ov-a-depth'||chainId==='ov-depth'?'vertical':'horizontal') ||
+        dims[0].text !== mmText(size))
       addIssue('CORNER_PLAN_DIMENSION', {chainId});
   }
+}
+
+function verifyPlanWindows(recipe,sheets,overview,expected,issue) {
+  const expectedRows=[], tags=overview.labels.filter(l=>l.kind==='window');
+  const {originX,planTopY}=overview.sourceCoverage, sc=overview.scaleRatio;
+  for (const a of recipe.assemblies) for (const p of a.panels) if (p.panelId==='countertop') {
+    for (const slot of p.grooves??[]) if (slot.through) {
+      const min=slot.worldMinMm,max=slot.worldMaxMm, no=String(expectedRows.length+1);
+      const x=min[0], y=recipe.frontFacing==='+Z'?min[2]:recipe.projectBoundsMm.depth-max[2];
+      const w=max[0]-x, h=max[2]-min[2];
+      expectedRows.push([no,expected.get(p.identity).artPos,...[x,y,w,h].map(mmText)]);
+      const j=tags.findIndex(l=>l.text===no), label=tags[j];
+      if (label) {
+        tags.splice(j,1);
+        if (!(Math.abs(label.x+label.w/2-originX-(x+w/2)*sc)<0.014 &&
+              Math.abs(label.y+label.h/2-planTopY-(y+h/2)*sc)<0.014))
+          issue('PLAN_WINDOW_TAG',{no});
+      } else if (w*sc>=2*no.length+2 && h*sc>=5) issue('PLAN_WINDOW_TAG',{no});
+    }
+  }
+  const tables=[overview,...sheets.filter(s=>s.kind==='windows')].flatMap(s=>s.tables.filter(t=>t.id==='plan-windows'));
+  if (tags.length || tables.some(t=>!t.rows.length ||
+      t.title!=='Вырезы столешниц, мм   /   от левого верхнего угла плана' ||
+      !same(t.headers,['№','Поз.','Слева','Сверху','Ширина','Глубина'])) ||
+      !same(tables.flatMap(t=>t.rows),expectedRows)) issue('PLAN_WINDOWS');
 }
 
 // The overview has room for the first four roll groups only when at least
@@ -448,6 +483,13 @@ function verifyPositionRails(sheet, expectedByIdentity, counts, issue) {
   const labels=sheet.labels.filter(l=>l.kind==='callout');
   const lines=sheet.primitives.lines.filter(l=>l.layer==='CALLOUT' && l.labelId);
   const dots=sheet.primitives.circles.filter(c=>c.layer==='CALLOUT');
+  const leaders=lines.filter(l=>l.style==='thin');
+  const splits=(a,b)=>{
+    const side=(x,y)=>(x-a.x1)*(a.y2-a.y1)-(y-a.y1)*(a.x2-a.x1);
+    return side(b.x1,b.y1)*side(b.x2,b.y2)<0;
+  };
+  for (const [i,l] of leaders.entries()) if (leaders.slice(0,i).some(m=>
+    l.view===m.view && splits(l,m) && splits(m,l))) issue('POSITION_CROSSING',{view:l.view});
   if (lines.length!==labels.length*2 || dots.length!==labels.length ||
       labels.length!==Object.values(counts).reduce((n,v)=>n+v,0) ||
       Object.entries(counts).some(([view,n])=>dots.filter(d=>d.view===view).length!==n))
@@ -465,7 +507,7 @@ function verifyPositionRails(sheet, expectedByIdentity, counts, issue) {
       continue;
     }
     let target;
-    if (sheet.kind==='overview' || sheet.kind==='sections') {
+    if (sheet.kind==='overview' || sheet.kind==='sections' || sheet.kind==='return') {
       target=sheet.primitives.rects.findLast(r=>(r.cut===dot.view || r.view===dot.view) &&
         dot.cx>=r.x && dot.cx<=r.x+r.w && dot.cy>=r.y && dot.cy<=r.y+r.h);
     } else {
@@ -499,9 +541,9 @@ function verifySpatialSheets(recipe,sheets,expectedByIdentity,kinematics,issue) 
     const expected=recipe.assemblies.map(a=>{
       const dims=(a.quarterTurn?[2,1,0]:[0,1,2]).map(i=>mmText(
         Math.max(...a.panels.map(p=>p.worldMaxMm[i]))-Math.min(...a.panels.map(p=>p.worldMinMm[i]))));
-      return [...dims,String(a.panels.length)];
+      return [expectedByIdentity.get(a.panels[0].identity).assemblyName,...dims,String(a.panels.length)];
     });
-    if (!same(modules.rows.map(r=>r.slice(1)),expected)) issue('OVERVIEW_MODULE_SIZE');
+    if (!same(modules.rows,expected)) issue('OVERVIEW_MODULE_SIZE');
     const needsIso=overview.titleBlockMm.y-(modules.y+modules.h+12)>=39;
     if (needsIso!==Boolean(overview.sourceCoverage.iso) || (needsIso &&
         !overview.labels.some(l=>l.kind==='view-title' && l.text.endsWith('М '+overview.sourceCoverage.iso.scale))))
@@ -546,7 +588,9 @@ function verifySpatialSheets(recipe,sheets,expectedByIdentity,kinematics,issue) 
           .every(v=>Math.abs(v)<=0.005001)) issue('ELEVATION_PANEL',{identity:p.identity});
   }
   if (!recipe.corner) verifyCornerPlan(recipe,overview,issue);
+  verifyPlanWindows(recipe,sheets,overview,expectedByIdentity,issue);
   verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue);
+  verifyReturnView(recipe,sheets,expectedByIdentity,issue);
 }
 
 // Determine the station sequence from the installed section widths. Coincident
@@ -580,29 +624,111 @@ function expectedStations(recipe) {
   return result;
 }
 
-function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue) {
-  const section=sheets.filter(s=>s.kind==='sections');
-  const stations=expectedStations(recipe), s=section[0], layouts=s?.sourceCoverage?.layouts;
+// Recover the return's paper X directly from world Z. Do not use the
+// builder's quarter-turn transform, station, BOM, or precomputed rectangles.
+function verifyReturnView(recipe,sheets,expected,issue) {
+  const returns=sheets.filter(s=>s.kind==='return');
+  if (returns.length!==Number(!!recipe.corner)) return issue('RETURN_COUNT');
+  if (!recipe.corner) return;
+  const s=returns[0], {originX,frontBottomY}=s.sourceCoverage, sc=s.scaleRatio;
+  const {width,depth,height}=recipe.projectBoundsMm;
+  const east=recipe.corner.turn==='left', reversed=east===(recipe.frontFacing==='+Z');
+  if (s.title!=='Крыло Б   /   развёртка и разрез' ||
+      sheets.find(v=>v.kind==='overview')?.title!=='Крыло А   /   план   ·   Б '+(east?'слева':'справа'))
+    issue('RETURN_ORIENTATION');
+  const along=n=>round3(reversed?depth-n:n), across=n=>round3(east?n:width-n);
+  function local(p) {
+    const [a,b]=[along(p.worldMinMm[2]),along(p.worldMaxMm[2])].sort((x,y)=>x-y);
+    const [c,d]=[across(p.worldMinMm[0]),across(p.worldMaxMm[0])].sort((x,y)=>x-y);
+    return {...p,worldMinMm:[a,p.worldMinMm[1],c],worldMaxMm:[b,p.worldMaxMm[1],d],
+      grooves:(p.grooves??[]).filter(g=>g.through).map(local)};
+  }
+  const panels=new Map(), rects=s.primitives.rects.filter(r=>r.view==='elevation');
+  const kinematics=s.primitives.lines.filter(l=>l.layer==='KINEMATICS');
+  let strokes=0, opening;
+  const assemblies=recipe.assemblies.filter(a=>a.wing==='B');
+  for (const a of assemblies) {
+    const slots=drawerSlots(a.spec);
+    for (const p of a.panels) {
+      const {role,hingeSide}=panelSemantics(p,slots), panel=local(p);
+      panels.set(p.identity,{...expected.get(p.identity),panel});
+      if (p.panelId==='countertop') opening??=panel.grooves[0];
+      const [x0,y0]=panel.worldMinMm, [x1,y1]=panel.worldMaxMm;
+      const x=originX+x0*sc,y=frontBottomY-y1*sc,w=(x1-x0)*sc,h=(y1-y0)*sc;
+      const r=rects.find(r=>r.identity===p.identity);
+      if (!r || r.layer!==(role==='back'?'HIDDEN':'CONTOUR') ||
+          r.fill!==(role==='door'||role==='drawer-facade'?'facade':role==='back'?'none':'panel') ||
+          ![r.x-x,r.y-y,r.x+r.w-x-w,r.y+r.h-y-h].every(v=>Math.abs(v)<=0.005001))
+        issue('RETURN_PANEL',{identity:p.identity});
+      if (role!=='door') continue;
+      strokes+=2;
+      const pair=kinematics.filter(l=>l.doorId===p.identity).sort((a,b)=>a.y1-b.y1);
+      const left=hingeSide==='left';
+      if (hingeSide==='top'?!liftSymbolMatches(pair,p.identity,x,y,w,h):
+          pair.length!==2 || pair.some((l,i)=>l.style!=='dashed' ||
+            !(Math.abs(l.x1-x-(left?w:0))<=0.005001 && Math.abs(l.y1-y-i*h)<=0.005001 &&
+              Math.abs(l.x2-x-(left?0:w))<=0.005001 && Math.abs(l.y2-y-h/2)<=0.010001)))
+        issue('RETURN_HINGE',{identity:p.identity});
+    }
+  }
+  if (!panels.size || rects.length!==panels.size || strokes!==kinematics.length ||
+      !s.labels.some(l=>l.kind==='datum' && l.text.startsWith('База X = 0 на левом краю')))
+    return issue('RETURN_INVENTORY');
+  const boundaries=[0,depth,...assemblies.flatMap(a=>{
+    const start=along(a.blockOriginMm[2]);
+    return [start,round3(start+a.spec.widthMm)];
+  })].sort((a,b)=>a-b).filter((x,i,xs)=>!i || x-xs[i-1]>0.05);
+  for (const [id,points] of [['ov-total-x',[0,depth]],['ov-total-y',[0,height]],['ov-bay-x',boundaries.length>2?boundaries:[]]]) {
+    const chain=s.dimensions.filter(d=>d.chainId===id);
+    if (chain.length!==Math.max(0,points.length-1) ||
+        chain.some((d,i)=>d.startMm!==points[i] || d.endMm!==points[i+1])) issue('RETURN_CHAIN',{id});
+  }
+  const anchor=assemblies.find(a=>a.id===recipe.corner.B?.anchorId)??assemblies[0];
+  const station=round3(opening?(opening.worldMinMm[0]+opening.worldMaxMm[0])/2:
+    along(anchor.blockOriginMm[2])+anchor.spec.widthMm/2);
+  verifySectionMaterial({assemblies,projectBoundsMm:{height,depth:width},frontFacing:'+Z'},[s],s,panels,issue,station);
+}
+
+function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue,returnStation=null) {
+  const folded=returnStation!==null;
+  const section=sheets.filter(s=>s.kind===(folded?'return':'sections'));
+  const stations=folded?[returnStation]:expectedStations(recipe), s=section[0], layouts=s?.sourceCoverage?.layouts;
+  const letters=folded?'Д':'АБВГ';
   if (section.length!==1 || !stations.length || layouts?.length!==stations.length ||
-      !same(s?.sourceCoverage?.cuts,[...'АБВГ'].slice(0,stations.length)) ||
+      !same(s?.sourceCoverage?.cuts,[...letters].slice(0,stations.length)) ||
       !same(s?.sourceCoverage?.cuts,overview.sourceCoverage.sectionCuts) ||
       s?.scaleRatio!==1/Number(s?.scale?.split(':')[1])) return issue('SECTION_LAYOUT');
   const {height,depth}=recipe.projectBoundsMm;
   const sc=s.scaleRatio, plus=recipe.frontFacing==='+Z';
-  const outlines=s.primitives.rects.filter(r=>r.layer==='CONTOUR');
+  const outlines=s.primitives.rects.filter(r=>r.layer==='CONTOUR' && !(folded && r.view==='elevation'));
   const hatch=s.primitives.lines.filter(l=>l.layer==='HATCH');
+  const levels=[];
+  const roles=new Map(recipe.assemblies.flatMap(a=>{
+    const slots=drawerSlots(a.spec);
+    return a.panels.map(p=>[p.identity,panelSemantics(p,slots).role]);
+  }));
+  const coords=values=>{
+    const result=[];
+    for (const n of values.sort((a,b)=>a-b)) if (!result.length || n-result.at(-1)>0.05) result.push(round3(n));
+    return result;
+  };
+  const bounds=l=>({x:Math.min(l.x1,l.x2),y:Math.min(l.y1,l.y2),w:Math.abs(l.x1-l.x2),h:Math.abs(l.y1-l.y2)});
+  const dimsInk=overview.primitives.lines.filter(l=>l.layer==='DIMENSION').map(bounds);
   let expectedLines=0;
   for (const [i,x] of stations.entries()) {
-    const letter='АБВГ'[i], {originX,botY}=layouts[i];
+    const letter=letters[i], {originX,botY}=layouts[i];
     const cut=overview.primitives.lines.find(l=>l.layer==='SECTION_LINE' && l.cut===letter);
     const arrows=overview.primitives.lines.filter(l=>l.layer==='CALLOUT' && l.arrow===letter);
+    if (arrows.some(a=>dimsInk.some(d=>aabbOverlaps(bounds(a),d,-0.4)) ||
+        overview.labels.some(l=>l.kind==='dimension' && aabbOverlaps(bounds(a),l,-0.4))))
+      issue('SECTION_ARROW_CLEARANCE',{letter});
     if (!cut || arrows.length!==6 || [cut.y1,cut.y2].some(y=>[-0.85,0,0.85].some(dy=>
         !arrows.some(l=>l.x1===cut.x1 && l.y1===y && l.x2===onPaper(cut.x1-(dy?2.5:4)) &&
           l.y2===onPaper(y+dy))))) issue('SECTION_ARROW',{letter});
     if (layouts[i].letter!==letter || layouts[i].cutXMm!==x || !cut ||
         cut.x1!==onPaper(overview.sourceCoverage.originX+x*overview.scaleRatio) || cut.x1!==cut.x2 ||
-        cut.y1!==onPaper(overview.sourceCoverage.frontBottomY-onPaper(height*overview.scaleRatio)-4) ||
-        cut.y2!==onPaper(overview.sourceCoverage.frontBottomY+4) ||
+        cut.y1!==onPaper(overview.sourceCoverage.frontBottomY-onPaper(height*overview.scaleRatio)-3.5) ||
+        cut.y2!==onPaper(overview.sourceCoverage.frontBottomY+3.5) ||
         !overview.labels.some(l=>l.kind==='section-tag' && l.text===letter) ||
         !s.labels.some(l=>l.kind==='section-station' && l.text==='X = '+mmText(x)+' мм') ||
         !s.labels.some(l=>l.kind==='view-title' && l.text==='Разрез '+letter+'–'+letter))
@@ -611,10 +737,12 @@ function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue) 
     const lo=Math.min(...panels.map(p=>p.worldMinMm[2])),hi=Math.max(...panels.map(p=>p.worldMaxMm[2]));
     // Diagnostic, uncompiled fixture plans may exceed the declared height.
     const yEnd=Math.max(height,...panels.map(p=>p.worldMaxMm[1]));
+    const vertical=[0,height], horizontal=[0,round3(hi-lo)];
     for (const [axis,total] of [['d',round3(hi-lo)],['y',yEnd]]) {
       const dims=s.dimensions.filter(d=>d.chainId==='sec-'+letter+'-'+axis);
       if (dims[0]?.startMm!==0 || dims.at(-1)?.endMm!==total ||
           dims.some((d,j)=>d.text!==mmText(round3(d.endMm-d.startMm)) || (j && d.startMm!==dims[j-1].endMm) ||
+            (dims.length>1 && d.valueMm*sc<(axis==='d'?2.5:5)) ||
             !s.labels.some(l=>l.kind==='dimension' && l.text===d.text && l.x===d.labelBox.x && l.y===d.labelBox.y)))
         issue('SECTION_CHAIN',{letter,axis});
     }
@@ -623,6 +751,9 @@ function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue) 
       // Recompute on the world Z axis. Project every interval of stock
       // whose midpoint is outside all apertures cut by this plane.
       const zs=[p.worldMinMm[2],p.worldMaxMm[2],...holes.flatMap(g=>[g.worldMinMm[2],g.worldMaxMm[2]])].sort((a,b)=>a-b);
+      if (!['door','drawer-facade','back'].includes(roles.get(p.identity)))
+        vertical.push(p.worldMinMm[1],p.worldMaxMm[1]);
+      if (p.panelId==='plinth' || holes.length) horizontal.push(...zs.map(z=>plus?z-lo:hi-z));
       for (let j=1;j<zs.length;j++) {
         const start=zs[j-1], end=zs[j], mid=(start+end)/2;
         if (start===end || holes.some(g=>mid>g.worldMinMm[2] && mid<g.worldMaxMm[2])) continue;
@@ -649,9 +780,15 @@ function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue) 
         if (found.size!==count) issue('SECTION_HATCH',{letter,identity:p.identity});
       }
     }
+    levels.push([letter,...[vertical,horizontal].map(values=>coords(values).map(mmText).join(' · '))]);
   }
+  const registers=s.tables.filter(t=>t.id==='section-levels');
+  if (registers.length!==1 || !same(registers[0].headers,['Разрез','Высота от низа','Глубина от тыла']) ||
+      !same(registers[0].rows,levels)) issue('SECTION_LEVELS');
   if (outlines.length || hatch.length!==expectedLines) issue('SECTION_EXTRA');
-  verifyPositionRails(s,expectedByIdentity,Object.fromEntries(layouts.map(l=>[l.letter,l.callouts])),issue);
+  const counts=Object.fromEntries(layouts.map(l=>[l.letter,l.callouts]));
+  if (folded) counts.elevation=s.sourceCoverage.callouts;
+  verifyPositionRails(s,expectedByIdentity,counts,issue);
 }
 
 // Recover the local edge from the world datum, without using bandSides or the
@@ -765,6 +902,80 @@ function checkMachiningSection(sheet,exp,table,issue) {
   }
 }
 
+// Recreate the two outside dimensions and the actual X/Y arrows from the
+// finished corners. Merely finding a tick anywhere cannot prove legibility.
+function checkCardInk(sheet,x,y,right,top,issue) {
+  const {lines,circles}=sheet.primitives;
+  const matches=(actual,expected)=>actual.length===expected.length && expected.every(points=>{
+    const i=actual.findIndex(l=>[l.x1,l.y1,l.x2,l.y2].every((v,j)=>Math.abs(v-points[j])<.005001));
+    if (i<0) return false;
+    actual.splice(i,1);
+    return true;
+  });
+  const dim=lines.filter(l=>l.layer==='DIMENSION');
+  const u=right+10,v=top-10;
+  const ticks=[[x,v],[right,v],[u,y],[u,top]];
+  if (sheet.dimensions.length!==2 || sheet.labels.filter(l=>l.kind==='dimension').length!==2 ||
+      !matches(dim.filter(l=>l.style==='tick'),ticks.map(([a,b])=>[a-.9,b+.9,a+.9,b-.9])) ||
+      !matches(dim.filter(l=>l.style!=='tick'),[
+        [x,v,right,v],[u,y,u,top],[x,top-1,x,v-1.5],[right,top-1,right,v-1.5],
+        [right+1,y,u+1.5,y],[right+1,top,u+1.5,top]
+      ])) issue('CARD_DIMENSION_INK');
+  const textAt=(kind,text,cx,cy)=>sheet.labels.some(l=>l.kind===kind && l.text===text &&
+    l.layer==='ACCENT' && l.fontMm>=2.6 && Math.abs(l.x+l.w/2-cx)<.005001 && Math.abs(l.y+l.h/2-cy)<.02);
+  const arrows=lines.filter(l=>l.layer==='ACCENT');
+  if (arrows.length!==6 || sheet.labels.filter(l=>l.kind==='datum-axis').length!==2 ||
+      !textAt('origin','0,0',x-8,y+8) || !textAt('datum-axis','X',x+14,y+8) ||
+      !textAt('datum-axis','Y',x-8,y-14) ||
+      !matches(arrows.filter(l=>l.axis==='X'),[
+        [x-4,y+8,x+11,y+8],[x+11,y+8,x+8,y+6.9],[x+11,y+8,x+8,y+9.1]]) ||
+      !matches(arrows.filter(l=>l.axis==='Y'),[
+        [x-8,y+4,x-8,y-11],[x-8,y-11,x-9.1,y-8],[x-8,y-11,x-6.9,y-8]]))
+    issue('CARD_AXES');
+
+  // Independent segment clipping against the final printed boxes. A leader
+  // may touch only its own text. Physical bore outlines never cover numbers.
+  function clips(l,b) {
+    let lo=0,hi=1;
+    for (const [p,q,min,max] of [[l.x1,l.x2,b.x-.16,b.x+b.w+.16],[l.y1,l.y2,b.y-.16,b.y+b.h+.16]]) {
+      if (p===q) { if (p<min || p>max) return false; continue; }
+      const a=(min-p)/(q-p),z=(max-p)/(q-p);
+      lo=Math.max(lo,Math.min(a,z));
+      hi=Math.min(hi,Math.max(a,z));
+    }
+    return hi>=lo;
+  }
+  const labels=sheet.labels.filter(l=>['bore-index','machining-tag','dimension','origin','datum-axis'].includes(l.kind));
+  const borders=sheet.primitives.rects.filter(r=>['CONTOUR','GROOVE'].includes(r.layer))
+    .flatMap(r=>[0,1].flatMap(i=>[
+      {x1:r.x,y1:r.y+i*r.h,x2:r.x+r.w,y2:r.y+i*r.h},
+      {x1:r.x+i*r.w,y1:r.y,x2:r.x+i*r.w,y2:r.y+r.h}
+    ]));
+  const struck=labels.some(b=>borders.some(l=>clips(l,b)) || lines.some(l=>
+    !(l.ref!==undefined && l.ref===b.ref && l.layer===b.layer) && clips(l,b)) ||
+    circles.some(c=>Math.hypot(Math.max(b.x-c.cx,c.cx-b.x-b.w,0),Math.max(b.y-c.cy,c.cy-b.y-b.h,0))<c.r+.15));
+  if (struck) issue('CARD_TEXT_STRUCK');
+
+  function crossed(a,b) {
+    const side=(l,x,y)=>(x-l.x1)*(l.y2-l.y1)-(y-l.y1)*(l.x2-l.x1);
+    if (a.x1===b.x1 && a.y1===b.y1 && side(a,b.x2,b.y2)!==0) return false;
+    for (const k of ['x','y']) if (Math.min(a[k+1],a[k+2])>Math.max(b[k+1],b[k+2]) ||
+      Math.max(a[k+1],a[k+2])<Math.min(b[k+1],b[k+2])) return false;
+    return side(a,b.x1,b.y1)*side(a,b.x2,b.y2)<=0 && side(b,a.x1,a.y1)*side(b,a.x2,a.y2)<=0;
+  }
+  const leaders=lines.filter(l=>l.ref!==undefined);
+  if (leaders.some(l=>!labels.some(b=>l.ref===b.ref && l.layer===b.layer)) ||
+      lines.filter(l=>l.layer==='CALLOUT').length!==labels.filter(l=>l.kind==='bore-index').length)
+    issue('CARD_CALLOUT');
+  const obstacles=[...arrows,...dim,...lines.filter(l=>l.grain)];
+  if (leaders.some((l,i)=>obstacles.some(o=>crossed(l,o)) || leaders.slice(i+1).some(o=>crossed(l,o)) ||
+      circles.some(c=>{
+        const dx=l.x2-l.x1,dy=l.y2-l.y1,u=c.cx-l.x1,v=c.cy-l.y1;
+        const t=Math.max(0,Math.min(1,(dx*u+dy*v)/(dx*dx+dy*dy)));
+        return Math.hypot(u,v)>c.r+.1 && Math.hypot(u-dx*t,v-dy*t)<c.r+.1;
+      }))) issue('CARD_LEADER_COLLISION');
+}
+
 function checkCard(sheet, exp, addIssue, shop, supplements) {
   const c = sheet.sourceCoverage, sc = sheet.scaleRatio;
   const {originX:x,botY:y,rotated,profileIndex} = c;
@@ -790,6 +1001,7 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
   const summary = edges.map(([label,b])=>label+'('+mmText(b.thicknessMm)+')').join(', ') || '—';
   const marks = sheet.primitives.lines.filter(l=>l.layer==='GROOVE');
   const top = onPaper(y-onPaper(h*sc)), right = onPaper(x+onPaper(w*sc));
+  checkCardInk(sheet,x,y,right,top,issue);
   const mark = {L1:[x,y-1.4,right,y-1.4], L2:[x,top+1.4,right,top+1.4],
     W1:[x+1.4,top,x+1.4,y], W2:[right-1.4,top,right-1.4,y]};
   if (c.bandSummary !== summary || info?.[3]?.[1] !== summary || marks.length !== edges.length ||
@@ -824,13 +1036,14 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
   const layers=[];
   if (panel.plastics?.length) {
     for (const face of [0,1]) {
-      for (const pl of panel.plastics.filter(a=>a.side===face)) layers.push([
-        'Пласть '+(1+face)+' · '+pl.textureOrientation,printedMaterial(pl.material),mmText(pl.thicknessMm)]);
+      for (const [i,pl] of panel.plastics.filter(a=>a.side===face).entries()) layers.push([
+        (face?'Z−':'Z+')+' · '+(i+1)+' · '+(pl.textureOrientation===2?'—':
+          (pl.textureOrientation===1)!==rotated?'X':'Y'),printedMaterial(pl.material),mmText(pl.thicknessMm)]);
       if (!face) layers.push(['Основа',printedMaterial(panel.material),mmText(panel.coreThicknessMm)]);
     }
   }
   if (info?.[1]?.[1]!==printedMaterial(panel.material)+' ('+mmText(panel.coreThicknessMm)+' мм)' ||
-      !table('layers',layers,['Слой · код','Материал','Толщ., мм'])) issue('CARD_MATERIAL');
+      !table('layers',layers,['Пласть · № · ось','Материал','Толщ., мм'])) issue('CARD_MATERIAL');
 
   // Recompute the cutting grain, not a veneer code. Clockwise cards exchange
   // both paper axes even when a material-specific override was supplied.
@@ -841,7 +1054,8 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
   const datum=sheet.labels.filter(l=>l.kind==='card-datum');
   const zero=sheet.primitives.circles.filter(c=>c.layer==='DIMENSION');
   if (zero.length!==1 || zero[0].cx!==x || zero[0].cy!==y || zero[0].r!==1 ||
-      sheet.labels.filter(l=>l.kind==='origin' && l.text==='0' && l.checked).length!==1 ||
+      sheet.labels.filter(l=>l.kind==='origin' && l.text==='0,0' && l.checked).length!==1 ||
+      !sheet.labels.some(l=>l.kind==='card-reference' && l.text==='От габарита готовой детали. Z+ видимая пласть, Z− обратная (Z = 0).') ||
       datum.length!==1 || datum[0].text!=='БАЗА   /   0,0    ·    X вправо, Y вверх    ·    Текстура основы   '+reference ||
       !sheet.labels.some(l=>l.kind==='view-title' && l.text==='Вид со стороны Z+   /   '+
         (rotated?'поворот 90° по часовой':'оси детали')+'   /   М '+sheet.scale)) issue('CARD_DATUM');
@@ -864,7 +1078,8 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
 
   // One checked callout terminates at its own labelled edge, hole, slot or bevel.
   function checkTag(ref,text,layer,ax,ay,kind='machining-tag') {
-    const labels=sheet.labels.filter(l=>l.kind===kind && l.checked && l.text===text && l.layer===layer);
+    const labels=sheet.labels.filter(l=>l.kind===kind && l.checked && l.text===text && l.layer===layer && l.ref===ref &&
+      (kind!=='bore-index' || l.fontMm>=2.6));
     const links=lines.filter(l=>l.ref===ref && l.layer===layer);
     if (labels.length!==1) return issue('CARD_CALLOUT');
     const l=labels[0];
@@ -873,8 +1088,8 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
       if (links.length || kind==='bore-index') issue('CARD_CALLOUT');
     } else if (links.length!==1 || !near(coords(links[0]),target)) issue('CARD_CALLOUT');
   }
-  function atLine(code,label,layer,[a,b,d,e]) {
-    checkTag(code,label,layer,onPaper(a+(d-a)*3/8),onPaper(b+(e-b)*3/8));
+  function atLine(code,label,layer,[a,b,d,e],step=3) {
+    checkTag(code,label,layer,onPaper(a+(d-a)*step/8),onPaper(b+(e-b)*step/8));
   }
   for (const [code,b] of edges)
     atLine(code,code+' · '+mmText(b.thicknessMm),'BAND',mark[code].map(onPaper));
@@ -898,7 +1113,8 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
     const cx=onPaper((x1+x2)/2),cy=onPaper((y1+y2)/2);
     if (!g.through) {
       const along=(a,b)=>onPaper(Math.min(a,b)+Math.abs(b-a)*3/8);
-      checkTag(code,code,'MACHINING',alongY?cx:along(x1,x2),alongY?along(y1,y2):cy);
+      checkTag(code,code+' · '+(alongY?'X ':'Y ')+mmText(mid),'MACHINING',
+        alongY?cx:along(x1,x2),alongY?along(y1,y2):cy);
     } else {
       checkTag(code,code+'  СКВ.','MACHINING',cx,cy);
       const start=mid-g.widthMm/2,end=mid+g.widthMm/2;
@@ -930,7 +1146,7 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
     const span=side==='W'?[offset,top,offset,y]:[x,offset,right,offset];
     if (!bevels.some(l=>l.bevel===code && l.layer==='MACHINING' &&
         l.style===(m.high?'solid':'dashed') && same(coords(l),span))) issue('CARD_BEVEL');
-    atLine(code,code+' · 45°','MACHINING',span);
+    atLine(code,code+' · 45°','MACHINING',span,5);
     machining.push([code,'Запил 45°',side+(max?'2':'1')+(m.high?'    Z+':'    Z−'),'—',mmText(T),'—']);
   }
   if (!table('machining',machining,['№','Операция','Ход по оси','Центр','Шир.','Глуб.']))
@@ -966,9 +1182,25 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
   const circles = sheet.primitives.circles.filter(v=>v.layer.startsWith('BORE_'));
   const paths = sheet.primitives.lines.filter(v=>v.layer==='BORE_EDGE');
   const indices = new Set();
+  // The stock begins at local zero. Verify the offset independently against
+  // the raw layer stack and express the printed entry in finished micrometres.
+  let backUm=0,frontUm=0;
+  for (const layer of panel.plastics??[]) {
+    const t=Math.round(layer.thicknessMm*1000);
+    if (!(t>0) || t/1000!==layer.thicknessMm || ![0,1].includes(layer.side))
+      issue('CARD_LAYER_DATUM');
+    if (layer.side===1) backUm+=t;
+    else frontUm+=t;
+  }
+  if (exp.bores.length && ((panel.coreOffsetZMm!==undefined && panel.coreOffsetZMm!==backUm/1000) ||
+      (Math.round(panel.coreThicknessMm*1000)+frontUm+backUm)/1000!==T)) issue('CARD_LAYER_DATUM');
   if (!tables.length || c.boreCount !== exp.bores.length ||
-      tables.some((t,i)=>t.id!==prefix+'bores'+(i?'-'+i:'') || t.rowH<4 || t.fontMm<2.3 ||
-        !same(t.headers,['№','Ø','Глуб.','X','Y','Z','Вход']))) issue('CARD_BORE_TABLE');
+      supplements.some(s=>!s.labels.some(l=>l.kind==='drilling-datum' &&
+        l.text==='По виду карты   /   0,0 слева внизу   ·   X вправо, Y вверх   ·   Z+ видимая пласть, Z− обратная (Z = 0)')) ||
+      tables.some((t,i)=>t.id!==prefix+'bores'+(i?'-'+i:'') || t.rowH<4 || t.fontMm<2.5 ||
+        t.title!=='Присадка от 0,0   /   '+exp.bores.length+' отв.'+(i?'   ·   продолжение '+i:'')+
+          (i+1<tables.length?'   ·   далее':'') ||
+        !same(t.headers,['№','Ø','Глуб.','X от 0','Y от 0','Z','Вход']))) issue('CARD_BORE_TABLE');
   for (const hole of exp.bores) {
     const [u,v] = project(hole.x,hole.y);
     const [cx,cy] = [onPaper(x+u*sc),onPaper(y-v*sc)];
@@ -976,8 +1208,11 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
     const [ux,uy]=rotated?[hole.dy,-hole.dx]:[hole.dx,hole.dy];
     const side=Math.abs(hole.dz)>0.5 ? (hole.dz<0?'Z+':'Z−') :
       Math.abs(ux)>0.5 ? (ux<0?'W2':'W1') : (uy<0?'L2':'L1');
+    const entryZ=(Math.round(hole.z*1000)+backUm)/1000;
+    if (!Number.isFinite(entryZ) || entryZ<0 || entryZ>T || !(hole.d>0 && Number.isFinite(hole.d)) ||
+        (hole.dz && entryZ!==(hole.dz<0?T:0))) issue('CARD_ENTRY_DATUM');
     const fields = [mmText(hole.d),through?'скв.':mmText(hole.t),
-      mmText(u),mmText(v),mmText(hole.z),side];
+      mmText(u),mmText(v),mmText(entryZ),side];
     const key='Ø'+fields[0]+' × '+fields[1]+'   /   '+side;
     expectedGroups.set(key,(expectedGroups.get(key)??0)+1);
     const idx = rows.findIndex(r=>same(r.slice(1),fields));
@@ -1035,12 +1270,22 @@ function expectedCaption(panel,slots) {
   const side=hand==='left'?'левая':hand==='right'?'правая':'';
   if(role==='side') return 'Боковина '+side;
   if(role==='drawer-side') return 'Боковина ящика, '+side;
-  if(role==='door') return {left:'Фасад левый',right:'Фасад правый',top:'Фасад подъёмный'}[hingeSide]||panel.panelId;
+  if(role==='door') return {left:'Фасад левый',right:'Фасад правый',top:'Фасад подъёмный'}[hingeSide]||'Панель';
   return ({back:'Задняя стенка',bottom:'Дно',top:'Верхняя панель',partition:'Перегородка',
     plinth:'Цоколь',countertop:'Столешница',filler:'Доборная планка',shelf:'Полка',
     'corner-support':'Угловая опора','corner-filler':'Угловая планка',
     'drawer-bottom':'Дно ящика','drawer-back':'Задняя стенка ящика',
-    'drawer-facade':'Фасад ящика','drawer-front':'Передняя стенка ящика'})[role]||panel.panelId;
+    'drawer-facade':'Фасад ящика','drawer-front':'Передняя стенка ящика'})[role]||'Панель';
+}
+
+function expectedOperations({panel:p,bores,grooves}) {
+  const ops=[];
+  if (bores.length) ops.push(bores.length+' отв.');
+  if (grooves.filter(g=>!g.through).length) ops.push('Паз');
+  if (grooves.filter(g=>g.through).length) ops.push('Вырез');
+  if ((p.mitreCuts??[]).length) ops.push('Скос 45°');
+  if (p.curve) ops.push((p.curve.kind==='bend'?'Гиб':'Рад.')+' R'+mmText(p.curve.radiusMm));
+  return ops.join(', ')||'—';
 }
 
 function verifySchedules(pack,profiles,expected,issue) {
@@ -1054,7 +1299,7 @@ function verifySchedules(pack,profiles,expected,issue) {
     for(const id of ids) {
       const {panel,artPos}=expected.get(id);
       const name=expected.get(id).caption;
-      const designation=panel.designation||id;
+      const designation=expected.get(id).mark;
       const old=rows.find(r=>r[0]===artPos && r[1]===designation && r[2]===name);
       if(old) old[3]=String(+old[3]+1);
       else rows.push([artPos,designation,name,'1']);
@@ -1068,6 +1313,8 @@ function verifySchedules(pack,profiles,expected,issue) {
         issue('CARD_CAPTION',{id:p.identity});
       const prefix='panel-'+card.sourceCoverage.profileIndex+'-';
       const info=card.tables.find(t=>t.id===prefix+'info');
+      if(!same(info?.rows?.filter(r=>r[0]==='Обработка'),[['Обработка',expectedOperations(rec)]]))
+        issue('CARD_OPERATIONS',{id:p.identity});
       const ref=rows.length>1?'см. спецификацию':rows[0][1];
       if(info?.rows?.[0]?.[1]!==positions.join(', ')+'  ('+ref+')') issue('CARD_DESIGNATION',{id:p.identity});
       if(info?.title!=='Деталь   /   '+ids.length+' шт.') issue('CARD_QUANTITY',{id:p.identity});
@@ -1085,17 +1332,13 @@ function verifySchedules(pack,profiles,expected,issue) {
       if(uses.length!==Number(needed) || uses.some(t=>!same(t.headers,['Поз.','Обозначение','Деталь','Шт.']) ||
           !same(t.rows,rows))) issue('CARD_USES',{id:p.identity});
     }
-    const ops=(p.grooves??[]).map(g=>g.through?'Вырез '+mmText(g.endMm-g.startMm)+'×'+mmText(g.widthMm)
-      :(g.sign||g.name||'Паз')+(g.highFace?' Z+':' Z−'));
-    for(const m of p.mitreCuts??[]) ops.push(m.sign||'СП45');
-    if(p.curve) ops.push((p.curve.kind==='bend'?'Гиб':'Рад.')+' R'+mmText(p.curve.radiusMm));
     const [name,code='']=String(p.material??'').split(/\r\n?|\n/).map(t=>t.trim());
     const stock=name||'Не задан', core=p.coreThicknessMm+' мм';
     const title=[stock,stock.includes(core)?'':core,stock.toLowerCase().includes(code.toLowerCase())?'':code].filter(Boolean).join(' · ');
     const band=rec.edges.map(([side,b])=>side+'('+mmText(b.thicknessMm)+')').join(', ')||'—';
     const sizes=[
       [rec.finishedLengthMm,rec.finishedWidthMm,rec.finishedThicknessMm].map(mmText).join('×'),
-      [rec.cutLengthMm,rec.cutWidthMm].map(mmText).join('×'),ops.join(', ')||'—',band,cards.get(p.identity)??'—'];
+      [rec.cutLengthMm,rec.cutWidthMm].map(mmText).join('×'),expectedOperations(rec),band,cards.get(p.identity)??'—'];
     for(const row of rows) records.push({title,info:[...row,...sizes]});
   }
   const headers=['Поз.', 'Обозначение', 'Деталь', 'Шт.', 'Габарит, мм', 'Заготовка, мм', 'Обработка', 'Кромка L1, L2, W1, W2', 'Лист'];
@@ -1120,7 +1363,7 @@ function verifyRegister(cuts,index,map,pack,issue) {
   const summary=[(index+1)+' / '+cuts.sheetCount,String(stock.material??'').split(/[\r\n]/)[0].trim()||'Не задан',
     String(stock.parts.length),mmText(pct),mmText(Math.round((100-pct)*100)/100),cuts.kerfMm+' / '+cuts.trimMm+' мм'];
   const reported=map.tables.filter(t=>t.id==='cut-summary');
-  if (reported.length!==1 || !same(reported[0].rows,[summary])) issue('CUT_SUMMARY',{index});
+  if (reported.length!==1 || reported[0].headers[3]!=='КИМ, %' || !same(reported[0].rows,[summary])) issue('CUT_SUMMARY',{index});
   const pages=[map,...pack.sheets.filter(s=>s.kind==='cut-list' && s.sourceCoverage.index===index)];
   const registers=pages.flatMap(s=>s.tables.filter(t=>t.id==='cut-register'));
   const expected=stock.parts.map((p,j)=>[String(j+1),String(p.position),p.w+'×'+p.h,p.x+' / '+p.y,p.rotate?'90°':'0°']);
@@ -1152,7 +1395,7 @@ function verifyContents(pack,recipe,bores,bandMm,profiles,issue) {
     sections:'Разрезы',module:'Сборочные чертежи',panel:'Детали и присадка',cutting:'Карты раскроя'};
   const entries=[];
   let i=1;
-  const normalize=kind=>({'cut-list':'cutting',drilling:'panel'})[kind]??kind;
+  const normalize=kind=>({'cut-list':'cutting',drilling:'panel',return:'overview',windows:'overview'})[kind]??kind;
   for(const [kind,label] of Object.entries(groups)){
     const start=i;
     while(i<sheets.length && normalize(sheets[i].kind)===kind) i++;
@@ -1195,19 +1438,31 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   let expectedBoresTotal = 0;
   let expectedGroovesTotal = 0;
 
-  for (const asm of recipe.assemblies) {
+  for (const [assemblyIndex,asm] of recipe.assemblies.entries()) {
     const slots=drawerSlots(asm.spec);
-    for (const p of asm.panels ?? []) {
+    const number='М'+String(assemblyIndex+1).padStart(2,'0');
+    const names=[number];
+    if (asm.blockName && ![asm.id,'Measured '+asm.id].includes(asm.blockName)) names.push(asm.blockName);
+    else {
+      if (recipe.corner) names.push(asm.quarterTurn?'крыло Б':'крыло А');
+      if (/(^|\/)base$/.test(asm.id)) names.push('низ');
+      if (/(^|\/)upper$/.test(asm.id)) names.push('верх');
+    }
+    for (const [panelIndex,p] of (asm.panels??[]).entries()) {
       const [cutLen, cutWid] = expectedCutSizeMm(p);
       const areaM2 = round3((cutLen * cutWid) / 1e6);
-      expectedBoardAreaM2 = round3(expectedBoardAreaM2 + areaM2);
+      expectedBoardAreaM2 += cutLen*cutWid;
       for (const b of p.bands ?? []) {
         expectedBandLengthMm = round3(expectedBandLengthMm + b.lengthMm);
       }
       const bores = expectedLocalBores(p, asm.blockOriginMm, recipe.fittings);
       expectedBoresTotal += bores.length;
       expectedGroovesTotal += (p.grooves ?? []).length;
+      const generated=/^[A-Z][A-Z0-9_-]*\.\d+\.(.+)$/.exec(p.designation??'');
+      const mark=(!p.designation || p.designation===p.identity || generated?.[1]===p.panelId)
+        ?number+'.'+String(panelIndex+1).padStart(2,'0'):p.designation;
       expectedByIdentity.set(p.identity, {
+        mark,assemblyName:names.join(' · '),
         panel:p, caption:expectedCaption(p,slots), block:asm.blockOriginMm, edges:expectedEdges(p,asm.blockOriginMm,false),
         material:p.material,core:p.coreThicknessMm,texture:p.textureOrientation,
         assemblyId: asm.id,
@@ -1224,6 +1479,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     }
   }
 
+  expectedBoardAreaM2=round3(expectedBoardAreaM2/1e6);
   // 3. Reconcile BOM independently against recipe ground truth.
   const bomPanels = pack.bom?.panels ?? [];
   if (bomPanels.length !== expectedByIdentity.size) {
@@ -1248,6 +1504,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
          !same(bp.worldMaxMm,p.worldMaxMm))) addIssue('BOM_LIFT_MISMATCH', { identity: p.identity });
     if(bp.name!==exp.caption || bp.designation!==(p.designation||p.identity))
       addIssue('BOM_CAPTION',{identity:bp.identity});
+    if(bp.mark!==exp.mark || bp.assemblyName!==exp.assemblyName || bp.machiningNote!==expectedOperations(exp))
+      addIssue('BOM_OPERATIONS',{identity:p.identity});
     if (bp.assemblyId !== exp.assemblyId || bp.material !== exp.material || bp.frontFace !== p.frontFace ||
         bp.textureOrientation !== exp.texture || bp.coreThicknessMm !== exp.core ||
         bp.finishedLengthMm !== exp.finishedLengthMm || bp.finishedWidthMm !== exp.finishedWidthMm ||
@@ -1288,6 +1546,21 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   }
 
   const profiles = checkProfiles(pack,expectedByIdentity,addIssue);
+  for(const record of expectedByIdentity.values()) record.operations=expectedOperations(record);
+  for(const sheet of pack.sheets.filter(s=>s.kind==='module')) {
+    const asm=recipe.assemblies.find(a=>a.id===sheet.sourceCoverage.assemblyId);
+    if(!asm) continue;
+    const list=[];
+    for(const p of asm.panels) {
+      const r=expectedByIdentity.get(p.identity);
+      if(list.some(old=>old.artPos===r.artPos && old.caption===r.caption && sameProfile(old,r))) continue;
+      list.push(r);
+    }
+    const printed=sheet.tables.find(t=>t.id==='mod-'+asm.id+'-panels');
+    const rows=list.slice(0,sheet.paper==='A4'?11:19).map(r=>[r.artPos,r.caption,r.operations]);
+    if(sheet.title!=='Сборочный чертёж   /   '+list[0]?.assemblyName || printed?.headers[4]!=='Обработка' ||
+        !same(printed.rows.map(r=>[r[0],r[1],r[4]]),rows)) addIssue('MODULE_OPERATIONS',{id:asm.id});
+  }
   verifySchedules(pack,profiles,expectedByIdentity,addIssue);
   verifyContents(pack,recipe,expectedBoresTotal,expectedBandLengthMm,profiles,addIssue);
   const bands = verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentity);
@@ -1364,7 +1637,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     }
 
     // GOST 2.302-68 scale check on all scaled technical sheets.
-    const requiresScale = ['cutting','views'].includes(sheet.kind) || sheet.kind === 'overview' || sheet.kind === 'sections' || sheet.kind === 'module' || sheet.kind === 'panel';
+    const requiresScale = ['cutting','views','return'].includes(sheet.kind) || sheet.kind === 'overview' || sheet.kind === 'sections' || sheet.kind === 'module' || sheet.kind === 'panel';
     if (requiresScale) {
       if (typeof sheet.scale !== 'string' || !isStandardDrawingScale(sheet.scale)) {
         nonStandardScales++;

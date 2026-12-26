@@ -2,6 +2,10 @@
 
 ## Workshop drawings
 
+Run `node --test tests/workshop-schedule.test.mjs tests/workshop-rules.test.mjs tests/corner-projections.test.mjs` for the source-only additions. After build, include `tests/workshop-kitchen-api.test.mjs`. The 75 additional mutations cover the signed projection and section clearances, coordinate geometry, finished Z, printable operations, revision-bound procurement, standards and shop checks.
+
+For the expanded visual replay also take `resize-400` with the same 4 mm grooved back, three copies of the drawer and its runner binding, bottom elevations 30, 278 and 526 mm, inset facade bottoms 20, 268 and 516 mm, height 240 mm. Use a separate `resize-sections` with no rear and a complete material map. Both doors have a 15.2 mm core with 0.6 mm oak on side 0 (orientation 1) and 0.2 mm enamel on side 1 (orientation 0). Sides have 15.6 mm cores with 0.2 mm enamel on each face, other panels are 16 mm. These thicknesses exercise the coordinate conversion only. Check two opposite entries at Z 0 and 16, the 0.7442 m² oak row, the three-sheet aggregate of 16.31%, and the three-runner kit's six locking device patterns. Require byte-identical JSON between paper sizes on each recipe. The 100 mm physical print check is separate.
+
 ```powershell
 node --test tests/measured-workshop-album.test.mjs tests/measured-workshop-cards.test.mjs tests/measured-workshop-views.test.mjs tests/measured-drawings.test.mjs tests/measured-module-drawing.test.mjs
 node scripts/MutationIntegrity.mjs --check-targets

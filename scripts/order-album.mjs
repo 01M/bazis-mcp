@@ -19,6 +19,10 @@ function checkIssue(report, {projectId,sourceSha256}, names, hasDxf) {
   check(Array.isArray(sheetFiles) && sheetFiles.length > 0 && verification.sheetCount === sheetFiles.length &&
     report.albumHtml === 'album.html' && includeDxf === hasDxf, 'Invalid drawing inventory.');
   const expected = ['album.html', 'drawings-report.json'];
+  if (Object.hasOwn(report,'workshopFile')) {
+    check(report.workshopFile==='workshop.json','Invalid workshop file.');
+    expected.push('workshop.json');
+  } else check(!Object.hasOwn(report.rendered??{},'workshop.json'),'Unexpected workshop digest.');
   // Old HTML-only issues remain readable. A declared PDF is mandatory, and
   // neither a reported path nor a stale digest can stand in for its bytes.
   if (Object.hasOwn(report, 'albumPdf')) {

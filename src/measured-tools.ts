@@ -39,7 +39,7 @@ const panelMaterialBindingSchema = z.strictObject({
 
 const baseMeasuredFields = {
   measured: z.record(z.string(), z.unknown()).describe(
-    'mm: source, width, height, depth, runs[{id,width,levels:[{id,height,cabinet:{depthMm,panelThicknessMm,shelfCount or sections}}]}]. Optional corner {turn:left|right,width,depth,runs,fillerMm:{A,B},handleMm:{A,B},clearanceMm}. Widths include the return body plane plus filler. Wing depth bounds all tiers. Use reserve:true for a gap, level.depth for installed tier depth, cornerFillerMm on paired upper levels or cornerInsetMm for an independent return. doors.mode=overlay-lift opens upward. Supply site.height with commonDatum or kinematics.ceilingYMm.'
+    'mm: source, width, height, depth, runs[{id,width,levels:[{id,height,cabinet:{depthMm,panelThicknessMm,shelfCount or sections}}]}]. Optional cabinet.kitchenUse=base|wall requests functional checks for domestic kitchen storage with floor at Y=0. Exclude appliance niches. Optional corner {turn:left|right,width,depth,runs,fillerMm:{A,B},handleMm:{A,B},clearanceMm}. Widths include the return body plane plus filler. Wing depth bounds all tiers. Use reserve:true for a gap, level.depth for installed tier depth, cornerFillerMm on paired upper levels or cornerInsetMm for an independent return. doors.mode=overlay-lift opens upward. Supply site.height with commonDatum or kinematics.ceilingYMm.'
   ),
   projectId: z.string().regex(/^measured-[a-f0-9]{32}$/).optional(),
   materialName: label.optional(),
@@ -678,6 +678,7 @@ export async function generateMeasuredDrawings(input: unknown, store = localDraf
     return {
       ok,
       verdict, materialCatalogReport,
+      ...(compliance ? {compliance} : {}),
       schemaVersion: pack.schemaVersion,
       projectId: pack.projectId,
       paperFormat: pack.paperFormat,

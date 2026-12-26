@@ -95,6 +95,7 @@ export function compactMeasuredResult(result) {
     ['materialCatalogReport.issues', catalog?.issues],
     ['verification.issues', verification?.issues]
   ]) list?.forEach((issue, i) => add(discrepancies, path + '[' + i + ']', issue.code, issue));
+  compliance?.gostWarnings?.forEach((item,i) => add(openQuestions, 'compliance.gostWarnings[' + i + ']', item.code, item));
   compliance?.unverified?.forEach((code,i) => add(openQuestions, 'compliance.unverified[' + i + ']', code));
   catalog?.provisionalMatches.forEach((m,i) =>
     add(openQuestions, 'materialCatalogReport.provisionalMatches[' + i + ']', 'PROVISIONAL_MATERIAL', m));

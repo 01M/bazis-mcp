@@ -70,6 +70,9 @@ test('property: hardware continuation tables preserve the last article without e
 });
 
 test('property: stock map binds position, dimensions, rotation and printed coordinates',()=>{
+  // At 1:5 the raw paper span 108.825 rounds differently after translation.
+  // Dimension extensions must terminate at the actual plotted blank corners.
+  exercise(job(1,544.125),{paperFormat:'A4'});
   property('registered stock',12,({int,pick})=>{
     const shopProfile={sheetSizeMm:[2800,2070],kerfMm:4,trimMm:int(5,12),grain:pick(['x','y'])};
     const {reject}=exercise(job(1,int(480,900)+0.125),{paperFormat:pick(['A4','A3']),shopProfile});

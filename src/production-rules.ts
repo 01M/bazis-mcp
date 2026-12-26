@@ -57,7 +57,8 @@ const compartmentSchema = z.strictObject({
   shelfClearHeightMm: posMm.optional(),
   horizontalAlbums: z.boolean().optional(),
   worktopHeightMm: posMm.optional(),
-  plinthSetbackMm: posMm.optional()
+  plinthHeightMm: posMm.optional(),
+  plinthSetbackMm: nonNegMm.optional()
 });
 
 const drawingScaleEntrySchema = z.union([
@@ -145,6 +146,7 @@ interface GostComplianceResult {
   standardsChecked: string[];
   shopRulesChecked: string[];
   gostIssues: unknown[];
+  gostWarnings: unknown[];
   shopIssues: unknown[];
   unverified: string[];
   productionApproved: false;
@@ -191,6 +193,7 @@ export async function checkProductionRules(input: unknown) {
       standardsChecked: compliance.standardsChecked,
       shopRulesChecked: compliance.shopRulesChecked,
       gostIssues: compliance.gostIssues,
+      gostWarnings: compliance.gostWarnings,
       shopIssues: compliance.shopIssues,
       mirroredBevelIssues: mirror.issues,
       unverified: compliance.unverified,

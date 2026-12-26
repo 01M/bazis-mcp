@@ -51,6 +51,68 @@ function example(frontFacing = '+Z', facingB = '+X', hingeSide = 'left', angle =
 }
 
 const overview = pack => pack.sheets.find(s=>s.kind==='overview');
+const unfolded = pack => pack.sheets.find(s=>s.kind==='return');
+
+test('return elevation, sectional stock, opening datums and leader clearance survive independent review',()=>{
+  const {recipe}=example();
+  const pack=buildMeasuredDrawingPack(recipe,{paperFormat:'A4'});
+  assert.deepEqual(verifyMeasuredDrawingPack(recipe,pack).issues,[]);
+  const b=unfolded(pack), plan=overview(pack);
+  assert.deepEqual(plan.tables.find(t=>t.id==='plan-windows').rows,[['1','2','160','1250','350','200']]);
+  assert.deepEqual(b.tables.find(t=>t.id==='section-levels').rows,[['Д','0 · 862 · 900','0 · 160 · 510 · 610']]);
+  assert.equal(b.sourceCoverage.layouts[0].cutXMm,200);
+  assert.equal(b.primitives.rects.filter(r=>r.cut==='Д'&&r.identity==='b/base/countertop').length,2);
+  const views=pack.sheets.find(s=>s.kind==='views').sourceCoverage.views;
+  assert.deepEqual(views.map(v=>v.scale),['1:20','1:40','1:25']);
+  function reject(code,change){
+    const bad=structuredClone(pack);
+    change(unfolded(bad),overview(bad),bad);
+    const issues=verifyMeasuredDrawingPack(recipe,bad).issues;
+    assert.ok(issues.some(i=>i.code===code),JSON.stringify({code,issues}));
+  }
+  reject('RETURN_COUNT',(_,__,p)=>{p.sheets=p.sheets.filter(s=>s.kind!=='return');});
+  reject('RETURN_ORIENTATION',(_,s)=>{s.title=s.title.replace('слева','справа');});
+  reject('RETURN_PANEL',s=>{s.primitives.rects.find(r=>r.view==='elevation').x+=0.02;});
+  reject('RETURN_CHAIN',s=>{s.dimensions.find(d=>d.chainId==='ov-bay-x').startMm++;});
+  reject('RETURN_HINGE',s=>{s.primitives.lines.find(l=>l.doorId).x2++;});
+  reject('SECTION_LEVELS',s=>{s.tables[0].rows[0][2]='0 · 100 · 450 · 610';});
+  reject('SECTION_MATERIAL',s=>{s.primitives.rects.find(r=>r.cut==='Д').w++;});
+  reject('PLAN_WINDOWS',(_,s)=>{s.tables.find(t=>t.id==='plan-windows').rows[0][3]='100';});
+  reject('PLAN_WINDOW_TAG',(_,s)=>{s.labels.find(l=>l.kind==='window').x++;});
+  reject('CORNER_PLAN_DIMENSION',(_,s)=>{s.dimensions=s.dimensions.filter(d=>d.chainId!=='ov-b-depth');});
+  reject('SECTION_ARROW_CLEARANCE',s=>{
+    const arrow=s.primitives.lines.find(l=>l.arrow);
+    s.primitives.lines.push({x1:arrow.x1-1,x2:arrow.x1-1,y1:arrow.y1-1,y2:arrow.y1+1,layer:'DIMENSION'});
+  });
+  reject('SECTION_ARROW_CLEARANCE',s=>{
+    const arrow=s.primitives.lines.find(l=>l.arrow);
+    s.primitives.lines.push({x1:arrow.x1+0.2,x2:arrow.x1+0.2,y1:arrow.y1-1,y2:arrow.y1+1,layer:'DIMENSION'});
+  });
+  reject('POSITION_CROSSING',s=>{
+    const [a,b]=s.primitives.lines.filter(l=>l.view==='elevation' && l.style==='thin');
+    [a.y2,b.y2]=[b.y2,a.y2];
+  });
+});
+
+test('property: return sections and plan stations preserve both installed axes on either paper size',()=>{
+  property('unfolded wing and opening',24,({pick,int})=>{
+    const plus=pick([true,false]),east=pick([true,false]);
+    const {recipe}=example(plus?'+Z':'-Z',east?'+X':'-X',pick(['left','right']),int(1,180));
+    const pack=buildMeasuredDrawingPack(recipe,{paperFormat:pick(['A3','A4'])});
+    assert.deepEqual(verifyMeasuredDrawingPack(recipe,pack).issues,[]);
+    const b=unfolded(pack), plan=overview(pack);
+    assert.equal(b.sourceCoverage.layouts[0].cutXMm,east?200:800);
+    assert.deepEqual(plan.tables.find(t=>t.id==='plan-windows').rows[0].slice(2),[
+      String((east?0:670)+(plus===east?160:100)),east?'1250':'700','350','200']);
+    const right=plan.dimensions.find(d=>d.chainId==='ov-b-depth');
+    assert.deepEqual([right.startMm,right.endMm],east?[0,610]:[670,1280]);
+    assert.equal(plan.dimensions.find(d=>d.chainId==='ov-a-depth').valueMm,600);
+    pick(b.primitives.rects.filter(r=>r.view==='elevation')).y+=0.02;
+    b.primitives.lines.find(l=>l.cut==='Д').x2++;
+    const codes=verifyMeasuredDrawingPack(recipe,pack).issues.map(i=>i.code);
+    assert.ok(codes.includes('RETURN_PANEL') && codes.includes('SECTION_STATION'));
+  });
+});
 
 test('corner plan checks the return footprint, cutout and split door sweep independently', () => {
   const {recipe} = example();

@@ -1,6 +1,7 @@
 import {computePanelCutSizeMm} from './panel-finish-geometry.mjs';
 export {computePanelCutSizeMm};
 import {planSheetCuts} from './measured-cutting.mjs';
+import {workshopSchedule} from './drawing-workshop.mjs';
 // Deterministic zero-dependency ESKD 2D drawing pack builder (GOST 2.302-68 scales,
 // GOST 2.104 sheet frames/title blocks, A3/A4 assembly album, vertical sections,
 // module sheets with isometric callouts, collision-free panel drilling/machining cards,
@@ -284,11 +285,32 @@ function panelCaption(panel,role,hinge) {
     filler:'Доборная планка',door:doors[hinge],'corner-support':'Угловая опора',
     'corner-filler':'Угловая планка','drawer-side':'Боковина ящика, '+hand,
     'drawer-front':'Передняя стенка ящика','drawer-back':'Задняя стенка ящика',
-    'drawer-bottom':'Дно ящика','drawer-facade':'Фасад ящика'})[role] || panel.panelId;
+    'drawer-bottom':'Дно ящика','drawer-facade':'Фасад ящика'})[role] || 'Панель';
 }
 
-function displayAssembly(asm) {
-  return asm.blockName && asm.blockName!=='Measured '+asm.id ? asm.blockName : 'Модуль '+asm.id;
+function displayAssembly(asm,recipe) {
+  const index=recipe.assemblies.findIndex(a=>a.id===asm.id);
+  const mark='М'+String(index+1).padStart(2,'0');
+  if (asm.blockName && asm.blockName!=='Measured '+asm.id && asm.blockName!==asm.id)
+    return mark+' · '+asm.blockName;
+  const wing=recipe.corner ? (asm.quarterTurn?'крыло Б':'крыло А') : '';
+  const tier={base:'низ',upper:'верх'}[asm.id.split('/').at(-1)];
+  return [mark,wing,tier].filter(Boolean).join(' · ');
+}
+
+// These are local cross-references, not a renumbering of the native panels.
+function drawingMark(p,asm,recipe) {
+  if (p.designation && p.designation!==p.identity &&
+      !(/^[A-Z][A-Z0-9_-]*\.\d+\./.test(p.designation) && p.designation.endsWith('.'+p.panelId)))
+    return p.designation;
+  return 'М'+String(recipe.assemblies.indexOf(asm)+1).padStart(2,'0')+'.'+
+    String(asm.panels.indexOf(p)+1).padStart(2,'0');
+}
+
+function fittingName(f) {
+  if (f.name && f.name!==f.catalogId && f.name!==f.kind) return f.name;
+  return ({runner:'Направляющие',hinge:'Петля',ejector:'Толкатель',shelfSupport:'Полкодержатель',
+    connector:'Соединитель',dowel:'Шкант',pin:'Штифт'})[f.kind] || 'Фурнитура';
 }
 
 export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
@@ -309,16 +331,18 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
       const artPos = receiptArtPos.get(p.identity) ?? String(seqPos);
       seqPos++;
       const grooveTags = [
-        ...(p.grooves ?? []).map(g => g.through ? 'Вырез '+fmtMm(g.endMm-g.startMm)+'×'+fmtMm(g.widthMm) :
-          (g.sign || g.name || 'Паз') + (g.highFace ? ' Z+' : ' Z−')),
-        ...(p.mitreCuts ?? []).map(m => m.sign || 'СП45'),
+        ...(bores.length ? [bores.length+' отв.'] : []),
+        ...(p.grooves?.some(g=>!g.through) ? ['Паз'] : []),
+        ...(p.grooves?.some(g=>g.through) ? ['Вырез'] : []),
+        ...(p.mitreCuts?.length ? ['Скос 45°'] : []),
         ...(p.curve ? [`${p.curve.kind === 'bend' ? 'Гиб' : 'Рад.'} R${fmtMm(p.curve.radiusMm)}`] : [])
       ];
       const rec = {
         identity: p.identity,
         assemblyId: asm.id,
         ...(asm.quarterTurn ? { quarterTurn: asm.quarterTurn, frontFacing: asm.frontFacing } : {}),
-        assemblyName: asm.blockName || asm.id,
+        assemblyName: displayAssembly(asm,recipe),
+        mark: drawingMark(p,asm,recipe),
         panelId: p.panelId,
         role,
         ...(role === 'door' ? { hingeSide, openingAngleDeg: drawingAngle(p, hingeSide, asm, kinematics) } : {}),
@@ -403,9 +427,12 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
       materialMap.set(key, entry);
     }
     entry.panelCount++;
-    entry.cutAreaM2 = round3(entry.cutAreaM2 + rec.areaM2);
-    entry.finishedAreaM2 = round3(entry.finishedAreaM2 + rec.finishedAreaM2);
     entry.panels.push(rec);
+  }
+  // Round the sum, never multiply the rounding error by the batch size.
+  for(const m of materialMap.values()) {
+    m.cutAreaM2=round3(m.panels.reduce((s,p)=>s+p.cutLengthMm*p.cutWidthMm,0)/1e6);
+    m.finishedAreaM2=round3(m.panels.reduce((s,p)=>s+p.finishedLengthMm*p.finishedWidthMm,0)/1e6);
   }
 
   // Edge banding linear length summary (m).
@@ -441,8 +468,9 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
     const patterns = (f.requiredMemberPatterns ?? []).map(p =>
       typeof p === 'string' ? p : `${p.pattern}${p.count > 1 ? ' ×' + p.count : ''}`
     );
-    const article = patterns.length ? patterns.join(' + ') : (f.catalogId || f.kind || '—');
-    const name = f.name || f.catalogId || f.kind || 'Фурнитура';
+    const article = patterns.length ? patterns.join(' + ') :
+      (f.catalogId && !/[a-z]/.test(f.catalogId) ? f.catalogId : 'Уточнить артикул');
+    const name = fittingName(f);
     const key = JSON.stringify([f.catalogId || '', f.kind || '', article]);
     let entry = hwMap.get(key);
     if (!entry) {
@@ -462,7 +490,7 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
     entry.boreCount += (f.bores ?? []).length;
   }
 
-  const totalBoardAreaM2 = round3(panelRecords.reduce((s, r) => s + r.areaM2, 0));
+  const totalBoardAreaM2 = round3(panelRecords.reduce((s,r)=>s+r.cutLengthMm*r.cutWidthMm,0)/1e6);
   const totalBores = panelRecords.reduce((s, r) => s + r.bores.length, 0);
   const totalGrooves = panelRecords.reduce((s, r) => s + r.grooves.length, 0);
 
@@ -584,7 +612,10 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
     stepDir = [0, -1],
     maxSteps = 12,
     stepMm = 3.6,
-    anchorPoint = null
+    anchorPoint = null,
+    leader = false,
+    acceptBox = null,
+    leaderFrom = null
   } = {}) {
     const w = estimateTextWidthMm(text, fontMm);
     const h = round2(fontMm * 1.35);
@@ -612,12 +643,21 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
       candidates.push([prefX + dx * s * stepMm - perpX * s * 2.5, prefY + dy * s * stepMm - perpY * s * 2.5]);
     }
 
+    // Fan out from a machining mark only when the preferred ray is crowded.
+    function* positions() {
+      yield* candidates;
+      if (leaderFrom) for (let radius=4;radius<=32;radius+=1.5) for (let i=0;i<24;i++) {
+        const angle=i*Math.PI/12;
+        yield [leaderFrom[0]+radius*Math.cos(angle),leaderFrom[1]+radius*Math.sin(angle)];
+      }
+    }
     const blockers = allBlockers();
     let chosen = null;
-    for (const [cx, cy] of candidates) {
+    for (const [cx, cy] of positions()) {
       const box = makeBox(cx, cy);
       if (!boxInside(box, bounds, 0.05)) continue;
       if (!blockers.some(b => boxesOverlap(box, b, 0.3))) {
+        if (acceptBox && !acceptBox(box)) continue;
         chosen = { cx, cy, box };
         break;
       }
@@ -629,7 +669,7 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
       chosen = { cx: clampedX, cy: clampedY, box: makeBox(clampedX, clampedY) };
     }
     const displaced = Math.hypot(chosen.cx - prefX, chosen.cy - prefY) > 2.2;
-    if (displaced && anchorPoint) {
+    if ((displaced || leader) && anchorPoint) {
       primitives.lines.push({
         x1: round2(anchorPoint[0]),
         y1: round2(anchorPoint[1]),
@@ -669,7 +709,8 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
     const lineY = explicitLineY !== null ? round2(explicitLineY) : round2(refY + dir * (6.0 + (tier - 1) * 8.5));
     const extStart = round2(refY + dir * 1.0);
     const extEnd = round2(lineY + dir * 1.5);
-    const xs = coordsMm.map(c => round2(originX + c * scaleRatio));
+    // A card's plotted outline uses the rounded paper span before translation.
+    const xs = coordsMm.map(c => round2(originX + (kind==='panel'?round2(c*scaleRatio):c*scaleRatio)));
 
     // Extension lines & ticks.
     for (const sx of xs) {
@@ -690,7 +731,7 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
       const spanSheet = xs[i + 1] - xs[i];
       const estW = estimateTextWidthMm(text, fontMm);
       const tight = spanSheet < estW + 1.8;
-      const prefY = round2(lineY + (tight ? dir * (3.6 + (i % 2) * 3.8) : (side === 'top' ? -2.4 : -2.4)));
+      const prefY = round2(lineY + (tight ? dir * (3.6 + (i % 2) * 3.8) : -3.6));
       const lbl = addFreeLabel(text, midX, prefY, fontMm, {
         align: 'center',
         layer: 'DIMENSION',
@@ -698,7 +739,8 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
         avoidBoxes,
         stepDir: [0, dir],
         stepMm: 3.8,
-        anchorPoint: [midX, lineY]
+        anchorPoint: [midX, lineY],
+        leader: tight && Math.abs(prefY-lineY)>5 && ['overview','return','sections'].includes(kind)
       });
       outerExtentY = side === 'top'
         ? Math.min(outerExtentY, lbl.y)
@@ -737,7 +779,7 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
     const lineX = explicitLineX !== null ? round2(explicitLineX) : round2(refX + dir * (6.5 + (tier - 1) * 10.5));
     const extStart = round2(refX + dir * 1.0);
     const extEnd = round2(lineX + dir * 1.5);
-    const ys = coordsMm.map(c => round2(originYBottom - c * scaleRatio));
+    const ys = coordsMm.map(c => round2(originYBottom - (kind==='panel'?round2(c*scaleRatio):c*scaleRatio)));
 
     for (const sy of ys) {
       primitives.lines.push({ x1: extStart, y1: sy, x2: extEnd, y2: sy, layer: 'DIMENSION', style: 'thin' });
@@ -755,7 +797,7 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
       const text = fmtMm(valueMm);
       const midY = round2((ys[i] + ys[i + 1]) / 2);
       const estW = estimateTextWidthMm(text, fontMm);
-      const prefX = round2(lineX + dir * (estW / 2 + 1.8));
+      const prefX = round2(lineX + dir * (estW / 2 + (kind==='panel'?2.3:1.8)));
       const lbl = addFreeLabel(text, prefX, midY, fontMm, {
         align: 'center',
         layer: 'DIMENSION',
@@ -834,7 +876,7 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
       const c1 = frame.x + Math.round(frame.w * 0.18);
       const c2 = frame.x + Math.round(frame.w * 0.72);
       const folio = String(sheetNumber).padStart(2,'0')+' / '+totalSheets;
-      const code = {spec:'ВЕДОМОСТЬ',views:'ВИДЫ',overview:'ОБЩИЙ ВИД',sections:'РАЗРЕЗЫ',
+      const code = {spec:'ВЕДОМОСТЬ',views:'ВИДЫ',overview:'ОБЩИЙ ВИД',sections:'РАЗРЕЗЫ',return:'КРЫЛО Б',windows:'ВЫРЕЗЫ',
         module:'СБОРКА',panel:'ДЕТАЛЬ',drilling:'ПРИСАДКА',cutting:'РАСКРОЙ','cut-list':'ЗАГОТОВКИ'}[kind];
       cell(folio+'     '+code,c1-frame.x-5,frame.x+2.6,frame.y+2.7,3.4,{layer:'ACCENT',kind:'folio'});
       cell(title,c2-c1-7,c1+3,frame.y+2.2,4.0,{kind:'header'});
@@ -875,10 +917,17 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
     }
     lines.forEach((text,i)=>cell(text,rightCellW,rightX+2.2,tb.y+1.4+i*(midY-tb.y-2)/lines.length,
       Math.min(3.1,(midY-tb.y-2.1)/lines.length/1.35),{layer:'TITLEBLOCK',kind:'stamp'}));
-    const stampTitle=kind==='cutting'?title.split('    ·    ')[0]:title;
+    // The full title is above the drawing. Repeat a short reference in the
+    // stamp so a shared card with many positions never shrinks to microtype.
+    const stampTitle=({panel:title.split(' — ')[0].replace('Деталировка: ',''),
+      drilling:title.split('   ·   ')[0],spec:'Спецификация',
+      module:title.split('   /   ').at(-1),cutting:title.split('    ·    ')[0],
+      return:'Крыло Б',sections:'Вертикальные разрезы'})[kind]??title;
+    const stampNote=({panel:subtitle?.split(' · ').at(-1),overview:'Фасад и план',
+      drilling:'Без отражения, мм'})[kind]??subtitle;
     cell(stampTitle, midCellW, rightX + 2.2, midY + 1.4, 2.7, { layer: 'TITLEBLOCK', kind: 'stamp' });
-    if (subtitle) {
-      cell(subtitle, midCellW, rightX + 2.2, midY + 6.4, 2.25, { layer: 'TITLEBLOCK', kind: 'stamp' });
+    if (stampNote) {
+      cell(stampNote, midCellW, rightX + 2.2, midY + 6.4, 2.45, { layer: 'TITLEBLOCK', kind: 'stamp' });
     }
     const scaleStr = meta.scale ? `М ${meta.scale}  ` : '';
     cell(`${scaleStr}Лист ${sheetNumber} из ${totalSheets}`, midCellW, rightX + 2.2, tb.y + tb.h - 5.8, 2.65, { layer: 'TITLEBLOCK', kind: 'stamp' });
@@ -1010,6 +1059,7 @@ function fillAlbumIndex(drafts) {
   const index=drafts[0].builder.tables.find(t=>t.id==='album-index');
   for(const [kind,label] of Object.entries(names)){
     const pages=drafts.flatMap((d,i)=>d.meta.sourceCoverage.kind===kind ||
+      (kind==='overview' && ['return','windows'].includes(d.meta.sourceCoverage.kind)) ||
       (kind==='panel' && d.meta.sourceCoverage.kind==='drilling') ||
       (kind==='cutting' && d.meta.sourceCoverage.kind==='cut-list')?[i+1]:[]);
     if(pages.length) index.rows.push([label,pages.length===1?String(pages[0]):pages[0]+'–'+pages.at(-1)]);
@@ -1025,7 +1075,7 @@ function panelUsages(bom) {
     const uses=new Map();
     for (const id of profile.identities) {
       const p=panels.get(id);
-      const fields=[p.articlePosition,p.designation,p.name];
+      const fields=[p.articlePosition,p.mark,p.name];
       const key=JSON.stringify(fields);
       const entry=uses.get(key);
       if (entry) entry[3]=String(Number(entry[3])+1);
@@ -1035,7 +1085,7 @@ function panelUsages(bom) {
   }));
 }
 
-function buildSpecSheets(bom, paper, titleBlockCfg, usages) {
+function buildSpecSheets(bom, paper, titleBlockCfg, usages, workshop) {
   const sheets = [];
   const wide=paper.name==='A3', startX=25, maxW=paper.widthMm-35;
   const colWidths = wide ? [31,53,54,15,45,39,47,74,27] : [21,37,37,10,33,27,31,48,18];
@@ -1061,7 +1111,9 @@ function buildSpecSheets(bom, paper, titleBlockCfg, usages) {
 
   allRows.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
   const blockHeight=paper.heightMm-5-paper.titleBlockH-25;
-  const gap=wide?5:4, rowH=wide?6.7:5.3, headerH=wide?7.3:6, fontMm=wide?3.1:2.55;
+  const ledgers=workshop.finish.length || workshop.total;
+  const gap=ledgers?3:wide?5:4, rowH=wide?(ledgers?6.3:6.7):(ledgers?5.1:5.3);
+  const headerH=wide?(ledgers?6.6:7.3):6, fontMm=wide?3.1:2.55;
   const headH=4.6+headerH;
   const leftW=wide?168:117, rightW=maxW-leftW-gap;
   const inventory=[
@@ -1088,7 +1140,7 @@ function buildSpecSheets(bom, paper, titleBlockCfg, usages) {
       totalBoardAreaM2:bom.totals.totalBoardAreaM2}}});
     s.addLabel('ВЕДОМОСТЬ   /   '+bom.totals.panels+' дет.   ·   '+bom.totals.uniqueProfiles+' проф.',
       startX,s.tb.y+3,3.55,{kind:'header',layer:'ACCENT'});
-    s.addLabel('Габарит   —   готовая деталь с отделкой.   Заготовка   —   с вычетом кромки.',
+    s.addLabel('Габарит с отделкой. Заготовка с вычетом кромки. М01.02 — модуль 01, деталь 02.',
       startX,s.tb.y+11,wide?3.2:2.55);
     s.addLabel('Припуски и закупочное количество требуют отдельной проверки.',
       startX,s.tb.y+18,wide?3.2:2.55);
@@ -1097,7 +1149,11 @@ function buildSpecSheets(bom, paper, titleBlockCfg, usages) {
     return s;
   }
   const height=t=>headH+t.rows.length*rowH;
-  const summaryH=Math.max(height(inventory[0])+gap+height(inventory[1]),height(inventory[2]));
+  const wideRow=wide?6.4:5.6;
+  const ledgerH=rows=>rows?gap+headH+wideRow*rows:0;
+  const summaryH=Math.max(height(inventory[0])+gap+height(inventory[1]),height(inventory[2]))
+    +ledgerH(workshop.finish.reduce((n,r)=>n+Math.ceil(r.marks.length/6),0))
+    +ledgerH(workshop.total?workshop.sheets.length+1:0);
   let s=page(), y=20, n=0;
   const end=20+blockHeight;
   const groups=Array.from(Map.groupBy(allRows,a=>a.key).values());
@@ -1119,14 +1175,14 @@ function buildSpecSheets(bom, paper, titleBlockCfg, usages) {
       }
       const rows=group.slice(at,at+limit).map(g=>g.row);
       const available=totalH<blockHeight ? (blockHeight-totalH)/allRows.length:0;
-      const rh=round2(Math.min(rowH*1.38,rowH+available));
+      const rh=Math.floor(100*Math.min(rowH*1.38,rowH+available))/100;
       const t=s.addTable({id:'spec-panels-'+(++n),title:group[0].title,x:startX,y,colWidths,headers,rows,
         rowH:rh,headerH,fontMm:Math.min(fontMm+0.35,rh*0.47)});
       at+=rows.length;
       y=round2(t.y+t.h+gap);
     }
   }
-  if(y+Math.min(summaryH,blockHeight)>end) {s=page(); y=20;}
+  if(y+Math.min(summaryH,blockHeight)>end+1e-7) {s=page(); y=20;}
   // The long axis of each column paginates independently; no truncated tail.
   const first=sheets.length-1;
   for (const [column,items] of [[0,inventory.slice(0,2)],[1,inventory.slice(2)]]) {
@@ -1145,6 +1201,42 @@ function buildSpecSheets(bom, paper, titleBlockCfg, usages) {
       } while(at<item.rows.length);
     }
   }
+  // Use the remaining width below BOTH inventory columns. Carry a fresh
+  // heading onto each continuation, keeping the totals with a real sheet.
+  let last=sheets.at(-1).builder;
+  let top=Math.max(...last.tables.map(t=>t.y+t.h))+gap;
+  function ledger(id,title,headers,widths,rows) {
+    for(let pos=0,part=1;pos<rows.length;part++) {
+      const need=Math.min(rows.length-pos,id==='stock'?2:1);
+      if(top+headH+wideRow*need>end) {last=page();top=20;}
+      let count=Math.floor((end-top-headH)/wideRow);
+      if(id==='stock' && pos+count===rows.length-1) count--;
+      const chunk=rows.slice(pos,pos+count);
+      const box=last.addTable({id:'work-'+id+'-'+part,x:startX,y:top,title,headers,
+        rows:chunk,colWidths:widths.map(v=>round2(v*maxW/262)),rowH:wideRow,headerH,fontMm:wide?3.2:2.8});
+      pos+=chunk.length;
+      top=box.y+box.h+gap;
+    }
+  }
+  const {finish,total}=workshop;
+  if (finish.length) ledger('finish','Пласти   /   по габариту без вычетов и припусков   ·   от основы   ·   оси заготовки',
+    ['Материал покрытия','Пласть','Слой','Толщ., мм','Ось','Шт.','Площадь, м²','Обозначения'],
+    [63,19,15,24,14,13,29,85],finish.flatMap(f=>{
+      const rows=[];
+      for(let i=0;i<f.marks.length;i+=6) rows.push([catalogLabel(f.material),f.face,String(f.order),
+        fmtMm(f.thicknessMm),['Y','X','—'][f.textureOrientation],
+        i?'прод.':String(f.marks.length),i?'':fmtArea(f.grossAreaM2),f.marks.slice(i,i+6).join(', ')]);
+      return rows;
+    }));
+  function fmtArea(v){return v>0 && v<0.0001?'< 0,0001':v.toFixed(4).replace('.',',');}
+  if(total) {
+    const values=r=>[String(r.partCount),fmtArea(r.blankAreaM2),fmtArea(r.stockAreaM2),fmtMm(r.utilizationPct)];
+    ledger('stock','Раскрой   /   КИМ по целым листам   ·   без зачёта остатков',
+      ['Карта','Плита','Формат, мм','Дет.','Заготовки, м²','Плиты, м²','КИМ, %'],[18,80,47,16,38,35,28],
+      [...workshop.sheets.map(r=>[String(r.sheet),catalogLabel(r.material),
+        [r.lengthMm,r.widthMm,r.coreMm].map(fmtMm).join('×'),...values(r)]),
+        ['Итого',total.sheetCount+' л.','—',...values(total)]]);
+  }
   return sheets;
 }
 
@@ -1160,69 +1252,19 @@ function drawLiftSymbol(sheet, panel, left, right, top, bottom) {
 
 const hasPlanSweep = p => p.role === 'door' && p.hingeSide !== 'top' && p.openingAngleDeg !== null;
 
-function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
-  const s = createSheetBuilder({
-    kind: 'overview',
-    title: 'Общий вид (СБ)',
-    subtitle: 'Вид спереди, вид сверху (план) и разрезы',
-    paper,
-    titleBlockCfg
-  });
-  const W = recipe.projectBoundsMm.width;
-  const H = recipe.projectBoundsMm.height;
-  const D = recipe.projectBoundsMm.depth;
-  const frontPlusZ = recipe.frontFacing === '+Z';
-
-  // Fit the whole sweep, including travel past the hinge for angles over 90°.
-  const sweeps = bom.panels.filter(hasPlanSweep);
-  let left = 0, right = W, depth = D + 250, back = 0;
-  for (const p of sweeps) {
-    if (p.quarterTurn) {
-      // Wing B spans the page vertically. Reserve the semicircle on the
-      // room side, including any travel beyond the hinge past 90 degrees.
-      const [y1, y2] = panelDepthInterval(p, D, frontPlusZ);
-      const radius = y2 - y1, positive = p.frontFacing === '+X';
-      const cy = (p.hingeSide === 'left') === positive ? y2 : y1;
-      back = Math.min(back, cy - radius);
-      depth = Math.max(depth, cy + radius);
-      if (positive) right = Math.max(right, p.worldMinMm[0] + radius);
-      else left = Math.min(left, p.worldMaxMm[0] - radius);
-      continue;
-    }
-    const radius = p.worldMaxMm[0] - p.worldMinMm[0];
-    const radians = p.openingAngleDeg * Math.PI / 180;
-    const rear = panelDepthInterval(p, D, frontPlusZ)[0];
-    depth = Math.max(depth, rear + radius * Math.sin(Math.min(radians, Math.PI / 2)));
-    if (p.hingeSide === 'left') left = Math.min(left, p.worldMinMm[0] + radius * Math.cos(radians));
-    else right = Math.max(right, p.worldMaxMm[0] - radius * Math.cos(radians));
-  }
-  const drawAreaW = s.body.w - 126;
-  const headroom=recipe.assemblies.some(a=>a.spec?.fillers||a.spec?.countertop||a.spec?.niche) ||
-    bom.panels.some(p=>p.hingeSide==='top') ? 14 : 0;
-  const drawAreaH = s.tb.y - s.body.y - 49 - headroom;
-  const scaleObj = pickStandardScale(right - left, H + depth - back, drawAreaW, drawAreaH);
-  const sc = scaleObj.ratio;
-
-  const frontW = round2(W * sc);
-  const frontH = round2(H * sc);
-  const planH = round2(D * sc);
-
-  const originX = round2(s.body.x + 29 - left * sc + Math.max(0,(s.body.w*0.56-42-(right-left)*sc)/2));
-  const frontTopY = round2(s.body.y + 22 + headroom/2 + Math.max(0,(drawAreaH - (H + depth - back)*sc)/2));
-  const frontBottomY = round2(frontTopY + frontH);
-  const planTopY = round2(frontBottomY + 24 - back * sc);
-
-  const viewBoxes = [
-    { x: originX, y: frontTopY, w: frontW, h: frontH },
-    { x: originX, y: planTopY, w: frontW, h: planH }
-  ];
-
+function elevationOrder(panels) {
   // Draw panels in Front View (back panels first, then carcass, then doors/drawer facades on top).
-  const ordered = bom.panels.slice().sort((a, b) => {
+  return panels.slice().sort((a, b) => {
     const rank = p => p.role === 'back' ? 0 : isFacade(p) ? 2 : 1;
     return rank(a) - rank(b);
   });
+}
 
+// Keep the ends of the cutting plane in a dedicated strip, clear of both
+// the first dimension and its extension lines, including at bay divisions.
+function drawElevation(s,recipe,ordered,sectionCuts,sc,originX,frontTopY,frontBottomY,viewBoxes) {
+  const {width:W,height:H}=recipe.projectBoundsMm;
+  const frontW=round2(W*sc);
   for (const p of ordered) {
     const x1 = round2(originX + p.worldMinMm[0] * sc);
     const x2 = round2(originX + p.worldMaxMm[0] * sc);
@@ -1254,18 +1296,111 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
   // Draw section cut lines (А-А, Б-Б, ...) on Front View.
   for (const cut of sectionCuts) {
     const sx = round2(originX + cut.cutXMm * sc);
-    const y1 = round2(frontTopY - 4);
-    const y2 = round2(frontBottomY + 4);
+    const y1 = round2(frontTopY - 3.5);
+    const y2 = round2(frontBottomY + 3.5);
     s.primitives.lines.push({ cut:cut.letter, x1: sx, y1, x2: sx, y2, layer: 'SECTION_LINE', style: 'dashdot' });
     for (const y of [y1,y2]) {
       // Back is left and the fronts are right in section. Look towards +X.
       for (const dy of [-0.85,0,0.85]) s.primitives.lines.push({x1:sx,y1:y,x2:round2(sx-(dy?2.5:4)),
         y2:round2(y+dy),layer:'CALLOUT',arrow:cut.letter});
     }
-    s.addFreeLabel(cut.letter, round2(sx + 5.5), y2+2.2, 3.4, {
+    s.addFreeLabel(cut.letter, round2(sx + 1.5), y2+2.2, 3.4, {
       align:'left',layer:'SECTION_LINE',kind:'section-tag',avoidBoxes:viewBoxes,stepDir:[0,1]
     });
   }
+  const elevation=s.primitives.rects.filter(r=>r.view==='elevation');
+  const visible=[];
+  for (const [i,r] of elevation.entries()) {
+    const x=round3(r.x+r.w*0.78),y=round3(r.y+r.h/2);
+    if (elevation.some((v,j)=>j>i && x>=v.x && x<=v.x+v.w && y>=v.y && y<=v.y+v.h)) continue;
+    visible.push({p:ordered[i],x,y});
+  }
+  const callouts=positionRail(s,visible.reverse(),'elevation',originX+frontW+9,frontTopY-2,frontBottomY+3,1);
+  // Dimension chains on Front View & Top Plan.
+  const asmXCoords = uniqueSorted([
+    0, W,
+    ...recipe.assemblies.filter(a => !a.quarterTurn).flatMap(a => [a.blockOriginMm[0], a.blockOriginMm[0] + a.spec.widthMm])
+  ]);
+  if (asmXCoords.length > 2) {
+    s.addHorizontalChain({ coordsMm: asmXCoords, scaleRatio: sc, originX, refY: frontTopY - 4, side: 'top', tier: 1, chainId: 'ov-bay-x', avoidBoxes: viewBoxes });
+    const tight=asmXCoords.some((x,i)=>i && (x-asmXCoords[i-1])*sc<estimateTextWidthMm(fmtMm(x-asmXCoords[i-1]),2.6)+1.8);
+    s.addHorizontalChain({ coordsMm: [0, W], scaleRatio: sc, originX, refY: frontTopY - 4, side: 'top', tier: 2,
+      explicitLineY:tight && frontTopY-s.body.y>28?frontTopY-22.5:null, chainId: 'ov-total-x', avoidBoxes: viewBoxes });
+  } else {
+    s.addHorizontalChain({ coordsMm: [0, W], scaleRatio: sc, originX, refY: frontTopY - 4, side: 'top', tier: 1, chainId: 'ov-total-x', avoidBoxes: viewBoxes });
+  }
+
+  const yCoords = uniqueSorted([
+    0, H,
+    ...recipe.assemblies.flatMap(a=>[a.blockOriginMm[1],Math.max(...a.panels.map(p=>p.worldMaxMm[1]))]),
+    ...recipe.assemblies.flatMap(a => a.spec?.plinth?.heightMm ? [a.spec.plinth.heightMm] : [])
+  ]);
+  if (yCoords.length > 2) {
+    s.addVerticalChain({ coordsMm: yCoords, scaleRatio: sc, originYBottom: frontBottomY, refX: originX, side: 'left', tier: 1, chainId: 'ov-plinth-y', avoidBoxes: viewBoxes });
+    s.addVerticalChain({ coordsMm: [0, H], scaleRatio: sc, originYBottom: frontBottomY, refX: originX, side: 'left', tier: 2, chainId: 'ov-total-y', avoidBoxes: viewBoxes });
+  } else {
+    s.addVerticalChain({ coordsMm: [0, H], scaleRatio: sc, originYBottom: frontBottomY, refX: originX, side: 'left', tier: 1, chainId: 'ov-total-y', avoidBoxes: viewBoxes });
+  }
+  return callouts;
+}
+
+function buildOverviewSheets(recipe, bom, paper, titleBlockCfg, sectionCuts) {
+  const s = createSheetBuilder({
+    kind: 'overview',
+    title: recipe.corner ? 'Крыло А   /   план   ·   Б '+(recipe.corner.turn==='left'?'слева':'справа') : 'Общий вид (СБ)',
+    subtitle: 'Вид спереди, вид сверху (план) и разрезы',
+    paper,
+    titleBlockCfg
+  });
+  const W = recipe.projectBoundsMm.width;
+  const H = recipe.projectBoundsMm.height;
+  const D = recipe.projectBoundsMm.depth;
+  const frontPlusZ = recipe.frontFacing === '+Z';
+
+  // Fit the whole sweep, including travel past the hinge for angles over 90°.
+  const sweeps = bom.panels.filter(hasPlanSweep);
+  let left = 0, right = W, depth = D, back = 0;
+  for (const p of sweeps) {
+    if (p.quarterTurn) {
+      // Wing B spans the page vertically. Reserve the semicircle on the
+      // room side, including any travel beyond the hinge past 90 degrees.
+      const [y1, y2] = panelDepthInterval(p, D, frontPlusZ);
+      const radius = y2 - y1, positive = p.frontFacing === '+X';
+      const cy = (p.hingeSide === 'left') === positive ? y2 : y1;
+      const travel=radius*Math.cos(p.openingAngleDeg*Math.PI/180);
+      if ((p.hingeSide==='left')===positive) depth=Math.max(depth,cy-travel);
+      else back=Math.min(back,cy+travel);
+      if (positive) right = Math.max(right, p.worldMinMm[0] + radius);
+      else left = Math.min(left, p.worldMaxMm[0] - radius);
+      continue;
+    }
+    const radius = p.worldMaxMm[0] - p.worldMinMm[0];
+    const radians = p.openingAngleDeg * Math.PI / 180;
+    const rear = panelDepthInterval(p, D, frontPlusZ)[0];
+    depth = Math.max(depth, rear + radius * Math.sin(Math.min(radians, Math.PI / 2)));
+    if (p.hingeSide === 'left') left = Math.min(left, p.worldMinMm[0] + radius * Math.cos(radians));
+    else right = Math.max(right, p.worldMaxMm[0] - radius * Math.cos(radians));
+  }
+  const drawAreaW = s.body.w - 134;
+  const drawAreaH = s.tb.y - s.body.y - 57;
+  const scaleObj = pickStandardScale(right - left, H + depth - back, drawAreaW, drawAreaH);
+  const sc = scaleObj.ratio;
+
+  const frontW = round2(W * sc);
+  const frontH = round2(H * sc);
+  const planH = round2(D * sc);
+
+  const originX = round2(s.body.x + 30 - left * sc + Math.max(0,(s.tb.x-s.body.x-49-(right-left)*sc)/2));
+  const frontTopY = round2(s.body.y + 25 + Math.max(0,(drawAreaH - (H + depth - back)*sc)/2));
+  const frontBottomY = round2(frontTopY + frontH);
+  const planTopY = round2(frontBottomY + 22 - back * sc);
+
+  const viewBoxes = [
+    { x: originX, y: frontTopY, w: frontW, h: frontH },
+    { x: originX, y: planTopY, w: frontW, h: planH }
+  ];
+  const ordered=elevationOrder(bom.panels);
+  const callouts=drawElevation(s,recipe,ordered,sectionCuts,sc,originX,frontTopY,frontBottomY,viewBoxes);
 
   // Draw Top View (Plan): back wall at planTopY, front face at planTopY + planH.
   for (const p of ordered) {
@@ -1313,39 +1448,22 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
   s.primitives.rects.sort((a,b)=>Number(topProjection(a))-Number(topProjection(b)));
   for (const p of ordered) drawWorktopWindows(s,p,originX,planTopY,sc,D,frontPlusZ);
   for (const r of s.primitives.rects) if (r.cutoutSign) r.fill='window';
-  const elevation=s.primitives.rects.filter(r=>r.view==='elevation');
-  const visible=[];
-  for (const [i,r] of elevation.entries()) {
-    const x=round3(r.x+r.w*0.78),y=round3(r.y+r.h/2);
-    if (elevation.some((v,j)=>j>i && x>=v.x && x<=v.x+v.w && y>=v.y && y<=v.y+v.h)) continue;
-    visible.push({p:ordered[i],x,y});
+  s.addLabel('План',originX-4,planTopY-11,3.5,{align:'right',kind:'view-title'});
+  const avoidBoxes=viewBoxes;
+  const arm=(b,i,end)=>Math.max(...ordered.filter(p=>Boolean(p.quarterTurn)===b && p.role!=='corner-support')
+    .map(p=>end?p.worldMaxMm[i]:round3((b?W:D)-p.worldMinMm[i])));
+  if (recipe.corner) {
+    const aDepth=arm(false,2,frontPlusZ), east=recipe.corner.turn==='left', bDepth=arm(true,0,east);
+    s.addVerticalChain({coordsMm:[0,aDepth],scaleRatio:sc,originYBottom:round2(planTopY+aDepth*sc),
+      refX:originX,side:'left',chainId:'ov-a-depth',avoidBoxes});
+    s.addHorizontalChain({coordsMm:east?[0,bDepth]:[round3(W-bDepth),W],scaleRatio:sc,
+      originX,refY:planTopY,side:'top',chainId:'ov-b-depth',avoidBoxes});
   }
-  const callouts=positionRail(s,visible.reverse(),'elevation',originX+frontW+9,frontTopY-2,frontBottomY+3,1);
-  s.addLabel('План',originX,planTopY-8,3.5,{kind:'view-title'});
-  // Dimension chains on Front View & Top Plan.
-  const asmXCoords = uniqueSorted([
-    0, W,
-    ...recipe.assemblies.filter(a => !a.quarterTurn).flatMap(a => [a.blockOriginMm[0], a.blockOriginMm[0] + a.spec.widthMm])
-  ]);
-  if (asmXCoords.length > 2) {
-    s.addHorizontalChain({ coordsMm: asmXCoords, scaleRatio: sc, originX, refY: frontTopY, side: 'top', tier: 1, chainId: 'ov-bay-x', avoidBoxes: viewBoxes });
-    s.addHorizontalChain({ coordsMm: [0, W], scaleRatio: sc, originX, refY: frontTopY, side: 'top', tier: 2, chainId: 'ov-total-x', avoidBoxes: viewBoxes });
-  } else {
-    s.addHorizontalChain({ coordsMm: [0, W], scaleRatio: sc, originX, refY: frontTopY, side: 'top', tier: 1, chainId: 'ov-total-x', avoidBoxes: viewBoxes });
-  }
-
-  const yCoords = uniqueSorted([
-    0, H,
-    ...recipe.assemblies.flatMap(a=>[a.blockOriginMm[1],Math.max(...a.panels.map(p=>p.worldMaxMm[1]))]),
-    ...recipe.assemblies.flatMap(a => a.spec?.plinth?.heightMm ? [a.spec.plinth.heightMm] : [])
-  ]);
-  if (yCoords.length > 2) {
-    s.addVerticalChain({ coordsMm: yCoords, scaleRatio: sc, originYBottom: frontBottomY, refX: originX, side: 'left', tier: 1, chainId: 'ov-plinth-y', avoidBoxes: viewBoxes });
-    s.addVerticalChain({ coordsMm: [0, H], scaleRatio: sc, originYBottom: frontBottomY, refX: originX, side: 'left', tier: 2, chainId: 'ov-total-y', avoidBoxes: viewBoxes });
-  } else {
-    s.addVerticalChain({ coordsMm: [0, H], scaleRatio: sc, originYBottom: frontBottomY, refX: originX, side: 'left', tier: 1, chainId: 'ov-total-y', avoidBoxes: viewBoxes });
-  }
-  s.addVerticalChain({ coordsMm: [0, D], scaleRatio: sc, originYBottom: round2(planTopY + planH), refX: originX, side: 'left', tier: 1, chainId: 'ov-depth', avoidBoxes: viewBoxes });
+  s.addVerticalChain({coordsMm:[0,D],scaleRatio:sc,originYBottom:round2(planTopY+planH),
+    refX:originX,side:'left',tier:recipe.corner?2:1,chainId:'ov-depth',avoidBoxes});
+  s.addHorizontalChain({coordsMm:[0,W],scaleRatio:sc,originX,refY:round2(planTopY+depth*sc),side:'bottom',
+    chainId:'ov-plan-x',avoidBoxes});
+  const windowSheets=planWindows(s,ordered,paper,titleBlockCfg,D,frontPlusZ);
 
   // Legend / technical notes block on the right side (above title block).
   let iso;
@@ -1354,12 +1472,12 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
     const legendRows = [
       ...recipe.assemblies.filter(a=>a.spec?.niche).flatMap(a=>{
         const n=a.spec.niche;
-        return [['Ниша '+a.id,n.widthMm+'×'+n.depthMm+' мм'],
+        return [['Ниша '+displayAssembly(a,recipe).split(' · ')[0],n.widthMm+'×'+n.depthMm+' мм'],
           ['Зазоры Л / П / З / Ф',[n.leftGapMm,n.rightGapMm,n.rearGapMm,n.frontGapMm].map(v=>v??0).join(' / ')+' мм']];
       }),
       ...bom.materials.slice(0, 6).map(m => [`Плита ${fmtMm(m.coreThicknessMm)} мм`, m.material]),
       ...bom.edgeBands.slice(0, 4).map(b => [`Кромка ${fmtMm(b.thicknessMm)}×${fmtMm(b.widthMm)} мм`, catalogLabel(b.material,b.code)]),
-      ...bom.hardware.slice(0, 6).map(h => [`${h.qty} шт.`, `${h.name} (${h.article})`])
+      ...bom.hardware.slice(0, 6).map(h => [h.name, h.article+'   ·   '+h.qty+' шт.'])
     ];
     const legW = round2(s.frame.x + s.frame.w - legendX - 3);
     if (legW >= 70 && legendRows.length) {
@@ -1379,7 +1497,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
       const rows=recipe.assemblies.map(a=>{
         const extent=i=>fmtMm(Math.max(...a.panels.map(p=>p.worldMaxMm[i]))-Math.min(...a.panels.map(p=>p.worldMinMm[i])));
         const w=a.quarterTurn?2:0;
-        return [displayAssembly(a),extent(w),extent(1),extent(2-w),String(a.panels.length)];
+        return [displayAssembly(a,recipe),extent(w),extent(1),extent(2-w),String(a.panels.length)];
       });
       const room=s.tb.y-y-12;
       if (room>=rows.length*5.6 && legW>86) {
@@ -1395,7 +1513,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
     }
   }
 
-  return {
+  return [{
     builder: s,
     meta: {
       scale: scaleObj.label,
@@ -1407,7 +1525,38 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
         sectionCuts: sectionCuts.map(c => c.letter)
       }
     }
-  };
+  }, ...windowSheets, ...(recipe.corner?[buildReturnSheet(recipe,bom,paper,titleBlockCfg)]:[])];
+}
+
+// The installed plan has a single paper datum for both walls, independent of
+// either panel's face axes. Width runs right, depth runs down from the back.
+function planWindows(s,ordered,paper,titleBlockCfg,D,plus) {
+  const rows=[], pages=[];
+  for (const p of ordered) if (p.panelId==='countertop') {
+    for (const g of p.grooves.filter(g=>g.through)) {
+      const [back,front]=panelDepthInterval(g,D,plus);
+      const n=String(rows.length+1);
+      rows.push([n,p.articlePosition,fmtMm(g.worldMinMm[0]),fmtMm(back),
+        fmtMm(g.worldMaxMm[0]-g.worldMinMm[0]),fmtMm(front-back)]);
+    }
+  }
+  for (const [i,r] of s.primitives.rects.filter(r=>r.cutoutSign).entries()) {
+    if (r.h>=5 && r.w>=estimateTextWidthMm(String(i+1),2.8)+1)
+      s.addLabel(String(i+1),r.x+r.w/2,r.y+r.h/2-1.89,2.8,{kind:'window',align:'center',layer:'ACCENT'});
+  }
+  const title='Вырезы столешниц, мм   /   от левого верхнего угла плана';
+  const headers=['№','Поз.','Слева','Сверху','Ширина','Глубина'];
+  for (let i=0;i<rows.length;) {
+    const b=i?createSheetBuilder({kind:'windows',title,paper,titleBlockCfg}):s;
+    const w=i?s.body.w:s.tb.x-s.body.x-3;
+    const rowH=i?6.5:5.2, capacity=Math.floor(((i?s.tb.y-s.body.y:s.tb.h)-12)/rowH);
+    b.addTable({id:'plan-windows',title,x:b.body.x,y:i?b.body.y:s.tb.y+1,headers,
+      colWidths:[0.11,0.13,0.19,0.19,0.19,0.19].map(v=>w*v),rows:rows.slice(i,i+capacity),
+      rowH,headerH:5.6,fontMm:i?3.2:2.65});
+    if(i) pages.push({builder:b,meta:{sourceCoverage:{kind:'windows'}}});
+    i+=capacity;
+  }
+  return pages;
 }
 
 function deriveSectionCuts(recipe) {
@@ -1498,8 +1647,25 @@ function hatchSection(s,r,reverse) {
   }
 }
 
-function buildSectionsSheet(recipe,bom,paper,titleBlockCfg,sectionCuts) {
-  const s=createSheetBuilder({kind:'sections',title:'Вертикальные разрезы',
+// Retain the full wall, including the distance to the joint, when unfolding
+// the return. Its datum is the left end seen facing the installed fronts.
+function buildReturnSheet(recipe,bom,paper,titleBlockCfg) {
+  const {width,height,depth}=recipe.projectBoundsMm;
+  const records=new Map(bom.panels.map(p=>[p.identity,p]));
+  const assemblies=recipe.assemblies.filter(a=>a.quarterTurn).map(a=>
+    linearAssembly(a,[a.quarterTurn<0?width:0,0,a.quarterTurn>0?depth:0]));
+  const panels=assemblies.flatMap(a=>a.panels.map(p=>({...records.get(p.identity),
+    quarterTurn:0,worldMinMm:p.worldMinMm,worldMaxMm:p.worldMaxMm,grooves:p.grooves??[]})));
+  const opening=panels.filter(p=>p.panelId==='countertop').flatMap(p=>p.grooves).find(g=>g.through);
+  const anchor=assemblies.find(a=>a.id===recipe.corner.B?.anchorId)??assemblies[0];
+  const centre=opening?(opening.worldMinMm[0]+opening.worldMaxMm[0])/2:anchor.blockOriginMm[0]+anchor.spec.widthMm/2;
+  const unfolded={assemblies,frontFacing:recipe.frontFacing,projectBoundsMm:{width:depth,height,depth:width}};
+  return buildSectionsSheet(unfolded,{panels},paper,titleBlockCfg,[{letter:'Д',cutXMm:round3(centre)}],true);
+}
+
+function buildSectionsSheet(recipe,bom,paper,titleBlockCfg,sectionCuts,withElevation=false) {
+  const kind=withElevation?'return':'sections';
+  const s=createSheetBuilder({kind,title:withElevation?'Крыло Б   /   развёртка и разрез':'Вертикальные разрезы',
     subtitle:sectionCuts.map(c=>c.letter+'–'+c.letter).join('   /   '),paper,titleBlockCfg});
   const {height:H,depth:D}=recipe.projectBoundsMm;
   const plus=recipe.frontFacing==='+Z';
@@ -1510,16 +1676,26 @@ function buildSectionsSheet(recipe,bom,paper,titleBlockCfg,sectionCuts) {
     const depth=round3(Math.max(...depths.map(pair=>pair[1]))-back);
     return {panels,back,depth};
   });
-  const slot=s.body.w/Math.max(sectionCuts.length,1);
-  const usableH=s.tb.y-s.body.y-38;
-  const scale=pickStandardScale(Math.max(1,...plans.map(v=>v.depth)),H,Math.max(10,slot-40),usableH);
-  const sc=scale.ratio, layouts=[];
+  const slot=s.body.w/Math.max(sectionCuts.length,1), wall=recipe.projectBoundsMm.width;
+  const usableH=s.tb.y-s.body.y-32;
+  const scale=withElevation?pickStandardScale(wall+plans[0].depth,H,slot-94,usableH):
+    pickStandardScale(Math.max(1,...plans.map(v=>v.depth)),H,Math.max(10,slot-40),usableH);
+  const sc=scale.ratio, layouts=[], levels=[];
+  const coverage={kind,cuts:sectionCuts.map(c=>c.letter),layouts};
+  if (withElevation) {
+    const w=round2(wall*sc), h=round2(H*sc);
+    const x=round2(s.body.x+32+(slot-94-w-plans[0].depth*sc)/3);
+    const y=round2(s.body.y+24+(usableH-h)/2), bottom=round2(y+h);
+    const callouts=drawElevation(s,recipe,elevationOrder(bom.panels),sectionCuts,sc,x,y,bottom,[{x,y,w,h}]);
+    Object.assign(coverage,{originX:x,frontBottomY:bottom,sectionCuts:coverage.cuts,callouts});
+    s.addLabel('База X = 0 на левом краю развёртки. Вид со стороны фасадов.',s.body.x+1,s.tb.y+23,2.8,{kind:'datum'});
+  }
   for (const [i,cut] of sectionCuts.entries()) {
     const {panels,depth,back}=plans[i];
     const letter=cut.letter;
     const w=round2(depth*sc), h=round2(H*sc);
-    const cx=round2(s.body.x+(i+0.5)*slot);
-    const x=round2(cx-w/2), y=round2(s.body.y+18+(usableH-h)/2), bottom=round2(y+h);
+    const cx=round2(withElevation?s.body.x+slot-22-w/2-(slot-94-w-wall*sc)/3:s.body.x+(i+0.5)*slot);
+    const x=round2(cx-w/2), y=round2(s.body.y+15+(usableH-h)/2), bottom=round2(y+h);
     layouts.push({letter,cutXMm:cut.cutXMm,originX:x,botY:bottom});
     const avoidBoxes=[{x,y,w,h}];
     s.addLabel('Разрез '+letter+'–'+letter,cx,s.body.y+1,3.9,{align:'center',kind:'view-title'});
@@ -1533,7 +1709,9 @@ function buildSectionsSheet(recipe,bom,paper,titleBlockCfg,sectionCuts) {
           layer:'CONTOUR',identity:p.identity,cut:letter,fill:'section'};
         s.primitives.rects.push(r);
         hatchSection(s,r,k%2);
-        if (!j) anchors.push({p,x:round3(r.x+0.28*r.w),y:round3(r.y+r.h/2)});
+        // A drawer facade and its inner front can have the same centre.
+        const fraction=p.role==='drawer-facade'?0.22:p.role==='drawer-front'?0.68:0.5;
+        if (!j) anchors.push({p,x:round3(r.x+0.28*r.w),y:round3(r.y+r.h*fraction)});
         if (runs.length>1 || p.panelId==='plinth') depths.push(round3(lo-back),round3(hi-back));
       }
       if (!isFacade(p) && p.role!=='back') stops.push(...[p.worldMinMm[1],p.worldMaxMm[1]]);
@@ -1541,21 +1719,33 @@ function buildSectionsSheet(recipe,bom,paper,titleBlockCfg,sectionCuts) {
     const visible=anchors.filter(a=>s.primitives.rects.findLast(r=>r.cut===letter &&
       a.x>=r.x && a.x<=r.x+r.w && a.y>=r.y && a.y<=r.y+r.h)?.identity===a.p.identity);
     layouts[i].callouts=positionRail(s,visible,letter,x-10,y-1,bottom+1,-1);
+    // Keep stock thicknesses as exact datum levels when two ticks would
+    // merge. The chain retains clear module heights and opening limits.
     const ys=uniqueSorted(stops), ds=uniqueSorted(depths);
-    s.addVerticalChain({coordsMm:ys.length<=12?ys:[ys[0],ys.at(-1)],scaleRatio:sc,originYBottom:bottom,
+    levels.push([letter,ys.map(fmtMm).join(' · '),ds.map(fmtMm).join(' · ')]);
+    const sparse=(points,spacing,priority=[])=>{
+      const out=[points[0],points.at(-1)];
+      for (const v of [...priority,...points]) if(points.includes(v) && out.every(z=>Math.abs(z-v)*sc>=spacing)) out.push(v);
+      return out.sort((a,b)=>a-b);
+    };
+    const boundaries=recipe.assemblies.flatMap(a=>[a.blockOriginMm[1],Math.max(...a.panels.map(p=>p.worldMaxMm[1]))]);
+    s.addVerticalChain({coordsMm:sparse(ys,5,boundaries),scaleRatio:sc,originYBottom:bottom,
       refX:round2(x+w),side:'right',chainId:'sec-'+letter+'-y',avoidBoxes});
-    s.addHorizontalChain({coordsMm:ds.length<=6?ds:[0,depth],scaleRatio:sc,originX:x,
+    s.addHorizontalChain({coordsMm:sparse(ds,2.5),scaleRatio:sc,originX:x,
       refY:bottom,side:'bottom',chainId:'sec-'+letter+'-d',avoidBoxes});
   }
-  return {builder:s,meta:{scale:scale.label,scaleRatio:sc,sourceCoverage:{
-    kind:'sections',cuts:sectionCuts.map(c=>c.letter),layouts}}};
+  const room=s.tb.x-s.body.x-3;
+  s.addTable({id:'section-levels',x:s.body.x,y:s.tb.y+1,title:'Разрезы   /   отметки границ корпуса и вырезов, мм',
+    headers:['Разрез','Высота от низа','Глубина от тыла'],colWidths:[13,room*0.62,room*0.38-13],
+    rows:levels,rowH:5.3,headerH:5.6,fontMm:paper.name==='A3'?2.9:2.55});
+  return {builder:s,meta:{scale:scale.label,scaleRatio:sc,sourceCoverage:coverage}};
 }
 
 function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
   const s = createSheetBuilder({
     kind: 'module',
-    title: `Сборочный чертёж   /   ${displayAssembly(asm)}`,
-    subtitle: `Модуль ${asm.id}`,
+    title: `Сборочный чертёж   /   ${displayAssembly(asm,recipe)}`,
+    subtitle: 'Монтажные размеры в мм',
     paper,
     titleBlockCfg
   });
@@ -1646,7 +1836,7 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
   // Right top: Module Panel Specification table.
   const rightX = round2(s.body.x + s.body.w * 0.50);
   const rightW = round2(s.body.x + s.body.w - rightX - 1);
-  const tblCols = [12, round2(rightW * 0.25), 11, round2(rightW * 0.24), round2(rightW * 0.14), round2(rightW - 23 - rightW * 0.63)];
+  const tblCols = [11, round2(rightW * 0.24), 9, round2(rightW * 0.18), round2(rightW * 0.21), round2(rightW - 20 - rightW * 0.63)];
   const modProfiles = new Map();
   for (const p of asmPanels) {
     const key = JSON.stringify([p.articlePosition,p.name,p.profileSignature]);
@@ -1677,7 +1867,7 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
     x: rightX,
     y: s.body.y + (niche ? 10 : 2),
     colWidths: tblCols,
-    headers: ['Поз.', 'Наименование', 'Кол.', 'Д×Ш', 'Паз', 'Кромка'],
+    headers: ['Поз.', 'Наименование', 'Кол.', 'Д×Ш', 'Обработка', 'Кромка'],
     rows: panelRows,
     rowH: paper.name==='A4'?4.9:5.5,
     headerH: 5.8,
@@ -1730,7 +1920,7 @@ function buildCutSheets(cuts,sheet,index,paper,titleBlockCfg) {
   const s=createSheetBuilder({kind:'cutting',paper,titleBlockCfg,title,subtitle});
   const fill=round2(sheet.parts.reduce((sum,p)=>sum+p.w*p.h,0)*100/(L*W));
   const table=s.addTable({id:'cut-summary',x:s.body.x,y:s.body.y,
-    headers:['Лист','Материал','Деталей','Заполнение %','Остаток %','Пропил / Опиловка'],
+    headers:['Лист','Материал','Деталей','КИМ, %','Остаток %','Пропил / Опиловка'],
     colWidths:[22,s.body.w-146,22,32,26,44],rowH,headerH,fontMm,
     rows:[[id,baseMaterial(sheet.material),String(sheet.parts.length),
       fmtMm(fill),fmtMm(round2(100-fill)),kerfMm+' / '+trimMm+' мм']]});
@@ -1782,11 +1972,11 @@ function buildCutSheets(cuts,sheet,index,paper,titleBlockCfg) {
   return drafts;
 }
 
-function drawingIso(s, panels, box, bounds, frontPlusZ, id, scaleObj = null, rear = false) {
+// A corner's unused diagonal and removed doors do not consume paper.
+// Bound actual projected solid vertices before selecting a standard scale.
+function isoProjection(panels,bounds,frontPlusZ,id) {
   const {width:W,height:H,depth:D, minX=0,minY=0,minZ=0} = bounds;
-  const u = Math.sqrt(3)/2, width = (W+D)*u, height = H+(W+D)/2;
-  const {label:scale,ratio:sc} = scaleObj ?? pickStandardScale(width,height,box.w,box.h);
-  const cx = round3(box.x + box.w/2), cy = round3(box.y+(box.h-height*sc)/2+H*sc);
+  const u = Math.sqrt(3)/2, rear=id==='rear';
   const mirror = id !== 'module' && panels.some(p=>p.frontFacing==='-X');
   const axis = (a,b,size,invert) => invert ? [size-b,size-a] : [a,b];
   const extents = p => [
@@ -1794,11 +1984,29 @@ function drawingIso(s, panels, box, bounds, frontPlusZ, id, scaleObj = null, rea
     [p.worldMinMm[1]-minY,p.worldMaxMm[1]-minY],
     axis(p.worldMinMm[2]-minZ,p.worldMaxMm[2]-minZ,D,frontPlusZ===rear)
   ];
-  const point = (v,n) => {
+  const project = (v,n) => {
     const x=v[0][n&1], y=v[1][(n>>1)&1], z=v[2][n>>2];
-    return [round3(cx+(mirror?-1:1)*(x-z+(D-W)/2)*u*sc),round3(cy+((x+z)/2-y)*sc)];
+    return [(mirror?-1:1)*(x-z+(D-W)/2)*u,(x+z)/2-y];
   };
   const queue = panels.map(p=>({p,v:extents(p)}));
+  let x0=Infinity, x1=-Infinity, y0=Infinity, y1=-Infinity;
+  for (const {v} of queue) for (let n=0;n<8;n++) {
+    const [x,y]=project(v,n);
+    x0=Math.min(x0,x); x1=Math.max(x1,x);
+    y0=Math.min(y0,y); y1=Math.max(y1,y);
+  }
+  if (!queue.length) [x0,x1,y0,y1]=[0,(W+D)*u,-H,(W+D)/2];
+  return {queue,extents,project,width:x1-x0,height:y1-y0,midX:(x1+x0)/2,midY:(y1+y0)/2};
+}
+
+function drawingIso(s, panels, box, bounds, frontPlusZ, id, projection = null) {
+  const {queue,extents,project,width,height,midX,midY}=projection??isoProjection(panels,bounds,frontPlusZ,id);
+  const {label:scale,ratio:sc}=pickStandardScale(width,height,box.w,box.h);
+  const cx=round3(box.x+box.w/2-midX*sc), cy=round3(box.y+box.h/2-midY*sc);
+  const point=(v,n)=>{
+    const [x,y]=project(v,n);
+    return [round3(cx+x*sc),round3(cy+y*sc)];
+  };
   const behind = (a,b) => a.v.some(([lo,hi],i)=>hi<=b.v[i][0]) &&
     !a.v.some(([lo],i)=>lo>=b.v[i][1]);
   const seen = new Set();
@@ -1835,15 +2043,29 @@ function positionRail(s, choices, view, x, top, bottom, direction) {
   const pitch=7.2, count=Math.min(choices.length,Math.floor((bottom-top)/pitch));
   const sorted=choices.slice(0,count).sort((a,b)=>a.y-b.y);
   let previous=top-pitch;
+  const slots=sorted.map((anchor,i)=>{
+    previous=round2(Math.max(previous+pitch,Math.min(bottom-(count-i)*pitch,anchor.y-pitch/2)));
+    return previous;
+  });
+  // An intersecting pair always has a shorter uncrossed assignment.
+  // Keep the shelves fixed. Swap complete position/anchor pairs only.
+  const elbow=round2(x-direction*5.5);
+  const distance=(i,j)=>Math.hypot(sorted[i].x-elbow,sorted[i].y-round2(slots[j]+5.1));
+  for (let changed=true;changed;) {
+    changed=false;
+    for (let i=0;i<count;i++) for(let j=i+1;j<count;j++) {
+      if (distance(i,j)+distance(j,i)+1e-8>=distance(i,i)+distance(j,j)) continue;
+      [sorted[i],sorted[j]]=[sorted[j],sorted[i]];
+      changed=true;
+    }
+  }
   for (const [i,anchor] of sorted.entries()) {
-    const {p}=anchor;
-    const y=round2(Math.max(previous+pitch,Math.min(bottom-(count-i)*pitch,anchor.y-pitch/2)));
-    previous=y;
+    const {p}=anchor, y=slots[i];
     const text=String(p.articlePosition);
     const font=Math.min(3.3,3.3*10/estimateTextWidthMm(text,3.3));
     const label=s.addLabel(text,x,y,font,{align:'center',layer:'CALLOUT',kind:'callout'});
     const tag={layer:'CALLOUT',view,identity:p.identity,labelId:label.id};
-    const lineY=round2(y+5.1), elbow=round2(x-direction*5.5);
+    const lineY=round2(y+5.1);
     s.primitives.lines.push({...tag,x1:anchor.x,y1:anchor.y,x2:elbow,y2:lineY,style:'thin'},
       {...tag,x1:elbow,y1:lineY,x2:round2(x+direction*5.5),y2:lineY});
     s.primitives.circles.push({...tag,cx:anchor.x,cy:anchor.y,r:0.57,fill:true});
@@ -1882,20 +2104,37 @@ function isoPositions(s,panels,view,box) {
 
 function buildViews(recipe,bom,paper,titleBlockCfg) {
   const s=createSheetBuilder({kind:'views',paper,titleBlockCfg,title:'Аксонометрия',subtitle:'Общие виды'});
-  const {x,y,w}=s.body, h=s.tb.y-y-2, wide=round2(w*0.57);
-  const views=[];
-  const right=x+wide+5;
-  for (const [id,name,b] of [
-    ['front','01    В сборе',{x,y,w:wide,h}],
-    ['open','02    Без фасадов',{x:right,y,w:w-wide-5,h:h/2-2}],
-    ['rear','03    Сзади',{x:right,y:y+h/2+2,w:w-wide-5,h:h/2-2}]
-  ]) {
+  const {x,y,w}=s.body, h=s.tb.y-y-2, plus=recipe.frontFacing==='+Z';
+  const views=[], gap=3;
+  const layouts=['front','open','rear'].map(id=>{
     const panels=id==='open'?bom.panels.filter(p=>!isFacade(p)):bom.panels;
+    const projection=isoProjection(panels,recipe.projectBoundsMm,plus,id);
+    return {id,panels,projection,pad:id==='rear'?2:12};
+  });
+  const ratio=(i,width,height)=>{
+    const {projection:p,pad}=layouts[i];
+    return pickStandardScale(p.width,p.height,width-2*pad,height-11).ratio;
+  };
+  // Compare a full-height triptych with stacked secondary views. Preserve
+  // the main scale and maximise the smaller of the two auxiliary views.
+  const primary=ratio(0,w*0.57,h), minW=Math.max(55,layouts[0].projection.width*primary+24);
+  const rest=w-minW-gap, right=x+minW+gap, half=(h-gap)/2;
+  const boxes=[{x,y,w:minW,h},{x:right,y,w:rest,h:half},{x:right,y:y+half+gap,w:rest,h:half}];
+  const score=(a,b)=>Math.min(a,b)*5+a+b;
+  let best=score(ratio(1,rest,half),ratio(2,rest,half));
+  for (let open=55;open<=rest-gap-48;open++) {
+    const rear=rest-gap-open, candidate=score(ratio(1,open,h),ratio(2,rear,h));
+    if (candidate<=best) continue;
+    best=candidate;
+    boxes[1]={x:right,y,w:open,h};
+    boxes[2]={x:right+open+gap,y,w:rear,h};
+  }
+  for (const [i,{id,panels,projection,pad}] of layouts.entries()) {
+    const b=boxes[i], name=['01    В сборе','02    Без фасадов','03    Сзади'][i];
     const box={x:b.x,y:b.y+11,w:b.w,h:b.h-11};
     if (!panels.length) s.addLabel('Только фасады',box.x+box.w/2,box.y+box.h/2,3,
       {align:'center',kind:'no-frame'});
-    const pad=id==='rear'?2:14;
-    const iso=drawingIso(s,panels,{...box,x:box.x+pad,w:box.w-2*pad},recipe.projectBoundsMm,recipe.frontFacing==='+Z',id,null,id==='rear');
+    const iso=drawingIso(s,panels,{...box,x:box.x+pad,w:box.w-2*pad},recipe.projectBoundsMm,plus,id,projection);
     if (id!=='rear') iso.callouts=isoPositions(s,panels,id,box);
     views.push(iso);
     s.addLabel(name,b.x+1,b.y+0.4,3.6,{kind:'view-title'});
@@ -1926,14 +2165,17 @@ const cardEntry = b => Math.abs(b.dz)>0.5 ? (b.dz>0?'Z−':'Z+') :
 function drillSchedule(sheet, profile, p, x, y, w, paper, titleBlockCfg, caption) {
   const id = 'panel-'+profile.profileIndex+'-bores';
   const compact = paper.name==='A4';
-  const rowH = compact?4.5:5.9, fontMm = compact?2.3:2.75;
-  const headers = ['№','Ø','Глуб.','X','Y','Z','Вход'];
+  const rowH = compact?4.5:5.9, fontMm = compact?2.55:2.85;
+  const headers = ['№','Ø','Глуб.','X от 0','Y от 0','Z','Вход'];
+  // Recipe bore coordinates retain the core's local frame for readback. Only
+  // the printed Z dimension starts at the finished negative face.
+  const backMm=p.plastics.reduce((sum,l)=>sum+(l.side===1?l.thicknessMm:0),0);
   const groups = Map.groupBy(p.bores,b =>
     'Ø'+fmtMm(b.d)+' × '+(b.isThrough?'скв.':fmtMm(b.t))+'   /   '+cardEntry(b));
   const rows = [...groups].flatMap(([key,holes])=>[
     [holes.length+' отв. '+key],...holes.map(b => [
       String(b.index), fmtMm(b.d), b.isThrough?'скв.':fmtMm(b.t),
-      fmtMm(b.x), fmtMm(b.y), fmtMm(b.z), cardEntry(b)
+      fmtMm(b.x), fmtMm(b.y), fmtMm(b.z+backMm), cardEntry(b)
     ])
   ]);
   if (!rows.length) rows.push(['Без присадки']);
@@ -1944,7 +2186,7 @@ function drillSchedule(sheet, profile, p, x, y, w, paper, titleBlockCfg, caption
     // Never strand a group heading at the foot of a column.
     const n=rows[capacity-1]?.length===1 ? capacity-1 : capacity;
     const chunk=rows.splice(0,n);
-    const title='Присадка   /   '+p.bores.length+' отв.'+(part?'   ·   продолжение '+part:'')+
+    const title='Присадка от 0,0   /   '+p.bores.length+' отв.'+(part?'   ·   продолжение '+part:'')+
       (rows.length?'   ·   далее':'');
     builder.addTable({id:part?id+'-'+part:id,title,x:left,y:top,
       colWidths:[.09,.10,.15,.19,.19,.13,.15].map(f=>round2(f*width)),
@@ -1955,9 +2197,11 @@ function drillSchedule(sheet, profile, p, x, y, w, paper, titleBlockCfg, caption
   while (rows.length) {
     const title='Присадка   /   Поз. '+profile.positions.join(', ')+'   ·   '+caption;
     const builder=createSheetBuilder({kind:'drilling',paper,titleBlockCfg,title,subtitle:'Размеры в мм  ·  без зеркального пересчёта'});
+    builder.addLabel('По виду карты   /   0,0 слева внизу   ·   X вправо, Y вверх   ·   Z+ видимая пласть, Z− обратная (Z = 0)',
+      builder.body.x+1,builder.body.y+2,compact?2.8:3.2,{kind:'drilling-datum'});
     const half=round2((builder.body.w-6)/2);
     for (let i=0; i<2 && rows.length; i++)
-      column(builder,builder.body.x+1+i*(half+4),builder.body.y+2,half,part++);
+      column(builder,builder.body.x+1+i*(half+4),builder.body.y+10,half,part++);
     pages.push({builder,meta:{sourceCoverage:{kind:'drilling',profileIndex:profile.profileIndex,part:pages.length+1}}});
   }
   return pages;
@@ -2005,6 +2249,27 @@ function addMachiningSection(s,p,table) {
     '    ·    остаток '+fmtMm(t-depth))+'    ·    Z'+(high?'+':'−'),y+t+3,'profile-note');
 }
 
+// Collision tests for a candidate leader segment in physical paper millimetres.
+// Reject a line cutting the text box even if none of its endpoints is inside.
+function hitsBox({x1,y1,x2,y2},b,pad=.3) {
+  const cx=b.x+b.w/2,cy=b.y+b.h/2,w=b.w/2+pad,h=b.h/2+pad;
+  const dx=x2-x1,dy=y2-y1;
+  return Math.abs(cx-(x1+x2)/2)<=w+Math.abs(dx)/2 &&
+    Math.abs(cy-(y1+y2)/2)<=h+Math.abs(dy)/2 &&
+    Math.abs(dx*(cy-y1)-dy*(cx-x1))<=w*Math.abs(dy)+h*Math.abs(dx);
+}
+
+function blockedLeader(ray,other) {
+  const dx=ray.x2-ray.x1,dy=ray.y2-ray.y1;
+  const u=other.x2-other.x1,v=other.y2-other.y1;
+  const a=other.x1-ray.x1,b=other.y1-ray.y1;
+  const d=dx*v-dy*u;
+  if (d===0) return a*dy===b*dx &&
+    hitsBox(ray,{x:Math.min(other.x1,other.x2),y:Math.min(other.y1,other.y2),w:Math.abs(u),h:Math.abs(v)},0);
+  const t=(a*v-b*u)/d,r=(a*dy-b*dx)/d;
+  return t>=0 && t<=1 && r>=0 && r<=1 && (t>0 || r>0);
+}
+
 function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
   const raw = profile.representative;
   const p = orientPanel(raw);
@@ -2030,8 +2295,8 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
   const sc = scaleObj.ratio;
   const drawW = round2(L * sc), drawH = round2(W * sc);
   const leftAreaW = round2(Math.max(s.body.w*0.555,drawW+40));
-  const originX = round2(s.body.x + 24 + (leftAreaW - 40 - drawW) / 2);
-  const topY = round2(s.body.y + 26 + (viewH - drawH) / 2);
+  const originX = round2(s.body.x + 16 + (leftAreaW - 40 - drawW) / 2);
+  const topY = round2(s.body.y + 29 + (viewH - drawH) / 2);
   const botY = round2(topY + drawH), right = round2(originX+drawW);
   const panelBox = { x: originX, y: topY, w: drawW, h: drawH };
   const stroke = (x1,y1,x2,y2,layer,opts={}) => s.primitives.lines.push({
@@ -2046,8 +2311,8 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
   const grainText=grain==='none'?'без направления':grain?grain.toUpperCase():'не задана';
   s.addLabel('БАЗА   /   0,0    ·    X вправо, Y вверх    ·    Текстура основы   '+grainText,
     s.body.x+1,datumY,compact?2.55:3.2,{kind:'card-datum',layer:'GRAIN'});
-  s.addLabel('Координаты от габарита готовой детали. Вход Z− со стороны нуля, Z+ с обратной стороны.',
-    s.body.x+1,datumY+(compact?5:7),compact?2.12:2.65,{kind:'card-reference'});
+  s.addLabel('От габарита готовой детали. Z+ видимая пласть, Z− обратная (Z = 0).',
+    s.body.x+1,datumY+(compact?5:7),compact?2.5:2.85,{kind:'card-reference'});
   s.forbidden.push({x:s.frame.x,y:s.tb.y-1,w:s.tb.x-s.frame.x,h:s.tb.h+1});
   const indicators=[];
 
@@ -2084,8 +2349,6 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
   const obstacles=[];
 
   // Grooves (AddCut rectangular slots).
-  const grooveXCoords = [];
-  const grooveYCoords = [];
   for (const g of p.grooves) {
     let gx1, gy1, gx2, gy2;
     if (g.axis === 0) {
@@ -2094,20 +2357,12 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
       gx2 = round2(originX + g.endMm * sc);
       gy1 = round2(botY - (g.centerMm + g.widthMm / 2) * sc);
       gy2 = round2(botY - (g.centerMm - g.widthMm / 2) * sc);
-      if (!g.through) grooveYCoords.push(g.centerMm);
     } else {
       // Runs along local Y, width across local X centered at centerMm.
       gx1 = round2(originX + (g.centerMm - g.widthMm / 2) * sc);
       gx2 = round2(originX + (g.centerMm + g.widthMm / 2) * sc);
       gy1 = round2(botY - g.endMm * sc);
       gy2 = round2(botY - g.startMm * sc);
-      if (!g.through) grooveXCoords.push(g.centerMm);
-    }
-    if (g.through) {
-      const across=g.axis===0?grooveYCoords:grooveXCoords;
-      const along=g.axis===0?grooveXCoords:grooveYCoords;
-      across.push(g.centerMm-g.widthMm/2,g.centerMm+g.widthMm/2);
-      along.push(g.startMm,g.endMm);
     }
     const box={x:gx1,y:gy1,w:round2(gx2-gx1),h:round2(gy2-gy1)};
     const code=(g.through?'В':'П')+(machining.length+1);
@@ -2123,7 +2378,7 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
           'MACHINING',{window:code,style:'thin'});
       }
       indicators.push({code,text,line:[gx1,gy1,gx2,gy2],layer:'MACHINING',window:box});
-    } else indicators.push({code,text:code,line:g.axis ?
+    } else indicators.push({code,text:code+' · '+(g.axis?'X ':'Y ')+fmtMm(g.centerMm),line:g.axis ?
         [(gx1+gx2)/2,gy1,(gx1+gx2)/2,gy2] : [gx1,(gy1+gy2)/2,gx2,(gy1+gy2)/2],
         layer:'MACHINING'});
     machining.push([code,g.through?'Вырез скв.':('Паз Z'+(g.highFace?'+':'−')),
@@ -2143,14 +2398,10 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
   }
 
   // Draw all bores (face, through, edge) with non-overlapping index numbers.
-  const boreXCoords = [];
-  const boreYCoords = [];
   const boreMarkers = [];
   for (const b of p.bores) {
     const bx = round2(originX + b.x * sc);
     const by = round2(botY - b.y * sc);
-    boreXCoords.push(b.x);
-    boreYCoords.push(b.y);
     const r = round3(b.d * sc / 2);
 
     if (b.isFace || b.isThrough) {
@@ -2170,7 +2421,8 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
       s.primitives.lines.push({ x1: bx, y1: by, x2: ex, y2: ey, layer: 'BORE_EDGE', style: 'dashed' });
       s.primitives.circles.push({ cx: bx, cy: by, r: 0.7, layer: 'BORE_EDGE', fill: true });
     }
-    boreMarkers.push({ x: round2(bx - r), y: round2(by - r), w: round2(r * 2), h: round2(r * 2) });
+    const margin=b.isThrough?r+.75:b.isFace?r:.7;
+    boreMarkers.push({ x: bx-margin, y: by-margin, w: margin*2, h: margin*2 });
   }
 
   const rightX = s.body.x + leftAreaW + 2;
@@ -2184,7 +2436,7 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
     rightY=round2(box.y+box.h+(compact?3:5));
   };
   schedule('info','Деталь   /   '+profile.qty+' шт.',['Параметр','Значение'],[
-    ['Поз. / обозначение',profile.positions.join(', ')+'  ('+(shared?'см. спецификацию':p.designation)+')'],
+    ['Поз. / обозначение',profile.positions.join(', ')+'  ('+(shared?'см. спецификацию':p.mark)+')'],
     ['Основа',catalogLabel(p.material)+' ('+fmtMm(p.coreThicknessMm)+' мм)'],
     ['Габарит / заготовка',[L,W,p.finishedThicknessMm].map(fmtMm).join('×')+' / '+
       [p.cutLengthMm,p.cutWidthMm].map(fmtMm).join('×')+' мм'],
@@ -2192,9 +2444,10 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
     ['Обработка',p.machiningNote]
   ],[.30,.70]);
   if (p.plastics.length) {
-    const layers=side=>p.plastics.filter(pl=>pl.side===side).map(pl=>
-      ['Пласть '+(side+1)+' · '+pl.textureOrientation,catalogLabel(pl.material),fmtMm(pl.thicknessMm)]);
-    schedule('layers','Покрытия от основы',['Слой · код','Материал','Толщ., мм'],[
+    const layers=side=>p.plastics.filter(pl=>pl.side===side).map((pl,i)=>
+      [(side?'Z−':'Z+')+' · '+(i+1)+' · '+(raw===p?['Y','X','—']:['X','Y','—'])[pl.textureOrientation],
+        catalogLabel(pl.material),fmtMm(pl.thicknessMm)]);
+    schedule('layers','От основы   /   пласть · слой · текстура на виде',['Пласть · № · ось','Материал','Толщ., мм'],[
       ...layers(0),['Основа',catalogLabel(p.material),fmtMm(p.coreThicknessMm)],...layers(1)
     ],[.23,.58,.19]);
   }
@@ -2229,31 +2482,66 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
     schedule('uses','Применяемость',['Поз.','Обозначение','Деталь','Шт.'],uses,[.12,.38,.4,.10]);
   const continuations=drillSchedule(s,profile,p,rightX,rightY,rightW,paper,titleBlockCfg,caption);
   addMachiningSection(s,p,s.tables.at(-1));
+  // Two external sizes, one common origin. Repeating intermediate dimensions
+  // as centre-to-centre chains would close the chain and merge ticks at 1:10.
+  // The numbered schedule is the coordinate dimensioning (GOST 2.307 §5.52).
+  s.addHorizontalChain({coordsMm:[0,L],scaleRatio:sc,originX,refY:topY,side:'top',
+    explicitLineY:topY-10,chainId:'p-'+profile.profileIndex+'-L',avoidBoxes:[panelBox]});
+  s.addVerticalChain({coordsMm:[0,W],scaleRatio:sc,originYBottom:botY,refX:right,side:'right',
+    explicitLineX:right+10,chainId:'p-'+profile.profileIndex+'-W',avoidBoxes:[panelBox]});
+  s.primitives.circles.push({cx:originX,cy:botY,r:1,layer:'DIMENSION'});
+  const dx=originX-8,dy=botY+8;
+  s.addLabel('0,0',dx,dy-1.9,2.8,{kind:'origin',layer:'ACCENT',align:'center'});
+  for (const axis of ['X','Y']) {
+    const arrow=(a,b,c,d)=>stroke(...(axis==='X'?[dx+a,dy+b,dx+c,dy+d]:[dx+b,dy-a,dx+d,dy-c]),
+      'ACCENT',{axis});
+    arrow(4,0,19,0);
+    for (const side of [-1,1]) arrow(19,0,16,side*1.1);
+    s.addLabel(axis,dx+(axis==='X'?22:0),dy-(axis==='Y'?22:0)-1.9,2.8,
+      {kind:'datum-axis',layer:'ACCENT',align:'center'});
+  }
   const borders=[
     {x:originX-.8,y:topY,w:1.6,h:drawH},{x:right-.8,y:topY,w:1.6,h:drawH},
     {x:originX,y:topY-.8,w:drawW,h:1.6},{x:originX,y:botY-.8,w:drawW,h:1.6}
   ];
   const zones=[...obstacles,...boreMarkers,...borders];
   const bounds={x:s.body.x,y:s.body.y+9,w:leftAreaW,h:s.tb.y-s.body.y-10};
-  const leader=(label,ax,ay,ref)=>{
+  const link=(label,ax,ay)=>{
     // Terminate on the nearest point of the label box. Do not overprint its glyphs.
     const bx=Math.max(label.x,Math.min(label.x+label.w,ax));
     const by=Math.max(label.y,Math.min(label.y+label.h,ay));
-    if (Math.hypot(ax-bx,ay-by)>.05)
-      stroke(ax,ay,bx,by,label.layer,{ref,style:'thin'});
+    if (Math.hypot(ax-bx,ay-by)>.05) return {x1:ax,y1:ay,x2:round2(bx),y2:round2(by)};
+  };
+  const place=(text,ax,ay,cx,cy,font,layer,ref,window)=>{
+    const lines=s.primitives.lines;
+    const paths=lines.filter(l=>l.ref!==undefined || l.axis || l.grain || l.layer==='DIMENSION');
+    const label=s.addFreeLabel(text,cx,cy,font,{
+      kind:layer==='CALLOUT'?'bore-index':'machining-tag',layer,bounds,
+      avoidBoxes:zones.filter(b=>b!==window),maxSteps:0,leaderFrom:[ax,ay],
+      acceptBox:box=>{
+        if (lines.some(l=>hitsBox(l,box))) return false;
+        const ray=link(box,ax,ay);
+        if (!ray) return !!window;
+        if (s.labels.some(l=>hitsBox(ray,l)) || paths.some(l=>blockedLeader(ray,l))) return false;
+        return !s.primitives.circles.some(c=>{
+          const r=c.r+.1;
+          return Math.hypot(c.cx-ax,c.cy-ay)>r &&
+            hitsBox(ray,{x:c.cx-r,y:c.cy-r,w:r*2,h:r*2},0);
+        });
+      }
+    });
+    label.ref=ref;
+    const ray=link(label,ax,ay);
+    if (ray) lines.push({...ray,layer,ref,style:'thin'});
   };
 
   for (const {code,text,line:[x1,y1,x2,y2],layer,window} of indicators) {
-    const station=window?.w ? .50 : .375;
+    const station=window?.w ? .50 : code[0]==='З'?.625:.375;
     const ax=round2(x1+(x2-x1)*station),ay=round2(y1+(y2-y1)*station);
     const dx=x1===x2?(ax>originX+drawW/2?-1:1):0;
     const dy=y1===y2?(ay>topY+drawH/2?-1:1):0;
     const font=compact?2.45:2.85;
-    const lbl=s.addFreeLabel(text,ax+dx*(estimateTextWidthMm(text,font)/2+3),ay+dy*5,font,{
-      kind:'machining-tag',layer,bounds,avoidBoxes:zones.filter(b=>b!==window),
-      stepDir:window?[1,0]:[dx,dy],stepMm:3.5,maxSteps:24});
-    lbl.ref=code;
-    leader(lbl,ax,ay,code);
+    place(text,ax,ay,ax+dx*(estimateTextWidthMm(text,font)/2+3),ay+dy*5,font,layer,code,window);
   }
   // Put a bidirectional grain arrow in solid material. Small or deeply cut
   // pieces have a reserved fallback in the view heading, outside the profile.
@@ -2281,45 +2569,9 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
     const bx=round2(originX+b.x*sc),by=round2(botY-b.y*sc);
     const dirX=b.x>L*.65?-1:1,dirY=b.y>W*.65?1:-1;
     const offset=Math.max(4,b.d*sc/2+2);
-    const lbl=s.addFreeLabel(String(b.index),bx+dirX*offset,by+dirY*offset,compact?2.35:2.65,{
-      layer:'CALLOUT',kind:'bore-index',bounds,avoidBoxes:zones,
-      stepDir:[dirX,dirY],stepMm:2.8,maxSteps:28
-    });
-    leader(lbl,bx,by,b.index);
+    place(String(b.index),bx,by,bx+dirX*offset,by+dirY*offset,compact?2.65:2.9,'CALLOUT',b.index);
   }
 
-  // Tiered collision-free X and Y dimension chains (overall tier dynamically clears tier-1 staggered labels!).
-  const avoidContours = [panelBox];
-  const xChain = uniqueSorted([0, L, ...boreXCoords.filter(x => x > EPS && x < L - EPS)], 0.1);
-  const gXChain = grooveXCoords.length ? uniqueSorted([0, L, ...grooveXCoords], 0.1) : null;
-  if (xChain.length > 2 && xChain.length <= 14) {
-    const t1Bottom = s.addHorizontalChain({ coordsMm: xChain, scaleRatio: sc, originX, refY: botY, side: 'bottom', tier: 1, chainId: `p-${profile.profileIndex}-bx`, avoidBoxes: avoidContours });
-    const t2LineY = Math.min(round2(s.body.y + s.body.h - 4), round2(t1Bottom + 5.5));
-    s.addHorizontalChain({ coordsMm: [0, L], scaleRatio: sc, originX, refY: botY, side: 'bottom', tier: 2, explicitLineY: t2LineY, chainId: `p-${profile.profileIndex}-L`, avoidBoxes: avoidContours });
-  } else {
-    s.addHorizontalChain({ coordsMm: [0, L], scaleRatio: sc, originX, refY: botY, side: 'bottom', tier: 1, chainId: `p-${profile.profileIndex}-L`, avoidBoxes: avoidContours });
-  }
-  if (gXChain && gXChain.length > 2) {
-    s.addHorizontalChain({ coordsMm: gXChain, scaleRatio: sc, originX, refY: topY, side: 'top', tier: 1, chainId: `p-${profile.profileIndex}-gx`, avoidBoxes: avoidContours });
-  }
-
-  const yChain = uniqueSorted([0, W, ...boreYCoords.filter(y => y > EPS && y < W - EPS)], 0.1);
-  const gYChain = grooveYCoords.length ? uniqueSorted([0, W, ...grooveYCoords], 0.1) : null;
-  if (yChain.length > 2 && yChain.length <= 14) {
-    const t1Left = s.addVerticalChain({ coordsMm: yChain, scaleRatio: sc, originYBottom: botY, refX: originX, side: 'left', tier: 1, chainId: `p-${profile.profileIndex}-by`, avoidBoxes: avoidContours });
-    const t2LineX = Math.max(round2(s.body.x + 8), round2(t1Left - 3.5));
-    s.addVerticalChain({ coordsMm: [0, W], scaleRatio: sc, originYBottom: botY, refX: originX, side: 'left', tier: 2, explicitLineX: t2LineX, chainId: `p-${profile.profileIndex}-W`, avoidBoxes: avoidContours });
-  } else {
-    s.addVerticalChain({ coordsMm: [0, W], scaleRatio: sc, originYBottom: botY, refX: originX, side: 'left', tier: 1, chainId: `p-${profile.profileIndex}-W`, avoidBoxes: avoidContours });
-  }
-  if (gYChain && gYChain.length > 2) {
-    s.addVerticalChain({ coordsMm: gYChain, scaleRatio: sc, originYBottom: botY, refX: round2(originX + drawW), side: 'right', tier: 1, chainId: `p-${profile.profileIndex}-gy`, avoidBoxes: avoidContours });
-  }
-
-  // Base origin symbol at (0, 0) bottom-left corner of panel.
-  s.primitives.circles.push({ cx: originX, cy: botY, r: 1.0, layer: 'DIMENSION' });
-  s.addFreeLabel('0',originX-2.7,botY+2.4,2.6,{layer:'GRAIN',kind:'origin',bounds,
-    stepDir:[-1,1],avoidBoxes:[panelBox]});
 
   return {
     continuations,
@@ -2358,23 +2610,25 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
   const bom = computeDrawingBom(recipe, options.receipt ?? null, options.kinematics);
   const tbIn = options.titleBlock ?? {};
   const titleBlockCfg = {
-    company: String(tbIn.company ?? 'КОНСТРУКТОРСКИЙ АЛЬБОМ').trim() || 'КОНСТРУКТОРСКИЙ АЛЬБОМ',
-    orderNumber: String(tbIn.orderNumber ?? recipe.projectId ?? 'DRAFT').trim(),
+    company: String(tbIn.company ?? 'Для проверки').trim() || 'Для проверки',
+    orderNumber: String(tbIn.orderNumber ?? recipe.projectId?.replace(/^measured-/, '') ?? 'Эскиз').trim(),
     customer: String(tbIn.customer ?? '—').trim(),
     productName: String(tbIn.productName ?? recipe.source ?? 'Корпусное изделие').trim(),
     address: String(tbIn.address ?? '—').trim(),
-    designer: String(tbIn.designer ?? 'Инженер-конструктор').trim(),
+    designer: String(tbIn.designer ?? '—').trim(),
     notes: String(tbIn.notes ?? 'Предварительный расчётный выпуск; требуется проверка инженером').trim(),
     date: String(tbIn.date ?? '—').trim()
   };
 
   const usages=panelUsages(bom);
+  const cutting=options.shopProfile?.sheetSizeMm ? planSheetCuts(bom.panels,options.shopProfile) : null;
+  const workshop=workshopSchedule(bom,cutting,recipe);
   const sectionCuts = deriveSectionCuts(recipe);
   const drafts = [
     buildTitleSheet(recipe, bom, paper, titleBlockCfg),
-    ...buildSpecSheets(bom, paper, titleBlockCfg, usages),
+    ...buildSpecSheets(bom, paper, titleBlockCfg, usages, workshop),
     buildViews(recipe,bom,paper,titleBlockCfg),
-    buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts),
+    ...buildOverviewSheets(recipe, bom, paper, titleBlockCfg, sectionCuts),
     buildSectionsSheet(recipe, bom, paper, titleBlockCfg, sectionCuts),
     ...recipe.assemblies.map(asm => buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg))
   ];
@@ -2385,7 +2639,6 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
     }
   }
 
-  const cutting=options.shopProfile?.sheetSizeMm ? planSheetCuts(bom.panels,options.shopProfile) : null;
   if (cutting) cutting.sheets.forEach((sheet,i)=>drafts.push(...buildCutSheets(cutting,sheet,i,paper,titleBlockCfg)));
   // Continuation sheets shift later references. Resolve only after pagination.
   const pages=new Map();
@@ -2407,6 +2660,7 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
     includePanelSheets,
     titleBlock: titleBlockCfg,
     bom,
+    workshop,
     cutting,
     sheets,
     engineeringApproved: false,

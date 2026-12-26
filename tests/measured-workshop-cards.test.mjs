@@ -139,4 +139,92 @@ test('drilling continuations cannot lose a row or change their part number',()=>
   corrupt('CARD_BORE_TABLE',(_,p)=>continuation(p).tables[0].rows.pop());
   corrupt('CARD_CONTINUATION_CAPTION',(_,p)=>{continuation(p).title='Присадка   /   Поз. 99';});
   corrupt('CARD_CONTINUATION',(_,p)=>{continuation(p).sourceCoverage.part++;});
+  corrupt('CARD_BORE_TABLE',(_,p)=>{continuation(p).labels.find(l=>l.kind==='drilling-datum').text='X влево';});
+  corrupt('CARD_BORE_TABLE',(_,p)=>{continuation(p).tables[0].title='Присадка от 0,0';});
+});
+
+test('hinge clusters use one finished datum and collision-free numbered coordinates',()=>{
+  function exercise(paperFormat,depth,fromRight,height) {
+    const recipe=example(depth,0),p=recipe.assemblies[0].panels[0];
+    p.grooves=[];
+    p.mitreCuts=[];
+    p.plastics=[0,1].map(side=>({side,thicknessMm:.5,textureOrientation:0,material:'Шпон'}));
+    p.coreThicknessMm=15;
+    p.coreOffsetZMm=.5;
+    p.panelOriginMm[0]-=.5;
+    const group=[[20.5,0,35],[30,-22.5,2],[30,22.5,2]];
+    const xy=[height,900-height].flatMap(y=>group.map(([u,v,d])=>[fromRight?depth-u:u,y+v,d]));
+    recipe.fittings[0].bores=xy.map(([x,y,d])=>({
+      panelId:p.identity,at:[20,10+y,30+x],axis:[1,0,0],d,t:12,drillMode:2
+    }));
+    const {card,corrupt}=check(recipe,{paperFormat});
+    const labels=card.labels.filter(l=>l.kind==='bore-index');
+    assert.equal(labels.length,6);
+    assert.ok(labels.every(l=>l.fontMm>=2.6));
+    assert.equal(card.labels.find(l=>l.kind==='origin').text,'0,0');
+    assert.equal(card.dimensions.length,2);
+    assert.equal(card.primitives.lines.filter(l=>l.style==='tick').length,4);
+    const table=card.tables.find(t=>t.id.endsWith('-bores'));
+    assert.deepEqual(table.headers.slice(3,5),['X от 0','Y от 0']);
+    for (const [x,y,d] of xy) {
+      const coords=(depth<405?[y,depth-x]:[x,y]).map(n=>String(n).replace('.',','));
+      const row=table.rows.find(r=>r[1]===String(d) && r[3]===coords[0] && r[4]===coords[1]);
+      assert.ok(row && row[5]==='16' && row[6]==='Z+' && labels.some(l=>l.text===row[0]));
+    }
+    corrupt('CARD_AXES',s=>{s.primitives.lines.find(l=>l.axis==='Y').y2+=1;});
+    corrupt('CARD_DIMENSION_INK',s=>{s.primitives.lines.find(l=>l.style==='tick').x1++;});
+    corrupt('CARD_BORE_TABLE',s=>{s.tables.find(t=>t.id.endsWith('-bores')).headers[3]='Y от 0';});
+    corrupt('CARD_TEXT_STRUCK',s=>{
+      const l=s.labels.find(l=>l.kind==='bore-index');
+      s.primitives.lines.push({x1:l.x-1,y1:l.y+l.h/2,x2:l.x+l.w+1,y2:l.y+l.h/2,layer:'MACHINING'});
+    });
+    corrupt('CARD_TEXT_STRUCK',s=>{
+      const l=s.labels.find(l=>l.kind==='bore-index');
+      s.primitives.rects.push({x:l.x-1,y:l.y+l.h/2,w:l.w+2,h:1,layer:'GROOVE'});
+    });
+    corrupt('CARD_LEADER_COLLISION',s=>{
+      const [a,b]=s.primitives.lines.filter(l=>l.layer==='CALLOUT');
+      const x=(b.x1+b.x2)/2,y=(b.y1+b.y2)/2,dx=b.y1-b.y2,dy=b.x2-b.x1;
+      Object.assign(a,{x1:x-dx,y1:y-dy,x2:x+dx,y2:y+dy});
+    });
+  }
+  exercise('A4',466,false,98);
+  property('coated hinge pitch and rotated datum',12,r=>
+    exercise(r.pick(['A3','A4']),r.int(310,540),r.pick([true,false]),r.int(85,128)));
+});
+
+test('finished entry Z includes the back coating exactly once and preserves raw bores',()=>{
+  function exercise(back,depth,paperFormat) {
+    const recipe=example(depth,0),p=recipe.assemblies[0].panels[0];
+    p.plastics=[
+      {side:0,thicknessMm:.6,textureOrientation:1,material:'Шпон'},
+      {side:1,thicknessMm:.1,textureOrientation:2,material:'Грунт'},
+      {side:1,thicknessMm:(back-100)/1000,textureOrientation:2,material:'Эмаль'}
+    ];
+    p.coreOffsetZMm=back/1000;
+    p.coreThicknessMm=(15400-back)/1000;
+    p.panelOriginMm[0]=16-back/1000;
+    const hole={panelId:p.identity,t:13,drillMode:2};
+    recipe.fittings[0].bores.push(
+      {...hole,at:[36,160,110],axis:[-1,0,0],d:35},
+      {...hole,at:[20,600,210],axis:[1,0,0],d:5}
+    );
+    const {card,corrupt,pack}=check(recipe,{paperFormat});
+    const rows=s=>s.tables.find(t=>t.id.endsWith('-bores')).rows;
+    for(const [d,z,side] of [[35,0,'Z−'],[5,16,'Z+'],[8,8,depth<405?'W1':'L1']]) {
+      const raw=(1000*z-back)/1000;
+      assert.equal(card.sourceCoverage.bores.find(b=>b.d===d).z,raw);
+      assert.equal(pack.bom.panels[0].bores.find(b=>b.d===d).z,raw);
+      assert.deepEqual(rows(card).find(r=>r[1]===String(d)).slice(5),[String(z),side]);
+    }
+    corrupt('CARD_BORE_TABLE',s=>{rows(s).find(r=>r[1]==='35')[5]=String(-back/1000).replace('.',',');});
+    corrupt('CARD_BORE_TABLE',s=>{rows(s).find(r=>r[1]==='35')[1]='3,5';});
+    p.coreOffsetZMm+=.1;
+    assert.ok(verify(recipe,pack).issues.some(i=>i.code==='CARD_LAYER_DATUM'));
+    p.coreOffsetZMm=back/1000;
+    recipe.fittings[0].bores[1].at[0]-=.1;
+    assert.ok(verify(recipe,build(recipe,{paperFormat})).issues.some(i=>i.code==='CARD_ENTRY_DATUM'));
+  }
+  exercise(200,466,'A4');
+  property('core and finished drilling frames',10,r=>exercise(r.int(150,450),r.int(310,550),r.pick(['A3','A4'])));
 });

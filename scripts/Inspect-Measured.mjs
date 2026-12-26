@@ -32,6 +32,7 @@ console.log({
   unresolved: plan.unresolved.length,
   ok:verdict.ok, verdict, complianceOk: compliance.ok,
   gostIssues: compliance.gostIssues.length,
+  gostWarnings: compliance.gostWarnings.length,
   shopIssues: compliance.shopIssues.length,
   productionApproved: false
 });

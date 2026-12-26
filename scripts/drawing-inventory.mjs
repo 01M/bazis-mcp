@@ -12,7 +12,8 @@ function stock(raw) {
 }
 
 function article(f) {
-  if (!f.requiredMemberPatterns?.length) return f.catalogId || f.kind || '—';
+  if (!f.requiredMemberPatterns?.length)
+    return f.catalogId && /^[^a-z]+$/.test(f.catalogId) ? f.catalogId : 'Уточнить артикул';
   return f.requiredMemberPatterns.map(member => {
     if (typeof member === 'string') return member;
     return member.count > 1 ? member.pattern + ' ×' + member.count : member.pattern;
@@ -27,8 +28,8 @@ export function verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentit
     const records = group.map(p => expectedByIdentity.get(p.identity));
     return {
       ...stock(first.material), coreThicknessMm:first.coreThicknessMm, panelCount:group.length,
-      cutAreaM2:sum3(records.map(p => p.areaM2)),
-      finishedAreaM2:sum3(records.map(p => p.finishedLengthMm * p.finishedWidthMm / 1e6)),
+      cutAreaM2:Math.round(records.reduce((a,p)=>a+p.cutLengthMm*p.cutWidthMm,0)/1000)/1000,
+      finishedAreaM2:Math.round(records.reduce((a,p)=>a+p.finishedLengthMm*p.finishedWidthMm,0)/1000)/1000,
       panels:group.map(p => p.identity)
     };
   });
@@ -46,9 +47,12 @@ export function verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentit
     f => JSON.stringify([f.catalogId || '', f.kind || '', article(f)]));
   const hardware = Array.from(fittings.values(), group => {
     const first = group[0];
+    const kinds={pin:'Штифт',hinge:'Петля',connector:'Соединитель',ejector:'Толкатель',
+      shelfSupport:'Полкодержатель',runner:'Направляющие',dowel:'Шкант'};
+    const custom=first.name && ![first.kind,first.catalogId].includes(first.name);
     return {
       catalogId:first.catalogId || '', kind:first.kind || '',
-      name:first.name || first.catalogId || first.kind || 'Фурнитура',
+      name:custom ? first.name : kinds[first.kind] || 'Фурнитура',
       article:article(first), qty:group.length,
       fittingIds:group.map((f,i) => f.fittingId || f.id || 'fit-' + (i+1)),
       boreCount:group.reduce((n,f) => n + (f.bores?.length ?? 0), 0)
@@ -62,6 +66,12 @@ export function verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentit
   if (!same(materials, observedMaterials)) addIssue('BOM_MATERIAL_GROUPS');
   if (!same(bands, bom.edgeBands)) addIssue('BOM_BAND_GROUPS');
   if (!same(hardware, bom.hardware)) addIssue('BOM_HARDWARE_GROUPS');
+  const legend=pack.sheets.find(s=>s.kind==='overview')?.tables.find(t=>t.id==='ov-legend');
+  if (legend) {
+    const n=recipe.assemblies.filter(a=>a.spec?.niche).length*2+Math.min(materials.length,6)+Math.min(bands.length,4);
+    if(!same(legend.rows.slice(n),hardware.slice(0,6).map(h=>[h.name,h.article+'   ·   '+h.qty+' шт.'])))
+      addIssue('OVERVIEW_HARDWARE');
+  }
 
   const tables = pack.sheets.filter(s => s.kind === 'spec').flatMap(s => s.tables ?? []);
   function checkTable(id, expected) {
@@ -78,5 +88,75 @@ export function verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentit
   checkTable('spec-hardware', hardware.length ? hardware.map((h,i) => [
     String(i+1), h.article, h.name, String(h.qty), String(h.boreCount)
   ]) : [['—', '—', 'Каталожная фурнитура не задана', '0', '0']]);
+  verifyWorkshop(pack,addIssue,expectedByIdentity,tables,materials,bands,hardware,recipe);
   return bands;
+}
+
+// Independent of the export builder. Recover physical layers from the recipe,
+// and areas from blank dimensions, even if the plotted part was rotated.
+function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe) {
+  const records=Array.from(expected.values());
+  const panels=records.map(r=>({
+    identity:r.panel.identity,designation:r.panel.designation||r.panel.identity,mark:r.mark,position:r.artPos,
+    module:r.assemblyName,name:r.caption,material:r.material,coreMm:r.core,
+    finishedMm:[r.finishedLengthMm,r.finishedWidthMm,r.finishedThicknessMm],
+    blankMm:[r.cutLengthMm,r.cutWidthMm],textureOrientation:r.texture,
+    edges:r.edges.map(([k,b])=>k+'('+mm(b.thicknessMm)+')').join(', ')||'—',operations:r.operations
+  }));
+  const layers=records.flatMap(r=>(r.panel.plastics??[]).map((pl,i,all)=>{
+    const order=all.slice(0,i+1).filter(v=>v.side===pl.side).length;
+    const {material,textureOrientation,thicknessMm}=pl;
+    if (![0,1].includes(pl.side) || ![0,1,2].includes(textureOrientation) ||
+        !(Number.isFinite(thicknessMm)&&thicknessMm>=0) || !material?.trim()) issue('FINISH_LAYER');
+    return {r,group:{material,face:['Z+','Z−'][pl.side],order,textureOrientation,thicknessMm}};
+  }));
+  const groups=Map.groupBy(layers,l=>JSON.stringify(l.group));
+  const m2=mm2=>Math.round(mm2*1000)/1e9;
+  const finish=Array.from(groups.values(),g=>({...g[0].group,marks:g.map(v=>v.r.mark),
+    grossAreaM2:m2(g.reduce((s,{r})=>s+r.panel.faceSizeMm[0]*r.panel.faceSizeMm[1],0))}));
+  const cuts=pack.cutting;
+  const area=cuts?cuts.lengthMm*cuts.widthMm:0;
+  const yieldOf=(used,count)=>Math.round(used*10000/(area*count))/100;
+  const used=items=>items.reduce((s,r)=>s+(r?.cutLengthMm*r?.cutWidthMm),0);
+  const sheets=(cuts?.sheets??[]).map(({parts,material,thicknessMm},i)=>{
+    const sum=used(parts.map(b=>expected.get(b.identity)));
+    return {sheet:i+1,material,coreMm:thicknessMm,lengthMm:cuts.lengthMm,widthMm:cuts.widthMm,
+      partCount:parts.length,blankAreaM2:m2(sum),stockAreaM2:m2(area),utilizationPct:yieldOf(sum,1)};
+  });
+  const total=sheets.length?{sheetCount:sheets.length,partCount:records.length,
+    blankAreaM2:m2(used(records)),stockAreaM2:m2(area*sheets.length),utilizationPct:yieldOf(used(records),sheets.length)}:null;
+  const banding=records.flatMap(r=>r.edges.map(([edge,b])=>({edge,mark:r.mark,material:b.material,
+    widthMm:b.widthMm,thicknessMm:b.thicknessMm,lengthMm:b.lengthMm,deduct:!!b.clipPanel})));
+  const members=Map.groupBy((recipe.fittings??[]).flatMap(f=>f.requiredMemberPatterns??[]),v=>v.pattern??v);
+  const memberPatterns=Array.from(members,([pattern,items])=>({pattern,qty:items.reduce((n,v)=>n+(v.count??1),0)}));
+  const schedule={version:1,engineeringApproved:false,productionApproved:false,
+    banding,memberPatterns,
+    manufacturingBlankSizesVerified:false,attachmentVerified:false,panels,finish,sheets,total,
+    boards:boards.map(({panels,finishedAreaM2,...r})=>r),edges:edges.map(({lengthM,...r})=>r),
+    hardware:hardware.map(({catalogId,kind,fittingIds,...r})=>r)};
+  if(!same(schedule,pack.workshop)) issue('WORKSHOP_EXPORT');
+
+  function check(prefix,headers,rows) {
+    const list=tables.filter(t=>t.id.startsWith('work-'+prefix+'-'));
+    if(list.some((t,i)=>t.id!=='work-'+prefix+'-'+(i+1) || !same(headers,t.headers) || !t.rows.length) ||
+       !same(rows,list.flatMap(t=>t.rows))) issue('WORKSHOP_TABLE',{prefix});
+  }
+  const areaText=v=>v>0 && v<0.0001?'< 0,0001':v.toFixed(4).replace('.',',');
+  const faceRows=[];
+  for(const f of finish) {
+    const marks=f.marks.slice();
+    while(marks.length) {
+      const first=marks.length===f.marks.length;
+      faceRows.push([title(stock(f.material)),f.face,String(f.order),mm(f.thicknessMm),
+        ({0:'Y',1:'X',2:'—'})[f.textureOrientation],first?String(marks.length):'прод.',
+        first?areaText(f.grossAreaM2):'',marks.splice(0,6).join(', ')]);
+    }
+  }
+  check('finish',['Материал покрытия','Пласть','Слой','Толщ., мм','Ось','Шт.','Площадь, м²','Обозначения'],faceRows);
+  const stockRows=sheets.map(r=>[String(r.sheet),title(stock(r.material)),
+    mm(r.lengthMm)+'×'+mm(r.widthMm)+'×'+mm(r.coreMm),String(r.partCount),
+    areaText(r.blankAreaM2),areaText(r.stockAreaM2),mm(r.utilizationPct)]);
+  if(total) stockRows.push(['Итого',sheets.length+' л.','—',String(records.length),
+    areaText(total.blankAreaM2),areaText(total.stockAreaM2),mm(total.utilizationPct)]);
+  check('stock',['Карта','Плита','Формат, мм','Дет.','Заготовки, м²','Плиты, м²','КИМ, %'],stockRows);
 }

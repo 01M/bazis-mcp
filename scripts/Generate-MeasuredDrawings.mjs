@@ -154,6 +154,10 @@ function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf, includeP
 
   write('album.html', renderDrawingAlbumHtml(pack));
   if (includePdf) write('album.pdf', renderDrawingAlbumPdf(pack));
+  // Keep diagnostic drawings on a blocked plan but never export their rows
+  // for procurement. Use plain JSON to preserve codes and numeric precision.
+  if (ok) write('workshop.json',JSON.stringify({projectId:pack.projectId,
+    orderNumber:pack.titleBlock.orderNumber,...pack.workshop},null,2)+'\n');
 
   const report = {
     schemaVersion: pack.schemaVersion,
@@ -164,6 +168,7 @@ function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf, includeP
     includePanelSheets: pack.includePanelSheets,
     includeDxf,
     albumHtml: 'album.html',
+    ...(ok ? {workshopFile:'workshop.json'} : {}),
     ...(includePdf ? { albumPdf: 'album.pdf' } : {}),
     sheetFiles,
     cutting: pack.cutting,

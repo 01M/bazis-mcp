@@ -8,7 +8,7 @@
 
 ## Primary next steps
 
-**Drawing review is active.** Use the [synthetic replay](docs/testing.md#workshop-drawings) and [CLI with `--pdf`](docs/measured-design.md#workshop-drawings) before the real order. Check the right side and groove on cabinet sheet 8, both installed hands on built-in card 7, and the kitchen opening on sheets 6, 14 and 15. Have a designer inspect A3 and A4 at actual size and check the cover control, legend and numbered machining tables with the shop. A missing reference, clipped label, wrong entry side or stock mismatch blocks issue. Keep all four approvals false. No new BAZIS launch is needed for this visual review.
+**Next task — workshop print check.** Use the [five-case replay](docs/testing.md#workshop-drawings) with the [CLI and `--pdf`](docs/measured-design.md#workshop-drawings). Digital review covered 219 A3/A4 pages. At actual print size measure the 100 mm control, then check A4 kitchen 6–8 (plan, return and sections), grooved cabinet 8 and 14 (entry and cup centres), three-drawer unit 8 and 13 (groove and shared card), built-in 7 and the coating example 3, 9–10 and 15 (each face, continued drilling, finished Z). Reconcile stock with `workshop.json`. Stop on any missing reference, inconsistent entry, clipping, scale or stock discrepancy. Read the [standards and exceptions](docs/workshop-standards.md). Keep the four approvals false. No BAZIS launch is needed for this review.
 
 1. **Stage 9 — First unseen real customer order (with workshop profile & timing):**
    - Confirm a real workshop `shop-profile.json` outside Git (sheet limits, min bandable blank, enamel/blank allowances, unsupported spans, preferred carcass & inter-module tie `.f3d`).

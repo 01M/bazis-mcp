@@ -8,7 +8,42 @@ function positive(n, label) {
   return n;
 }
 
-export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = null } = {}) {
+// All transfer layouts face -Z before reflection or a rigid corner turn.
+// Y is already the installed elevation, including lower levels and reserves.
+function kitchenDimensions({id, kitchenUse, spec, layout}, slots) {
+  if (!['base','wall'].includes(kitchenUse)) throw new TypeError('Invalid kitchen use');
+  const dimension = (a,b) => {
+    if (![a,b].every(n => Number.isFinite(n) && Math.round(n * 1000) / 1000 === n)) {
+      throw new RangeError('Expected kitchen coordinates in whole micrometres');
+    }
+    return (Math.round(a * 1000) - Math.round(b * 1000)) / 1000;
+  };
+  const parts = role => layout.placements.filter(p => panelSemantics(p, slots).role === role);
+  const [back] = parts('back'), doors = parts('door');
+  const unit = {id, type:'kitchen-' + kitchenUse};
+  // A mixed open/closed module cannot inherit the door plane of its neighbour.
+  if (back && doors.length && (!spec?.sections || spec.doors ||
+      spec.sections.every(s => doors.some(door => panelSemantics(door,slots).sectionId === s.id)))) {
+    unit.depthMm = Math.min(...doors.map(p => dimension(back.worldMinMm[2], p.worldMaxMm[2])));
+  }
+  if (kitchenUse === 'base') {
+    const [worktop] = parts('countertop'), [plinth] = parts('plinth'), [side] = parts('side');
+    if (worktop) {
+      unit.worktopHeightMm = worktop.worldMaxMm[1];
+      unit.worktopDepthMm = dimension(worktop.worldMaxMm[2], worktop.worldMinMm[2]);
+    }
+    if (plinth) {
+      unit.plinthHeightMm = dimension(plinth.worldMaxMm[1], plinth.worldMinMm[1]);
+      if (side) unit.plinthSetbackMm = dimension(plinth.worldMinMm[2], side.worldMinMm[2]);
+    }
+  } else {
+    const shelves = parts('shelf');
+    if (shelves.length) unit.upperShelfHeightMm = Math.max(...shelves.map(p => p.worldMaxMm[1]));
+  }
+  return unit;
+}
+
+export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = null, compiledShop = null } = {}) {
   if (!plan || typeof plan !== 'object') throw new TypeError('Expected measured plan');
   const width = positive(plan.width, 'plan width');
   const height = positive(plan.height, 'plan height');
@@ -16,12 +51,13 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
   if (!Array.isArray(plan.transfer)) throw new TypeError('Expected measured transfer list');
 
   const overallDimensions = [
-    { id: 'overall-width', nominalMm: width, actualMm: width },
-    { id: 'overall-height', nominalMm: height, actualMm: height },
-    { id: 'overall-depth', nominalMm: depth, actualMm: depth }
+    { id: 'overall-width', nominalMm: width },
+    { id: 'overall-height', nominalMm: height },
+    { id: 'overall-depth', nominalMm: depth }
   ];
-  const panels = [];
-  const shelves = [];
+  const kitchenMeasurements = [];
+  const panels = compiledShop?.panels ?? [];
+  const shelves = compiledShop?.shelves ?? [];
 
   for (const assembly of plan.transfer) {
     if (!assembly || typeof assembly.id !== 'string' || !assembly.id ||
@@ -29,6 +65,8 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
       throw new TypeError('Invalid measured transfer assembly layout');
     }
     const slots = drawerSlots(assembly.spec);
+    if (assembly.kitchenUse !== undefined) kitchenMeasurements.push(kitchenDimensions(assembly, slots));
+    if (compiledShop) continue; // Avoid double-counting untrimmed raw placements.
     for (const p of assembly.layout.placements) {
       if (!p || typeof p.panelId !== 'string' || !p.panelId ||
           !Array.isArray(p.faceSizeMm) || p.faceSizeMm.length !== 3) {
@@ -38,7 +76,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
       const widthMm = positive(p.faceSizeMm[1], 'panel widthMm');
       const coreMm = positive(p.faceSizeMm[2], 'panel coreMm');
       const id = assembly.id + '/' + p.panelId;
-      panels.push({ id, lengthMm, widthMm, coreMm, edgeBanded: false });
+      panels.push({ id, lengthMm, widthMm, coreMm });
       if (panelSemantics(p, slots).role === 'shelf') {
         shelves.push({ id, coreMm, spanMm: lengthMm });
       }
@@ -48,6 +86,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
   const extra = extras && typeof extras === 'object' ? extras : {};
   const payload = {
     overallDimensions: [...overallDimensions, ...(extra.overallDimensions ?? [])],
+    kitchenMeasurements,
     panels: [...panels, ...(extra.panels ?? [])],
     shelves: [...shelves, ...(extra.shelves ?? [])],
     ...(extra.openingGaps ? { openingGaps: extra.openingGaps } : {}),
@@ -56,7 +95,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
     ...(extra.shelfDeflections ? { shelfDeflections: extra.shelfDeflections } : {}),
     ...(extra.compartments ? { compartments: extra.compartments } : {}),
     ...(extra.drawingScales ? { drawingScales: extra.drawingScales } : {}),
-    ...(extra.removableShelves ? { removableShelves: extra.removableShelves } : {})
+    removableShelves: [...(compiledShop?.removableShelves ?? []), ...(extra.removableShelves ?? [])]
   };
 
   const result = evaluateProductionCompliance(payload, shopProfile);
@@ -64,6 +103,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
     source: typeof plan.source === 'string' ? plan.source : null,
     derivedPanels: panels.length,
     derivedShelves: shelves.length,
+    kitchenMeasurements,
     ...result
   };
 }

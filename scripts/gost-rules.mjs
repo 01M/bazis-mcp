@@ -43,16 +43,18 @@ export function gost16371DimensionToleranceMm(nominalMm) {
   return null;
 }
 
-export function checkOverallDimension({ id = 'overall', nominalMm, actualMm = nominalMm }) {
+export function checkOverallDimension({ id = 'overall', nominalMm, actualMm }) {
   const nominal = positive(nominalMm, 'nominal dimension');
-  const actual = positive(actualMm, 'actual dimension');
+  const actual = actualMm === undefined ? null : positive(actualMm, 'actual dimension');
+  toUm(nominal);
+  if (actual !== null) toUm(actual);
   const toleranceMm = gost16371DimensionToleranceMm(nominal);
   const clause = 'ГОСТ 16371-2014 п. 5.2.1, табл. 1';
   if (toleranceMm === null) {
     return {
       ok: false,
       toleranceMm: null,
-      deviationMm: Math.abs(actual - nominal),
+      deviationMm: actual === null ? null : Math.abs(actual - nominal),
       issue: {
         standard: 'ГОСТ 16371-2014',
         clause,
@@ -63,6 +65,7 @@ export function checkOverallDimension({ id = 'overall', nominalMm, actualMm = no
       }
     };
   }
+  if (actual === null) return { ok: true, toleranceMm, deviationMm: null, issue: null };
   const deviationMm = Math.abs(toUm(actual) - toUm(nominal)) / 1000;
   const ok = deviationMm <= toleranceMm;
   return {
@@ -222,8 +225,8 @@ export function checkGlassShelfThickness({
 export function checkShelfDeflection({ id = 'shelf', spanMm, measuredDeflectionMm }) {
   const span = positive(spanMm, 'shelf span');
   const deflection = nonNegative(measuredDeflectionMm, 'measured shelf deflection');
-  const maxDeflectionMm = Math.round((span / 1000) * 5 * 1000) / 1000;
-  const ok = toUm(deflection, true) <= toUm(maxDeflectionMm);
+  const maxDeflectionMm = toUm(span) * 5 / 1000000;
+  const ok = toUm(deflection, true) * 1000 <= toUm(span) * 5;
   return {
     ok,
     maxDeflectionMm,
@@ -241,6 +244,10 @@ export function checkShelfDeflection({ id = 'shelf', spanMm, measuredDeflectionM
 
 // GOST 13025.1-85: functional clear internal dimensions of domestic storage compartments.
 export function checkStorageCompartment(spec) {
+  return functionalDimensions(spec, false);
+}
+
+function functionalDimensions(spec, plannedKitchen) {
   if (!spec || typeof spec !== 'object' || typeof spec.type !== 'string') {
     throw new TypeError('Expected compartment specification with type');
   }
@@ -273,22 +280,17 @@ export function checkStorageCompartment(spec) {
       if (!spec.hasPantograph) optMax(clause, 'railHeightFromFloorMm', spec.railHeightFromFloorMm, 1900);
       break;
     }
-    case 'bed-linen': {
-      const clause = 'ГОСТ 13025.1-85 табл. 1 (постельное бельё)';
+    case 'bed-linen':
+    case 'other-linen': {
+      const cloth = spec.type === 'bed-linen';
+      const clause = 'ГОСТ 13025.1-85 табл. 1, п. 3.1';
+      const [short, long] = cloth ? [400, 460] : [300, 400];
       const w = positive(spec.widthMm, 'widthMm');
       const d = positive(spec.depthMm, 'depthMm');
-      const transverseOk = toUm(w) >= toUm(400) && toUm(d) >= toUm(460);
-      const longitudinalOk = toUm(w) >= toUm(460) && toUm(d) >= toUm(400);
-      if (!transverseOk && !longitudinalOk) {
-        fail(clause, 'BELOW_FUNCTIONAL_MINIMUM', 'widthMm/depthMm', { widthMm: w, depthMm: d }, '400x460 or 460x400');
+      if (Math.min(toUm(w), toUm(d)) < toUm(short) || Math.max(toUm(w), toUm(d)) < toUm(long)) {
+        fail(clause, 'BELOW_FUNCTIONAL_MINIMUM', 'widthMm/depthMm', { widthMm: w, depthMm: d },
+          cloth ? '400x460 or 460x400' : '300x400 or 400x300');
       }
-      optMin(clause, 'shelfClearHeightMm', spec.shelfClearHeightMm, 170);
-      break;
-    }
-    case 'other-linen': {
-      const clause = 'ГОСТ 13025.1-85 табл. 1 (прочее бельё)';
-      reqMin(clause, 'widthMm', spec.widthMm, 400);
-      reqMin(clause, 'depthMm', spec.depthMm, 300);
       optMin(clause, 'shelfClearHeightMm', spec.shelfClearHeightMm, 170);
       break;
     }
@@ -305,7 +307,7 @@ export function checkStorageCompartment(spec) {
     case 'dishes-large': {
       const clause = 'ГОСТ 13025.1-85 табл. 3 (посуда)';
       const table = {
-        'dishes-small': [130, 150],
+        'dishes-small': [150, 150],
         'dishes-medium': [220, 200],
         'dishes-large': [280, 250]
       }[spec.type];
@@ -332,17 +334,35 @@ export function checkStorageCompartment(spec) {
       reqMin(clause, 'depthMm', spec.depthMm, 240);
       break;
     }
-    case 'kitchen-base': {
-      const clause = 'ГОСТ 13025.1-85 табл. 6 (напольный шкаф-стол)';
-      reqMin(clause, 'depthMm', spec.depthMm, 460);
-      optMin(clause, 'worktopHeightMm', spec.worktopHeightMm, 850);
-      optMax(clause, 'worktopHeightMm', spec.worktopHeightMm, 900);
-      optMin(clause, 'plinthSetbackMm', spec.plinthSetbackMm, 50);
-      break;
-    }
+    case 'kitchen-base':
     case 'kitchen-wall': {
-      const clause = 'ГОСТ 13025.1-85 табл. 6 (навесной шкаф)';
-      reqMin(clause, 'depthMm', spec.depthMm, 270);
+      const clause = 'ГОСТ 13025.1-85 пп. 9, 10, табл. 6';
+      const base = spec.type === 'kitchen-base';
+      function missing(field) {
+        if (plannedKitchen && spec[field] === undefined) {
+          fail(clause, 'KITCHEN_DIMENSION_UNVERIFIED', field, null, null);
+          return true;
+        }
+        return false;
+      }
+      if (!missing('depthMm')) reqMin(clause, 'depthMm', spec.depthMm, base ? 460 : 270);
+      if (base) {
+        if (!missing('worktopHeightMm')) {
+          optMin(clause, 'worktopHeightMm', spec.worktopHeightMm, 850);
+          optMax(clause, 'worktopHeightMm', spec.worktopHeightMm, 900);
+        }
+        if (!missing('plinthHeightMm')) optMin(clause, 'plinthHeightMm', spec.plinthHeightMm, 80);
+        if (!missing('plinthSetbackMm') && spec.plinthSetbackMm !== undefined && toUm(spec.plinthSetbackMm, true) < 50000) {
+          fail(clause, 'BELOW_FUNCTIONAL_MINIMUM', 'plinthSetbackMm', spec.plinthSetbackMm, 50);
+        }
+        // A deviation for edging/upstands requires specific evidence (note 4).
+        if (plannedKitchen && spec.worktopDepthMm !== undefined && toUm(spec.worktopDepthMm) !== 600000) {
+          fail(clause, 'REVIEW_WORKTOP_DEPTH', 'worktopDepthMm', spec.worktopDepthMm, 600);
+        }
+      } else if (plannedKitchen && spec.upperShelfHeightMm !== undefined && toUm(spec.upperShelfHeightMm) > 1900000) {
+        // Additional shelves for infrequently used items are an exception (note 5).
+        fail(clause, 'REVIEW_HIGH_SHELF_USE', 'upperShelfHeightMm', spec.upperShelfHeightMm, 1900);
+      }
       break;
     }
     default:
@@ -418,7 +438,7 @@ function checkSheetStock(panels, profile, issues, unverified) {
 // Unsupplied rules stay unverified instead of silently passing with guessed defaults.
 export function checkShopProductionProfile(project, shopProfile) {
   if (!project || typeof project !== 'object') throw new TypeError('Expected project payload');
-  if (!shopProfile || typeof shopProfile !== 'object') {
+  if (!shopProfile || typeof shopProfile !== 'object' || Array.isArray(shopProfile)) {
     throw new TypeError('Expected explicit shop ProductionProfile');
   }
 
@@ -453,6 +473,9 @@ export function checkShopProductionProfile(project, shopProfile) {
     checkSheetStock(project.panels ?? [], shopProfile, issues, unverified);
   }
 
+  if ((shopProfile.maxSheetLengthMm === undefined) !== (shopProfile.maxSheetWidthMm === undefined)) {
+    throw new TypeError('Supply both maxSheetLengthMm and maxSheetWidthMm');
+  }
   if (shopProfile.maxSheetLengthMm !== undefined && shopProfile.maxSheetWidthMm !== undefined) {
     const maxLong = Math.max(
       positive(shopProfile.maxSheetLengthMm, 'maxSheetLengthMm'),
@@ -479,8 +502,15 @@ export function checkShopProductionProfile(project, shopProfile) {
     const minPart = positive(shopProfile.minEdgeBandablePartMm, 'minEdgeBandablePartMm');
     checkedRules.push('minEdgeBandablePartMm');
     for (const p of project.panels ?? []) {
+      if (p.edgeBanded === undefined) {
+        if (!unverified.includes('BANDING_NOT_SPECIFIED')) unverified.push('BANDING_NOT_SPECIFIED');
+        continue;
+      }
+      if (typeof p.edgeBanded !== 'boolean') throw new TypeError('Expected boolean edgeBanded');
       if (!p.edgeBanded) continue;
-      const minSide = Math.min(positive(p.lengthMm, 'panel lengthMm'), positive(p.widthMm, 'panel widthMm'));
+      // The machine receives a cut blank, before any edge thickness is added.
+      const cut = p.cutLengthMm !== undefined || p.cutWidthMm !== undefined;
+      const minSide = Math.min(toUm(cut ? p.cutLengthMm : p.lengthMm), toUm(cut ? p.cutWidthMm : p.widthMm)) / 1000;
       if (toUm(minSide) < toUm(minPart)) {
         issues.push({
           scope: 'shop-profile',
@@ -547,10 +577,15 @@ export function checkShopProductionProfile(project, shopProfile) {
 export function evaluateProductionCompliance(project, shopProfile = null) {
   if (!project || typeof project !== 'object') throw new TypeError('Expected project object');
   const gostIssues = [];
+  const gostWarnings = [];
+  const unverified = [];
   const standardsChecked = [];
 
   if (Array.isArray(project.overallDimensions) && project.overallDimensions.length) {
-    standardsChecked.push('ГОСТ 16371-2014 п. 5.2.1');
+    const nominalOnly = project.overallDimensions.some(d => d.actualMm === undefined);
+    if (nominalOnly) unverified.push('OVERALL_DIMENSIONS_NOT_MEASURED');
+    standardsChecked.push(project.overallDimensions.every(d => d.actualMm === undefined)
+      ? 'ГОСТ 16371-2014 п. 5.2.1 (диапазон номиналов)' : 'ГОСТ 16371-2014 п. 5.2.1');
     for (const d of project.overallDimensions) {
       const res = checkOverallDimension(d);
       if (res.issue) gostIssues.push(res.issue);
@@ -567,6 +602,13 @@ export function evaluateProductionCompliance(project, shopProfile = null) {
     standardsChecked.push('ГОСТ 16371-2014 п. 5.2.3');
     for (const w of project.warpageChecks) {
       const res = checkWarpageLimit(w);
+      if (res.regulated && w.measuredMm == null && !unverified.includes('WARPAGE_NOT_MEASURED')) {
+        unverified.push('WARPAGE_NOT_MEASURED');
+      }
+      if (res.regulated && (w.lengthMm === 600 || w.widthMm === 600)) {
+        gostWarnings.push({standard:'ГОСТ 16371-2014', clause:'п. 5.2.3', id:w.id ?? 'panel',
+          code:'REVIEW_WARPAGE_BOUNDARY', actualMm:600, limitMm:res.limitMm});
+      }
       if (res.issue) gostIssues.push(res.issue);
     }
   }
@@ -591,6 +633,12 @@ export function evaluateProductionCompliance(project, shopProfile = null) {
       gostIssues.push(...res.issues);
     }
   }
+  if (project.kitchenMeasurements?.length) {
+    standardsChecked.push('ГОСТ 13025.1-85 табл. 6 (проект)');
+    for (const unit of project.kitchenMeasurements) {
+      gostWarnings.push(...functionalDimensions(unit, true).issues);
+    }
+  }
   if (Array.isArray(project.drawingScales) && project.drawingScales.length) {
     standardsChecked.push('ГОСТ 2.302-68');
     for (const entry of project.drawingScales) {
@@ -608,7 +656,6 @@ export function evaluateProductionCompliance(project, shopProfile = null) {
     }
   }
 
-  const unverified = [];
   let shopResult = { ok: true, checkedRules: [], issues: [] };
   if (shopProfile === null) {
     unverified.push('SHOP_PROFILE_NOT_CONFIGURED');
@@ -623,6 +670,7 @@ export function evaluateProductionCompliance(project, shopProfile = null) {
     standardsChecked,
     shopRulesChecked: shopResult.checkedRules,
     gostIssues,
+    gostWarnings,
     shopIssues: shopResult.issues,
     unverified,
     productionApproved: false,
