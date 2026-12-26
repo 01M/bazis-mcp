@@ -153,8 +153,8 @@ test('validateRecipeMaterialsAgainstCatalog catches unresolved materials, thickn
     materials: [
       { name: 'МДФ 16 мм эмаль', article: 'MDF-16', kind: 'sheet', thicknessMm: 16 },
       { name: 'МДФ 18 мм эмаль', article: 'MDF-18', kind: 'sheet', thicknessMm: 18 },
-      { name: 'Шпон дуб 0,5 мм', kind: 'veneer', thicknessMm: 0.5 },
-      { name: 'Кромка ПВХ 1 мм', kind: 'edge', thicknessMm: 1, widthMm: 19 },
+      { name: 'Шпон дуб 0,5 мм', article: 'OAK-05', kind: 'veneer', thicknessMm: 0.5 },
+      { name: 'Кромка ПВХ 1 мм', article: 'PVC-1', kind: 'edge', thicknessMm: 1, widthMm: 19 },
       { name: 'Кромка Эмаль', kind: 'edge', thicknessMm: 0, enamelMarker: true }
     ]
   };
@@ -162,8 +162,8 @@ test('validateRecipeMaterialsAgainstCatalog catches unresolved materials, thickn
 
   const { recipe } = compileMeasuredDraftRecipe(makeSyntheticCarcassPlan({ panelThicknessMm: 17 }), {
     materialName: 'МДФ 16 мм эмаль\rMDF-16',
-    veneer: { frontMm: 0.5, backMm: 0.5, material: 'Шпон дуб 0,5 мм' },
-    frontEdgeBand: { thicknessMm: 1, material: 'Кромка ПВХ 1 мм' }
+    veneer: { frontMm: 0.5, backMm: 0.5, material: 'Шпон дуб 0,5 мм\rOAK-05' },
+    frontEdgeBand: { thicknessMm: 1, material: 'Кромка ПВХ 1 мм\rPVC-1' }
   });
 
   const ok = validateRecipeMaterialsAgainstCatalog(recipe, catalog);

@@ -299,9 +299,9 @@ test('XML verification accepts omitted depth on through bores, rejects missing b
       { panelId: sideLeft.identity, at: [16, 200, 150], axis: [-1, 0, 0], d: 8, t: 10, drillMode: 2 }
     ]
   }];
-  // Real BAZIS XML can omit <Глубина> on Сквозное (parsed as NaN) while keeping explicit depth on Глухое.
+  // Real BAZIS XML can omit <Глубина> on Сквозное (parsed as undefined) while keeping explicit depth on Глухое.
   xml.panels[0].holes = [
-    { x: 130, y: 100, z: 16, d: 8, t: NaN, type: 'Сквозное', dx: 0, dy: 0, dz: -1 },
+    { x: 130, y: 100, z: 16, d: 8, t: undefined, type: 'Сквозное', dx: 0, dy: 0, dz: -1 },
     { x: 130, y: 200, z: 0, d: 8, t: 10, type: 'Глухое', dx: 0, dy: 0, dz: 1 }
   ];
   xml.hardware = [
@@ -318,8 +318,13 @@ test('XML verification accepts omitted depth on through bores, rejects missing b
   wrongThroughT.panels[0].holes[0].t = 12;
   assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, wrongThroughT).ok, false);
 
-  // Missing depth (NaN) on a blind bore MUST fail closed!
+  wrongThroughT.panels[0].holes[0].t = NaN;
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, wrongThroughT).ok, false);
+
+  // Both a missing field and a malformed field must fail on blind bores.
   const missingBlindT = structuredClone(xml);
+  delete missingBlindT.panels[0].holes[1].t;
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, missingBlindT).ok, false);
   missingBlindT.panels[0].holes[1].t = NaN;
   assert.equal(verifyMeasuredXmlAgainstRecipe(recipe, missingBlindT).ok, false);
 
@@ -544,5 +549,76 @@ test('through cut XML requires exact signed location, depth and explicit dimensi
     for(const bad of [{sign:sign+'x'},{name:'other'},{lengthMm:w+0.01},{widthMm:undefined},
       {depthMm:undefined},{type:'1',widthMm:320,depthMm:30},{depthMm:29,widthMm:320}])
       assert.equal(verify(bad),false);
+  });
+});
+
+test('numbered XML layers preserve side, order, article, texture and edge uncertainty', () => {
+  property('numbered-face-stack', 24, r => {
+    const {recipe,xml} = makeSyntheticRecipeAndXml();
+    const p = recipe.assemblies[0].panels[0], row = xml.panels[0];
+    const side = r.int(0,1), thicknessMm = r.pick([0.4,0.6,1]);
+    p.finishedThicknessMm = row.thicknessMm = 16 + 2 * thicknessMm;
+    for (const [layerIndex,code] of ['OAK','ASH'].entries()) {
+      p.plastics.push({side,material:'veneer\r'+code,thicknessMm,textureOrientation:1});
+      row.plastics.push({side,layerIndex,material:'veneer',code,quantity:1,thicknessMm,texture:'Горизонтальная'});
+    }
+    const check = () => verifyMeasuredXmlAgainstRecipe(recipe,xml);
+    row.path = [0,2,1];
+    row.bands[0].slot = '3';
+    assert.equal(check().ok,true);
+    assert.equal(check().edgeSideStatus,'unmapped');
+    assert.deepEqual(check().edgeSlots[0],{path:[0,2,1],slots:['3']});
+    const saved = structuredClone(row.plastics);
+    for(const patch of [{side:1-side},{material:'other'},{code:'ELM'},{quantity:2},
+      {texture:'Вертикальная'},{thicknessMm:thicknessMm+0.1},{layerIndex:1}]) {
+      row.plastics = structuredClone(saved);
+      Object.assign(row.plastics[0],patch);
+      assert.equal(check().ok,false,JSON.stringify(patch));
+    }
+    row.plastics = saved.reverse().map((layer,layerIndex)=>({...layer,layerIndex}));
+    assert.equal(check().ok,false);
+    row.plastics = [];
+    assert.equal(check().ok,false);
+  });
+});
+
+test('XML inventory rejects foreign and excess quantities and separates service rows', () => {
+  property('xml-hardware-inventory', 20, r => {
+    const {recipe,xml} = makeSyntheticRecipeAndXml();
+    const inspect = () => verifyMeasuredXmlAgainstRecipe(recipe,xml);
+    xml.hardware.push({type:'Блок',hasChildren:true,quantity:1},
+      {type:'Фурнитура',code:'-Отв.',quantity:2});
+    const verified = inspect();
+    assert.equal(verified.ok,true);
+    assert.equal(verified.hardwareIdentityStatus,'quantity-only');
+    assert.equal(verified.hardwareInventory.expected.length,3);
+    assert.equal(verified.hardwareInventory.auxiliary.length,2);
+    recipe.fittings[0].requiredMemberPatterns[0] = '70T3550';
+    xml.hardware[0].code = '70T3550.TLMB';
+    assert.equal(inspect().ok,true);
+    xml.hardware[0].code = '70T3550.OTHER';
+    assert.equal(inspect().ok,false);
+    recipe.fittings[0].requiredMemberPatterns[0] = '71B3550';
+    xml.hardware[0].code = '71B3550';
+    const extra = {type:'Фурнитура',code:'OTHER',name:'71B3550',quantity:r.int(1,100),path:[0,3]};
+    xml.hardware.push(extra);
+    const report = inspect();
+    assert.equal(report.ok,false);
+    assert.deepEqual(report.hardwareInventory.unexpected[0].path,[0,3]);
+    assert.ok(report.issues.some(i=>i.code==='UNEXPECTED_HARDWARE'));
+    extra.type = 'Сборка';
+    extra.code = '71B3550';
+    assert.equal(inspect().hardwareInventory.unexpected[0].quantity,extra.quantity);
+    extra.code = '71B3550 173L6100';
+    assert.equal(inspect().hardwareInventory.unexpected[0].reason,'ambiguous');
+    extra.quantity = '';
+    assert.ok(inspect().issues.some(i=>i.code==='INVALID_XML_HARDWARE_QUANTITY'));
+    xml.hardware.pop();
+    xml.hardware[2].quantity = 2;
+    assert.equal(inspect().ok,false);
+    xml.hardware[2].quantity = 1;
+    xml.hardware[0].code = 'OTHER';
+    xml.hardware[0].name = '71B3550';
+    assert.equal(inspect().ok,false);
   });
 });

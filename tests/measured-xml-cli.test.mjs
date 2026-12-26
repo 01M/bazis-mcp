@@ -112,3 +112,29 @@ test('parses BOM-prefixed BAZIS specification XML and verifies recipe via CLI', 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('measured SAX to verdict closes five counterexamples without inferring an edge side', () => {
+  const verify = text => verifyMeasuredXmlAgainstRecipe(sampleRecipe,parseMeasuredBazisXml(text));
+  const axis = '<НаправлениеX>0</НаправлениеX>';
+  for (const replacement of ['', '<НаправлениеX> </НаправлениеX>']) {
+    assert.equal(verify(sampleXml.replace(axis,replacement)).ok,false);
+  }
+  const inBlock = quantity => sampleXml.replace('<СписокЭлементов>',
+    '<СписокЭлементов><Объект><ТипОбъекта>Блок</ТипОбъекта><СписокЭлементов>')
+    .replace('</СписокЭлементов>',`</СписокЭлементов><Количество>${quantity}</Количество></Объект></СписокЭлементов>`);
+  assert.equal(verify(inBlock(1)).ok,true);
+  const doubled = verify(inBlock(2));
+  assert.equal(doubled.ok,false);
+  assert.equal(doubled.totals.xmlPanels,2);
+  assert.equal(doubled.hardwarePatterns[0].observedCount,2);
+  const extraFace = '<ОблицовкаПласти1><Пласть><Наименование>V</Наименование><Толщина>0.6</Толщина></Пласть></ОблицовкаПласти1>';
+  assert.equal(verify(sampleXml.replace('<Отверстия>',extraFace+'<Отверстия>')).ok,false);
+  const moved = verify(sampleXml.replaceAll('СписокКромок1','СписокКромок3'));
+  assert.equal(moved.edgeSideStatus,'unmapped');
+  assert.equal(moved.edgeSlots[0].slots.length,1);
+  assert.match(moved.edgeSlots[0].slots[0],/3$/);
+  const extra = '<Объект><ТипОбъекта>Фурнитура</ТипОбъекта><Код>OTHER</Код><Количество>100</Количество></Объект>';
+  const surplus = verify(sampleXml.replace('</СписокЭлементов>',extra+'</СписокЭлементов>'));
+  assert.equal(surplus.ok,false);
+  assert.deepEqual(surplus.hardwareInventory.unexpected.map(item=>item.quantity),[100]);
+});

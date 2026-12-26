@@ -127,8 +127,10 @@ function inspect(input,options,seen){
     check(xml.length===1,'Ambiguous XML');
     const parsed=parseMeasuredBazisXml(decode(bytes(local(xml[0]),64*1024*1024)));
     const report=verifyMeasuredXmlAgainstRecipe(recipe,parsed,{receipt,failOnZeroWidthProfiles:options.strict});
-    if(!report.ok)return {state:'blocked',stage,issues:report.issues.length};
-    return {...info,state:'reopened',xmlChecked:true,zeroWidthProfiles:report.totals.zeroWidthProfiles};
+    const xmlScope={edgeSideStatus:report.edgeSideStatus,hardwareIdentityStatus:report.hardwareIdentityStatus,
+      unexpectedHardwareRows:report.hardwareInventory.unexpected.length};
+    if(!report.ok)return {state:'blocked',stage,issues:report.issues.length,...xmlScope};
+    return {...info,state:'reopened',xmlChecked:true,zeroWidthProfiles:report.totals.zeroWidthProfiles,...xmlScope};
   }catch{return {state:'blocked',stage};}
 }
 

@@ -4,7 +4,8 @@
 
 export const MATERIAL_CATALOG_SCHEMA_VERSION = 1;
 
-const EPS = 0.001;
+// Stock gauges are declared nominal sizes, not native coordinate observations.
+const EPS = 0;
 const VALID_SOURCE_MODES = new Set(['fdb-text-scan', 'xml-export', 'manual']);
 const VALID_KINDS = new Set(['sheet', 'edge', 'veneer', 'finish', 'hardware']);
 const SHEET_COMPATIBLE_KINDS = new Set(['sheet', 'finish']);
@@ -23,6 +24,7 @@ export function splitMaterialSpec(raw) {
     throw new Error('Workshop catalog: empty material string');
   }
   const parts = raw.split(/\r\n?|\n/);
+  check(parts.length<=2 && !raw.includes('\0'), 'invalid material specification');
   const baseName = cleanText(parts[0]);
   const article = parts.length > 1 ? cleanText(parts.slice(1).join(' ')) : '';
   check(baseName.length > 0, 'empty base material name');
@@ -53,6 +55,9 @@ export function validateMaterialCatalog(catalog) {
     if (m.enamelMarker !== undefined) {
       check(typeof m.enamelMarker === 'boolean', 'invalid enamelMarker flag');
     }
+    if (m.thicknessInferred !== undefined) {
+      check(typeof m.thicknessInferred === 'boolean', 'invalid thicknessInferred flag');
+    }
     if (m.thicknessMm !== undefined && m.thicknessMm !== null) {
       check(typeof m.thicknessMm === 'number' && Number.isFinite(m.thicknessMm) &&
         m.thicknessMm >= 0 && m.thicknessMm <= 200, 'invalid thicknessMm on ' + m.name);
@@ -74,7 +79,8 @@ export function validateMaterialCatalog(catalog) {
 }
 
 function parseNumber(text) {
-  const n = Number(String(text ?? '').replace(',', '.'));
+  if (!/^\d+(?:[.,]\d+)?$/.test(text)) return null;
+  const n = Number(text.replace(',', '.'));
   return Number.isFinite(n) ? n : null;
 }
 
@@ -205,26 +211,31 @@ export function parseMaterialXmlExport(xmlText, options = {}) {
     const attrs = match[1] ?? match[2] ?? '';
     const body = match[3] ?? '';
     const readField = (...names) => {
+      const values = new Set();
       for (const n of names) {
-        const attrRe = new RegExp(`(?:^|\\s)${n}\\s*=\\s*"([^"]*)"`, 'i');
-        const am = attrRe.exec(attrs);
-        if (am && am[1].trim()) return decodeXmlEntities(am[1]).trim();
-        const tagRe = new RegExp(`<${n}(?=[\\s>])[^>]*>([\\s\\S]*?)<\\/${n}>`, 'i');
-        const tm = tagRe.exec(body);
-        if (tm && tm[1].trim()) return decodeXmlEntities(tm[1]).trim();
+        const attrRe = new RegExp(`(?:^|\\s)${n}\\s*=\\s*"([^"]*)"`, 'gi');
+        const tagRe = new RegExp(`<${n}(?=[\\s>])[^>]*>([\\s\\S]*?)<\\/${n}>`, 'gi');
+        for (const [,value] of attrs.matchAll(attrRe)) if (value.trim()) values.add(decodeXmlEntities(value).trim());
+        for (const [,value] of body.matchAll(tagRe)) if (value.trim()) values.add(decodeXmlEntities(value).trim());
       }
-      return '';
+      check(values.size <= 1, 'conflicting XML material fields: ' + names[0]);
+      return values.values().next().value ?? '';
     };
     const rawName = readField('Наименование', 'Name', 'Название');
     if (!rawName) continue;
     const { baseName, article: embeddedArticle } = splitMaterialSpec(rawName);
-    const article = cleanText(readField('Артикул', 'Article', 'Код') || embeddedArticle || '') || null;
-    const rawThick = parseNumber(readField('Толщина', 'Thickness'));
+    const explicitArticle = cleanText(readField('Артикул', 'Article', 'Код'));
+    check(!explicitArticle || !embeddedArticle || explicitArticle === embeddedArticle,
+      'conflicting material articles in XML');
+    const article = explicitArticle || embeddedArticle;
+    const thickText = readField('Толщина', 'Thickness');
+    const rawThick = parseNumber(thickText);
+    check(!thickText || (rawThick !== null && rawThick >= 0), 'invalid material thickness in XML');
     const rawWidth = parseNumber(readField('Ширина', 'Width'));
     const rawLength = parseNumber(readField('Длина', 'Length'));
     const inferred = inferMaterialMetadata(baseName);
     const key = baseName.toLowerCase() + '\0' + (article ?? '').toLowerCase();
-    if (seen.has(key)) continue;
+    check(!seen.has(key), 'duplicate material catalog entry in XML: ' + baseName);
     seen.add(key);
     const enamelMarker = inferred.enamelMarker === true || (inferred.kind === 'edge' && rawThick === 0);
     materials.push({
@@ -232,8 +243,8 @@ export function parseMaterialXmlExport(xmlText, options = {}) {
       ...(article ? { article } : {}),
       kind: inferred.kind,
       ...(enamelMarker ? { enamelMarker: true, thicknessMm: 0 } :
-        rawThick !== null && rawThick > 0 ? { thicknessMm: rawThick } :
-        inferred.thicknessMm !== undefined ? { thicknessMm: inferred.thicknessMm } : {}),
+        rawThick !== null ? { thicknessMm: rawThick } :
+        inferred.thicknessMm !== undefined ? { thicknessMm: inferred.thicknessMm, thicknessInferred: true } : {}),
       ...(rawWidth !== null && rawWidth > 0 ? { widthMm: rawWidth } :
         inferred.widthMm !== undefined ? { widthMm: inferred.widthMm } : {}),
       ...(rawLength !== null && rawLength > 0 ? { lengthMm: rawLength } :
@@ -268,11 +279,16 @@ export function validateRecipeMaterialsAgainstCatalog(recipe, catalog) {
   }
 
   const issues = [];
+  const provisionalMatches = [];
   let checkedPanels = 0;
   let checkedPlastics = 0;
   let checkedBands = 0;
 
   function resolve(rawMaterial, targetId, expectedThicknessMm, allowedKinds, isEdge) {
+    if (!Number.isFinite(expectedThicknessMm) || expectedThicknessMm <= 0) {
+      issues.push({code:'INVALID_RECIPE_THICKNESS',targetId,material:rawMaterial});
+      return null;
+    }
     let parsed;
     try {
       parsed = splitMaterialSpec(rawMaterial);
@@ -294,7 +310,7 @@ export function validateRecipeMaterialsAgainstCatalog(recipe, catalog) {
         matched = exactArticle;
       } else {
         const generic = candidates.find(c => !c.article);
-        if (generic) {
+        if (generic && candidates.length === 1) {
           matched = generic;
         } else {
           issues.push({
@@ -308,7 +324,13 @@ export function validateRecipeMaterialsAgainstCatalog(recipe, catalog) {
         }
       }
     } else {
-      matched = candidates.find(c => allowedKinds.has(c.kind)) ?? candidates[0];
+      const compatible = candidates.filter(c => allowedKinds.has(c.kind));
+      if (compatible.length > 1) {
+        issues.push({code:'AMBIGUOUS_MATERIAL',targetId,material:parsed.baseName,
+          catalogArticles:compatible.map(c=>c.article??null)});
+        return null;
+      }
+      matched = compatible[0] ?? candidates[0];
     }
 
     if (!allowedKinds.has(matched.kind)) {
@@ -331,7 +353,7 @@ export function validateRecipeMaterialsAgainstCatalog(recipe, catalog) {
       return matched;
     }
 
-    if (matched.thicknessMm !== undefined && matched.thicknessMm !== null && matched.thicknessMm > 0) {
+    if (matched.thicknessMm !== undefined && matched.thicknessMm !== null) {
       if (Math.abs(matched.thicknessMm - expectedThicknessMm) > EPS) {
         issues.push({
           code: 'MATERIAL_THICKNESS_MISMATCH',
@@ -340,8 +362,22 @@ export function validateRecipeMaterialsAgainstCatalog(recipe, catalog) {
           catalogThicknessMm: matched.thicknessMm,
           recipeThicknessMm: expectedThicknessMm
         });
+        return null;
       }
     }
+    // Keep an unambiguous draft match useful even when the data cannot
+    // establish the stock article or gauge. Never upgrade an inferred value.
+    const reasons = [];
+    if (!parsed.article) reasons.push('RECIPE_ARTICLE_MISSING');
+    if (!matched.article) reasons.push('CATALOG_ARTICLE_MISSING');
+    if (matched.thicknessMm == null) reasons.push('CATALOG_THICKNESS_MISSING');
+    if (matched.thicknessInferred || catalog.sourceMode === 'fdb-text-scan') reasons.push('CATALOG_TEXT_INFERENCE');
+    const [name,article] = rawMaterial.split(/\r\n?|\n/);
+    if (name !== matched.name || (parsed.article && matched.article && article !== matched.article)) {
+      reasons.push('NORMALIZED_MATCH_ONLY');
+    }
+    if (reasons.length) provisionalMatches.push({targetId,material:parsed.baseName,
+      matchLevel:!parsed.article || !matched.article ? 'name-only' : 'partial',reasons});
     return matched;
   }
 
@@ -355,7 +391,7 @@ export function validateRecipeMaterialsAgainstCatalog(recipe, catalog) {
       }
       for (const band of p.bands ?? []) {
         checkedBands++;
-        if (band.widthMm <= 0 || band.thicknessMm <= 0) {
+        if (!Number.isFinite(band.widthMm) || band.widthMm <= 0 || band.thicknessMm <= 0) {
           issues.push({
             code: 'ENAMEL_EDGE_MARKER_UNVERIFIED',
             targetId: `${p.identity}#band-${band.edge}`,
@@ -369,16 +405,24 @@ export function validateRecipeMaterialsAgainstCatalog(recipe, catalog) {
     }
   }
 
+  if (!checkedPanels) issues.push({code:'NO_MATERIAL_TARGETS'});
+  const checked = checkedPanels + checkedPlastics + checkedBands;
+  const matchLevel = issues.length ? 'failed' : !provisionalMatches.length ? 'exact' :
+    provisionalMatches.length === checked && provisionalMatches.every(m=>m.matchLevel==='name-only')
+      ? 'name-only' : 'partial';
   return {
     ok: issues.length === 0,
     sourceMode: catalog.sourceMode,
+    matchLevel,
+    provisionalMatches,
     checkedPanels,
     checkedPlastics,
     checkedBands,
     issues,
-    materialCatalogVerified: issues.length === 0,
+    materialCatalogVerified: matchLevel === 'exact',
     engineeringApproved: false,
     productionApproved: false,
-    manufacturingBlankSizesVerified: false
+    manufacturingBlankSizesVerified: false,
+    attachmentVerified: false
   };
 }

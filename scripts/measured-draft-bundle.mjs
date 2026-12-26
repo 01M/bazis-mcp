@@ -324,6 +324,8 @@ export function prepareMeasuredDraftDirectory({
     } : {}),
     ...(materialCatalogReport ? {
       materialCatalogOk: materialCatalogReport.ok,
+      materialCatalogVerified: materialCatalogReport.materialCatalogVerified === true,
+      materialMatchLevel: materialCatalogReport.matchLevel,
       materialCatalogSourceMode: materialCatalogReport.sourceMode
     } : {}),
     totals: recipe.totals,
