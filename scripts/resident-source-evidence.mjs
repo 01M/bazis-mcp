@@ -24,17 +24,21 @@ export function verifyFormatting(expected,actual){
   const left=parse(a),right=parse(b);
   check(!left.parseDiagnostics.length&&!right.parseDiagnostics.length,'Host source parse failed.');
   const docText=s=>s.replace(/\r\n/g,'\n').replace(/\n[ \t]+(?=\*)/g,'\n');
+  // Location lookup scans trivia and the line map. Only a mismatch needs it.
+  function mismatch(kind,y){
+    throw Error('Host '+kind+' differs at line '+(right.getLineAndCharacterOfPosition(y.getStart(right)).line+1));
+  }
   function compare(x,y){
-    check(x.kind===y.kind,'Host source syntax differs at line '+(right.getLineAndCharacterOfPosition(y.getStart(right)).line+1));
+    if(x.kind!==y.kind)mismatch('source syntax',y);
     if(x.kind===ts.SyntaxKind.JSDocComment){
-      check(docText(x.getText(left))===docText(y.getText(right)),
-        'Host JSDoc text differs at line '+(right.getLineAndCharacterOfPosition(y.getStart(right)).line+1));
+      if(docText(x.getText(left))!==docText(y.getText(right)))mismatch('JSDoc text',y);
       return;
     }
     const xc=x.getChildren(left),yc=y.getChildren(right);
-    check(xc.length===yc.length,'Host source structure differs at line '+(right.getLineAndCharacterOfPosition(y.getStart(right)).line+1));
+    if(xc.length!==yc.length)mismatch('source structure',y);
     if(!xc.length){
-      check(x.getText(left)===y.getText(right),'Host source token differs at line '+(right.getLineAndCharacterOfPosition(y.getStart(right)).line+1));return;
+      if(x.getText(left)!==y.getText(right))mismatch('source token',y);
+      return;
     }
     for(let i=0;i<xc.length;i++)compare(xc[i],yc[i]);
   }

@@ -1,5 +1,29 @@
 # Testing and evidence integrity
 
+## Grouped resident rehearsal
+
+Use PowerShell 7 in a clean Git checkout with dependencies installed.
+
+```powershell
+npm run build && node scripts/Prepare-ResidentAcceptance.mjs --dry-run
+node --test tests/resident-acceptance*.test.mjs tests/audit-inventory.test.mjs
+node scripts/MutationIntegrity.mjs --check-targets
+npm test
+npm run test:mutations
+```
+
+The rehearsal builds the eight fixed surveys with synthetic pins in a fresh temporary directory. It checks the selected cases, distinct IDs, clean revision, host and measured implementation fingerprint, JavaScript syntax, AST entrypoint and embedded grant, catalog bytes, material matches, compliance, motion and all independent prepared-package results. It parses the strict review options without fabricating receipts or XML. Expect `SyntheticPreflightOnly`, nine verified scripts and an unmapped slot status. IDs and deadlines are fresh on every run. No temporary host or prepared package is retained.
+
+[Admission and legend regressions](historical-property-coverage.md#grouped-preparation-and-edge-legend) run in the source-only sandbox. Recipe compilation, edits, TypeScript parsing and package review run in the full test gate. The live command and the one-copy procedure are in the [operator guide](operator-guide.md#grouped-acceptance-for-bazis-2026123). Only actual closed XML, published bytes, both reloads and anchor restoration can close the respective native gates.
+
+### Windows file profile
+
+The baseline is [ed90ef4](https://github.com/01M/bazis-mcp/actions/runs/51985355248). Local Windows Node 26.12.1 ran `npm test` followed by `npm run test:mutations`. An external preload timed each test child from spawn to exit. Full-suite files overlap. Mutation totals sum the complete suite, individual clean controls and named mutants for that file across two workers. Local measurements include the same instrumentation on both revisions. They cannot be added to predict hosted wall time.
+
+The baseline had 849 passes and 755 kills. Local wall times were 23.32 s and 89.58 s. The largest full-suite children were measured-batch (13.29 s), hinged-section-plan (12.01 s), measured-draft-runtime (10.22 s), hinged-section-native (10.09 s), joined-native (9.43 s), integration (9.20 s) and p1-xml-projection (8.56 s). The largest mutation totals were measured-draft-runtime (17.84 s), legacy-worker-admission (9.31 s), resident-batch-cli (8.35 s), measured-fittings (6.41 s), measured-draft-plan (5.69 s) and section-extension-native (5.24 s).
+
+Section fixtures now compute transformed drilling rays once per drilling pass and project each point once per bound. The measured and section doubles reuse compiled scripts in fresh realms. P1 runs eight independent CLI checks in two isolated export directories. The stale pin stays with the same admitted copy. The parser must reject malformed input with the expected diagnostic. Formatting checks locate source lines only on a mismatch. The workflow and mutation process isolation are unchanged.
+
 ## Wall tiers and lift-up fronts
 
 Build once and replay from the repository root.

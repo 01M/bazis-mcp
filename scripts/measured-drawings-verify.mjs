@@ -265,7 +265,23 @@ function verifyCornerPlan(recipe, sheet, addIssue) {
   }
 }
 
-function verifyDoorSymbols(recipe, sheets, kinematics, addIssue) {
+// The overview has room for the first four roll groups only when at least
+// 70 mm remain beside the full door sweep. Compare to recipe stock, not BOM.
+function verifyBandLegend(sheet, bands, right, addIssue) {
+  const legends = (sheet.tables ?? []).filter(t => t.id === 'ov-legend');
+  const x = onPaper(Math.max(sheet.titleBlockMm.x, right + 18));
+  const fits = onPaper(sheet.frameMm.x + sheet.frameMm.w - x - 3) >= 70;
+  if (!fits && !legends.length) return;
+  const expected = bands.slice(0, 4).map(b => [
+    'Кромка ' + mmText(b.thicknessMm) + '×' + mmText(b.widthMm) + ' мм',
+    b.code ? b.code + ' · ' + b.material : b.material
+  ]);
+  const rows = legends[0]?.rows;
+  const actual = Array.isArray(rows) && rows.filter(r => String(r?.[0]).startsWith('Кромка'));
+  if (legends.length !== 1 || !same(actual, expected)) addIssue('OVERVIEW_BAND_LEGEND');
+}
+
+function verifyDoorSymbols(recipe, sheets, kinematics, addIssue, bands) {
   const overviews = sheets.filter(s => s.kind === 'overview');
   if (overviews.length !== 1) return addIssue('OVERVIEW_COUNT');
   const sheet = overviews[0], scale = sheet.scaleRatio;
@@ -275,7 +291,7 @@ function verifyDoorSymbols(recipe, sheets, kinematics, addIssue) {
   const lines = (sheet.primitives?.lines ?? []).filter(l => l.layer === 'KINEMATICS');
   const arcs = sheet.primitives?.arcs ?? [];
   const close = (a, b) => Number.isFinite(a) && Math.abs(a - b) <= 0.005001;
-  let expectedLines = 0, expectedArcs = 0;
+  let expectedLines = 0, expectedArcs = 0, right = recipe.projectBoundsMm.width;
   for (const asm of recipe.assemblies) {
     const slots = drawerSlots(asm.spec);
     for (const p of asm.panels) {
@@ -315,6 +331,7 @@ function verifyDoorSymbols(recipe, sheets, kinematics, addIssue) {
         const cx = originX + (plus ? lo : hi)[0] * scale;
         const cy = planTopY + (recipe.frontFacing === '+Z' ? hingeZ : recipe.projectBoundsMm.depth-hingeZ) * scale;
         const span = (hi[2] - lo[2]) * scale;
+        if (plus) right = Math.max(right, lo[0] + hi[2] - lo[2]);
         const pieces = arcs.filter(a => a.doorId === identity).sort((a,b) => a.startDeg - b.startDeg);
         const intervals = !plus ? (left ? [[90,90+angle]] : [[270-angle,270]])
           : angle <= 90 ? (left ? [[270,270+angle]] : [[90-angle,90]])
@@ -337,6 +354,7 @@ function verifyDoorSymbols(recipe, sheets, kinematics, addIssue) {
         addIssue('DOOR_HINGE_SYMBOL', { identity });
       }
       if (angle === null) continue;
+      if (!left) right = Math.max(right, hi[0] - (hi[0]-lo[0])*Math.cos(angle*Math.PI/180));
       expectedArcs++;
       const rear = recipe.frontFacing === '+Z' ? lo[2] : recipe.projectBoundsMm.depth - hi[2];
       const arc = arcs.find(a => a.doorId === identity);
@@ -348,6 +366,7 @@ function verifyDoorSymbols(recipe, sheets, kinematics, addIssue) {
     }
   }
   if (arcs.length !== expectedArcs || lines.length !== expectedLines) addIssue('DOOR_SYMBOL_COUNT');
+  verifyBandLegend(sheet, bands, originX + right*scale, addIssue);
   if (recipe.corner) verifyCornerPlan(recipe, sheet, addIssue);
 }
 
@@ -607,8 +626,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   }
 
   const profiles = checkProfiles(pack,expectedByIdentity,addIssue);
-  verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentity);
-  verifyDoorSymbols(recipe, pack.sheets, options.kinematics, addIssue);
+  const bands = verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentity);
+  verifyDoorSymbols(recipe, pack.sheets, options.kinematics, addIssue, bands);
   const views=pack.sheets.filter(s=>s.kind==='views');
   if (views.length!==1 || !views[0].primitives.lines.length ||
       views[0].primitives.lines.some(l=>Math.max(l.y1,l.y2)>views[0].titleBlockMm.y && l.layer!=='TITLEBLOCK' && ['KINEMATICS','CONTOUR'].includes(l.layer)))

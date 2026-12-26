@@ -2,6 +2,55 @@
 
 Use [NEXT_SESSION.md](../NEXT_SESSION.md) to decide **whether** a native run is needed. This is the command reference, not a request to repeat already-accepted scenarios. Exact acceptance status and open blockers live in [status.md](status.md).
 
+## Grouped acceptance for BAZIS 2026.12.3
+
+Use PowerShell 7 in the clean, CI-verified checkout with dependencies installed. Both modes only prepare files. Neither starts BAZIS or dispatches a request. All four approvals stay false.
+
+Rehearse with `npm run build && node scripts/Prepare-ResidentAcceptance.mjs --dry-run`. Expect `SyntheticPreflightOnly`, eight scenarios and nine script checks. The temporary host and packages are removed. The command preview uses placeholders.
+
+### Private inputs
+
+Set `BAZIS_ANCHOR` and `BAZIS_ACCEPTANCE` in the local shell. Use absolute local paths outside Git, ordinary directories without junctions or symlinks, and single-link files. Keep the JSON, catalog files, hashes, command output and reports private.
+
+- `--anchor` selects a numbered `hinged-<32hex>` or `movento-<32hex>` **run directory** directly under `%LOCALAPPDATA%\BazisMcpLab`. Choose an eligible entry from `./scripts/MoventoBatch.ps1 -Action Library`. The preparer checks its saved bytes and native reload records.
+- `--inputs` selects the directory containing these three UTF-8 JSON files.
+  - `acceptance.json` contains `pins`, `cores`, `edge` and optionally `fixture`. The fixture is the separately pinned synthetic B3D. Omit it to search existing lab copies by digest. Never substitute a customer model.
+  - `catalog.json` is an array of `{catalogId, filename}` records, exactly one per distinct `catalogId`. Use absolute local paths to the corresponding `.f3d` or `.fr3d` files.
+  - `materials.json` uses the [workshop catalog](../scripts/workshop-catalog.mjs) format with `schemaVersion: 1`, `sourceMode` of `manual` or `xml-export`, `engineeringApproved: false` and a `materials` array. Supply exact `name`, `article`, `kind` (`sheet` or `edge`) and measured `thicknessMm`. In `acceptance.json`, map each required sheet thickness (16 and 38, plus 18, 19 or 22 as used) under `cores` to the JSON string `"name\rarticle"`. Use the same syntax for `edge` and supply an edge record with thickness 1 mm and confirmed roll `widthMm` covering at least 38 mm. Inferred gauges and name-only matches block preparation.
+
+Each entry in the `pins` object contains its exact `article`, local `catalogId` and independently verified lowercase `sha256`. The generator supplies all site and panel IDs. Use only confirmed [mount measurements](measured-design.md#additional-calibrated-bindings) in millimetres. Omit unavailable optional entries and check `omitted` before proceeding. A missing pin leaves its scope open. Never copy synthetic offsets into a local pin.
+
+| Pin key | Article | Additional fields |
+| --- | --- | --- |
+| `hinge71` (required) | `71B3550` | Optional `endOffsetMm` |
+| `flipper` (required) | `FLIPPER` | Optional `frontInsetMm`, `rearInsetMm` |
+| `runner350` or `runner400` (at least one) | `760H3500S` or `760H4000S` | `calibration` with `bodyDepthMm`, `drawerHeightMm`, `bottomRecessMm`, `boxHeightMm`, `boxDepthMm`, `offsetYmm`, `offsetInwardMm`, `boreYmm`, `frontBoreMm`, `rearBoreMm` |
+| `hinge70` | `70T3550` | `calibration` with `cupOffsetMm`, `pilotOffsetMm`, `pilotPitchMm`, `platePitchMm`. Optional `endOffsetMm` |
+| `tipBottom`, `tipSide` | `956A1002` | Separate bottom and closing-side `calibration` objects with `doorInsetMm`, `boreFromInnerMm`, `mountFromInnerMm`, `mountFromDoorRearMm` |
+| `pad`, `target` | `2 16230 10 BL`, `TARGETJ10/P16/M6` respectively | Explicit `frontInsetMm`, `rearInsetMm` per kit |
+
+Check the runner against the laboratory envelope. The 350 uses a 380 mm body and 18 mm overlay. The 400 uses a 480 mm body with a 16 mm inset front, or a 461–479 mm body with a 19 mm overlay and a gap of `500 − 19 − bodyDepthMm`. Confirm those datums locally.
+
+### Prepare once, then run and review
+
+```powershell
+npm run build && node scripts/Prepare-ResidentAcceptance.mjs --authorize --anchor "$env:BAZIS_ANCHOR" --inputs "$env:BAZIS_ACCEPTANCE"
+```
+
+1. Require `ResidentAcceptancePrepared` and inspect the revision, `expiresAt`, selected cases and private `acceptance-report.json`. The new host and 5–8 measured packages share a revision. Each grant lasts at most 60 minutes. Skip the individual preparation commands in §3.3.
+2. Only with separate live authorization, stop the ordinary bridge. In a dedicated BAZIS session open the **generated** `anchor.b3d`, run its `host.js` once and wait for `host-ready.json`. Run the printed `commands.run` (`Run-ResidentBatch.mjs`) once in PowerShell. Never run a measured script manually, edit a model or switch tabs during dispatch.
+3. Require `ResidentBatchVerified`, independent readback and restored host anchor for every ID. Stop the host and confirm `host-stopped.json` as in §3.3. Reopen each published copy separately. Inspect the paired 400 × 350 mm through cuts in the 38 mm worktop and 16 mm roof. Require all reveal faces and reject spanning triangles. Check both corner filler joints, seam bearing, rotated pilots and hinges, opposite drawer travel, horizontal axes of the whole and section lifts, opening direction and 90°/95° stops. Lift hardware and loads remain unverified.
+4. Close all animated fronts and drawers. Export one witnessed XML per package into the corresponding `measured-*` root. Run the printed `commands.review` (`Review-MeasuredBatch.mjs` with `--require-xml --strict-zero-width`). Require `allReopened: true` and every XML check. Compare the resized mounts, bores, `frameMm`, `outlineMm`, grain and edge indices after numbering and both reloads.
+5. For each single-band control in `rows[].calibration`, match its semantic key and local side to the receipt, then locate the same numbered part and band in `СписокКромок1..4` in the closed XML. Record the witnessed slot privately for each orientation. Leave uncertain sides unmapped. Four identical bands alone cannot establish a mapping.
+
+Stop on blocked preparation, expiry, ambiguous evidence, a strict XML failure or unexpected drift. Retain all files, claims, attempt and revocation markers. For timeouts or unknown outcomes inspect the same job ID. Never dispatch a replacement or assume draft recovery proves host restoration.
+
+## One saved copy
+
+After separate approval and verified shutdown, retain the intact baseline and edit one separate saved copy. Group the shelf move, equal ArtPos on distinct panels, renumbering, copied and lost keys, one changed groove and one drilling change. Save and reopen that copy. With the bridge stopped, use `pwsh -File scripts/OrderReference.ps1` and run its disposable script once in the copy's document. Keep the matching `reference.json` with those exact bytes.
+
+Run `node scripts/Review-Order.mjs COPY.b3d reference.json recipe.json receipt.json next.json` using the verified original recipe and receipt and a separately revised intent. Check [manual review](order-review.md), including frame samples, carriers, triangles and all changed fields. Resolve missing keys, duplicate identities, conflicts or ambiguous matches manually. Never match by ArtPos alone.
+
 ## 1. Environment & preflight
 
 Requirements: Windows, PowerShell 7 (`pwsh`), external Node `>=22.14.0`, and BAZIS-Mebelshchik 2026.12.3 / Script API 9 (observed). Development happens on `main`.

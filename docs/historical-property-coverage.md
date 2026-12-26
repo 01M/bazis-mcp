@@ -1,5 +1,11 @@
 # Historical defect property coverage
 
+## Grouped preparation and edge legend
+
+- In the overview, one 1 mm tape on 16 and 38 mm panels previously printed the same label twice. [Inventory regression](../tests/audit-inventory.test.mjs) requires exactly one row per width in the table, SVG and DXF. It removes, substitutes and duplicates rows and removes the table. `overview-edge-rolls` varies widths and gauges. Three source-only mutations cover the label, comparison and table presence.
+- [Admission controls](../tests/resident-acceptance.test.mjs) inject the wrong revision, missing case, reused ID, premature approval, uncertainty, expiry, missing edge control, a checkout ancestor, and a missing selected anchor beside an eligible one. `grouped-preflight` varies the affected member and invalid values. The independent local-side controls leave all XML slot numbers unknown.
+- [Scenario regressions](../tests/resident-acceptance-recipes.test.mjs) check both walls, cutters, drilling carriers, resize deltas and opposite signed motions. `acceptance article substitutions` changes declarations without changing the catalog digest. A [synthetic rehearsal](../tests/resident-acceptance-bundle.test.mjs) checks reconstruction and revision changes. For native evidence use the [one batch](operator-guide.md#grouped-acceptance-for-bazis-2026123). Neither fixture data nor an unassigned XML slot can establish a native match.
+
 ## Wall tiers and lift-up fronts
 
 On `8d44906`, each seed passed 18 tests in the lift suites and four stateful controls with zero skips. Replay after `npm run build`.

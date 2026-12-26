@@ -1293,7 +1293,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
           ['Зазоры Л / П / З / Ф',[n.leftGapMm,n.rightGapMm,n.rearGapMm,n.frontGapMm].map(v=>v??0).join(' / ')+' мм']];
       }),
       ...bom.materials.slice(0, 6).map(m => [`Плита ${fmtMm(m.coreThicknessMm)} мм`, m.material]),
-      ...bom.edgeBands.slice(0, 4).map(b => [`Кромка ${fmtMm(b.thicknessMm)} мм`, b.material]),
+      ...bom.edgeBands.slice(0, 4).map(b => [`Кромка ${fmtMm(b.thicknessMm)}×${fmtMm(b.widthMm)} мм`, catalogLabel(b.material,b.code)]),
       ...bom.hardware.slice(0, 6).map(h => [`${h.qty} шт.`, `${h.name} (${h.article})`])
     ];
     const legW = round2(s.frame.x + s.frame.w - legendX - 3);

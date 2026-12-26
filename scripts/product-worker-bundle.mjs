@@ -18,11 +18,11 @@ export function bundleProductWorker({runtime,planner,worker,bridge,grant,hingedR
 }
 
 const sha=s=>createHash('sha256').update(s).digest('hex');
-export function currentCleanRevision(){
+export function currentCleanRevision({includeUntracked=false}={}){
   const cwd=fileURLToPath(new URL('../',import.meta.url));
   const git=(...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
   const revision=git('rev-parse','HEAD');
-  if(!/^[a-f0-9]{40}$/.test(revision)||git('status','--porcelain','--untracked-files=no'))
+  if(!/^[a-f0-9]{40}$/.test(revision)||git('status','--porcelain',includeUntracked?'--untracked-files=normal':'--untracked-files=no'))
     throw Error('Worker evidence requires a clean tracked checkout.');
   return revision;
 }

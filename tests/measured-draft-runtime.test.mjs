@@ -110,8 +110,10 @@ function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelT
   };
 }
 
+// The entrypoint has a null grant. Each case supplies its own grant, globals,
+// file system and fresh realm. Mutants still compile their own source on disk.
+let runtimeScript;
 function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roundStepsBefore = 11, roundStepsAfter = 7, clearDesignationsOnArrange = true, clearOnCheck = false, expiresMinutes = 30, residentHostActive = false, residentAuthorized = false }) {
-  const sources = loadMeasuredDraftSources();
   const runDirectory = 'C:\\Lab\\BazisMcpLab\\measured-' + 'b'.repeat(32);
   const startModelPath = winPath.join(runDirectory, 'Start-MeasuredDraft.b3d');
   const outputPath = winPath.join(runDirectory, 'export', recipe.projectId + '.b3d');
@@ -929,7 +931,9 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     recipe
   };
 
-  const bundled = bundleMeasuredDraftScript({ ...sources, grant: null });
+  runtimeScript ??= new vm.Script(bundleMeasuredDraftScript({
+    ...loadMeasuredDraftSources(), grant: null
+  }).script, { filename: 'Build-MeasuredDraft.js' });
   const ctx = {
     require: name => name === 'fs' ? mockFs : name === 'path' ? path : name === 'crypto' ? crypto : null,
     process: { platform: 'win32', env: { LOCALAPPDATA: 'C:\\Lab' } },
@@ -1253,7 +1257,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     }
   };
 
-  vm.runInNewContext(bundled.script, ctx, { filename: 'Build-MeasuredDraft.js' });
+  runtimeScript.runInNewContext(ctx);
   if (residentHostActive) ctx[Symbol.for('bazis-mcp.resident-host')] = true;
   return {
     run: () => ctx.runMeasuredDraftBuild(grant, residentAuthorized),

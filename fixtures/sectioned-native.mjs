@@ -6,6 +6,31 @@ import {readFileSync} from 'node:fs';
 import {equivalent} from '../scripts/reference-plan.mjs';
 const p=path.win32,vec=(x,y,z)=>({x,y,z}),arr=v=>[v.x,v.y,v.z],add=(a,b)=>a.map((x,i)=>x+b[i]);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+// Recompute observations on each read, including after reparenting and reload.
+// Each world point is needed once per bound, not once per component.
+function extremum(points,select){
+ return vec(...[0,1,2].map(i=>select(...points.map(c=>c[i]))));
+}
+function translate(p,v){return vec(p.x+v.x,p.y+v.y,p.z+v.z);}
+function toGlobal(v){
+ const [x,y,z]=this.axes;
+ const rotate=i=>v.x*x[i]+v.y*y[i]+v.z*z[i];
+ return this.Owner.ToGlobal(translate(this.Position,vec(rotate(0),rotate(1),rotate(2))));
+}
+// Share only the compiled code within this test process. Every fixture still
+// gets a new realm, native objects, file bytes and independent reloads.
+const bridge=name=>readFileSync(new URL('../bridge/'+name+'.js',import.meta.url),'utf8');
+let cabinetScript,joinedScript,extensionScript;
+function cabinetRuntime(){
+ const source=bridge('build-reference-movento').replace(/\r\n/g,'\n');
+ const core=source.slice(0,source.lastIndexOf('(() => {\n  const grant=null; // BAZIS_MOVENTO_GRANT'));
+ return new vm.Script(core+'\n'+bridge('cabinet-runtime'));
+}
+function joinedRuntime(){
+ const source=bridge('project-composition');
+ return new vm.Script(source.slice(source.indexOf('function compositionMeshEvidence'),source.indexOf('function runNativeComposition'))+'\n'+
+  bridge('dowel-calibration-probe')+'\n'+bridge('section-hinges'));
+}
 export function draftFixtureLayout(w1=400,w2=552,h=800,d=400,count=2,inset=20){
  const spec={widthMm:w1+w2+48,heightMm:h,depthMm:d,panelThicknessMm:16,frontEdgeBandThicknessMm:1,
   sections:[{id:'left',openingWidthMm:w1,shelfCount:count,shelfFrontInsetMm:count?inset:0},{id:'right',openingWidthMm:w2,shelfCount:1}]};
@@ -44,7 +69,7 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
  const material=active.name;
  const list=(kind,Name,UID,parent)=>({
   kind,Name,UID,Owner:parent,List:true,Objects:[],Position:vec(0,0,0),properties:new Map(),
-  get Count(){return this.Objects.length;},ToGlobal(v){const local=vec(...add(arr(this.Position),arr(v)));return this.Owner?this.Owner.ToGlobal(local):local;}});
+  get Count(){return this.Objects.length;},ToGlobal(v){const local=translate(this.Position,v);return this.Owner?this.Owner.ToGlobal(local):local;}});
  function attach(parent,o){parent.Objects.push(o);return o;}
  function makePanel(w,h,t,parent,uid=nextUid++){
   const o={kind:'panel',Name:'',UID:uid,Owner:parent,List:false,Position:vec(0,0,0),properties:new Map(),
@@ -52,9 +77,9 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
    GSize:vec(w,h,t),Cuts:{Count:0},Plastics:{Count:0},Butts:{Butts:[],get Count(){return this.Butts.length;}},
    axes:[[1,0,0],[0,1,0],[0,0,1]],
    Orient(z,y){this.axes=[cross(arr(y),arr(z)),arr(y),arr(z)];},Build(){},
-   ToGlobal(v){const c=arr(v),a=arr(this.Position);return this.Owner.ToGlobal(vec(...a.map((x,i)=>x+c.reduce((s,n,j)=>s+n*this.axes[j][i],0))));},
-   get GabMin(){return vec(...[0,1,2].map(i=>Math.min(...this.corners().map(c=>c[i]))));},
-   get GabMax(){return vec(...[0,1,2].map(i=>Math.max(...this.corners().map(c=>c[i]))));},
+   ToGlobal:toGlobal,
+   get GabMin(){return extremum(this.corners(),Math.min);},
+   get GabMax(){return extremum(this.corners(),Math.max);},
    corners(){return [0,w].flatMap(x=>[0,h].flatMap(y=>[0,t].map(z=>arr(this.ToGlobal(vec(x,y,z))))));}
   };
   const corners=[[0,0],[w,0],[w,h],[0,h]];
@@ -67,9 +92,9 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
    axes:a.pose.slice(1).map(v=>v.map((x,i)=>x-a.pose[0][i])),
    Holes:{Count:a.holeDefinitions.length,Items:a.holeDefinitions.map(h=>({Position:vec(...h.position),Direction:vec(...h.direction),Diameter:h.diameterMm,Depth:h.depthMm,DrillMode:h.drillMode}))},
    Orient(z,y){this.axes=[cross(arr(y),arr(z)),arr(y),arr(z)];},
-   ToGlobal(v){const c=arr(v),a=arr(this.Position);return this.Owner.ToGlobal(vec(...a.map((x,i)=>x+c.reduce((s,n,j)=>s+n*this.axes[j][i],0))));},
-   get GabMin(){return vec(...[0,1,2].map(i=>Math.min(...this.corners().map(c=>c[i]))));},
-   get GabMax(){return vec(...[0,1,2].map(i=>Math.max(...this.corners().map(c=>c[i]))));},
+   ToGlobal:toGlobal,
+   get GabMin(){return extremum(this.corners(),Math.min);},
+   get GabMax(){return extremum(this.corners(),Math.max);},
    corners(){return [6.5,38.5].flatMap(x=>[-4,4].flatMap(y=>[-4,4].map(z=>arr(this.ToGlobal(vec(x,y,z))))));}
   };
   if(a.id)o.properties.set('bazis-mcp.section.identity',a.id);
@@ -97,7 +122,7 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
   function leaf(name,origin,definition){
    const o={kind:definition?'fastener':'other',Name:name,UID:nextUid++,Owner:root,List:false,Position:vec(...origin),properties:new Map(),
     ArtPos:null,Designation:'',TriListsCount:0,TriCount:()=>0,TriLists:[],
-    ToGlobal(v){return this.Owner.ToGlobal(vec(...add(arr(this.Position),arr(v))));},
+    ToGlobal(v){return this.Owner.ToGlobal(translate(this.Position,v));},
     get GabMin(){return this.ToGlobal(vec(0,0,0));},get GabMax(){return this.ToGlobal(vec(1,1,1));}};
    if(!definition){
     const point=(x,y,z)=>vec(x,y,z);
@@ -112,8 +137,8 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
   for(const d of [-22.5,22.5])leaf('Cup screw',[sign*16,d,0],{direction:[0,0,-1],diameter:2,depth:10});
   for(const d of [-16,16])leaf('Plate screw',[0,d,37],{direction:[-sign,0,0],diameter:2,depth:10});
   for(let i=0;i<6;i++)leaf('Auxiliary '+i,[0,i,0]);
-  Object.defineProperties(root,{GabMin:{get:()=>vec(...[0,1,2].map(i=>Math.min(...root.Objects.map(o=>arr(o.GabMin)[i]))))},
-   GabMax:{get:()=>vec(...[0,1,2].map(i=>Math.max(...root.Objects.map(o=>arr(o.GabMax)[i]))))}});
+  Object.defineProperties(root,{GabMin:{get:()=>extremum(root.Objects.map(o=>arr(o.GabMin)),Math.min)},
+   GabMax:{get:()=>extremum(root.Objects.map(o=>arr(o.GabMax)),Math.max)}});
   return root;
  }
  function hingeSnapshot(o){
@@ -163,7 +188,8 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
  const io={canonical:()=>{},bytes(f,e){assert.deepEqual(hash(f),JSON.parse(JSON.stringify(e)));return files.get(f);},
   verifyInput(){assert.deepEqual(hash(filename),original);if(joined)assert.deepEqual(hash(donorPath),calibration.file);},
   write(f,r){if(fault==='report'&&p.basename(f)==='reopen-result.json')throw Error('report failure');
-    fs.writeFileSync(f,JSON.stringify(r),{flag:'wx'});reports.set(p.basename(f),JSON.parse(JSON.stringify(r)));}};
+    const bytes=JSON.stringify(r);
+    fs.writeFileSync(f,bytes,{flag:'wx'});reports.set(p.basename(f),JSON.parse(bytes));}};
  const api={NewArranger(){
   const parameters={options:{LoadFromSettings(){}}};
   return {parameters,errors:[],ArrangeObjects(){
@@ -192,11 +218,12 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
    if(o[k]===undefined)o[k]=v;
   }
   if(o.List&&o.kind!=='model'&&!Object.getOwnPropertyDescriptor(o,'GabMin')){
-   const bounds=(max)=>vec(...[0,1,2].map(i=>Math[max?'max':'min'](...o.Objects.map(c=>arr(max?c.GabMax:c.GabMin)[i]))));
-   Object.defineProperties(o,{GabMin:{get:()=>bounds(false)},GabMax:{get:()=>bounds(true)},
-    GSize:{get:()=>vec(...arr(o.GabMax).map((n,i)=>n-arr(o.GabMin)[i]))}});
+   Object.defineProperties(o,{GabMin:{get:()=>extremum(o.Objects.map(c=>arr(c.GabMin)),Math.min)},
+    GabMax:{get:()=>extremum(o.Objects.map(c=>arr(c.GabMax)),Math.max)}});
   }
-  if(o.kind!=='model'&&!('GSize' in o))Object.defineProperty(o,'GSize',{get:()=>vec(...arr(o.GabMax).map((n,i)=>n-arr(o.GabMin)[i]))});
+  if(o.kind!=='model'&&!('GSize' in o))Object.defineProperty(o,'GSize',{get:()=>{
+   const lo=arr(o.GabMin);return vec(...arr(o.GabMax).map((n,i)=>n-lo[i]));
+  }});
   if(!o.List){
    if(!o.ToObject)o.ToObject=q=>{
     const origin=arr(o.ToGlobal(vec(0,0,0))),d=arr(q).map((n,i)=>n-origin[i]);
@@ -234,17 +261,26 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
     return o;
    },
    NewHoleDrilling(){
-   let bodies=[],fasteners=[],drilled=false;
-   return {AddBody:o=>bodies.push(o),AddFastener:o=>fasteners.push(o),DrillHoles(){events.push('drill');drilled=true;},
+   const bodies=[],fasteners=[];
+   let rays,drilled=false;
+   return {AddBody:o=>bodies.push(o),AddFastener:o=>fasteners.push(o),DrillHoles(){
+    events.push('drill');
+    // All bodies in this calculation intersect the same transformed rays.
+    rays=[];
+    for(const f of fasteners)for(const h of f.Holes.Items){
+     const start=arr(f.ToGlobal(h.Position)),tip=arr(f.ToGlobal(translate(h.Position,h.Direction))),
+      d=tip.map((x,i)=>x-start[i]),axis=d.findIndex(x=>Math.abs(x)>0.9);
+     rays.push({f,h,start,d,axis});
+    }
+    drilled=true;
+   },
     Bodies:{FindBodyInfo(o){
      assert.equal(drilled,true);assert.ok(bodies.includes(o));
      if(!joined)return {Holes:{Count:fault==='unexpected-hole'?1:0}};
      const holes=[],min=arr(o.GabMin),max=arr(o.GabMax);
      // Independent line/box intersection from the cloned object's actual
      // pose and local hole definitions; not the recipe's expected bore list.
-     for(const f of fasteners)for(const h of f.Holes.Items){
-      const start=arr(f.ToGlobal(h.Position)),tip=arr(f.ToGlobal(vec(...add(arr(h.Position),arr(h.Direction))))),
-       d=tip.map((x,i)=>x-start[i]),axis=d.findIndex(x=>Math.abs(x)>0.9);
+     for(const {f,h,start,d,axis} of rays){
       if(axis<0||start.some((x,i)=>i!==axis&&(x<min[i]-0.001||x>max[i]+0.001)))continue;
       const t=[(min[axis]-start[axis])/d[axis],(max[axis]-start[axis])/d[axis]].sort((a,b)=>a-b);
       const entry=Math.max(0,t[0]),end=Math.min(h.Depth,t[1]);
@@ -284,14 +320,8 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
  };
  vm.createContext(ctx);
  vm.runInContext("globalThis[Symbol.for('bazis-mcp.bridge')]=Symbol.for('bazis-mcp.product-worker')",ctx);
- const source=readFileSync(new URL('../bridge/build-reference-movento.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
- const core=source.slice(0,source.lastIndexOf('(() => {\n  const grant=null; // BAZIS_MOVENTO_GRANT'));
- vm.runInContext(core+'\n'+readFileSync(new URL('../bridge/cabinet-runtime.js',import.meta.url),'utf8'),ctx);
- if(joined){
-  const composition=readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8');
-  vm.runInContext(composition.slice(composition.indexOf('function compositionMeshEvidence'),composition.indexOf('function runNativeComposition'))+'\n'+
-   readFileSync(new URL('../bridge/dowel-calibration-probe.js',import.meta.url),'utf8')+'\n'+readFileSync(new URL('../bridge/section-hinges.js',import.meta.url),'utf8'),ctx);
- }
+ (cabinetScript??=cabinetRuntime()).runInContext(ctx);
+ if(joined)(joinedScript??=joinedRuntime()).runInContext(ctx);
  function runExtension(rear,inspection,extensionError=''){
   assert.equal(joined,true);assert.ok(files.has(output));
   extensionMode=true;extensionFault=extensionError;extensionDir=p.join(lab,'extension-probe-'+'e'.repeat(32));
@@ -299,8 +329,7 @@ export function nativeSectionFixture(recipe=draftFixtureLayout(),fault=''){
   put(extensionBase,files.get(output));put(extensionDowel,donorData);
   ctx.modelIOOperations.LoadModelFromFile(extensionBase);
   vm.runInContext("delete globalThis[Symbol.for('bazis-mcp.bridge')]",ctx);
-  vm.runInContext(readFileSync(new URL('../bridge/project-composition.js',import.meta.url),'utf8')+'\n'+
-   readFileSync(new URL('../bridge/section-extension.js',import.meta.url),'utf8'),ctx);
+  (extensionScript??=new vm.Script(bridge('project-composition')+'\n'+bridge('section-extension'))).runInContext(ctx);
   ctx.runNativeSectionExtension({directory:extensionDir,base:{path:extensionBase,file:hash(extensionBase)},
    dowel:{path:extensionDowel,file:hash(extensionDowel)},expiresAt:Date.now()+60000,
    recipe:{plan:recipe.plan,layout:recipe.layout,inspection,frontRecipe:recipe.frontRecipe??null,baseBores:recipe.jointRecipe.bores,rear,transfer:null,asset:null}});

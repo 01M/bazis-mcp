@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { property } from '../fixtures/property.mjs';
 import { buildMeasuredDrawingPack } from '../scripts/measured-drawings-model.mjs';
 import { verifyMeasuredDrawingPack } from '../scripts/measured-drawings-verify.mjs';
+import { renderDrawingSheetSvg, renderDrawingSheetDxf } from '../scripts/measured-drawings-render.mjs';
 
 // Same visible board and edge names. Actual stock articles and edge widths differ.
 function example(code='B', width=18, copies=2) {
@@ -24,6 +25,38 @@ function example(code='B', width=18, copies=2) {
 
 const table = (pack, id) => pack.sheets.find(s => s.kind==='spec').tables.find(t => t.id===id);
 const validate = (recipe, pack) => verifyMeasuredDrawingPack(recipe,pack).issues;
+
+test('overview distinguishes roll widths of the same edge and rejects missing or duplicate rows', () => {
+  function check(width, thickness) {
+    const recipe = example('B',width), panels = recipe.assemblies[0].panels;
+    Object.assign(panels[1], {coreThicknessMm:width, plastics:[]});
+    for (const p of panels) Object.assign(p.bands[0], {material:'LAB PVC 1', thicknessMm:thickness});
+    const pack = buildMeasuredDrawingPack(recipe);
+    const sheet = pack.sheets.find(s => s.kind==='overview');
+    const legend = sheet.tables.find(t => t.id==='ov-legend');
+    const labels = [16,width].map(w => ('Кромка '+thickness+'×'+w+' мм').replaceAll('.',','));
+    const rows = legend.rows.filter(r => r[1]==='LAB PVC 1');
+    assert.deepEqual(rows,labels.map(label => [label,'LAB PVC 1']));
+    assert.deepEqual(validate(recipe,pack),[]);
+    const svg = renderDrawingSheetSvg(sheet), dxf = renderDrawingSheetDxf(sheet);
+    for (const label of labels) {
+      assert.equal(svg.split('>'+label+'</text>').length,2);
+      assert.equal(dxf.split(label).length,2);
+    }
+    const reject = () => assert.ok(validate(recipe,pack).some(i => i.code==='OVERVIEW_BAND_LEGEND'));
+    const i = legend.rows.indexOf(rows[1]);
+    legend.rows.splice(i,1);
+    reject();
+    legend.rows.splice(i,0,rows[0]);
+    reject();
+    legend.rows.splice(i,0,rows[1]);
+    reject();
+    sheet.tables = [];
+    reject();
+  }
+  check(38,1);
+  property('overview-edge-rolls',8,r => check(r.int(170,429)/10,r.pick([0.5,1,1.5,2])));
+});
 
 test('half millimetre edge totals round once in the original unit', () => {
   function exercise(total) {

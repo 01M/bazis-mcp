@@ -77,4 +77,5 @@ export function verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentit
   checkTable('spec-hardware', hardware.length ? hardware.map((h,i) => [
     String(i+1), h.article, h.name, String(h.qty), String(h.boreCount)
   ]) : [['—', '—', 'Каталожная фурнитура не задана', '0', '0']]);
+  return bands;
 }

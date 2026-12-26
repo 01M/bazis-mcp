@@ -5,6 +5,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import { planMeasured } from './measured-design.mjs';
 import { compilePanelLab } from './panel-lab.mjs';
 import {
@@ -93,78 +94,84 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(path.resolve(filePath), 'utf8').replace(/^\uFEFF/, ''));
 }
 
-const args = parseArgs(process.argv.slice(2));
-const shopProfile = args.shopProfile ? readJson(args.shopProfile) : null;
-let outDir = args.out;
-let projectId = 'measured-' + crypto.randomUUID().replaceAll('-', '');
-let revision = null;
-if (args.resident) {
-  const labDir = localLabPath();
-  if (outDir) {
-    const resolved = path.resolve(outDir);
-    const base = path.basename(resolved);
-    if (path.dirname(resolved).toLowerCase() !== labDir.toLowerCase() || !/^measured-[a-f0-9]{32}$/.test(base)) {
-      throw new Error('Resident --out must be a direct LOCALAPPDATA\\BazisMcpLab\\measured-<32hex> child.');
-    }
-    projectId = base;
-    outDir = resolved;
-  } else {
-    outDir = path.join(labDir, projectId);
-  }
-  revision = currentCleanRevision();
+export function compileMeasuredInput(input,options) {
+  const plan = planMeasured(input,options);
+  return {plan,...compileMeasuredDraftRecipe(plan,options)};
 }
-const lab = args.panelLab ? compilePanelLab(projectId) : null;
-const plan = lab?.plan ?? planMeasured(readJson(args.input),args);
 
-const veneerOption = args.veneer !== null
-  ? {
-      frontMm: args.veneer,
-      backMm: args.veneer,
-      ...(args.veneerMaterial ? { material: args.veneerMaterial } : {})
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const args = parseArgs(process.argv.slice(2));
+  const shopProfile = args.shopProfile ? readJson(args.shopProfile) : null;
+  let outDir = args.out;
+  let projectId = 'measured-' + crypto.randomUUID().replaceAll('-', '');
+  let revision = null;
+  if (args.resident) {
+    const labDir = localLabPath();
+    if (outDir) {
+      const resolved = path.resolve(outDir);
+      const base = path.basename(resolved);
+      if (path.dirname(resolved).toLowerCase() !== labDir.toLowerCase() || !/^measured-[a-f0-9]{32}$/.test(base)) {
+        throw new Error('Resident --out must be a direct LOCALAPPDATA\\BazisMcpLab\\measured-<32hex> child.');
+      }
+      projectId = base;
+      outDir = resolved;
+    } else {
+      outDir = path.join(labDir, projectId);
     }
-  : null;
+    revision = currentCleanRevision();
+  }
+  const lab = args.panelLab ? compilePanelLab(projectId) : null;
 
-const frontEdgeBandOption = args.noBand
-  ? null
-  : {
-      thicknessMm: args.band,
-      ...(args.bandMaterial ? { material: args.bandMaterial } : {})
-    };
+  const veneerOption = args.veneer !== null
+    ? {
+        frontMm: args.veneer,
+        backMm: args.veneer,
+        ...(args.veneerMaterial ? { material: args.veneerMaterial } : {})
+      }
+    : null;
 
-const { recipe, compliance, kinematics } = lab ?? compileMeasuredDraftRecipe(plan, {
-  projectId,
-  ...(args.material ? { materialName: args.material } : {}),
-  ...(args.panelMaterials ? { materialByPanel: readJson(args.panelMaterials) } : {}),
-  ...(args.joinery ? { joinery: readJson(args.joinery) } : {}),
-  frontEdgeBand: frontEdgeBandOption,
-  veneer: veneerOption,
-  removableShelfSideGapMm: args.shelfGap,
-  ...(args.groupByGeometry ? { comparePanelNames: false } : {}),
-  ...(args.animate ? { animateOpenings: true } : {}),
-  frontFacing: args.frontFacing,
-  shopProfile
-});
+  const frontEdgeBandOption = args.noBand
+    ? null
+    : {
+        thicknessMm: args.band,
+        ...(args.bandMaterial ? { material: args.bandMaterial } : {})
+      };
 
-const fixtureBytes = args.fixture === null ? findPinnedFixture(localLabPath(), PINNED_SYNTHETIC_FIXTURE)
-  : readPinnedFixture(args.fixture, PINNED_SYNTHETIC_FIXTURE);
-const materialCatalogReport = args.materialCatalog
-  ? validateRecipeMaterialsAgainstCatalog(recipe, readJson(args.materialCatalog))
-  : null;
-const manifest = prepareMeasuredDraftDirectory({
-  outDir,
-  catalogManifest: args.catalogManifest ? readJson(args.catalogManifest) : [],
-  plan,
-  recipe,
-  compliance,
-  kinematics: kinematics ?? null,
-  materialCatalogReport,
-  fixtureBytes,
-  expectedFixture: PINNED_SYNTHETIC_FIXTURE,
-  expiresMinutes: args.expiresMinutes,
-  complianceOverride: args.allowComplianceWarnings,
-  allowPartial: args.allowPartial,
-  resident: args.resident,
-  revision
-});
+  const { plan, recipe, compliance, kinematics } = lab ?? compileMeasuredInput(readJson(args.input), {
+    projectId,
+    ...(args.material ? { materialName: args.material } : {}),
+    ...(args.panelMaterials ? { materialByPanel: readJson(args.panelMaterials) } : {}),
+    ...(args.joinery ? { joinery: readJson(args.joinery) } : {}),
+    frontEdgeBand: frontEdgeBandOption,
+    veneer: veneerOption,
+    removableShelfSideGapMm: args.shelfGap,
+    ...(args.groupByGeometry ? { comparePanelNames: false } : {}),
+    ...(args.animate ? { animateOpenings: true } : {}),
+    frontFacing: args.frontFacing,
+    shopProfile
+  });
 
-console.log(JSON.stringify(manifest, null, 2));
+  const fixtureBytes = args.fixture === null ? findPinnedFixture(localLabPath(), PINNED_SYNTHETIC_FIXTURE)
+    : readPinnedFixture(args.fixture, PINNED_SYNTHETIC_FIXTURE);
+  const materialCatalogReport = args.materialCatalog
+    ? validateRecipeMaterialsAgainstCatalog(recipe, readJson(args.materialCatalog))
+    : null;
+  const manifest = prepareMeasuredDraftDirectory({
+    outDir,
+    catalogManifest: args.catalogManifest ? readJson(args.catalogManifest) : [],
+    plan,
+    recipe,
+    compliance,
+    kinematics: kinematics ?? null,
+    materialCatalogReport,
+    fixtureBytes,
+    expectedFixture: PINNED_SYNTHETIC_FIXTURE,
+    expiresMinutes: args.expiresMinutes,
+    complianceOverride: args.allowComplianceWarnings,
+    allowPartial: args.allowPartial,
+    resident: args.resident,
+    revision
+  });
+
+  console.log(JSON.stringify(manifest, null, 2));
+}

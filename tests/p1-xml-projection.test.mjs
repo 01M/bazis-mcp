@@ -156,7 +156,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
-import {spawnSync} from 'node:child_process';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {before} from '../scripts/p1-resident/xml-export-intake.mjs';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -176,46 +177,66 @@ function renderXml(rows){
  });
  return '<?xml version="1.0" encoding="UTF-8"?>'+tag('Проект',tag('Изделие',tag('Количество',1)+tag('СписокЭлементов',panels.join(''))));
 }
-test('real CLI parses pinned UTF-8 bytes and rejects repinned invalid/changed documents',t=>{
- const {r,xml}=facesFixture(true);
+const invoke=promisify(execFile);
+async function compareDocuments(t,modelBytes,reportBytes,documents){
  const dir=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'synthetic-p1-entry-'));
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const exportDir=path.join(dir,'private-export');fs.mkdirSync(exportDir);
- const modelBytes=Buffer.from('synthetic mock candidate bytes for CLI-only test');
  const candidate=path.join(dir,'mock-candidate.b3d'), report=path.join(dir,'mock-reopen.json');
  fs.writeFileSync(candidate,modelBytes);fs.writeFileSync(path.join(exportDir,'export-copy.b3d'),modelBytes);
- const mockFile=fingerprint(modelBytes);
- Object.assign(r,{schemaVersion:1,engineeringApproved:false,mechanicalTravelVerified:false,historicalMeshVerified:false,
-  candidateFile:mockFile,finalCandidateFile:mockFile,identity:{...r.identity,candidate:mockFile}});
- const reportBytes=Buffer.from(JSON.stringify(r));fs.writeFileSync(report,reportBytes);
+ fs.writeFileSync(report,reportBytes);
  const {admission,admissionSha256}=before(candidate,report,sha(reportBytes),exportDir);
  const adm=path.join(dir,'mock-admission.json');fs.writeFileSync(adm,JSON.stringify(admission)+'\n');
  const xmlFile=path.join(exportDir,'export.xml'), entry=fileURLToPath(new URL('../scripts/p1-resident/compare-bound-p1-xml.mjs',import.meta.url));
- function run(doc,trustedXml=sha(Buffer.from(doc))){
+ const results=[];
+ for(const [doc,trustedXml=sha(Buffer.from(doc))] of documents){
   fs.writeFileSync(xmlFile,doc);
-  return spawnSync(process.execPath,[entry,adm,admissionSha256,trustedXml],{encoding:'utf8',timeout:20000});
+  try{
+   const output=await invoke(process.execPath,[entry,adm,admissionSha256,trustedXml],{encoding:'utf8',timeout:20000,windowsHide:true});
+   results.push({...output,status:0});
+  }catch(error){
+   if(error.signal||error.killed||![1,2].includes(error.code))throw error;
+   results.push({stdout:error.stdout,stderr:error.stderr,status:error.code});
+  }
  }
+ return results;
+}
+test('real CLI parses pinned UTF-8 bytes and rejects repinned invalid/changed documents',async t=>{
+ const {r,xml}=facesFixture(true);
  const valid=renderXml(xml);
- const positive=run(valid);
+ const modelBytes=Buffer.from('synthetic mock candidate bytes for CLI-only test'),mockFile=fingerprint(modelBytes);
+ const reportBytes=Buffer.from(JSON.stringify({...r,schemaVersion:1,engineeringApproved:false,mechanicalTravelVerified:false,
+  historicalMeshVerified:false,candidateFile:mockFile,finalCandidateFile:mockFile,identity:{...r.identity,candidate:mockFile}}));
+ // Independent export directories permit two concurrent comparisons. Keep
+ // the stale pin on the same admitted copy and drain both before cleanup.
+ const results=await Promise.allSettled([
+  compareDocuments(t,modelBytes,reportBytes,[
+   [valid],[valid+' ',sha(Buffer.from(valid))],
+   [valid.replace('<Код>007</Код>','<Код>008</Код>')],
+   [valid.replace('<Проект>','<!DOCTYPE Проект [<!ENTITY x "no">]><Проект>')]
+  ]),
+  compareDocuments(t,modelBytes,reportBytes,[
+   [valid.replace('<ОблицовкаПласти1>','<ОблицовкаПласти1 attr="unsupported">')],
+   [valid.replace('<Код>007</Код>','<Код>007</Код><Код>007</Код>')],
+   [valid.replace('<Количество>1</Количество>','<Количество>1</Количество><Количество>1</Количество>')],
+   [valid.replaceAll('ОблицовкаПласти1','ОблицовкаПласти3')]
+  ])
+ ]);
+ for(const r of results)if(r.status==='rejected')throw r.reason;
+ const [[positive,changed,repinnedFace,dtd],[attribute,duplicateCode,duplicateQuantity,unknownFace]]=results.map(r=>r.value);
  assert.equal(positive.status,0,positive.stderr||positive.stdout);
  const out=JSON.parse(positive.stdout);
  assert.equal(out.binding.xmlFile.sha256,sha(Buffer.from(valid)));
  assert.equal(out.pinnedXmlFieldsMatched,true);assert.equal(out.activeModelMachineVerified,false);
  assert.equal(out.nativeFormatAccepted,false);assert.equal(out.productionApproved,false);
  assert.ok(out.compared.rows.some(r=>r.panelQuantity===2&&r.expandedFaceLayerCount===4));
- const changed=run(valid+' ',sha(Buffer.from(valid)));
  assert.equal(changed.status,1);assert.match(changed.stderr,/Trusted XML SHA-256 differs/);
- const repinnedFace=run(valid.replace('<Код>007</Код>','<Код>008</Код>'));
  assert.equal(repinnedFace.status,2,repinnedFace.stderr||repinnedFace.stdout);
  assert.equal(JSON.parse(repinnedFace.stdout).compared.code,'P1_XML_FACE_PROFILE_DIFFERS');
- for(const invalid of [
-  valid.replace('<Проект>','<!DOCTYPE Проект [<!ENTITY x "no">]><Проект>'),
-  valid.replace('<ОблицовкаПласти1>','<ОблицовкаПласти1 attr="unsupported">'),
-  valid.replace('<Код>007</Код>','<Код>007</Код><Код>007</Код>'),
-  valid.replace('<Количество>1</Количество>','<Количество>1</Количество><Количество>1</Количество>'),
-  valid.replaceAll('ОблицовкаПласти1','ОблицовкаПласти3')
- ]){
-  const failed=run(invalid);
-  assert.notEqual(failed.status,0,failed.stdout);
+ assert.equal(duplicateCode.status,2,duplicateCode.stderr||duplicateCode.stdout);
+ assert.equal(JSON.parse(duplicateCode.stdout).compared.code,'P1_XML_FACE_UNSUPPORTED');
+ for(const failed of [dtd,attribute,duplicateQuantity,unknownFace]){
+  assert.equal(failed.status,1,failed.stdout);
+  assert.match(failed.stderr,/P1 XML parser rejected the pinned bytes/);
  }
 });
