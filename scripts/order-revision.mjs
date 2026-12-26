@@ -3,6 +3,7 @@
 import {hash} from './local-preparation.mjs';
 import {draftOnly,noApproval} from './measured-package-evidence.mjs';
 
+export const MAX_FITTING_PINS=1024;
 const artifacts=['recipe','receipt','b3d','xml','album'];
 const metadata=['orderId','revisionId','parentRevisionId','codeRevision','measurements','openQuestions','intent'];
 const sources=['catalog','shopProfile'];
@@ -40,7 +41,7 @@ export function validateObservation(state,issued=false) {
     if (key==='catalog'&&record(pin?.fittings)) {
       fields.push('fittings');
       const entries=Object.entries(pin.fittings);
-      required(entries.length>0&&entries.length<=128&&entries.every(([id,digest])=>text(id)&&
+      required(entries.length>0&&entries.length<=MAX_FITTING_PINS&&entries.every(([id,digest])=>text(id)&&
         typeof digest==='string'&&/^[0-9a-f]{64}$/.test(digest)),'fitting pins');
     }
     keys(pin,fields,key);

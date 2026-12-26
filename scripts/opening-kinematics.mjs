@@ -74,13 +74,29 @@ export function drawerPolygonXZ(drawer, pullMm) {
   ];
 }
 
-function boxPolygonXZ(box) {
-  return [
-    [box.minMm[0], box.minMm[2]],
-    [box.maxMm[0], box.minMm[2]],
-    [box.maxMm[0], box.maxMm[2]],
-    [box.minMm[0], box.maxMm[2]]
-  ];
+// A disk centred on the actual pivot encloses all four arcs, including
+// off-grid limiter endpoints. Round outwards, independently of contact EPS.
+function doorSweepBounds(d) {
+  const [ox, oz] = d.pivotOffsetMm ?? [0, 0];
+  const x = (d.hingeSide === 'left' ? d.minMm : d.maxMm)[0] + ox;
+  const z = d.maxMm[2] + oz;
+  const radius = Math.hypot(Math.max(Math.abs(x - d.minMm[0]), Math.abs(x - d.maxMm[0])),
+    Math.max(Math.abs(z - d.minMm[2]), Math.abs(z - d.maxMm[2])));
+  check(Number.isFinite(radius), 'invalid door sweep');
+  const r = radius + 16 * Number.EPSILON * Math.max(1, Math.abs(x), Math.abs(z), radius);
+  return { x0: x - r, x1: x + r, z0: z - r, z1: z + r };
+}
+
+function boxSweepBounds(box, travel = 0) {
+  return { x0: box.minMm[0], x1: box.maxMm[0], z0: box.minMm[2] - travel, z1: box.maxMm[2] };
+}
+
+function xzOverlaps(a, b) {
+  return a.x0 <= b.x1 && a.x1 >= b.x0 && a.z0 <= b.z1 && a.z1 >= b.z0;
+}
+
+function reachable(a, b) {
+  return yOverlaps(a, b) && xzOverlaps(a.sweep, b.sweep);
 }
 
 // Strict 2D convex polygon intersection via Separating Axis Theorem (SAT).
@@ -113,22 +129,97 @@ export function polygonsOverlapStrictly(polyA, polyB, eps = OVERLAP_EPS) {
   return true;
 }
 
+// Precompute each OBB's two axes using the original transformed vertices.
+// Keep a rounded opposite edge too if its normal is not exactly redundant:
+// at the strict threshold even one ulp can change a limiter recommendation.
+function doorObb(door, angle) {
+  const vertices = doorPolygonXZ(door, angle);
+  const [[ax, az], [bx, bz], [cx, cz], [dx, dz]] = vertices;
+  const axes = [];
+  for (let i = 0; i < 4; i++) {
+    const a = vertices[i], b = vertices[(i + 1) % 4];
+    const nx = a[1] - b[1], nz = b[0] - a[0];
+    const len = Math.hypot(nx, nz);
+    check(Number.isFinite(len) && len > 0, 'invalid projected door edge');
+    const x = nx / len, z = nz / len;
+    if (i >= 2 && x === -axes[i - 2].x && z === -axes[i - 2].z) continue;
+    const p = ax*x + az*z, q = bx*x + bz*z, r = cx*x + cz*z, s = dx*x + dz*z;
+    axes.push({ x, z, min: Math.min(p, q, r, s), max: Math.max(p, q, r, s) });
+  }
+  return { ax, az, bx, bz, cx, cz, dx, dz, axes,
+    x0: Math.min(ax, bx, cx, dx), x1: Math.max(ax, bx, cx, dx),
+    z0: Math.min(az, bz, cz, dz), z1: Math.max(az, bz, cz, dz) };
+}
+
+function overlapsAxes(axes, b) {
+  for (const {x, z, min, max} of axes) {
+    const p = b.ax*x + b.az*z, q = b.bx*x + b.bz*z;
+    const r = b.cx*x + b.cz*z, s = b.dx*x + b.dz*z;
+    if (Math.min(max, Math.max(p, q, r, s)) - Math.max(min, Math.min(p, q, r, s)) <= OVERLAP_EPS) return false;
+  }
+  return true;
+}
+
+function obbOverlap(a, b) {
+  return xzOverlaps(a, b) && overlapsAxes(a.axes, b) && overlapsAxes(b.axes, a);
+}
+
+function overlapsBox(a, b, pull = 0) {
+  const x0 = b.minMm[0], x1 = b.maxMm[0], z0 = b.minMm[2] - pull, z1 = b.maxMm[2] - pull;
+  if (Math.min(a.x1, x1) - Math.max(a.x0, x0) <= OVERLAP_EPS ||
+      Math.min(a.z1, z1) - Math.max(a.z0, z0) <= OVERLAP_EPS) return false;
+  for (const {x, z, min, max} of a.axes) {
+    const lo = (x < 0 ? x1 : x0)*x + (z < 0 ? z1 : z0)*z;
+    const hi = (x < 0 ? x0 : x1)*x + (z < 0 ? z0 : z1)*z;
+    if (Math.min(max, hi) - Math.max(min, lo) <= OVERLAP_EPS) return false;
+  }
+  return true;
+}
+
+function wholeAt(door, deg) {
+  return door.whole[deg] ??= doorObb(door, deg);
+}
+
 // Always include closed and the exact requested endpoint. Indexing the grid
 // avoids both cumulative drift and rounding a fractional limiter to a grid point.
 function sampleCount(max, step) {
   return Math.max(1, Math.ceil(max / step)) + 1;
 }
 
-function samples(count, max, step, polygon) {
-  return Array.from({ length: count }, (_, i) => {
-    const value = i === count - 1 ? max : Math.min(i * step, max);
-    return { value, poly: polygon(value) };
-  });
+function sampleAt(i, count, max, step) {
+  return i === count - 1 ? max : Math.min(i * step, max);
+}
+
+function firstDoorPull(poly, dr, step) {
+  if (!xzOverlaps(poly, dr.sweep)) return null;
+  for (let i = 0; i < dr.count; i++) {
+    const pull = sampleAt(i, dr.count, dr.travelMm, step);
+    if (overlapsBox(poly, dr, pull)) return pull;
+  }
+  return null;
+}
+
+function firstObstaclePull(dr, o, step) {
+  if (Math.min(dr.maxMm[0], o.maxMm[0]) - Math.max(dr.minMm[0], o.minMm[0]) <= OVERLAP_EPS) return null;
+  const lo = dr.minMm[2], hi = dr.maxMm[2], end = o.maxMm[2];
+  // The leading face enters at pull > lo - end + EPS. Check both sides
+  // of that grid boundary and the clamped final sample with the original
+  // subtraction order. For numerical edge cases the reserved grid remains
+  // available (a translated depth within rounding error of EPS can flicker).
+  const roundoff = 16 * Number.EPSILON * Math.max(Math.abs(lo), Math.abs(hi), Math.abs(end), dr.travelMm, 1);
+  const uncertain = roundoff >= step || Math.abs(hi - lo - OVERLAP_EPS) <= roundoff;
+  const index = Math.min(dr.count - 1, Math.max(0, Math.floor((lo - end + OVERLAP_EPS) / step)));
+  const last = uncertain ? dr.count - 1 : Math.min(dr.count - 1, index + 2);
+  for (let i = uncertain ? 0 : Math.max(0, index - 1); i <= last; i++) {
+    const pull = sampleAt(i, dr.count, dr.travelMm, step);
+    if (Math.min(hi - pull, end) - Math.max(lo - pull, o.minMm[2]) > OVERLAP_EPS) return pull;
+  }
+  return null;
 }
 
 // Bound all SAT calls before allocating polygons, even if every pair clashes
 // and requires a separate search for a safe integer-degree limiter.
-function checkComparisonBudget(doors, drawers, obstacles) {
+function checkComparisonBudget(doors, drawers, obstacles, activePairs) {
   let total = 0;
   function reserve(count) {
     total += count;
@@ -136,13 +227,15 @@ function checkComparisonBudget(doors, drawers, obstacles) {
   }
   for (const front of [...doors, ...drawers]) {
     for (const o of obstacles) {
-      if (yOverlaps(front, o)) reserve(front.count);
+      if (!reachable(front, o)) continue;
+      check(++activePairs <= MAX_PAIRS, 'pair budget exceeded');
+      reserve(front.count);
     }
   }
   for (const [i, a] of doors.entries()) {
     for (let j = i + 1; j < doors.length; j++) {
       const b = doors[j];
-      if (yOverlaps(a, b)) {
+      if (reachable(a, b)) {
         const prefix = Math.min(a.count, b.count) - 1;
         const limits = Math.min(a.wholeCount, b.wholeCount);
         reserve(a.count * b.count + prefix * prefix + limits * (2 * prefix + 1));
@@ -150,7 +243,7 @@ function checkComparisonBudget(doors, drawers, obstacles) {
     }
     for (const dr of drawers) {
       // Full sweep, integer-degree search and a separate exact-maximum check.
-      if (yOverlaps(a, dr)) reserve((a.count + a.wholeCount + 1) * dr.count);
+      if (reachable(a, dr)) reserve((a.count + a.wholeCount + 1) * dr.count);
     }
   }
 }
@@ -162,13 +255,13 @@ function safeSymmetricLimiter(a, b, stepDeg) {
     // Both grids start at zero. The previous safe square remains safe.
     // Check each new row/column and both exact endpoints, even off-grid.
     const count = Math.ceil(lim / stepDeg);
-    const lastA = a.whole[lim], lastB = b.whole[lim];
-    if (polygonsOverlapStrictly(lastA, lastB)) return Math.max(0, lim - 1);
+    const lastA = wholeAt(a, lim), lastB = wholeAt(b, lim);
+    if (obbOverlap(lastA, lastB)) return Math.max(0, lim - 1);
     for (let i = 0; i < count; i++) {
-      if (polygonsOverlapStrictly(lastA, b.samples[i].poly) ||
-          polygonsOverlapStrictly(a.samples[i].poly, lastB)) return Math.max(0, lim - 1);
+      if (obbOverlap(lastA, b.samples[i].poly) ||
+          obbOverlap(a.samples[i].poly, lastB)) return Math.max(0, lim - 1);
       for (let j = i < covered ? covered : 0; j < count; j++) {
-        if (polygonsOverlapStrictly(a.samples[i].poly, b.samples[j].poly)) return Math.max(0, lim - 1);
+        if (obbOverlap(a.samples[i].poly, b.samples[j].poly)) return Math.max(0, lim - 1);
       }
     }
     covered = count;
@@ -202,8 +295,11 @@ export function analyzeOpeningKinematics({
   }
   check(4 * dCount + 2 * rCount + sampleTotal <= MAX_SAMPLES, 'sample budget exceeded');
   const movers = dCount + rCount;
-  const pairs = movers * (movers - 1) / 2 + movers * obstacles.length;
+  // Bound both scans before accessing any geometry. The cumulative pair
+  // budget includes every moving pair and every reachable fixed obstacle.
+  const pairs = movers * (movers - 1) / 2;
   check(pairs <= MAX_PAIRS, 'pair budget exceeded');
+  check(movers * obstacles.length <= MAX_PAIRS, 'pair budget exceeded');
 
   const seen = new Set();
   const normDoors = Array.from(doors, d => {
@@ -220,7 +316,7 @@ export function analyzeOpeningKinematics({
     const wholeCount = Math.floor(effectiveMaxDeg) + 1;
     sampleTotal += count + wholeCount;
     check(sampleTotal <= MAX_SAMPLES, 'sample budget exceeded');
-    return { ...d, effectiveMaxDeg, count, wholeCount };
+    return { ...d, effectiveMaxDeg, count, wholeCount, sweep: doorSweepBounds(d), whole: [] };
   });
   for (const id of Object.keys(doorLimiters)) check(seen.has(id), `doorLimiters references unknown door: ${id}`);
 
@@ -235,24 +331,23 @@ export function analyzeOpeningKinematics({
       seen.add(part.id);
       sampleTotal += count;
       check(sampleTotal <= MAX_SAMPLES, 'sample budget exceeded');
-      normDrawers.push({ ...part, motionId: dr.id, travelMm: dr.travelMm, count });
+      normDrawers.push({ ...part, motionId: dr.id, travelMm: dr.travelMm, count, sweep: boxSweepBounds(part, dr.travelMm) });
     }
   }
 
-  for (const o of obstacles) {
+  const normObstacles = Array.from(obstacles, o => {
     validateBox(o, 'obstacle');
     check(!seen.has(o.id), `duplicate id: ${o.id}`);
     seen.add(o.id);
-  }
-  checkComparisonBudget(normDoors, normDrawers, obstacles);
+    return { ...o, sweep: boxSweepBounds(o) };
+  });
+  checkComparisonBudget(normDoors, normDrawers, normObstacles, pairs);
   for (const d of normDoors) {
-    d.samples = samples(d.count, d.effectiveMaxDeg, stepDeg, deg => doorPolygonXZ(d, deg));
-    d.whole = Array.from({length: d.wholeCount}, (_, deg) => doorPolygonXZ(d, deg));
+    d.samples = Array.from({ length: d.count }, (_, i) => {
+      const value = sampleAt(i, d.count, d.effectiveMaxDeg, stepDeg);
+      return { value, poly: doorObb(d, value) };
+    });
   }
-  for (const dr of normDrawers) {
-    dr.samples = samples(dr.count, dr.travelMm, travelStepMm, pull => drawerPolygonXZ(dr, pull));
-  }
-  const normObstacles = obstacles.map(o => ({ ...o, poly: boxPolygonXZ(o) }));
 
   const independentConflicts = [];
   const simultaneousConflicts = [];
@@ -260,9 +355,9 @@ export function analyzeOpeningKinematics({
   // 1. Independent door swing vs static obstacles (and closed other fronts).
   for (const d of normDoors) {
     for (const o of normObstacles) {
-      if (!yOverlaps(d, o)) continue;
+      if (!reachable(d, o)) continue;
       for (const a of d.samples) {
-        if (polygonsOverlapStrictly(a.poly, o.poly)) {
+        if (overlapsBox(a.poly, o)) {
           independentConflicts.push({ kind: 'door-vs-obstacle', doorId: d.id, obstacleId: o.id, firstConflictAngleDeg: a.value });
           break;
         }
@@ -273,12 +368,10 @@ export function analyzeOpeningKinematics({
   // 2. Independent drawer pull vs static obstacles.
   for (const dr of normDrawers) {
     for (const o of normObstacles) {
-      if (!yOverlaps(dr, o)) continue;
-      for (const p of dr.samples) {
-        if (polygonsOverlapStrictly(p.poly, o.poly)) {
-          independentConflicts.push({ kind: 'drawer-vs-obstacle', drawerId: dr.id, obstacleId: o.id, firstConflictPullMm: p.value });
-          break;
-        }
+      if (!reachable(dr, o)) continue;
+      const firstConflictPullMm = firstObstaclePull(dr, o, travelStepMm);
+      if (firstConflictPullMm !== null) {
+        independentConflicts.push({ kind: 'drawer-vs-obstacle', drawerId: dr.id, obstacleId: o.id, firstConflictPullMm });
       }
     }
   }
@@ -288,11 +381,11 @@ export function analyzeOpeningKinematics({
     for (let j = i + 1; j < normDoors.length; j++) {
       const a = normDoors[i];
       const b = normDoors[j];
-      if (!yOverlaps(a, b)) continue;
+      if (!reachable(a, b)) continue;
       let first = null;
       for (const pa of a.samples) {
         for (const pb of b.samples) {
-          if (polygonsOverlapStrictly(pa.poly, pb.poly)) {
+          if (obbOverlap(pa.poly, pb.poly)) {
             first = { angleADeg: pa.value, angleBDeg: pb.value };
             break;
           }
@@ -315,33 +408,24 @@ export function analyzeOpeningKinematics({
   for (const d of normDoors) {
     const doorPolys = d.samples;
     for (const dr of normDrawers) {
-      if (!yOverlaps(d, dr)) continue;
-      const drawerPolys = dr.samples;
+      if (!reachable(d, dr)) continue;
       let first = null;
-      let firstAtMaxAnglePullMm = null;
       const maxPoly = doorPolys[doorPolys.length - 1].poly;
-      for (const dp of drawerPolys) {
-        if (polygonsOverlapStrictly(maxPoly, dp.poly)) {
-          firstAtMaxAnglePullMm = dp.value;
+      for (const ap of doorPolys) {
+        const pull = firstDoorPull(ap.poly, dr, travelStepMm);
+        if (pull !== null) {
+          first = { firstConflictAngleDeg: ap.value, firstConflictPullMm: pull };
           break;
         }
       }
-      for (const ap of doorPolys) {
-        for (const dp of drawerPolys) {
-          if (polygonsOverlapStrictly(ap.poly, dp.poly)) {
-            first = { firstConflictAngleDeg: ap.value, firstConflictPullMm: dp.value };
-            break;
-          }
-        }
-        if (first) break;
-      }
       if (first) {
+        const firstAtMaxAnglePullMm = firstDoorPull(maxPoly, dr, travelStepMm);
         let maxSafeDoorAngleDeg = 0;
         // A clash between integer angles can disappear again by the next degree.
         // Never suggest a limiter that crosses that observed grid point.
         for (let deg = 0; deg < first.firstConflictAngleDeg; deg++) {
-          const dpDoor = d.whole[deg];
-          const collides = drawerPolys.some(dp => polygonsOverlapStrictly(dpDoor, dp.poly));
+          const dpDoor = wholeAt(d, deg);
+          const collides = firstDoorPull(dpDoor, dr, travelStepMm) !== null;
           if (!collides) maxSafeDoorAngleDeg = deg;
           else break;
         }

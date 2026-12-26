@@ -1,8 +1,9 @@
 import { panelSemantics } from './measured-panel-semantics.mjs';
 // Recipe and readback use world millimetres, independent of catalog-local origins.
 import { verifyCatalogFittingPlacement } from './catalog-fitting-check.mjs';
-import { meshPanelCollisions } from './mesh-collisions.mjs';
+import { prepareMesh } from './mesh-collisions.mjs';
 
+export const MAX_FITTINGS = 2048;
 const eps = 0.001;
 const near = (a,b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b) <= eps;
 const triple = a => Array.isArray(a) && a.length === 3 && [0,1,2].every(i => Number.isFinite(a[i]));
@@ -20,7 +21,7 @@ function inside(p, min, max) {
 }
 
 export function validateFittingIntent(fittings) {
-  requireFit(Array.isArray(fittings) && fittings.length <= 256, 'invalid fitting list');
+  requireFit(Array.isArray(fittings) && fittings.length <= MAX_FITTINGS, 'invalid fitting list');
   const ids = new Set(), pins = new Map();
   for (const f of fittings) {
     fields(f,['id','catalogId','sha256','kind','assembly','mechanism','requiredMemberPatterns','meshPolicy','datumMode','panelIds','position','rotationAngle','boxSize','rotate180Y','bores']);
@@ -416,11 +417,12 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
       return {id:f.id,physicalMeshVerified:false};
     }
     const toleranceMm = item.float32Source === true ? 1e-4 : 0;
+    const collisions = prepareMesh(vertices);
     if (composite) {
       requireFit(vertices.length>0 && vertices.length%3===0 && ['global','local','mixed'].includes(frame), 'physical mesh required');
       for (const [id,p] of panels) {
         if (f.panelIds.includes(id)) continue;
-        requireFit(meshPanelCollisions(vertices,{id,min:p.worldMinMm,max:p.worldMaxMm,toleranceMm}).length===0,
+        requireFit(collisions({id,min:p.worldMinMm,max:p.worldMaxMm,toleranceMm}).length===0,
           'composite mesh cuts foreign panel ' + f.id + ' ' + id);
       }
       return {id:f.id,assembly:'composite',physicalMeshVerified:true,frame,toleranceMm,
@@ -433,13 +435,13 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
       if (f.kind==='shelfSupport' && id===f.panelIds[1]) panel.toleranceMm = toleranceMm;
       const holes = f.bores.filter(b=>b.panelId===id).map(b=>({...b,entry:b.at}));
       if (!holes.length) foreignPanels.push(panel);
-      else requireFit(meshPanelCollisions(vertices,{...panel,holes,toleranceMm}).length===0, 'mesh cuts panel outside bore');
+      else requireFit(collisions({...panel,holes,toleranceMm}).length===0, 'mesh cuts panel outside bore');
     }
     const multiAxisConnector = f.kind === 'connector' &&
       f.bores.some(b => Math.abs(b.axis[0] * f.bores[0].axis[0] + b.axis[1] * f.bores[0].axis[1] + b.axis[2] * f.bores[0].axis[2]) < 1 - eps);
     if (f.kind==='ejector' || multiAxisConnector) {
       for (const panel of foreignPanels) {
-        requireFit(meshPanelCollisions(vertices,{...panel,toleranceMm}).length===0,
+        requireFit(collisions({...panel,toleranceMm}).length===0,
           (f.kind==='ejector' ? 'ejector' : 'connector') + ' mesh cuts foreign panel ' + f.id + ' ' + panel.id);
       }
       return {id:f.id,physicalMeshVerified:true,frame,toleranceMm};

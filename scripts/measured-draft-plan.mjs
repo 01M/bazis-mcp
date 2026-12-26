@@ -2,7 +2,7 @@
 // universal measured-carcass native BAZIS drafts (suitable for source-only
 // mutation sandboxes). Never approves manufacturing blanks, hardware or site fit.
 import { drawerSlots, decodePanelSlot, panelSemantics } from './measured-panel-semantics.mjs';
-import { compileHardwareBindings,bindingOwns } from './measured-hardware-bindings.mjs';
+import { MAX_HARDWARE_BINDINGS,compileHardwareBindings,bindingOwns } from './measured-hardware-bindings.mjs';
 import { validateFittingLayout, verifyFittingEvidence } from './measured-fittings.mjs';
 import { compileCarcassJoinery } from './measured-joinery.mjs';
 import {
@@ -28,7 +28,8 @@ export const PINNED_SYNTHETIC_FIXTURE = Object.freeze({
 const COORD_EPS = 0.001;
 const OVERLAP_EPS = 0.001;
 const MAX_ASSEMBLIES = 64;
-const MAX_TOTAL_PANELS = 512;
+// 24 carcasses with backs and three six-part drawers already need 552 panels.
+const MAX_TOTAL_PANELS = 1024;
 const SLIDE_SALON_TYPES = new Set(['box', 'doorSlideLeft', 'doorSlideRight']);
 const ROTATE_SALON_TYPES = new Set(['doorLeft', 'doorRight', 'doorFlap', 'doorLift']);
 
@@ -1470,7 +1471,7 @@ function sameFittingValue(a,b) {
 function verifyBoundHardware(recipe) {
   const fittings = recipe.fittings ?? [];
   const bindings = recipe.hardwareBindings;
-  check(Array.isArray(bindings) && bindings.length > 0 && bindings.length <= 128,'Invalid hardware bindings');
+  check(Array.isArray(bindings) && bindings.length > 0 && bindings.length <= MAX_HARDWARE_BINDINGS,'Invalid hardware bindings');
   const manualIds = new Set(bindings.flatMap(b=>b?.manualSites ?? []));
   const expected = compileHardwareBindings(recipe.assemblies,bindings,
     {frontFacing:recipe.frontFacing,manual:fittings.filter(f=>manualIds.has(f.id))});
@@ -1539,6 +1540,7 @@ export function validateMeasuredDraftRecipe(recipe) {
     check(typeof asm.blockName === 'string' && asm.blockName.trim().length > 0, 'Missing assembly blockName');
     const blockOriginUm = toVecUm(asm.blockOriginMm);
     check(Array.isArray(asm.panels) && asm.panels.length > 0, `Empty panels in assembly ${asm.id}`);
+    check(panelsCount + asm.panels.length <= MAX_TOTAL_PANELS, 'Recipe exceeds maximum panel limit');
 
     const slots = drawerSlots(asm.spec);
     const typed = asm.panels.some(p => p.role !== undefined);

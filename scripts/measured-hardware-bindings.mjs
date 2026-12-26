@@ -49,8 +49,9 @@ export function bindingOwns(binding,fitting,assemblies) {
   return false;
 }
 
+export const MAX_HARDWARE_BINDINGS = 1024;
 export function validateHardwareBindings(bindings) {
-  check(Array.isArray(bindings) && bindings.length <= 128,'invalid binding list');
+  check(Array.isArray(bindings) && bindings.length <= MAX_HARDWARE_BINDINGS,'invalid binding list');
   const ids = new Set(), targets = new Set(), catalogs = new Map(), articles = new Map();
   for (const b of bindings) {
     const kind=bindingKind(b?.article);

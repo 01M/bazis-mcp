@@ -1,7 +1,7 @@
 import {drawerSlots,decodePanelSlot} from './measured-panel-semantics.mjs';
 import {DEFAULT_FRONT_FACING} from './measured-draft-plan.mjs';
-import {validateHardwareBindings} from './measured-hardware-bindings.mjs';
-import {validateFittingIntent} from './measured-fittings.mjs';
+import {MAX_HARDWARE_BINDINGS,validateHardwareBindings} from './measured-hardware-bindings.mjs';
+import {MAX_FITTINGS,validateFittingIntent} from './measured-fittings.mjs';
 import {validateJoinerySpec} from './measured-joinery.mjs';
 import {OPENING_STEP_LIMITS} from './opening-kinematics.mjs';
 import {z} from 'zod';
@@ -52,8 +52,8 @@ const kinematicsSchema=z.strictObject({
     .pipe(z.record(z.string().min(1),z.number().finite().min(1).max(180))).optional(),
   obstacles:z.array(kinObstacle).max(64).optional()
 });
-const schema=z.strictObject({fittings:z.array(z.unknown()).max(256).optional(),
-  hardwareBindings:z.array(z.unknown()).max(128).optional(),
+const schema=z.strictObject({fittings:z.array(z.unknown()).max(MAX_FITTINGS).optional(),
+  hardwareBindings:z.array(z.unknown()).max(MAX_HARDWARE_BINDINGS).optional(),
   joinery:z.array(z.unknown()).max(64).optional(),
   mitreCuts:z.array(z.unknown()).max(256).optional(),
   panelCurves:z.array(z.unknown()).max(64).optional(),

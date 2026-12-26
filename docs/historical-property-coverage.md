@@ -1,5 +1,14 @@
 # Historical defect property coverage
 
+## Kitchen scale
+
+| Regression | Fixed cases and seeded checks | New mutations |
+| --- | --- | ---: |
+| Distant doors exhaust SAT, or an offset corner or first pull is missed | [Motion](../tests/opening-scale.test.mjs) compares sampled results and limiters with exhaustive polygon SAT, checks dense denial and counts moving parts. | 4 |
+| A distant mesh hides invalid vertices, bores or a crossing triangle | [Mesh](../tests/mesh-scale.test.mjs) compares hit indices with full clipping, including float32 contact. | 3 |
+| Grouped XML rows lose multiplicity or change unmatched diagnostics | [XML](../tests/xml-scale.test.mjs) varies dimensions across both tolerance boundaries, names and group order. | 4 |
+| Input and independent admission have different inventory ceilings | [Order limits](../tests/order-scale.test.mjs), [fitting limits](../tests/mesh-scale.test.mjs) and [compiled kitchens](../tests/kitchen-scale.test.mjs) check overflows, late pins, 552 panels and 576 resolved supports. | 5 |
+
 The [mutation queue regressions](../tests/mutation-queues.test.mjs) check reduced capacity, exclusive worker copies, the clean-control barrier, a failed filtered baseline, early stop, active sibling completion and cleanup. Seeded cases vary queue lengths, order and available resources. Named source-only mutations undo the cap, isolation, phase barrier, preflight-only mode and failure draining. The existing filtered sibling regression exercises the asynchronous baseline path.
 
 ## Order review and revisions

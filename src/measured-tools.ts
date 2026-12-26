@@ -107,7 +107,7 @@ export const measuredProjectPlanInputSchema = z.strictObject({ ...baseMeasuredFi
 export const measuredDraftPrepareInputSchema = z.strictObject({
   ...baseMeasuredFields,
   authorizeLocalLabWrite: z.literal(true),
-  catalogManifest: z.array(catalogManifestEntrySchema).max(128).optional(),
+  catalogManifest: z.array(catalogManifestEntrySchema).max(1024).optional(),
   fixtureBase64: z.string().min(1).max(64 * 1024).optional(),
   expiresMinutes: z.number().int().min(1).max(480).optional(),
   allowComplianceWarnings: z.boolean().optional(),

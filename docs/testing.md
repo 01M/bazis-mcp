@@ -1,5 +1,11 @@
 # Testing and evidence integrity
 
+## Synthetic scale checks
+
+After `npm run build`, run `node --test tests/*-scale.test.mjs` with the default seed or set `BAZIS_PROPERTY_SEED` to replay another sequence. The full compiler tests need the built plan. The other four scale suites also run in the source-only mutation gate.
+
+Local Windows Node 26.12.1 comparisons with `257164b` used warmed synthetic inputs and checked output equality. Ten mixed modules took 99.30 → 1.40 ms for opening analysis. The 24-module case went from a budget rejection to 2.28 ms. For 48 composite hinges with 1,600 triangles each and 288 panels, fitting evidence took 1,694.67 → 5.94 ms. XML with 318 panels and 728 bores took 82.43 → 3.48 ms with names and 87.54 → 5.89 ms ignoring names. These medians depend on density and hardware. They measure neither native execution nor real-order throughput.
+
 ## Automated gates
 
 ```powershell

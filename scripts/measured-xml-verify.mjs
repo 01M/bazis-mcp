@@ -10,12 +10,15 @@ const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 function baseMaterial(name) {
-  return String(name ?? '').split(/[\r\n]/)[0].trim();
+  const text = String(name ?? '');
+  const end = text.search(/[\r\n]/);
+  return (end < 0 ? text : text.slice(0, end)).trim();
 }
 
 // A stock article can be carried on the second line or in a separate XML code.
 // Never let a matching display name override a missing or conflicting pin.
 function articleMatches(spec, material, code) {
+  if (!/[\r\n]/.test(spec) && !/[\r\n]/.test(material)) return true;
   const [, pin, extraPin] = String(spec ?? '').split(/\r\n?|\n/);
   const [, embedded, extraCode] = String(material ?? '').split(/\r\n?|\n/);
   if (extraPin !== undefined || extraCode !== undefined) return false;
@@ -40,27 +43,33 @@ function expectedCutSizeMm(panel) {
   return [Math.round(cutLen * 1000) / 1000, Math.round(cutWid * 1000) / 1000];
 }
 
-function projectPanelBores(panel, blockOriginMm, fittings) {
-  const origin = panel.panelOriginMm.map((v, i) => v + blockOriginMm[i]);
-  const out = [];
-  for (const f of fittings ?? []) {
-    for (const b of f.bores ?? []) {
-      if (b.panelId !== panel.identity) continue;
-      const rel = b.at.map((v, i) => v - origin[i]);
-      out.push({
-        x: dot(rel, panel.localX),
-        y: dot(rel, panel.localY),
-        z: dot(rel, panel.localZ),
-        d: b.d,
-        t: b.t,
-        type: (b.calculatedDrillMode ?? b.drillMode) === 1 ? 'Сквозное' : 'Глухое',
-        dx: dot(b.axis, panel.localX),
-        dy: dot(b.axis, panel.localY),
-        dz: dot(b.axis, panel.localZ)
-      });
+function indexBores(fittings) {
+  const byPanel = new Map();
+  for (const fitting of fittings ?? []) {
+    for (const bore of fitting.bores ?? []) {
+      if (!byPanel.has(bore.panelId)) byPanel.set(bore.panelId, []);
+      byPanel.get(bore.panelId).push(bore);
     }
   }
-  return out;
+  return byPanel;
+}
+
+function projectPanelBores(panel, blockOriginMm, bores) {
+  const origin = panel.panelOriginMm.map((v, i) => v + blockOriginMm[i]);
+  return bores.map(b => {
+    const rel = b.at.map((v, i) => v - origin[i]);
+    return {
+      x: dot(rel, panel.localX),
+      y: dot(rel, panel.localY),
+      z: dot(rel, panel.localZ),
+      d: b.d,
+      t: b.t,
+      type: (b.calculatedDrillMode ?? b.drillMode) === 1 ? 'Сквозное' : 'Глухое',
+      dx: dot(b.axis, panel.localX),
+      dy: dot(b.axis, panel.localY),
+      dz: dot(b.axis, panel.localZ)
+    };
+  });
 }
 
 function holeMatches(expected, actual) {
@@ -79,6 +88,7 @@ function matchBores(expectedBores, actualBores) {
   if (expectedBores.length !== actualBores.length) {
     return { ok: false, reason: `bore count ${actualBores.length} !== ${expectedBores.length}` };
   }
+  if (expectedBores.length === 0) return { ok:true };
   const used = new Array(actualBores.length).fill(false);
   for (const exp of expectedBores) {
     const idx = actualBores.findIndex((act, i) => !used[i] && holeMatches(exp, act));
@@ -94,6 +104,7 @@ function matchBands(expectedBands, actualBands) {
   if (expectedBands.length !== actualBands.length) {
     return { ok: false, reason: `band count ${actualBands.length} !== ${expectedBands.length}` };
   }
+  if (expectedBands.length === 0) return { ok:true };
   const used = new Array(actualBands.length).fill(false);
   for (const exp of expectedBands) {
     const idx = actualBands.findIndex((act, i) =>
@@ -117,6 +128,7 @@ function matchVeneers(expectedPlastics, actualPlastics) {
   if (expectedPlastics.length !== actualPlastics.length) {
     return { ok: false, reason: `veneer count ${actualPlastics.length} !== ${expectedPlastics.length}` };
   }
+  if (expectedPlastics.length === 0) return { ok:true };
   // Numbered XML groups map to native sides 0/1. Order is local to each face.
   const next = [0, 0];
   const textures = new Map([['Горизонтальная', 1], ['Вертикальная', 2]]);
@@ -136,6 +148,7 @@ function matchVeneers(expectedPlastics, actualPlastics) {
 }
 
 function matchGrooves(expectedGrooves, expectedMitreCuts, actualGrooves) {
+  if (expectedGrooves.length === 0 && expectedMitreCuts.length === 0 && actualGrooves.length === 0) return { ok:true };
   const expanded = [];
   for (const row of actualGrooves ?? []) {
     const qty = row.quantity === undefined ? 1 : num(row.quantity);
@@ -223,6 +236,37 @@ function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false) {
   return mismatches;
 }
 
+// Only exact necessary conditions belong in the key. Length is searched with
+// the same subtraction as near(), without rounding or snapping to a grid.
+function panelKey(panel, materialBase, boreCount, ignoreNames) {
+  return JSON.stringify([ignoreNames ? null : panel.name, materialBase,
+    panel.bands?.length ?? 0, panel.plastics?.length ?? 0, boreCount]);
+}
+
+function matchingPanels(exp, artPos, ignoreNames, buckets) {
+  const key = panelKey(exp, exp.materialBase, exp.bores.length, ignoreNames);
+  const bucket = buckets.get(key);
+  const length = exp.finishedLengthMm;
+  if (!bucket || !Number.isFinite(length)) return [];
+  let lo = 0, hi = bucket.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (length - bucket[mid].length > EPS) lo = mid + 1;
+    else hi = mid;
+  }
+  const matches = [];
+  for (let k = lo; k < bucket.length; k++) {
+    const group = bucket[k];
+    if (length - group.length < -EPS) break;
+    if (!near(exp.finishedWidthMm, group.width) || !near(exp.finishedThicknessMm, group.thickness)) continue;
+    if (comparePanel(exp, group.row, artPos, ignoreNames).length !== 0) continue;
+    // Compare each quantity group once, retaining one slot per physical panel.
+    for (let j = group.start; j < group.end; j++) matches.push(j);
+  }
+  // Preserve XML order for augmenting paths and unmatched-row diagnostics.
+  return matches.sort((a, b) => a - b);
+}
+
 export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) {
   if(recipe?.panelLab)throw Error('Panel lab does not support production XML verification');
   if (!recipe || !Array.isArray(recipe.assemblies)) {
@@ -236,6 +280,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   }
 
   const expectedPanels = [];
+  const bores = indexBores(recipe.fittings);
   for (const asm of recipe.assemblies) {
     for (const p of asm.panels) {
       const [cutLengthMm, cutWidthMm] = expectedCutSizeMm(p);
@@ -253,7 +298,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
         plastics: p.plastics ?? [],
         grooves: p.grooves ?? [],
         mitreCuts: p.mitreCuts ?? [],
-        bores: projectPanelBores(p, asm.blockOriginMm, recipe.fittings)
+        bores: projectPanelBores(p, asm.blockOriginMm, bores.get(p.identity) ?? [])
       });
     }
   }
@@ -262,6 +307,8 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   const receiptArtPos = checkedReceiptPositions(recipe, options.receipt, issues);
 
   // Expand grouped XML panel rows by integer quantity.
+  const ignoreNames = options.ignoreNames === true || recipe.numbering?.comparePanelNames === false;
+  const buckets = new Map();
   const expandedXmlPanels = [];
   let xmlPanelCount = 0;
   for (const row of parsedXml.panels) {
@@ -272,10 +319,17 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     }
     xmlPanelCount += qty;
     // A corrupt hierarchy must not allocate an unbounded list of duplicate rows.
-    for (let k = 0; k < qty && expandedXmlPanels.length < expectedPanels.length; k++) {
-      expandedXmlPanels.push(row);
-    }
+    const start = expandedXmlPanels.length;
+    const end = Math.min(start + qty, expectedPanels.length);
+    if (start === end) continue;
+    for (let j = start; j < end; j++) expandedXmlPanels.push(row);
+    const length = num(row.finishedLengthMm);
+    if (!Number.isFinite(length)) continue; // Keep the row for mismatch details.
+    const key = panelKey(row, baseMaterial(row.material), row.holes?.length ?? 0, ignoreNames);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push({row, start, end, length, width:num(row.finishedWidthMm), thickness:num(row.thicknessMm)});
   }
+  for (const bucket of buckets.values()) bucket.sort((a, b) => a.length - b.length);
 
   if (xmlPanelCount !== expectedPanels.length) {
     issues.push({
@@ -285,26 +339,19 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     });
   }
 
-  const ignoreNames = options.ignoreNames === true || recipe.numbering?.comparePanelNames === false;
-
   // Exact 1-to-1 panel bijection via greedy-then-augmenting matching so duplicate
   // part names across assemblies never alias mismatched geometry/bores.
-  const adj = expectedPanels.map(exp => {
-    const expArtPos = receiptArtPos.has(exp.identity) ? receiptArtPos.get(exp.identity) : undefined;
-    const matches = [];
-    for (let j = 0; j < expandedXmlPanels.length; j++) {
-      if (comparePanel(exp, expandedXmlPanels[j], expArtPos, ignoreNames).length === 0) matches.push(j);
-    }
-    return matches;
-  });
+  const adj = expectedPanels.map(exp =>
+    matchingPanels(exp, receiptArtPos.get(exp.identity), ignoreNames, buckets));
 
   const matchXmlToExp = new Array(expandedXmlPanels.length).fill(-1);
   const matchExpToXml = new Array(expectedPanels.length).fill(-1);
-  function augment(i, seen) {
+  const seen = new Uint32Array(expandedXmlPanels.length);
+  function augment(i, attempt) {
     for (const j of adj[i]) {
-      if (seen[j]) continue;
-      seen[j] = true;
-      if (matchXmlToExp[j] === -1 || augment(matchXmlToExp[j], seen)) {
+      if (seen[j] === attempt) continue;
+      seen[j] = attempt;
+      if (matchXmlToExp[j] === -1 || augment(matchXmlToExp[j], attempt)) {
         matchXmlToExp[j] = i;
         matchExpToXml[i] = j;
         return true;
@@ -313,7 +360,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     return false;
   }
   for (let i = 0; i < expectedPanels.length; i++) {
-    augment(i, new Array(expandedXmlPanels.length).fill(false));
+    augment(i, i + 1);
   }
 
   for (let i = 0; i < expectedPanels.length; i++) {

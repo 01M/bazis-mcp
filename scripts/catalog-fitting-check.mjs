@@ -1,6 +1,6 @@
 // Pure offline verification of catalog fastener meshes against native hole datums,
 // collar clearances and foreign panel volumes (zero external dependencies).
-import { meshPanelCollisions } from './mesh-collisions.mjs';
+import { prepareMesh } from './mesh-collisions.mjs';
 
 const AXIS_EPS = 0.001;
 const COLLAR_RADIAL_EPS = 0.05;
@@ -132,11 +132,12 @@ export function verifyCatalogFittingPlacement({
       availableClearanceMm: collarClearanceMm
     });
   }
+  const collisions = prepareMesh(vertices);
   for (const panel of foreignPanels) {
     if (!panel || typeof panel.id !== 'string' || !panel.id) {
       throw new TypeError('Expected identified foreign panel');
     }
-    const hits = meshPanelCollisions(vertices, panel);
+    const hits = collisions(panel);
     if (hits.length) {
       issues.push({
         code: 'FOREIGN_PANEL_COLLISION',

@@ -7,7 +7,7 @@ import {isDeepStrictEqual as equal} from 'node:util';
 import {canonicalEvidence,readSingleLinkFile,requireLocal} from './local-files.mjs';
 import {check,fileEvidence} from './local-preparation.mjs';
 import {compileMeasuredDraftRecipe} from './measured-draft-plan.mjs';
-import {checkOrderRevision,issueOrderRevision,validateObservation} from './order-revision.mjs';
+import {MAX_FITTING_PINS,checkOrderRevision,issueOrderRevision,validateObservation} from './order-revision.mjs';
 import {drawingSources,readOrderAlbum} from './order-album.mjs';
 import {validateRecipeMaterialsAgainstCatalog} from './workshop-catalog.mjs';
 import {writeOrderPassport} from './measured-xml-reports.mjs';
@@ -28,7 +28,7 @@ function json(file,expected,max=16) {
 // Store their semantic names and content hashes, never their locations.
 function observeFittings(manifest) {
   const entries=json(manifest);
-  check(Array.isArray(entries)&&entries.length>0&&entries.length<=128,'Expected a fitting manifest.');
+  check(Array.isArray(entries)&&entries.length>0&&entries.length<=MAX_FITTING_PINS,'Expected a fitting manifest.');
   const pins=new Map();
   for (const {catalogId,filename} of entries) {
     requireLocal(filename);

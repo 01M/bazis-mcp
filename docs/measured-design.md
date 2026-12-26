@@ -1,5 +1,13 @@
 # Measured elevation to review geometry
 
+## Large measured orders
+
+The compiler accepts up to 64 assemblies, 1,024 physical panels, 1,024 panel-relative bindings and 2,048 resolved fittings including manual sites and joinery. An order observation accepts up to 1,024 catalog pins. Per-site checks, byte limits and allocation guards still apply. A 24-unit synthetic layout with three six-part drawers per body and inset backs needs 552 panels.
+
+Motion analysis bounds moving pairs and the obstacle scan separately at 100,000 each. All moving pairs plus reachable fixed pairs must also fit within 100,000. Conservative XZ bounds enclose the actual pivot and far corners. The 50,000 sample and 5,000,000 comparison budgets include fractional endpoints and limiter work. A dense cluster can still be rejected. Sampling provides no continuous-clearance guarantee.
+
+Each fitting readback validates all vertices before reusing its mesh bounds. Panel, tolerance and bore checks precede rejection. Clipping and finite-cylinder tests still decide contact. XML matching indexes bores by owner and quantity groups by exact fields, then checks lengths within the original tolerance and restores XML order for one-to-one matching. Candidate and published reloads remain independent checks.
+
 ## Measured planning and editing decisions
 
 The preview uses a rear datum (+Z toward the viewer). New CLI, MCP and compiler outputs default to +Z. Use explicit `frontFacing: "-Z"` or `--front-minus-z` for the older transfer frame. Existing recipes without a frame retain their historical -Z interpretation. Explicit fitting inputs stay in the transfer frame, mirrored once during +Z compilation.
