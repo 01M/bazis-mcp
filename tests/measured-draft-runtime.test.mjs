@@ -1752,7 +1752,7 @@ test('MOVENTO box-mode composite runner with elastic frame survives ArrangeObjec
   addP('d1-back', [526, 140, 16], [37, 30, 324], [1, 0, 0], [0, 1, 0], [0, 0, 1], [37, 30, 344], [563, 170, 360]);
   const runner = moventoRunnerSite({ id: 'movento-1', assemblyId: 'a', drawerId: 'd1', leftX: 16, openingWidth: 568, yBottom: 30, zFront: 20 });
   const { recipe } = compileMeasuredDraftRecipe(
-    { source: 'synthetic native MOVENTO', width: 600, height: 800, depth: 400, transfer: [base], fittings: [runner] }
+    { source: 'synthetic native MOVENTO', frontFacing: '-Z', width: 600, height: 800, depth: 400, transfer: [base], fittings: [runner] }
   );
   const h = createSyntheticBazisHarness({ recipe, clearOnCheck: true });
   const receipt = h.run();
@@ -1766,7 +1766,7 @@ test('MOVENTO box-mode composite runner with elastic frame survives ArrangeObjec
   // Real BLUM MOVENTO .fr3d assets extend into -Z and include nested TIP-ON elastic frames: verify rotate180Y + 2 frames.
   const rotRunner = { ...runner, rotate180Y: true };
   const rotRecipe = compileMeasuredDraftRecipe(
-    { source: 'synthetic native MOVENTO rotated', width: 600, height: 800, depth: 400, transfer: [base], fittings: [rotRunner] }
+    { source: 'synthetic native MOVENTO rotated', frontFacing: '-Z', width: 600, height: 800, depth: 400, transfer: [base], fittings: [rotRunner] }
   ).recipe;
   const rotReceipt = createSyntheticBazisHarness({ recipe: rotRecipe, clearOnCheck: true }).run();
   assert.equal(rotReceipt.status, 'MeasuredDraftReopened');

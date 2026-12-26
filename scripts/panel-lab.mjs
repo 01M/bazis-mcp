@@ -16,7 +16,8 @@ export function compilePanelLab(projectId){
       faceSizeMm:[300,200,t],ownerOriginMm:[x,0,0],worldMinMm:[x,0,0],
       worldMaxMm:[x+300,200,t],frontPlaneZ:0};
   });
-  const plan={source:'Synthetic API 9 panel diagnostics',width:1800,height:200,depth:200,
+  const plan={frontFacing:'-Z',source:'Synthetic API 9 panel diagnostics',width:1800,height:200,depth:200,
+    zones:[{id:'probe',status:'diagnostic'}],
     unresolved:['Diagnostic geometry only. No manufacturing or tooling approval.'],
     transfer:[{id:'probe',spec:{depthMm:200},layout:{blockOriginMm:[0,0,0],placements}}]};
   const {recipe,compliance}=compileMeasuredDraftRecipe(plan,{projectId,frontEdgeBand:null,materialByPanel});

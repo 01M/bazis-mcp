@@ -160,7 +160,7 @@ test('mixed thickness and both backs preserve exact finished dimensions and shop
     const mode=r.pick(['overlay','inset']), rear=r.int(5,15), t=r.pick([25,32]);
     const input=mixedInput(mode,t,rear,r.int(100,400)+0.25);
     const plan=planMeasured(input);
-    const {recipe,compliance}=compileMeasuredDraftRecipe(plan,{veneer:{frontMm:0.5,backMm:0.5},
+    const {recipe,compliance}=compileMeasuredDraftRecipe(plan,{frontFacing:'-Z',veneer:{frontMm:0.5,backMm:0.5},
       shopProfile:{allowedCoreThicknessesMm:[15,t-1,rear],maxUnsupportedShelfSpanMm:{[t-1]:600}},
       removableShelfSideGapMm:1.25,frontEdgeBand:{thicknessMm:1}});
     assert.equal(compliance.ok,true);
@@ -209,7 +209,7 @@ test('structured overlay doors close measured depth, place doors inside rear-ori
   assert.deepEqual(sDoorBox.sizeMm,{x:597,y:797,z:24});
   // Nominal equal openings differ only on shelf-1; door, carcass and back match nominal bounds.
   assert.deepEqual(sp.transfer[0].deltas.map(d=>d.id),['shelf-1']);
-  const compiled=compileMeasuredDraftRecipe(sp,{veneer:{frontMm:0.5,backMm:0.5},frontEdgeBand:{thicknessMm:1},
+  const compiled=compileMeasuredDraftRecipe(sp,{frontFacing:'-Z',veneer:{frontMm:0.5,backMm:0.5},frontEdgeBand:{thicknessMm:1},
     shopProfile:{allowedCoreThicknessesMm:[15,23,24,10],maxUnsupportedShelfSpanMm:{24:600}}});
   assert.equal(compiled.compliance.ok,true);
   const doorPanel=compiled.recipe.assemblies[0].panels.find(p=>p.panelId==='door-left');

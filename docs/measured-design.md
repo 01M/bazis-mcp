@@ -1,5 +1,15 @@
 # Measured elevation to review geometry
 
+## Measured planning and editing decisions
+
+The preview uses a rear datum (+Z toward the viewer). New CLI, MCP and compiler outputs default to +Z. Use explicit `frontFacing: "-Z"` or `--front-minus-z` for the older transfer frame. Existing recipes without a frame retain their historical -Z interpretation. Explicit fitting inputs stay in the transfer frame, mirrored once during +Z compilation.
+
+Read `verdict.zones` (planned, reserved, previewOnly, unresolved) and `verdict.issues` before using a draft. Survey conflicts and motion conflicts block preparation. A partial layout requires `--allow-partial` or MCP `allowPartial: true`, stays partial with `ok: false`, and includes only planned assemblies. An intentionally reserved zone is not a missing module. A successful layout does not approve any manufacturing or installation decision.
+
+Reuse the returned measured input and options for subsequent MCP edits. Depth changes default to the addressed module. Use `scope: "project"` only to apply the depth delta across modules. Explicit lower openings survive height changes, with the remaining height assigned to the upper opening. Use setMaterial on new identities when extending a complete material map.
+
+Use `sheetSizeMm` with `trimMm` per edge and explicit grain to check clipped blank fit before cutting. The module drawing dimensions use actual panel bounds and distinguish niche clearance. Blank allowances, stock and orientation still need shop confirmation.
+
 Run npm run build, then node scripts/Inspect-Measured.mjs INPUT NEW_PRIVATE_DIR [SHOP_PROFILE_JSON]. Keep plan.json, transfer-review.json, compliance-report.json and offline review.html outside Git. No native writes. Omitting SHOP_PROFILE_JSON runs national GOST overall checks and records SHOP_PROFILE_NOT_CONFIGURED.
 
 Synthetic input in mm with up to three decimals

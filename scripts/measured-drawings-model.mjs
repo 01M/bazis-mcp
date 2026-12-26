@@ -1,3 +1,5 @@
+import {computePanelCutSizeMm} from './panel-finish-geometry.mjs';
+export {computePanelCutSizeMm};
 import {planSheetCuts} from './measured-cutting.mjs';
 // Deterministic zero-dependency ESKD 2D drawing pack builder (GOST 2.302-68 scales,
 // GOST 2.104 sheet frames/title blocks, A3/A4 assembly album, vertical sections,
@@ -107,22 +109,6 @@ export function pickStandardScale(modelW, modelH, boxW, boxH) {
   return REDUCTION_SCALES[REDUCTION_SCALES.length - 1];
 }
 
-// Resolve a panel's exact cut size (clipped by edge bands with clipPanel=true).
-export function computePanelCutSizeMm(panel) {
-  let cutLen = panel.faceSizeMm[0];
-  let cutWid = panel.faceSizeMm[1];
-  const isSide = panel.localZ[0] !== 0;
-  for (const band of panel.bands ?? []) {
-    if (!band.clipPanel) continue;
-    if (band.edge === 'left' || band.edge === 'right') cutLen -= band.thicknessMm;
-    else if (band.edge === 'bottom' || band.edge === 'top') cutWid -= band.thicknessMm;
-    else if (band.edge === 'front') {
-      if (isSide) cutLen -= band.thicknessMm;
-      else cutWid -= band.thicknessMm;
-    }
-  }
-  return [round3(cutLen), round3(cutWid)];
-}
 
 // Map every band on a panel to its exact local side: bottom(L1), top(L2), left(W1), right(W2).
 export function resolvePanelBandSides(panel, blockOriginMm) {
@@ -889,18 +875,18 @@ function uniqueSorted(values, tol = 0.05) {
   return out;
 }
 
-// Compute Z measured from back face (0 = back wall, depth = front face).
-function panelDepthInterval(panel, depthMm, frontPlusZ) {
+// Measure from the project back wall or the actual rear of an individual module.
+function panelDepthInterval(panel, maxZ, frontPlusZ, minZ = 0) {
   if (frontPlusZ) {
-    return [round3(panel.worldMinMm[2]), round3(panel.worldMaxMm[2])];
+    return [round3(panel.worldMinMm[2] - minZ), round3(panel.worldMaxMm[2] - minZ)];
   }
-  return [round3(depthMm - panel.worldMaxMm[2]), round3(depthMm - panel.worldMinMm[2])];
+  return [round3(maxZ - panel.worldMaxMm[2]), round3(maxZ - panel.worldMinMm[2])];
 }
 
-function drawWorktopWindows(builder,p,originX,originY,scale,depth,plusZ) {
+function drawWorktopWindows(builder,p,originX,originY,scale,maxZ,plusZ,minZ = 0) {
   if (p.panelId!=='countertop') return;
   for (const g of p.grooves.filter(slot=>slot.through)) {
-    const [back,front]=panelDepthInterval(g,depth,plusZ);
+    const [back,front]=panelDepthInterval(g,maxZ,plusZ,minZ);
     builder.primitives.rects.push({x:round2(originX+g.worldMinMm[0]*scale),
       y:round2(originY+back*scale),w:round2((g.worldMaxMm[0]-g.worldMinMm[0])*scale),
       h:round2((front-back)*scale),layer:'CONTOUR',cutoutSign:g.sign});
@@ -1390,15 +1376,18 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
   });
   const asmPanels = bom.panels.filter(p => p.assemblyId === asm.id);
   const frontPlusZ = recipe.frontFacing === '+Z';
+  if (!asmPanels.length) throw new Error('Empty drawing module: ' + asm.id);
 
   // Compute exact local bounding box of this assembly.
   const minX = Math.min(...asmPanels.map(p => p.worldMinMm[0]));
   const maxX = Math.max(...asmPanels.map(p => p.worldMaxMm[0]));
   const minY = Math.min(...asmPanels.map(p => p.worldMinMm[1]));
   const maxY = Math.max(...asmPanels.map(p => p.worldMaxMm[1]));
+  const minZ = Math.min(...asmPanels.map(p => p.worldMinMm[2]));
+  const maxZ = Math.max(...asmPanels.map(p => p.worldMaxMm[2]));
   const W = round3(maxX - minX);
   const H = round3(maxY - minY);
-  const D = recipe.projectBoundsMm.depth;
+  const D = round3(maxZ - minZ);
 
   // Left half: Front + Side + Top views; Right top: Panel & Hardware tables; Right middle: Isometric with callouts.
   const orthoBoxW = round2(s.body.w * 0.48 - 22);
@@ -1426,7 +1415,7 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
     const lx2 = round2(originX + (p.worldMaxMm[0] - minX) * sc);
     const ly1 = round2(frontBotY - (p.worldMaxMm[1] - minY) * sc);
     const ly2 = round2(frontBotY - (p.worldMinMm[1] - minY) * sc);
-    const [dMin, dMax] = panelDepthInterval(p, D, frontPlusZ);
+    const [dMin, dMax] = panelDepthInterval(p, maxZ, frontPlusZ, minZ);
     const sx1 = round2(sideOriginX + dMin * sc);
     const sx2 = round2(sideOriginX + dMax * sc);
     const ty1 = round2(topViewY + dMin * sc);
@@ -1435,7 +1424,7 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
 
     s.primitives.rects.push({ x: lx1, y: ly1, w: round2(lx2 - lx1), h: round2(ly2 - ly1), layer });
     s.primitives.rects.push({ x: sx1, y: ly1, w: round2(sx2 - sx1), h: round2(ly2 - ly1), layer });
-    drawWorktopWindows(s,p,originX-minX*sc,topViewY,sc,D,frontPlusZ);
+    drawWorktopWindows(s,p,originX-minX*sc,topViewY,sc,maxZ,frontPlusZ,minZ);
     s.primitives.rects.push({ x: lx1, y: ty1, w: round2(lx2 - lx1), h: round2(ty2 - ty1), layer });
   }
 
@@ -1462,11 +1451,19 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
     p.machiningNote,
     p.bandSummary
   ]);
+  const niche = asm.spec.niche;
+  if (niche) {
+    const gaps = [niche.leftGapMm, niche.rightGapMm, niche.rearGapMm, niche.frontGapMm];
+    s.addLabel(`Ниша (Ш × Г) ${niche.widthMm} × ${niche.depthMm} мм`,
+      rightX, s.body.y + 1, 2.4, { kind: 'niche' });
+    s.addLabel(`Зазоры слева / справа / сзади / спереди  ${gaps.map(v => v ?? 0).join(' / ')} мм`,
+      rightX, s.body.y + 5, 2.4, { kind: 'installation-gaps' });
+  }
   const pTbl = s.addTable({
     id: `mod-${asm.id}-panels`,
     title: `Спецификация панелей (${asmPanels.length} шт.)`,
     x: rightX,
-    y: s.body.y + 2,
+    y: s.body.y + (niche ? 10 : 2),
     colWidths: tblCols,
     headers: ['Поз.', 'Наименование', 'Кол.', 'Д×Ш', 'Паз', 'Кромка'],
     rows: panelRows,
@@ -1512,7 +1509,7 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
       [0, 4], [1, 5], [2, 6], [3, 7]
     ];
     for (const p of asmPanels) {
-      const [dMin, dMax] = panelDepthInterval(p, D, frontPlusZ);
+      const [dMin, dMax] = panelDepthInterval(p, maxZ, frontPlusZ, minZ);
       const pts = [
         toIso(p.worldMinMm[0], p.worldMinMm[1], dMin),
         toIso(p.worldMaxMm[0], p.worldMinMm[1], dMin),
@@ -1535,7 +1532,7 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
       if (seenPos.has(p.articlePosition)) continue;
       seenPos.add(p.articlePosition);
       if (calloutIdx >= 10) break;
-      const [dMin, dMax] = panelDepthInterval(p, D, frontPlusZ);
+      const [dMin, dMax] = panelDepthInterval(p, maxZ, frontPlusZ, minZ);
       const [ax, ay] = toIso(
         (p.worldMinMm[0] + p.worldMaxMm[0]) / 2,
         (p.worldMinMm[1] + p.worldMaxMm[1]) / 2,
@@ -1567,6 +1564,7 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
       sourceCoverage: {
         kind: 'module',
         assemblyId: asm.id,
+        originX, frontBotY, sideOriginX, topViewY,
         panelIdentities: asmPanels.map(p => p.identity)
       }
     }

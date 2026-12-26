@@ -70,6 +70,8 @@ const panelSchema = z.strictObject({
   lengthMm: posMm,
   widthMm: posMm,
   coreMm: posMm,
+  material: z.string().min(1).max(512).optional(),
+  textureOrientation: z.number().int().min(0).max(2).optional(),
   frontVeneerMm: nonNegMm.optional(),
   backVeneerMm: nonNegMm.optional(),
   edgeBanded: z.boolean().optional()
@@ -99,10 +101,20 @@ const projectComplianceSchema = z.strictObject({
   shelves: z.array(shelfSpanSchema).max(256).optional()
 });
 
+const grain = z.enum(['x', 'y', 'none']);
+const sheetDimension = posMm.max(10000);
 const shopProfileSchema = z.strictObject({
   allowedCoreThicknessesMm: z.array(posMm).min(1).max(32).optional(),
   maxSheetLengthMm: posMm.optional(),
   maxSheetWidthMm: posMm.optional(),
+  sheetSizeMm: z.union([
+    z.tuple([sheetDimension, sheetDimension]),
+    z.strictObject({ lengthMm: sheetDimension, widthMm: sheetDimension })
+  ]).optional(),
+  trimMm: nonNegMm.max(10000).optional(),
+  kerfMm: nonNegMm.max(10000).optional(),
+  grain: grain.optional(),
+  grainByMaterial: z.record(z.string().min(1).max(512), grain).optional(),
   minEdgeBandablePartMm: posMm.optional(),
   minRemovableShelfSideGapMm: nonNegMm.optional(),
   maxUnsupportedShelfSpanMm: z.record(z.string().regex(/^\d+(?:\.\d+)?$/), posMm).optional()

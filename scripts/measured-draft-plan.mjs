@@ -4,6 +4,7 @@
 import { validateFittingLayout, verifyFittingEvidence } from './measured-fittings.mjs';
 import { compileCarcassJoinery } from './measured-joinery.mjs';
 import {
+  computePanelCutSizeMm,
   resolveVeneeredThickness,
   verifyGrooveMesh,
   verifyMirroredBevelSeparation,
@@ -14,6 +15,7 @@ import { analyzeOpeningKinematics } from './opening-kinematics.mjs';
 import { syntheticCurvedPanels } from './curved-panel.mjs';
 import { verifyCurveEvidence } from '../bridge/curved-panel.js';
 
+export const DEFAULT_FRONT_FACING = '+Z';
 export const MEASURED_DRAFT_SCHEMA_VERSION = 1;
 export const MEASURED_IDENTITY_KEY = 'bazis-mcp.measured.identity';
 export const PINNED_SYNTHETIC_FIXTURE = Object.freeze({
@@ -451,6 +453,38 @@ function buildMirroredBevelPairs(assemblies) {
   return pairs;
 }
 
+// Coverage, design conflicts and shop compliance are distinct from native acceptance.
+export function measuredVerdict(plan, compliance, kinematics) {
+  const zones = (plan.zones ?? [
+    ...(plan.transfer ?? []).map(({id}) => ({id, status:'planned'})),
+    ...(plan.unresolved ?? []).map(id => ({id, status:'unresolved'}))
+  ]).map(({id, status}) => ({id, status, issues:[]}));
+  const issues = [];
+  for (const c of plan.constraints ?? []) {
+    if (!['outsideRange','overrun','unallocated','datumUnknown','assumed'].includes(c.status)) continue;
+    const issue = {code:c.status, id:c.id};
+    issues.push(issue);
+    for (const zone of zones) {
+      if (c.id === 'site' || c.id.startsWith(zone.id + '/') || zone.id.startsWith(c.id.split('/check/')[0] + '/')) {
+        zone.issues.push(issue);
+      }
+    }
+  }
+  for (const conflict of kinematics?.conflicts ?? []) {
+    const ids = [conflict.doorId,conflict.drawerId,conflict.firstDoorId,conflict.secondDoorId].filter(Boolean);
+    const issue = {code:conflict.kind, ids};
+    issues.push(issue);
+    for (const zone of zones) {
+      if (ids.some(id => id.startsWith(zone.id + '/'))) zone.issues.push(issue);
+    }
+  }
+  const partial = zones.some(z => z.status === 'previewOnly' || z.status === 'unresolved');
+  const blocked = issues.length > 0 || kinematics?.ok === false;
+  const ok = !blocked && !partial && compliance.ok === true;
+  return {ok, status:blocked || !compliance.ok ? 'blocked' : partial ? 'partial' : 'complete',
+    partial, zones, issues, complianceOk:compliance.ok, kinematicsOk:kinematics?.ok ?? null};
+}
+
 export function compileMeasuredDraftRecipe(plan, options = {}) {
   check(plan && typeof plan === 'object', 'Expected planMeasured output');
   check(typeof plan.source === 'string' && plan.source.trim().length > 0, 'Missing measured plan source');
@@ -483,10 +517,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const shopProfile = options.shopProfile ?? null;
   const allowedCores = Array.isArray(shopProfile?.allowedCoreThicknessesMm)
     ? shopProfile.allowedCoreThicknessesMm : null;
-  const kCfg = options.kinematics ?? plan.kinematics ?? null;
+  const kCfg = options.kinematics ?? plan.kinematics ?? {};
   const comparePanelNames = options.comparePanelNames !== undefined ? Boolean(options.comparePanelNames) : true;
   const animateOpenings = options.animateOpenings === true || kCfg?.nativeAnimation === true;
-  const frontFacing = options.frontFacing ?? '-Z';
+  const frontFacing = options.frontFacing ?? plan.frontFacing ?? DEFAULT_FRONT_FACING;
   check(frontFacing === '-Z' || frontFacing === '+Z', 'frontFacing must be "-Z" or "+Z"');
   const frontPlusZ = frontFacing === '+Z';
   const projectDepthUm = toUm(plan.depth, { allowZero: false });
@@ -840,8 +874,9 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       totalPanels++;
       check(totalPanels <= MAX_TOTAL_PANELS, `Recipe exceeds maximum panel limit (${MAX_TOTAL_PANELS})`);
 
+      const [cutLengthMm,cutWidthMm] = computePanelCutSizeMm(panelSpec);
       extraPanelsForShop.push({
-        id: identity,
+        id: identity, material, textureOrientation: panelSpec.textureOrientation, cutLengthMm, cutWidthMm,
         lengthMm: Math.max(faceSizeUm[0], faceSizeUm[1]) / 1000,
         widthMm: Math.min(faceSizeUm[0], faceSizeUm[1]) / 1000,
         coreMm: thicknessInfo.coreMm,
@@ -1008,6 +1043,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     }
   );
 
+  compliance.derivedPanels = extraPanelsForShop.length;
+  compliance.derivedShelves = extraShelvesForShop.length;
   const rawFittings = plan.fittings === undefined ? [] : plan.fittings;
   const mirroredFittings = frontPlusZ ? rawFittings.map(f => mirrorFittingToFrontPlusZ(f, plan.depth)) : rawFittings;
   const joinerySpec = options.joinery ?? plan.joinery ?? null;
@@ -1018,7 +1055,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     ...(fittings.length ? {fittings} : {}),
     ...(mirroredBevelPairs.length ? { mirroredBevelPairs } : {}),
     ...(comparePanelNames === false ? { numbering: { comparePanelNames: false } } : {}),
-    ...(frontPlusZ ? { frontFacing: '+Z' } : {}),
+    frontFacing,
     schemaVersion: MEASURED_DRAFT_SCHEMA_VERSION,
     purpose: 'measured-carcass-draft',
     projectId,
@@ -1052,8 +1089,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
   validateMeasuredDraftRecipe(recipe);
 
-  let kinematics = null;
-  if (kCfg) {
+  let kinematics;
+  {
     const toKinBounds = (min, max) => frontPlusZ
       ? {
           minMm: [min[0], min[1], Math.round((plan.depth - max[2]) * 1000) / 1000],
@@ -1111,7 +1148,9 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     }
   }
 
-  return { recipe, compliance, ...(kinematics ? { kinematics } : {}) };
+  const verdict = measuredVerdict(plan, compliance, kinematics);
+  recipe.verdict = verdict;
+  return { ok:verdict.ok, verdict, recipe, compliance, kinematics };
 }
 
 function normalizeDoorSpec(doors) {

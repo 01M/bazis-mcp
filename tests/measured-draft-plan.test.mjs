@@ -356,7 +356,7 @@ test('overlay doors compile 4-edge banding, door veneer offsets, GOST opening ga
     doors: { mode: 'overlay-double', thicknessMm: 24, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2 }
   });
   const { recipe, compliance } = compileMeasuredDraftRecipe(
-    { source: 'synthetic doors', width: 600, height: 800, depth: 400, transfer: [entry] },
+    { source: 'synthetic doors', frontFacing: '-Z', width: 600, height: 800, depth: 400, transfer: [entry] },
     {
       veneer: { frontMm: 0.5, backMm: 0.5 },
       doorVeneer: { frontMm: 0.5, backMm: 0.5 },
@@ -455,7 +455,7 @@ test('property: overlay door modes close dimensions, 4-edge bands and GOST openi
       doors
     });
     const { recipe, compliance } = compileMeasuredDraftRecipe(
-      { source: 'seeded doors', width: widthMm, height: heightMm, depth: depthMm + offset, transfer: [entry] }
+      { source: 'seeded doors', frontFacing: '-Z', width: widthMm, height: heightMm, depth: depthMm + offset, transfer: [entry] }
     );
     const doorPanels = recipe.assemblies[0].panels.filter(p => p.panelId.startsWith('door-'));
     assert.equal(doorPanels.length, mode === 'overlay-double' ? 2 : 1);
@@ -660,7 +660,7 @@ test('plan.kinematics enforces multi-module door-vs-drawer limiter without separ
 
   // Native animation blocks sync door limiters & drawer travel and reject readback drift.
   const anim = compileMeasuredDraftRecipe({
-    source: 'multi-module animated', width: 1226, height: 800, depth: 400,
+    source: 'multi-module animated', frontFacing: '-Z', width: 1226, height: 800, depth: 400,
     transfer: [left, right],
     kinematics: { enforce: true, nativeAnimation: true, doorMaxAngleDeg: 110, doorLimiters: { 'left/cab/door-right': 86 } }
   }, { comparePanelNames: false });

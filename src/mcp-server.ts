@@ -160,7 +160,7 @@ export function createServer(callBridge = createBridgeClient()) {
     }
   });
   server.registerTool('bazis_edit_measured_project', {
-    description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setFillers, setCountertop, setNiche, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addFitting or removeFitting. Returns revised project, compliance, kinematics and semantic diff.',
+    description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth, optional scope project for shared depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setFillers, setCountertop, setNiche, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addFitting or removeFitting. Returns revised project, compliance, kinematics and semantic diff.',
     inputSchema: measuredEditInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, async (args): Promise<CallToolResult> => {
@@ -173,7 +173,7 @@ export function createServer(callBridge = createBridgeClient()) {
     }
   });
   server.registerTool('bazis_prepare_measured_draft', {
-    description: 'Scoped local laboratory preparation of a syntax-verified native BAZIS Script API 9 measured draft inside a fresh LOCALAPPDATA\\BazisMcpLab\\measured-<32hex> directory using only the exact pinned synthetic fixture. Requires authorizeLocalLabWrite=true; supports optional joinery, in-memory materialCatalog, SHA-256-pinned .f3d/.fr3d catalogManifest and resident=true mode for Resident Host dispatch. Never writes customer paths, never launches BAZIS and keeps all four approval flags false.',
+    description: 'Scoped local laboratory preparation of a syntax-verified native BAZIS Script API 9 measured draft inside a fresh LOCALAPPDATA\\BazisMcpLab\\measured-<32hex> directory using only the exact pinned synthetic fixture. Requires authorizeLocalLabWrite=true and explicit allowPartial=true for incomplete zones. Design conflicts block preparation. Supports optional joinery, in-memory materialCatalog, SHA-256-pinned .f3d/.fr3d catalogManifest and resident=true mode for Resident Host dispatch. Never writes customer paths, never launches BAZIS and keeps all four approval flags false.',
     inputSchema: measuredDraftPrepareInputSchema,
     annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false }
   }, async (args): Promise<CallToolResult> => {

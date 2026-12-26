@@ -160,8 +160,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
         ...(args.panelMaterials ? { materialByPanel: readJson(args.panelMaterials) } : {}),
         ...(args.joinery ? { joinery: readJson(args.joinery) } : {}),
         shopProfile: args.shopProfile ? readJson(args.shopProfile) : null,
-        animateOpenings: args.animate,
-        frontFacing: '+Z'
+        animateOpenings: args.animate
       });
       recipe = compiled.recipe;
       kinematics = compiled.kinematics ?? null;
@@ -180,7 +179,8 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       includeDxf: args.includeDxf
     });
     console.log(JSON.stringify({
-      ok: report.verification.ok,
+      ok: report.verification.ok && (recipe.verdict?.ok ?? true),
+      verdict: recipe.verdict ?? null,
       projectId: report.projectId,
       paperFormat: report.paperFormat,
       sheets: report.sheetFiles.length,

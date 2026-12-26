@@ -192,7 +192,7 @@ test('general curved panels support CW and CCW bends, arbitrary round fillet gri
       }
     }]
   };
-  const { recipe } = compileMeasuredDraftRecipe(plan, { frontEdgeBand: { thicknessMm: 1 } });
+  const { recipe } = compileMeasuredDraftRecipe(plan, { frontFacing: '-Z', frontEdgeBand: { thicknessMm: 1 } });
   assert.equal(recipe.panelLab, undefined);
   assert.equal(recipe.totals.curvedPanels, 2);
   assert.equal(recipe.totals.bands, 0); // automatic front bands omitted on curved panels
@@ -300,7 +300,7 @@ test('property: general CW/CCW bends and arbitrary round fillet transitions veri
         }
       }]
     };
-    const { recipe } = compileMeasuredDraftRecipe(plan, { frontEdgeBand: null });
+    const { recipe } = compileMeasuredDraftRecipe(plan, { frontFacing: '-Z', frontEdgeBand: null });
     const lines = pts => pts.map((start, i) => ({ type: 'line', start, end: pts[(i + 1) % pts.length] }));
     const buildSnap = (steps) => {
       const snap = exactSnapshotFromRecipe(recipe);

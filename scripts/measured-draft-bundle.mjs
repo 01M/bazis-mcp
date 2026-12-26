@@ -85,7 +85,7 @@ function buildMeasuredDraftCore({
     stripEsmSyntax(kinematicsSource),'return {analyzeOpeningKinematics}; })();',
     '  const __finish = (() => {',
     stripEsmSyntax(finishSource),
-    '    return { resolveVeneeredThickness, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation };',
+    '    return { computePanelCutSizeMm, resolveVeneeredThickness, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation };',
     '  })();',
     '  const __gost = (() => {',
     '    const { resolveVeneeredThickness } = __finish;',
@@ -97,7 +97,7 @@ function buildMeasuredDraftCore({
     stripEsmSyntax(complianceSource),
     '    return { evaluateMeasuredCompliance };',
     '  })();',
-    '  const { resolveVeneeredThickness, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation } = __finish;',
+    '  const { computePanelCutSizeMm, resolveVeneeredThickness, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation } = __finish;',
     '  const { evaluateMeasuredCompliance } = __compliance;',
     stripEsmSyntax(planSource),
     '  return { buildCurvedPanel, inspectCurvedPanel, isLabRoundCommit, isRoundCommitTransition, resolveFittingMesh, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
@@ -197,6 +197,7 @@ export function prepareMeasuredDraftDirectory({
   expectedFixture = PINNED_SYNTHETIC_FIXTURE,
   expiresMinutes = 60,
   complianceOverride = false,
+  allowPartial = false,
   resident = false,
   revision = null,
   sources = loadMeasuredDraftSources()
@@ -227,6 +228,13 @@ export function prepareMeasuredDraftDirectory({
   }
   if (!compliance || typeof compliance !== 'object') {
     throw new Error('Missing compliance report.');
+  }
+  const verdict = recipe.verdict;
+  if (verdict?.issues.length || verdict?.kinematicsOk === false || kinematics?.ok === false) {
+    throw Error('Measured design conflicts: ' + JSON.stringify(verdict?.issues ?? kinematics.conflicts));
+  }
+  if (verdict?.partial && allowPartial !== true) {
+    throw Error('Incomplete measured zones. Review the verdict and explicitly select --allow-partial.');
   }
   if (!compliance.ok && complianceOverride !== true) {
     throw new Error(
@@ -305,6 +313,7 @@ export function prepareMeasuredDraftDirectory({
     scriptSha256: bundled.scriptSha256,
     implementationSha256: bundled.implementationSha256,
     expiresAt,
+    ...(verdict ? {ok:verdict.ok && compliance.ok,verdict,partialAccepted:verdict.partial && allowPartial === true} : {}),
     complianceOk: compliance.ok,
     complianceOverride: complianceOverride === true,
     gostIssueCount: compliance.gostIssues?.length ?? 0,

@@ -1,6 +1,7 @@
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { planMeasured } from './measured-design.mjs';
+import { compileMeasuredDraftRecipe, measuredVerdict } from './measured-draft-plan.mjs';
 import { evaluateMeasuredCompliance } from './measured-compliance.mjs';
 import { renderMeasured } from './render-measured.mjs';
 
@@ -9,12 +10,14 @@ if (!input || !out) throw Error('Provide input JSON and a new private output dir
 const readJson = file => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 const plan = planMeasured(readJson(input));
 const shopProfile = shopProfilePath ? readJson(shopProfilePath) : null;
-const compliance = evaluateMeasuredCompliance(plan, { shopProfile });
+const compiled = plan.transfer.length ? compileMeasuredDraftRecipe(plan,{shopProfile}) : null;
+const compliance = compiled?.compliance ?? evaluateMeasuredCompliance(plan,{shopProfile});
+const verdict = compiled?.verdict ?? measuredVerdict(plan,{ok:false},null);
 const html = renderMeasured(plan);
 mkdirSync(out);
 writeFileSync(join(out, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
 writeFileSync(join(out, 'transfer-review.json'), JSON.stringify({
-  source: plan.source,
+  source: plan.source, verdict,
   unresolved: plan.unresolved,
   constraints: plan.constraints,
   assemblies: plan.transfer,
@@ -27,7 +30,7 @@ console.log({
   boxes: plan.boxes.length,
   openings: plan.openings.length,
   unresolved: plan.unresolved.length,
-  complianceOk: compliance.ok,
+  ok:verdict.ok, verdict, complianceOk: compliance.ok,
   gostIssues: compliance.gostIssues.length,
   shopIssues: compliance.shopIssues.length,
   productionApproved: false

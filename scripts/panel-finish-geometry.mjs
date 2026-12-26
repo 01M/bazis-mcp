@@ -1,3 +1,20 @@
+// Resolve a panel's exact cut size (clipped by edge bands with clipPanel=true).
+export function computePanelCutSizeMm(panel) {
+  let cutLen = panel.faceSizeMm[0];
+  let cutWid = panel.faceSizeMm[1];
+  const isSide = panel.localZ[0] !== 0;
+  for (const band of panel.bands ?? []) {
+    if (!band.clipPanel) continue;
+    if (band.edge === 'left' || band.edge === 'right') cutLen -= band.thicknessMm;
+    else if (band.edge === 'bottom' || band.edge === 'top') cutWid -= band.thicknessMm;
+    else if (band.edge === 'front') {
+      if (isSide) cutLen -= band.thicknessMm;
+      else cutWid -= band.thicknessMm;
+    }
+  }
+  return [Math.round(cutLen*1000)/1000, Math.round(cutWid*1000)/1000];
+}
+
 // Pure offline checks for veneered panel substrate thicknesses, 45-degree mitre bevel
 // triangle meshes and mirrored bevel ArtPos separation (zero external dependencies).
 

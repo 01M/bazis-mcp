@@ -1,3 +1,4 @@
+import {DEFAULT_FRONT_FACING} from './measured-draft-plan.mjs';
 import {validateFittingIntent} from './measured-fittings.mjs';
 import {validateJoinerySpec} from './measured-joinery.mjs';
 import {z} from 'zod';
@@ -56,11 +57,12 @@ const schema=z.strictObject({fittings:z.array(z.unknown()).max(256).optional(),
 const vec=(x,y,z)=>({x:x/1000,y:y/1000,z:z/1000});
 const check=(ok,message)=>{if(!ok)throw Error(message)};
 
-export function planMeasured(input){
+export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
+  check(['+Z','-Z'].includes(frontFacing),'Invalid front orientation');
   const {width,height,depth,source,runs,site,fittings,joinery,mitreCuts,panelCurves,kinematics}=schema.parse(input);
   if(fittings)validateFittingIntent(fittings);
   if(joinery)validateJoinerySpec(joinery);
-  const boxes=[],openings=[],unresolved=[],constraints=[],transfer=[];
+  const boxes=[],openings=[],unresolved=[],constraints=[],transfer=[],zones=[];
   if(site){
     const gap=site.height-height;
     constraints.push({id:'site',source:site.source,gapMm:site.commonDatum?gap/1000:null,
@@ -68,6 +70,7 @@ export function planMeasured(input){
       status:!site.commonDatum?'datumUnknown':gap<site.minGap||gap>site.maxGap?'outsideRange':'withinRange'});
   }
   function place(l,key,x,y,w,h){
+      if (!l.modules) zones.push({id:key,status:l.cabinet?'planned':l.bays?'previewOnly':l.reserve?'reserved':'unresolved'});
       for(const c of l.checks??[]){
         const total={width:w,height:h,depth}[c.axis];
         const used=c.terms.reduce((sum,t)=>sum+t.length*t.count,0);
@@ -185,6 +188,6 @@ export function planMeasured(input){
   }
   check(x===width,'width residual mm '+(width-x)/1000);
   return {source,width:width/1000,height:height/1000,depth:depth/1000,
-    frame:'mm, lower left rear, +Z toward viewer',boxes,openings,unresolved,
+    frame:'mm, lower left rear, +Z toward viewer',frontFacing,zones,boxes,openings,unresolved,
     constraints,transfer,...(fittings?.length?{fittings}:{}),...(joinery?.length?{joinery}:{}),...(mitreCuts?.length?{mitreCuts}:{}),...(panelCurves?.length?{panelCurves}:{}),...(kinematics?{kinematics}:{}),nativeBuildReady:false,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false};
 }

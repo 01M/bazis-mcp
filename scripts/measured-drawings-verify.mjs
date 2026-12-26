@@ -105,6 +105,78 @@ function matchGrooveList(expected, actual) {
   return true;
 }
 
+// Only the page layout comes from the sheet. Derive all three extents and
+// projected panel rectangles from the recipe, independently of the drawing BOM.
+function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
+  const { originX, frontBotY, sideOriginX, topViewY } = sheet.sourceCoverage;
+  const scale = sheet.scaleRatio;
+  const issue = (code, detail = {}) => addIssue(code, { assemblyId: asm.id, ...detail });
+  if (!asm.panels.length || ![originX, frontBotY, sideOriginX, topViewY, scale].every(Number.isFinite) ||
+      scale <= 0 || typeof sheet.scale !== 'string' || scale !== 1 / Number(sheet.scale.split(':')[1]) || asm.panels.some(p =>
+        [0, 1, 2].some(i => !Number.isFinite(p.worldMinMm?.[i]) || !Number.isFinite(p.worldMaxMm?.[i]) ||
+          p.worldMinMm[i] >= p.worldMaxMm[i]))) {
+    issue('MODULE_GEOMETRY_INVALID');
+    return;
+  }
+  const lo = [0, 1, 2].map(i => Math.min(...asm.panels.map(p => p.worldMinMm[i])));
+  const hi = [0, 1, 2].map(i => Math.max(...asm.panels.map(p => p.worldMaxMm[i])));
+  const dimensions = sheet.dimensions ?? [];
+  const labels = sheet.labels ?? [];
+  if (dimensions.length !== 3 || labels.filter(l => l.kind === 'dimension').length !== 3)
+    issue('MODULE_DIMENSION_COUNT');
+  for (const [i, axis] of ['w', 'h', 'd'].entries()) {
+    const expected = round3(hi[i] - lo[i]);
+    const d = dimensions.find(item => item.chainId === `mod-${asm.id}-${axis}`);
+    const printed = String(Math.round(expected * 10) / 10).replace('.', ',');
+    if (!d || d.orientation !== (i === 1 ? 'vertical' : 'horizontal') ||
+        d.startMm !== 0 || d.endMm !== expected || d.valueMm !== expected || d.text !== printed ||
+        !labels.some(l => l.kind === 'dimension' && l.text === printed &&
+          l.x === d.labelBox?.x && l.y === d.labelBox?.y)) {
+      issue('MODULE_DIMENSION_MISMATCH', { axis, expected });
+    }
+  }
+  const niche = asm.spec.niche;
+  if (niche) {
+    const numbers = kind => labels.find(l => l.kind === kind && typeof l.text === 'string')?.text.match(/-?\d+(?:[.,]\d+)?/g)
+      ?.map(n => Number(n.replace(',', '.')));
+    const gaps = ['left', 'right', 'rear', 'front'].map(side => niche[side + 'GapMm'] ?? 0);
+    const actual = numbers('installation-gaps');
+    const size = numbers('niche');
+    if (size?.length !== 2 || size[0] !== niche.widthMm || size[1] !== niche.depthMm ||
+        actual?.length !== 4 || gaps.some((gap, i) => actual[i] !== gap)) issue('MODULE_NICHE_MISMATCH');
+  }
+
+  const rects = (sheet.primitives?.rects ?? []).filter(r => ['CONTOUR', 'HIDDEN'].includes(r.layer));
+  // The drawing rounds each projected endpoint to 0.01 mm of paper. Consume
+  // rectangles once, even when two panels coincide in one projection.
+  function take(layer, x, y, w, h, cutoutSign) {
+    const index = rects.findIndex(r => r.layer === layer && r.cutoutSign === cutoutSign &&
+      [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0 && r.h > 0 &&
+      Math.abs(r.x - x) <= 0.005001 && Math.abs(r.y - y) <= 0.005001 &&
+      Math.abs(r.w - w) <= 0.010001 && Math.abs(r.h - h) <= 0.010001);
+    if (index < 0) return false;
+    rects.splice(index, 1);
+    return true;
+  }
+  const rear = p => (frontFacing === '+Z' ? p.worldMinMm[2] - lo[2] : hi[2] - p.worldMaxMm[2]) * scale;
+  for (const p of asm.panels) {
+    const layer = p.panelId === 'back' ? 'HIDDEN' : 'CONTOUR';
+    const x = originX + (p.worldMinMm[0] - lo[0]) * scale;
+    const y = frontBotY - (p.worldMaxMm[1] - lo[1]) * scale;
+    const z = rear(p);
+    const [w, h, d] = p.worldMaxMm.map((v, i) => (v - p.worldMinMm[i]) * scale);
+    if (!take(layer, x, y, w, h) || !take(layer, sideOriginX + z, y, d, h) ||
+        !take(layer, x, topViewY + z, w, d)) issue('MODULE_PANEL_PROJECTION', { identity: p.identity });
+    if (p.panelId !== 'countertop') continue;
+    for (const g of p.grooves ?? []) {
+      if (g.through && !take('CONTOUR', originX + (g.worldMinMm[0] - lo[0]) * scale, topViewY + rear(g),
+        (g.worldMaxMm[0] - g.worldMinMm[0]) * scale, (g.worldMaxMm[2] - g.worldMinMm[2]) * scale, g.sign))
+        issue('MODULE_WINDOW_PROJECTION', { sign: g.sign });
+    }
+  }
+  if (rects.length) issue('MODULE_EXTRA_PROJECTION');
+}
+
 export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   const issues = [];
   const addIssue = (code, detail) => issues.push({ code, ...detail });
@@ -360,8 +432,14 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       }
     }
 
-    if (sheet.kind === 'module' && sheet.sourceCoverage?.assemblyId) {
-      coveredModuleIds.add(sheet.sourceCoverage.assemblyId);
+    if (sheet.kind === 'module') {
+      const assemblyId = sheet.sourceCoverage?.assemblyId;
+      const asm = recipe.assemblies.find(a => a.id === assemblyId);
+      if (!asm || coveredModuleIds.has(assemblyId)) addIssue('MODULE_ID_INVALID', { assemblyId });
+      else {
+        coveredModuleIds.add(assemblyId);
+        verifyModuleSheet(asm, recipe.frontFacing, sheet, addIssue);
+      }
     }
     if (sheet.kind === 'panel') {
       const cov = sheet.sourceCoverage ?? {};

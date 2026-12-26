@@ -88,7 +88,8 @@ function inspect(input,options,seen){
     check(equal(pinMeasuredCatalog(recipe.fittings??[],catalog??[]),catalog??[]),'Catalog differs');
     stage='inventory';
     const xml=entries.filter(name=>/\.xml$/i.test(name));
-    const info={complianceOverride:m.complianceOverride===true,panelLab:recipe.panelLab===true};
+    if(recipe.verdict)check(equal(m.verdict,recipe.verdict)&&(!recipe.verdict.partial||m.partialAccepted===true),'Verdict differs');
+    const info={...(recipe.verdict?{verdict:recipe.verdict}:{}),complianceOverride:m.complianceOverride===true,panelLab:recipe.panelLab===true};
     if(info.panelLab&&(options.requireXml||xml.length))return {state:'blocked',stage:'lab-xml-unsupported'};
     check(equal(entries,fs.readdirSync(dir)),'Changed inventory during review');
     if(!has('draft-attempted')){

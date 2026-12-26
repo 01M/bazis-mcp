@@ -34,7 +34,7 @@ function parseArgs(argv) {
     expiresMinutes: 60,
     groupByGeometry: false,
     animate: false,
-    frontFacing: '+Z',
+    allowPartial: false,
     allowComplianceWarnings: false,
     resident: false
   };
@@ -67,6 +67,7 @@ function parseArgs(argv) {
       case '--animate': args.animate = true; break;
       case '--front-plus-z': args.frontFacing = '+Z'; break;
       case '--front-minus-z': args.frontFacing = '-Z'; break;
+      case '--allow-partial': args.allowPartial = true; break;
       case '--allow-compliance-warnings': args.allowComplianceWarnings = true; break;
       case '--resident': args.resident = true; break;
       default:
@@ -81,7 +82,7 @@ function parseArgs(argv) {
       'Usage: node scripts/Prepare-MeasuredDraft.mjs (--input <MEASURED_JSON> | --panel-lab) (--out <NEW_PRIVATE_DIR> | --resident) ' +
       '[--shop-profile <SHOP_JSON>] [--catalog-manifest <CATALOG_JSON>] [--fixture <PINNED_FIXTURE_B3D>] [--material <NAME>] ' +
       '[--panel-materials <JSON>] [--veneer <MM>] [--veneer-material <NAME>] [--band <MM>|--no-band] [--shelf-gap <MM>] ' +
-      '[--group-by-geometry] [--animate] [--front-plus-z|--front-minus-z] [--expires-minutes <1..480>] [--allow-compliance-warnings] [--resident]'
+      '[--group-by-geometry] [--animate] [--front-plus-z|--front-minus-z] [--expires-minutes <1..480>] [--allow-compliance-warnings] [--allow-partial] [--resident]'
     );
   }
   return args;
@@ -156,7 +157,7 @@ if (args.resident) {
   revision = currentCleanRevision();
 }
 const lab = args.panelLab ? compilePanelLab(projectId) : null;
-const plan = lab?.plan ?? planMeasured(readJson(args.input));
+const plan = lab?.plan ?? planMeasured(readJson(args.input),args);
 
 const veneerOption = args.veneer !== null
   ? {
@@ -203,6 +204,7 @@ const manifest = prepareMeasuredDraftDirectory({
   expectedFixture: PINNED_SYNTHETIC_FIXTURE,
   expiresMinutes: args.expiresMinutes,
   complianceOverride: args.allowComplianceWarnings,
+  allowPartial: args.allowPartial,
   resident: args.resident,
   revision
 });

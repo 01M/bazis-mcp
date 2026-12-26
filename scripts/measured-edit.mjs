@@ -1,4 +1,4 @@
-import {requireEdit,modules,adjustDepth,applyModuleEdit} from './measured-edit-operations.mjs';
+import {requireEdit,modules,applyModuleEdit,reconcilePanelMaterials} from './measured-edit-operations.mjs';
 import {z} from 'zod';
 import {cabinetSpecSchema} from '../dist/cabinet-plan.js';
 import {planMeasured} from './measured-design.mjs';
@@ -12,7 +12,8 @@ const opening={...moduleTarget,sectionId:id.optional()};
 const spec=cabinetSpecSchema.shape;
 const operation=(op,fields)=>z.strictObject({op:z.literal(op),...fields});
 const edits=z.array(z.discriminatedUnion('op',[
-  operation('resize',{...moduleTarget,width:mm.optional(),height:mm.optional(),depth:mm.optional()}),
+  operation('resize',{...moduleTarget,width:mm.optional(),height:mm.optional(),depth:mm.optional(),
+    scope:z.enum(['module','project']).optional()}),
   operation('addShelf',opening),operation('removeShelf',opening),
   operation('addSection',{...moduleTarget,section:spec.sections.unwrap().element,existingId:id.optional()}),
   operation('removeSection',{...moduleTarget,sectionId:id}),
@@ -35,7 +36,7 @@ const edits=z.array(z.discriminatedUnion('op',[
 // state once so related edits can move anchors and fittings together.
 export function editMeasuredProject(measured,operations,options={}) {
   const project=structuredClone(measured), config=structuredClone(options);
-  const before=compileMeasuredDraftRecipe(planMeasured(project),config).recipe;
+  const before=compileMeasuredDraftRecipe(planMeasured(project,config),config).recipe;
   const targets=modules(project);
   const bindings=new Map();
   for (const op of edits.parse(operations)) {
@@ -55,30 +56,21 @@ export function editMeasuredProject(measured,operations,options={}) {
       project.fittings.splice(index,1);
     } else {
       const mod=targets.get(op.moduleId);
-      applyModuleEdit(project,mod,op);
-      if (op.op==='addSection'||op.op==='removeSection') adjustDepth(mod.c,project.depth);
+      applyModuleEdit(project,mod,op,config.joinery);
     }
   }
-  project.height=project.runs[0].levels.reduce((h,l)=>h+l.height,0);
-  const plan=planMeasured(project);
-  if (bindings.size) {
-    if (!config.materialByPanel) {
-      requireEdit(!config.veneer,'Provide a complete layer map for veneer');
-      const draft=compileMeasuredDraftRecipe(plan,config).recipe;
-      config.materialByPanel=Object.fromEntries(draft.assemblies.flatMap(a=>a.panels.map(p=>
-        [p.identity,{material:p.material,coreMm:p.coreThicknessMm}])));
-      delete config.materialName;
-    }
-    for (const [identity,material] of bindings) {
-      requireEdit(Object.hasOwn(config.materialByPanel,identity),'Unknown panel');
-      config.materialByPanel[identity].material=material;
-    }
+  project.height=project.runs[0].levels.reduce((um,l)=>um+Math.round(l.height*1000),0)/1000;
+  const plan=planMeasured(project,config);
+  if (bindings.size && !config.materialByPanel) {
+    requireEdit(!config.veneer,'Provide a complete layer map for veneer');
+    const draft=compileMeasuredDraftRecipe(plan,config).recipe;
+    config.materialByPanel=Object.fromEntries(draft.assemblies.flatMap(a=>a.panels.map(p=>
+      [p.identity,{material:p.material,coreMm:p.coreThicknessMm}])));
+    delete config.materialName;
   }
-  const {recipe,compliance,kinematics}=compileMeasuredDraftRecipe(plan,{
-    ...config,kinematics:{...project.kinematics}
-  });
-  const conflicts=plan.constraints.filter(c=>['outsideRange','overrun','unallocated'].includes(c.status));
-  return {ok:compliance.ok && kinematics.ok && !conflicts.length,constraints:plan.constraints,measured:project,options:config,recipe,compliance,kinematics,
+  if (config.materialByPanel) reconcilePanelMaterials(plan,config,bindings);
+  const {recipe,compliance,kinematics,verdict}=compileMeasuredDraftRecipe(plan,config);
+  return {ok:verdict.ok,verdict,constraints:plan.constraints,measured:project,options:config,recipe,compliance,kinematics,
     diff:diffMeasuredRecipes(before,recipe),engineeringApproved:false,productionApproved:false,
     manufacturingBlankSizesVerified:false,attachmentVerified:false};
 }

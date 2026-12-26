@@ -19,11 +19,41 @@ function sideSpace(c) {
     Math.max(c.fillers?.find(f=>f.side===side)?.widthMm??0,c.countertop?.[side+'Mm']??0),0);
 }
 
+// The original complete map has already passed recipe validation. Drop only
+// retired identities and require an explicit choice for each new panel.
+export function reconcilePanelMaterials(plan,config,bindings) {
+  const previous=config.materialByPanel, next={};
+  for (const entry of plan.transfer) for (const p of entry.layout.placements) {
+    const id=entry.id+'/'+p.panelId;
+    const prior=previous[id];
+    if (!bindings.has(id)) {
+      requireEdit(prior,'Missing material binding for '+id);
+      next[id]=prior;
+      continue;
+    }
+    const material=bindings.get(id);
+    if (prior?.layers || config.veneer || config.doorVeneer || config.drawerVeneer) {
+      requireEdit(prior,'Provide a complete layer map for veneer');
+      next[id]={...prior,material};
+    } else next[id]={material,coreMm:p.faceSizeMm[2]};
+  }
+  for (const id of bindings.keys()) requireEdit(Object.hasOwn(next,id),'Unknown panel '+id);
+  config.materialByPanel=next;
+}
+
 function rebalanceHeights(c,height,targets=c.sections??[c]) {
   const t=c.panelThicknessMm;
   for (const target of targets) {
     const n=target.shelfCount+1;
     const total=(height-(c.countertop?.thicknessMm??0)-(c.plinth?.heightMm??0)-2*t-(n-1)*(c.shelfThicknessMm??t))*1000;
+    // Explicit openings are bottom-up datums. Leave the shelves in place
+    // relative to the floor panel and take the delta at the top opening.
+    if (target.clearHeights?.length===n) {
+      const lower=target.clearHeights.slice(0,-1).reduce((sum,h)=>sum+Math.round(h*1000),0);
+      requireEdit(total>lower,'Insufficient clear height above the last shelf');
+      target.clearHeights[n-1]=(total-lower)/1000;
+      continue;
+    }
     requireEdit(n>=1 && n<=33 && total>=1000*n,'Insufficient clear height or invalid shelf count');
     const base=Math.floor(total/n);
     target.clearHeights=Array.from({length:n},(_,i)=>(base+Number(i<total%n))/1000);
@@ -31,9 +61,10 @@ function rebalanceHeights(c,height,targets=c.sections??[c]) {
   }
 }
 
-function resize(project,mod,op) {
+function resize(project,mod,op,joinery) {
   const {run,unit,level,c}=mod;
   requireEdit(op.width || op.height || op.depth,'Empty resize');
+  requireEdit(!op.scope || op.depth,'Resize scope requires depth');
   if (op.width) {
     const delta=op.width-(level===unit?run.width:unit.width);
     if (unit!==level) unit.width=op.width;
@@ -41,16 +72,30 @@ function resize(project,mod,op) {
     project.width+=delta;
     if (c.sections) c.sections.at(-1).openingWidthMm+=delta;
   }
-  if (op.height) {
+  if (op.height && op.height!==level.height) {
     // All runs must close at the same final height. A batch can resize several runs.
     level.height=op.height;
     for (const other of level.modules??[level])
       if (other.cabinet) rebalanceHeights(other.cabinet,level.height);
   }
   if (op.depth) {
-    const delta=op.depth-project.depth;
-    project.depth=op.depth;
-    for (const {c:body} of modules(project).values()) body.depthMm+=delta;
+    if (op.scope==='project') {
+      const delta=op.depth-project.depth;
+      project.depth=op.depth;
+      for (const {c:body} of modules(project).values()) body.depthMm+=delta;
+      return;
+    }
+    const previous=installedDepth(c);
+    if (op.depth===previous) return;
+    const sole=project.runs.length===1 && run.levels.length===1 && (level.modules?.length??1)===1;
+    // All modules share a rear datum. Growing the envelope changes the
+    // transfer-frame origin for existing mounts and obstacles.
+    if (!sole && op.depth>project.depth) {
+      requireEdit(!project.fittings?.length && !joinery?.length && !project.kinematics?.obstacles?.length,
+        'Cannot implicitly expand depth with existing fitting, joint or obstacle coordinates');
+    }
+    if (op.depth>project.depth || (sole && previous===project.depth)) project.depth=op.depth;
+    adjustDepth(c,op.depth);
   }
 }
 
@@ -82,30 +127,42 @@ function changeSections(mod,op) {
   }
 }
 
-export function adjustDepth(c,depth) {
+function depthAllowances(c) {
   const all=[c,...(c.sections??[])];
   const front=all.find(s=>s.doors)?.doors ?? all.flatMap(s=>s.drawers??[]).find(d=>d.front?.mode==='overlay')?.front;
   const offset=front==='overlay-double16'?18:front?front.thicknessMm+(front.gapMm??2):
     c.front?c.front.thickness+c.front.gap:0;
   const rear=c.back==='overlay6'?6:c.back?.mode==='overlay'?c.back.thicknessMm:0;
-  if (c.niche || c.countertop) {
-    c.depthMm=depth-Math.max(offset,c.countertop?.frontMm??0)-Math.max(rear,c.countertop?.rearMm??0)
-      -(c.niche?.frontGapMm??0)-(c.niche?.rearGapMm??0);
-  } else c.depthMm=depth-offset-rear;
+  return {offset:Math.max(offset,c.countertop?.frontMm??0)+(c.niche?.frontGapMm??0),
+    rear:Math.max(rear,c.countertop?.rearMm??0)+(c.niche?.rearGapMm??0)};
 }
 
-export function applyModuleEdit(project,mod,op) {
+function installedDepth(c) {
+  const {offset,rear}=depthAllowances(c);
+  return c.depthMm+offset+rear;
+}
+
+export function adjustDepth(c,depth) {
+  const {offset,rear}=depthAllowances(c);
+  c.depthMm=depth-offset-rear;
+}
+
+export function applyModuleEdit(project,mod,op,joinery=project.joinery) {
   requireEdit(mod,'Unknown module '+op.moduleId);
   const {c,level}=mod;
-  if (op.op==='resize') return resize(project,mod,op);
-  if (op.op==='addSection'||op.op==='removeSection') return changeSections(mod,op);
+  if (op.op==='resize') return resize(project,mod,op,joinery);
+  const depth=c.depthMm===undefined?project.depth:installedDepth(c);
+  if (op.op==='addSection'||op.op==='removeSection') {
+    changeSections(mod,op);
+    return adjustDepth(c,depth);
+  }
   if (['setCountertop','setFillers','setNiche'].includes(op.op)) {
     const field={setCountertop:'countertop',setFillers:'fillers',setNiche:'niche'}[op.op];
     const oldSpace=sideSpace(c), oldHeight=c.countertop?.thicknessMm??0;
     if (op[field]) c[field]=op[field]; else delete c[field];
     if (c.sections) c.sections.at(-1).openingWidthMm+=oldSpace-sideSpace(c);
     if ((c.countertop?.thicknessMm??0)!==oldHeight) rebalanceHeights(c,level.height);
-    return adjustDepth(c,project.depth);
+    return adjustDepth(c,depth);
   }
   if (op.op==='setPlinth') {
     if (op.plinth) c.plinth=op.plinth; else delete c.plinth;
@@ -113,7 +170,7 @@ export function applyModuleEdit(project,mod,op) {
   }
   if (op.op==='setBack') {
     if (op.back) c.back=op.back; else delete c.back;
-    return adjustDepth(c,project.depth);
+    return adjustDepth(c,depth);
   }
   const target=op.sectionId?c.sections?.find(s=>s.id===op.sectionId):c;
   requireEdit(target && (target!==c || !c.sections || op.op==='setDoors'),'Unknown or missing section');
@@ -130,5 +187,5 @@ export function applyModuleEdit(project,mod,op) {
     target.drawers.splice(index,1);
     if (!target.drawers.length) delete target.drawers;
   }
-  adjustDepth(c,project.depth);
+  adjustDepth(c,depth);
 }

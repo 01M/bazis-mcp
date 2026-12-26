@@ -359,6 +359,61 @@ export function isStandardDrawingScale(scale) {
   return STANDARD_SCALES.has(normalized);
 }
 
+// Check each blank against an empty sheet. Kerf separates adjacent blanks and
+// does not consume stock at an already trimmed perimeter.
+function checkSheetStock(panels, profile, issues, unverified) {
+  const size = profile.sheetSizeMm;
+  if (Array.isArray(size) ? size.length !== 2 :
+      !size || typeof size !== 'object' || Object.keys(size).length !== 2 ||
+      !Object.hasOwn(size, 'lengthMm') || !Object.hasOwn(size, 'widthMm')) {
+    throw new TypeError('Expected sheetSizeMm as [length, width] or {lengthMm, widthMm}');
+  }
+  const stockUm = (mm, allowZero = false) => {
+    const u = toUm(mm, allowZero);
+    if (u > 10000000 || u / 1000 !== mm) throw new RangeError('Invalid cutting dimension');
+    return u;
+  };
+  const [length, width] = Array.isArray(size) ? size : [size.lengthMm, size.widthMm];
+  const trim = profile.trimMm === undefined ? 0 : stockUm(profile.trimMm, true);
+  if (profile.kerfMm !== undefined) stockUm(profile.kerfMm, true);
+  const usableX = stockUm(length) - 2 * trim;
+  const usableY = stockUm(width) - 2 * trim;
+  if (Math.min(usableX, usableY) <= 0) throw new RangeError('No usable sheet after trim');
+
+  const validGrain = value => ['x', 'y', 'none'].includes(value);
+  const overrides = profile.grainByMaterial;
+  if (profile.grain !== undefined && !validGrain(profile.grain)) throw new TypeError('Invalid grain');
+  if (overrides !== undefined && (!overrides || typeof overrides !== 'object' || Array.isArray(overrides) ||
+      Object.entries(overrides).some(([material, grain]) => !material.trim() || !validGrain(grain)))) {
+    throw new TypeError('Invalid grainByMaterial');
+  }
+
+  for (const p of panels) {
+    // Measured drafts supply the clipped blank in panel-local X/Y. An offline
+    // rules request can provide its blank directly as lengthMm/widthMm.
+    const clipped = p.cutLengthMm !== undefined || p.cutWidthMm !== undefined;
+    const x = toUm(clipped ? p.cutLengthMm : p.lengthMm);
+    const y = toUm(clipped ? p.cutWidthMm : p.widthMm);
+    if (p.textureOrientation !== undefined && ![0, 1, 2].includes(p.textureOrientation)) {
+      throw new TypeError('Invalid textureOrientation');
+    }
+    const grain = overrides && typeof p.material === 'string' && Object.hasOwn(overrides, p.material)
+      ? overrides[p.material] : profile.grain ?? ['y', 'x', 'none'][p.textureOrientation];
+    if (grain === undefined && !unverified.includes('SHEET_GRAIN_NOT_CONFIGURED')) {
+      unverified.push('SHEET_GRAIN_NOT_CONFIGURED');
+    }
+    const straight = grain !== 'y' && x <= usableX && y <= usableY;
+    const rotated = grain !== 'x' && y <= usableX && x <= usableY;
+    if (!straight && !rotated) {
+      issues.push({
+        scope: 'shop-profile', code: 'PANEL_EXCEEDS_RAW_SHEET', id: p.id,
+        sizeMm: [x / 1000, y / 1000], sheetLimitMm: [usableX / 1000, usableY / 1000],
+        sheetSizeMm: [length, width], trimMm: trim / 1000, grain: grain ?? null
+      });
+    }
+  }
+}
+
 // Shop-specific ProductionProfile rules kept strictly separate from national GOST norms.
 // Unsupplied rules stay unverified instead of silently passing with guessed defaults.
 export function checkShopProductionProfile(project, shopProfile) {
@@ -369,6 +424,7 @@ export function checkShopProductionProfile(project, shopProfile) {
 
   const issues = [];
   const checkedRules = [];
+  const unverified = [];
 
   if (shopProfile.allowedCoreThicknessesMm !== undefined) {
     checkedRules.push('allowedCoreThicknessesMm');
@@ -390,6 +446,11 @@ export function checkShopProductionProfile(project, shopProfile) {
         });
       }
     }
+  }
+
+  if (shopProfile.sheetSizeMm !== undefined) {
+    checkedRules.push('sheetSizeMm');
+    checkSheetStock(project.panels ?? [], shopProfile, issues, unverified);
   }
 
   if (shopProfile.maxSheetLengthMm !== undefined && shopProfile.maxSheetWidthMm !== undefined) {
@@ -478,7 +539,7 @@ export function checkShopProductionProfile(project, shopProfile) {
     }
   }
 
-  return { ok: issues.length === 0, checkedRules, issues };
+  return { ok: issues.length === 0, checkedRules, issues, unverified };
 }
 
 // Unified offline evaluation entry point combining verified GOST standards and optional
@@ -553,6 +614,7 @@ export function evaluateProductionCompliance(project, shopProfile = null) {
     unverified.push('SHOP_PROFILE_NOT_CONFIGURED');
   } else {
     shopResult = checkShopProductionProfile(project, shopProfile);
+    unverified.push(...shopResult.unverified);
   }
   if (!standardsChecked.length) unverified.push('NO_GOST_CHECKS_SUPPLIED');
 
