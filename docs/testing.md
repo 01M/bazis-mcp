@@ -11,6 +11,8 @@ npm run test:mutations
 
 Both commands are mandatory in [.github/workflows/ci.yml](../.github/workflows/ci.yml) on **Windows Node `22.14.0` and `26`**. CI never launches licensed BAZIS: it uses isolated synthetic fixtures, temporary directories, OS-assigned ports and mock tokens only.
 
+The mutation gate schedules at most two children at a time in separate source-only copies. Each suite and each exact filtered control must pass before the first mutant starts. A failure stops assignment and drains the other copy before cleanup. Use `BAZIS_MUTATION_WORKERS=1` to cap concurrency on a busy machine. The default and `2` fall back to one worker below two available CPUs or 1536 MiB of available memory at startup. This is a scheduling guard, not a peak-memory guarantee. Other values fail closed. `node scripts/MutationIntegrity.mjs --check-targets` only validates catalog edits in a single copy.
+
 Each Windows CI job runs both commands in parallel and fails if either exits non-zero. The mutation runner checks every edit against clean source first. Before changing files it runs each complete target suite and each distinct file/name pair with the exact filter the mutant will use. A named regression must pass uniquely in both clean contexts. The mutant must exit 1 with only that top-level failure. A missing, ambiguous or skipped result fails the gate.
 
 ## Replaying engineering counterexamples

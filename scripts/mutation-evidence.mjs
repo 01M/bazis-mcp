@@ -35,12 +35,30 @@ export function checkMutationTargets(mutations,source){
   return targets;
 }
 
-export function checkMutationBaselines(targets,run){
+// One in-flight operation per copy. On failure drain active operations (including
+// their source restoration) before the caller can remove either sandbox.
+export async function mutationQueue(copies,items,execute){
+  let next=0,failure;
+  await Promise.all(copies.map(async copy=>{
+    while(!failure && next<items.length){
+      try{await execute(copy,items[next++]);}
+      catch(error){failure??={error};}
+    }
+  }));
+  if(failure)throw failure.error;
+}
+
+export async function checkMutationBaselines(targets,run,copies){
+  const controls=[];
   for(const [target,names] of targets){
-    assertMutationBaseline(run(target),target,[...names]);
+    controls.push({target,expectedNames:[...names]});
     // Filtering may skip a setup test, making unchanged code fail too.
-    for(const name of names)assertMutationBaseline(run(target,name),target+' / '+name,[name]);
+    for(const name of names)controls.push({target,name,expectedNames:[name]});
   }
+  await mutationQueue(copies,controls,async (copy,{target,name,expectedNames})=>{
+    const result=await run(target,name,copy);
+    assertMutationBaseline(result,name?target+' / '+name:target,expectedNames);
+  });
 }
 function namedResult(log,expected,verdict){
   const lines=log.split(/\r?\n/).filter(line=>/^(?:not )?ok \d+ - /.test(line)&&

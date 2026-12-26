@@ -1,13 +1,9 @@
 // Repeatable targeted mutation gate. Never mutate the working tree or a B3D.
-import {cpSync,mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {applyMutationEdits,mutationTestEnvironment,checkMutationTargets,checkMutationBaselines,assertMutationKilled,exactTestPattern,mutationSandboxDirectories} from './mutation-evidence.mjs';
+import {mutationWorkers,runMutationCatalog} from './mutation-runner.mjs';
 const args=process.argv.slice(2);
 if(args.length&&!(args.length===1&&args[0]==='--check-targets'))throw Error('Usage: MutationIntegrity.mjs [--check-targets]');
-const root=fileURLToPath(new URL('../',import.meta.url)),temp=mkdtempSync(join(tmpdir(),'bazis-mutation-'));
+const root=fileURLToPath(new URL('../',import.meta.url));
 const project='tests/project-composition.test.mjs',queue='tests/product-worker.test.mjs',adapters='tests/native-worker-adapters.test.mjs',
   depth='tests/hinged-depth.test.mjs',hinge='tests/hinged-source.test.mjs',positions='tests/production-positions.test.mjs';
 const comp='bridge/project-composition.js',worker='bridge/product-worker.js',planner='scripts/reference-plan.mjs',
@@ -18,6 +14,13 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ["mutation-ignore-low-memory","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","mutation capacity respects the hard ceiling and resource limits",[["memory<1536","memory<0"]]],
+ ["mutation-override-serial","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","mutation capacity respects the hard ceiling and resource limits",[["setting==='1' || cpus<2","cpus<2"]]],
+ ["mutation-assign-after-error","scripts/mutation-evidence.mjs","tests/mutation-queues.test.mjs","mutation queues stop assigning and drain the other copy on failure",[["while(!failure && next","while(next"]]],
+ ["mutation-fail-before-drain","scripts/mutation-evidence.mjs","tests/mutation-queues.test.mjs","mutation queues stop assigning and drain the other copy on failure",[["await Promise.all(copies.map","await Promise.race(copies.map"]]],
+ ["mutation-missing-clean-barrier","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","source-only copies are isolated and wait for every baseline before edits",[["await checkMutationBaselines(targets,execute,copies);","void checkMutationBaselines(targets,execute,copies);"]]],
+ ["mutation-share-sandbox","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","source-only copies are isolated and wait for every baseline before edits",[["join(base,'copy-'+i)","join(base,'copy-0')"]]],
+ ["mutation-check-only-dispatch","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","source-only copies are isolated and wait for every baseline before edits",[["if(checkOnly)return;","if(false)return;"]]],
  ["panel-ignore-roll-width","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","a pinned veneer roll width must survive panel readback",[["near(av.materialWidthMm,ev.materialWidthMm)","true"]]],
  ["card-mitre-omit-name","scripts/measured-drawings-model.mjs","tests/audit-cards.test.mjs","equal mitre signs do not erase separate operation names",[["[m.sign, m.name, m.axis,","[m.sign, m.axis,"]]],
  ["inventory-drop-half-mm","scripts/measured-drawings-model.mjs","tests/audit-inventory.test.mjs","half millimetre edge totals round once in the original unit",[["Math.round(entry.lengthMm) / 1000","round3(entry.lengthMm / 1000)"]]],
@@ -70,7 +73,7 @@ const mutations=[
  ["card-ignore-groove-end","scripts/measured-drawings-verify.mjs","tests/audit-cards.test.mjs","blind groove side, stopped span and drawn rectangle must agree",[["a.endMm === e.endMm &&",""]]],
  ["card-ignore-groove-projection","scripts/measured-drawings-verify.mjs","tests/audit-cards.test.mjs","blind groove side, stopped span and drawn rectangle must agree",[["Math.abs(r.x-x-Math.min(u,a)*sc)<=0.005001 &&",""]]],
  ["mutation-stop-at-first-stale","scripts/mutation-evidence.mjs","tests/mutation-evidence.test.mjs","catalog preflight reports both stale targets from the section refactor",[["catch(error){problems.push","catch(error){throw error;problems.push"]]],
- ["mutation-skip-filtered-control","scripts/mutation-evidence.mjs","tests/mutation-evidence.test.mjs","a test that depends on a filtered sibling cannot kill a mutation",[["for(const name of names)assertMutationBaseline","for(const name of [])assertMutationBaseline"]]],
+ ["mutation-skip-filtered-control","scripts/mutation-evidence.mjs","tests/mutation-evidence.test.mjs","a test that depends on a filtered sibling cannot kill a mutation",[["for(const name of names)controls.push","for(const name of [])controls.push"]]],
  ["mutation-allow-unrelated-failure","scripts/mutation-evidence.mjs","tests/mutation-evidence.test.mjs","property: mutation gate rejects unrelated TAP failures and preserves parent test environment",[["?.length!==1)","?.length<1)"]]],
  ["brief-abandon-torn-record","scripts/SessionBrief.mjs","tests/session-brief.test.mjs","interrupted evidence cannot hide attempted drafts or host revocation",[["unreadable.push(name);","throw Error('unreadable');"]]],
  ["brief-leak-failure-stage","scripts/SessionBrief.mjs","tests/session-brief.test.mjs","measured failure reports only known diagnostics and never implies host recovery",[["stage:known(report.stage,","stage:report.stage??known(report.stage,"]]],
@@ -493,30 +496,6 @@ const mutations=[
  ['hinged-noop',nativeHinge,hinge,'native hinged runtime rejects unauthorized document before any native mutation',[["function runHingedProduct(g,io){","function runHingedProduct(g,io){return null;"]]],
  ['disable-position-comparisons',movento,positions,'native arranger loads installed settings, compares finish and drilling, rejects native errors',[["'compareMaterialAttendance'])o[k]=true;","'compareMaterialAttendance'])o[k]=(k==='comparePanelHoles');"]]]
 ];
-function run(file,expected){
- const env=mutationTestEnvironment(process.env);
- const args=['--test','--test-reporter=tap'];
- if(expected!==undefined)args.push('--test-name-pattern='+exactTestPattern(expected));
- const r=spawnSync(process.execPath,[...args,file],{cwd:temp,encoding:'utf8',timeout:30000,env});
- if(r.error||r.signal)throw Error('Test execution failed: '+(r.error??r.signal));
- return {status:r.status,log:r.stdout+'\n'+r.stderr};
-}
-try{
- for(const d of mutationSandboxDirectories)cpSync(join(root,d),join(temp,d),{recursive:true});
- const targets=checkMutationTargets(mutations,file=>readFileSync(join(temp,file),'utf8'));
- console.log('Mutation edits: '+mutations.length+' valid, '+targets.size+' files with '+[...targets.values()].reduce((n,names)=>n+names.size,0)+' named controls');
- if(!args.length)runMutations(targets);
-}finally{rmSync(temp,{recursive:true,force:true});}
-function runMutations(targets){
- checkMutationBaselines(targets,run);
- let killed=0;
- for(const [name,file,target,expected,edits] of mutations){
-   const filename=join(temp,file),original=readFileSync(filename,'utf8');
-   try{
-     writeFileSync(filename,applyMutationEdits(original,edits,name));
-     assertMutationKilled(run(target,expected),expected,name);
-     killed++;console.log('KILLED '+name);
-   }finally{writeFileSync(filename,original);}
- }
- console.log('Mutation integrity: '+killed+'/'+mutations.length+' killed');
-}
+await runMutationCatalog(root,mutations,{
+  checkOnly:args.length===1,workers:mutationWorkers(process.env.BAZIS_MUTATION_WORKERS)
+});

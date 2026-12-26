@@ -1,5 +1,7 @@
 # Historical defect property coverage
 
+The [mutation queue regressions](../tests/mutation-queues.test.mjs) check reduced capacity, exclusive worker copies, the clean-control barrier, a failed filtered baseline, early stop, active sibling completion and cleanup. Seeded cases vary queue lengths, order and available resources. Named source-only mutations undo the cap, isolation, phase barrier, preflight-only mode and failure draining. The existing filtered sibling regression exercises the asynchronous baseline path.
+
 ## Adversarial engineering cases
 
 The [counterexample register](engineering-audit.md) maps fixed examples to generated invariants and named mutations. With seed `20261226`, the 24 added controls gave 24 assertion failures on the `5fa5cd1` sources and 24 passes after repair. The 51 added mutations run in the existing source-only sandbox.

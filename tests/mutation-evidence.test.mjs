@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {property} from '../fixtures/property.mjs';
+import {property,propertyAsync} from '../fixtures/property.mjs';
 import {applyMutationEdits,mutationTestEnvironment,checkMutationTargets,checkMutationBaselines,assertMutationBaseline,assertMutationKilled,exactTestPattern,mutationSandboxDirectories} from '../scripts/mutation-evidence.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,7 +27,7 @@ test('catalog preflight reports both stale targets from the section refactor',()
  });
 });
 
-test('a test that depends on a filtered sibling cannot kill a mutation',()=>{
+test('a test that depends on a filtered sibling cannot kill a mutation',async()=>{
  const suite=`import test from 'node:test';
    import assert from 'node:assert/strict';
    let prepared=false;
@@ -45,13 +45,13 @@ test('a test that depends on a filtered sibling cannot kill a mutation',()=>{
  assert.equal(isolated.status,1,isolated.log);
  assert.match(isolated.log,/not ok \d+ - regression/);
  const targets=new Map([['suite',new Set(['regression'])]]);
- assert.throws(()=>checkMutationBaselines(targets,(_,name)=>name?isolated:full),/baseline failed suite \/ regression/);
- property('mutation-filter-control',24,({pick,int})=>{
+ await assert.rejects(checkMutationBaselines(targets,(_,name)=>name?isolated:full,[0,1]),/baseline failed suite \/ regression/);
+ await propertyAsync('mutation-filter-control',24,async({pick,int})=>{
    const name='regression ('+int(1,99)+')',pass={status:0,log:'ok 1 - '+name};
    const failed={status:1,log:'not '+pass.log};
    const bad=pick([name,undefined]),target=new Map([['suite',new Set([name])]]);
-   assert.throws(()=>checkMutationBaselines(target,(_,key)=>key===bad?failed:pass),/baseline failed/);
-   assert.doesNotThrow(()=>checkMutationBaselines(target,()=>pass));
+   await assert.rejects(checkMutationBaselines(target,(_,key)=>key===bad?failed:pass,[0,1]),/baseline failed/);
+   await checkMutationBaselines(target,()=>pass,[0,1]);
  });
 });
 test('property: mutation filters are literal and require a unique passing baseline',()=>{
