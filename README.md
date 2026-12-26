@@ -87,7 +87,39 @@ For `bazis_generate_measured_drawings` or CLI `--shop-profile`, an example stock
 ```json
 {"sheetSizeMm":[2800,2070],"kerfMm":4,"trimMm":10}
 ```
-Dimensions are millimetres. Length is the sheet grain axis. The offline convention maps panel orientation 0 to local Y, 1 to X and 2 to free rotation. Set `grainByMaterial` keyed by exact material to `x`, `y` or `none` for explicit shop overrides. Confirm the convention with the workshop. Supply both kerf and per-side trim explicitly for real stock, as omitted allowances default to zero. First-fit decreasing area splits free rectangles by full-width strips, then crosscuts. The unoccupied share includes trim, kerf and reusable remnants. The estimate assumes rectangular blanks without bending allowances. SVG and DXF sheets are scaled drawings. No saw program or optimality certificate is generated.
+Dimensions are millimetres. Length is the sheet grain axis. The offline convention maps panel orientation 0 to local Y, 1 to X and 2 to free rotation. Set `grainByMaterial` keyed by exact material to `x`, `y` or `none` for explicit shop overrides. Confirm the convention with the workshop. Supply both kerf and per-side trim explicitly for real stock, as omitted allowances default to zero. The planner sorts blanks by decreasing area, uses guillotine Best Short Side Fit across free rectangles and legal orientations, and chooses the split retaining the larger continuous remnant. Set `"grain":"none"` for a solid finish. Per-material overrides take precedence. Each map reports sheet number, material, quantity, utilisation, waste, kerf and trim. The unoccupied share includes trim, kerf and reusable remnants. The estimate assumes rectangular blanks without bending allowances. SVG and DXF sheets are scaled drawings. No saw program or optimality certificate is generated.
+
+### Built-in cabinets
+
+A measured level or unit reserves the **installed envelope**. For a 1000 × 900 × 620 mm space use this `cabinet` object.
+
+```json
+{
+  "panelThicknessMm": 16, "shelfCount": 0, "depthMm": 560,
+  "niche": {
+    "widthMm": 1000, "depthMm": 620, "leftGapMm": 2, "rightGapMm": 3,
+    "frontGapMm": 5, "rearGapMm": 5
+  },
+  "fillers": [
+    {"side": "left", "widthMm": 45},
+    {"side": "right", "widthMm": 30, "setbackMm": 8}
+  ],
+  "countertop": {
+    "thicknessMm": 38, "leftMm": 20, "rightMm": 40, "frontMm": 35, "rearMm": 15,
+    "cutouts": [
+      {"id": "sink", "xMm": 150, "frontMm": 110, "widthMm": 400, "depthMm": 350, "clearanceBelowMm": 150}
+    ]
+  }
+}
+```
+
+The measured compiler subtracts the larger of filler width and worktop projection on each side, plus explicit wall gaps. Here the carcass is 910 × 862 × 560 mm. The lower-level `planCabinet` API takes these **carcass** dimensions directly. Overhangs are relative to carcass edges. Front and rear projection include the larger of the actual panel projection and the worktop overhang. Omitted projections and gaps are zero. Optional filler thickness defaults to the carcass thickness. Setback is measured inward from the carcass front. Dimensions for these installation fields are integer millimetres.
+
+The `niche` constraint reports the outermost panels on each side in `wallPanels`. Width and depth must close exactly. The GOST dimension check and the shop sheet constraints run separately. This models a rectangular niche with parallel walls. It does not measure wall bow, plumbing, skirting, strength or actual site fit.
+
+A rectangular cutout starts at `xMm` from the worktop left and `frontMm` from its front. Each cut passes through the worktop and the roof below. Keep it inside the roof, clear of the sides, partitions, other slots and front edge finish. Specify `clearanceBelowMm` for the required unobstructed depth below the roof. Omission checks the opening only. A complete sink or appliance body needs separate clearance and engineering review. Cut panels require an unveneered rectangular substrate without mitres. The XML comparison expects a free-form operation, its encoded position and size, name, length and explicit section dimensions. Native export and mesh behaviour still need verification.
+
+Use `setFillers`, `setCountertop` and `setNiche` with `moduleId` and the corresponding lowercase field, or null to remove. Editing keeps the outer envelope fixed, adjusts the last section width and recomputes affected shelf heights and carcass depth. Supply a matching niche when resizing a reserved space. The editor cannot alter site measurements silently.
 
 ### Editing a project
 
@@ -113,6 +145,8 @@ Call `bazis_edit_measured_project` with the same `measured` and compile options 
 | Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
 | Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
 | Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
+| Guillotine best short side fit and ESKD corrections | `358faa5d2b034bd23fa0ba790b108b785c378f6e` | [51925887457](https://github.com/01M/bazis-mcp/actions/runs/51925887457) | 545/545 | 255/255 |
+| Built-in modules and through cuts | `c9179b818e3740ca7a11ba36cc4cdd382b2d9962` | [51927045267](https://github.com/01M/bazis-mcp/actions/runs/51927045267) | 553/553 | 265/265 |
 
 ## MCP tool groups (27 tools)
 

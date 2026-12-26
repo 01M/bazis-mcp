@@ -21,6 +21,8 @@ Each Windows CI job runs `npm test` and `npm run test:mutations` in parallel and
 | Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
 | Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
 | Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
+| Guillotine best short side fit and ESKD corrections | `358faa5d2b034bd23fa0ba790b108b785c378f6e` | [51925887457](https://github.com/01M/bazis-mcp/actions/runs/51925887457) | 545/545 | 255/255 |
+| Built-in modules and through cuts | `c9179b818e3740ca7a11ba36cc4cdd382b2d9962` | [51927045267](https://github.com/01M/bazis-mcp/actions/runs/51927045267) | 553/553 | 265/265 |
 
 Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
 - A passing CI run or documentation-only commit never substitutes for live native BAZIS acceptance or engineering/production approval.
@@ -41,7 +43,14 @@ Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` 
 | ESKD 2D drawing packs & DXF | Pure `measured-drawings-model.mjs`, separate independent verifier `measured-drawings-verify.mjs` and SVG/HTML/DXF renderer `measured-drawings-render.mjs`: GOST 2.302-68 scales, A3/A4 assembly album, BOM, deduplicated panel drilling cards, anti-collision dimension/label solver (`labelOverlaps: 0`, `outOfBounds: 0`), CLI & MCP `bazis_generate_measured_drawings`. |
 | Legacy compatibility workers | Retained MOVENTO, hinged width/depth, calibrated mixed composition, shared-carcass v3–v5, private `rear16` extension and PowerShell operator regressions (`MoventoBatch.ps1`, `operator-common.ps1`). |
 
-## Targeted source-only mutation catalogue (241/241)
+## Targeted source-only mutation catalogue (265/265)
+
+The two latest increments add 14 and 10 targeted mutations respectively. Pure edit operations run without Zod or compiled plans. The actual editor, measured transfer, XML parser, drawing cards and both front directions are exercised after TypeScript compilation. For focused replay after building, run
+
+```powershell
+node --test tests/cutting-integrity.test.mjs tests/built-in-integrity.test.mjs tests/measured-built-in.test.mjs tests/measured-xml-verify.test.mjs
+node --test --test-name-pattern="countertop AddCut" tests/measured-draft-runtime.test.mjs
+```
 
 The full mutation catalogue lives in [scripts/MutationIntegrity.mjs](../scripts/MutationIntegrity.mjs). Every defect fix must retain a minimal fixed regression, a seeded property where modelable offline, and a targeted mutation that dies on its exact named pure test inside the source-only sandbox:
 
@@ -55,7 +64,7 @@ The full mutation catalogue lives in [scripts/MutationIntegrity.mjs](../scripts/
 | Semantic recipe diff | 2 | Lost unchanged identity or missing fitting bores |
 | Legacy composition, shared carcass & dowel/hinge/depth oracles | 29+ | Source oracle, calibrated restoration, rigid basis/depth bounds, dowel representation, hinged front status, section numbering/drilling, XML model profiles |
 
-`241/241` confirms detection of this finite targeted defect set, not a 100% global mutation score.
+`265/265` confirms detection of this finite targeted defect set, not a 100% global mutation score.
 
 ## Historical defect properties
 

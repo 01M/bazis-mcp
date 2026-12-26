@@ -9,11 +9,14 @@ This file is the canonical acceptance matrix and open-blocker tracker. See [NEXT
 | Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
 | Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
 | Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
+| Guillotine best short side fit and ESKD corrections | `358faa5d2b034bd23fa0ba790b108b785c378f6e` | [51925887457](https://github.com/01M/bazis-mcp/actions/runs/51925887457) | 545/545 | 255/255 |
+| Built-in modules and through cuts | `c9179b818e3740ca7a11ba36cc4cdd382b2d9962` | [51927045267](https://github.com/01M/bazis-mcp/actions/runs/51927045267) | 553/553 | 265/265 |
 
 Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
 
 - Shared carcasses support section doors, explicit partition plate faces, opposing bore rejection, motion analysis and native animation recipes. Synthetic 71B3550 and 70T3550 patterns do not establish half-overlay compatibility. No new BAZIS session ran.
-- A3 private preview review covered material schedules, three wireframe projections, rotated rectangular drilling cards, bore groups and cutting maps. The 22-page album has 40 bores and four grooves. The 17-page album has 68 bores. Both report zero label overlaps and frame violations. Each uses three sheets under illustrative 2800 × 2070 stock with 4 mm kerf and 10 mm trim. Unoccupied shares are 76.12% and 77.59%. A title-block intrusion found during review was corrected before integration.
+- The regenerated A3 albums contain 21 pages (40 bores, four grooves) and 17 pages (68 bores). Both report zero verification issues. Selected PDF pages were visually reviewed, including narrow 11 and 20.5 mm labels, material schedules, cut sheets and stamps. Under the illustrative solid-stock profile (2800 × 2070 mm, kerf 4, trim 10), all 15 MDF 16 mm parts of the first project fit one sheet at 58.3% utilisation. Its 4 mm back uses a separate sheet. Unoccupied area across all materials is 64.18% and 77.59%, respectively.
+- Built-in modules have synthetic evidence for filler and worktop envelopes, explicit niche gaps, GOST dimensions, appliance clearance, two aligned AddCut openings, stateful reloads, wall triangles and XML rejection. The stateful test double describes the required native result. Actual through-cut persistence, export encoding, site fit, strength, support, allowances and hardware suitability remain open. No BAZIS session ran.
 - The in-memory editor recompiles measured intent and reports four diff categories. Manual native edits, calibration, bend allowances, shop sign-off and manufacturing release remain open.
 
 ## ESKD 2D drawing albums, collision-free panel drilling cards & DXF (`bdff856`) — 2026-12-26
@@ -116,6 +119,6 @@ Preserved as compatibility layer; full historical records live in [status-histor
 
 `engineeringApproved = false`, `productionApproved = false`, `manufacturingBlankSizesVerified = false`, `attachmentVerified = false`.
 
-Automated Windows CI (`Node 22.14.0` & `26`) currently enforces **540/540 tests (0 skipped)** and **241/241 targeted source-only mutations** on synthetic fixtures (CI does not run licensed BAZIS). Material database sign-off, blank allowances, procurement, motion/load sign-off, production drawings and human factory review remain mandatory before any model is released to manufacturing. A verified `.b3d` is an independently checked draft, not a certified production release.
+Automated Windows CI (`Node 22.14.0` & `26`) currently enforces **553/553 tests (0 skipped)** and **265/265 targeted source-only mutations** on synthetic fixtures (CI does not run licensed BAZIS). Material database sign-off, blank allowances, procurement, motion/load sign-off, production drawings and human factory review remain mandatory before any model is released to manufacturing. A verified `.b3d` is an independently checked draft, not a certified production release.
 
 See [testing](testing.md) for exact CI/mutation gates, [native acceptance](archive/native-acceptance.md) for required fresh evidence, and [roadmap](native-first-roadmap.md) for remaining scope.

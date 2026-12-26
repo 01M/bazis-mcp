@@ -216,6 +216,8 @@ Seeded tests vary rear perimeter inset and width, and perturb drilling position,
 | Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
 | Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
 | Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
+| Guillotine best short side fit and ESKD corrections | `358faa5d2b034bd23fa0ba790b108b785c378f6e` | [51925887457](https://github.com/01M/bazis-mcp/actions/runs/51925887457) | 545/545 | 255/255 |
+| Built-in modules and through cuts | `c9179b818e3740ca7a11ba36cc4cdd382b2d9962` | [51927045267](https://github.com/01M/bazis-mcp/actions/runs/51927045267) | 553/553 | 265/265 |
 
 Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
 
@@ -227,4 +229,6 @@ Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` 
 
 - Best short side fit, kerf and grain regression, exact micrometre opening edits, partition bores and opposing leaf motion use pure seeded fixtures. Synthetic 15-part nesting and dimension stroke clearance are separate fixed cases.
 
+- `tests/cutting-integrity.test.mjs` varies trim, grain, kerf, carcass dimensions and opposite leaf spans. The source-only edit module keeps the real arithmetic under mutation. A separate generated drawing test checks deliberate blank overlap. The private nesting result is recorded only as aggregate evidence.
+- `tests/built-in-integrity.test.mjs` varies wall gaps and cutout sizes. A triangle spanning the aperture with all vertices outside and a duplicate replacing a missing wall triangle must both fail. The compiled suite checks two coordinate frames, obstruction by a shelf or partition, edited depth and a displaced card contour. XML tests require explicit width and depth fields even for zero-profile free-form exports.
 - Built-in synthetic fixtures vary overhangs, niche gaps, cutout positions and reveal thickness. Stateful AddCut regressions reject a capped opening, missing walls and duplicated triangles. Native geometry and XML persistence remain unverified.

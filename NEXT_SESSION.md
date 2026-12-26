@@ -7,12 +7,14 @@
 | Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
 | Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
 | Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
+| Guillotine best short side fit and ESKD corrections | `358faa5d2b034bd23fa0ba790b108b785c378f6e` | [51925887457](https://github.com/01M/bazis-mcp/actions/runs/51925887457) | 545/545 | 255/255 |
+| Built-in modules and through cuts | `c9179b818e3740ca7a11ba36cc4cdd382b2d9962` | [51927045267](https://github.com/01M/bazis-mcp/actions/runs/51927045267) | 553/553 | 265/265 |
 
 Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
 
-**Current code** · [9cfb42f](https://github.com/01M/bazis-mcp/actions/runs/51923389426) · 540/540 tests · 0 skipped · 241/241 source-only mutations · 27 MCP tools
+**Current code** · [c9179b8](https://github.com/01M/bazis-mcp/actions/runs/51927045267) · 553/553 tests · 0 skipped · 265/265 source-only mutations · 27 MCP tools
 
-**Next task** · Confirm stock grain, kerf, trim and actual half-overlay hinge geometry with workshop evidence. After building, replay the offline checks with `node --test tests/section-doors.test.mjs tests/section-envelope.test.mjs tests/measured-drawings.test.mjs tests/measured-edit.test.mjs tests/measured-diff.test.mjs`. For a future separately authorized resident batch use a mixed drawer/door assembly and two opposed plate faces with staggered sites. Require distinct animation owners, intact carrier and cup axes after both reloads, matching XML and anchor restoration. Reject coincident opposite bores and unrestricted conflicting motions offline. Stop on unknown evidence.
+**Next task** · Confirm stock grain, kerf, trim, support, appliance clearances and actual hinge geometry with workshop evidence. Use the README built-in example and replay `node --test tests/measured-built-in.test.mjs tests/built-in-integrity.test.mjs tests/cutting-integrity.test.mjs` after building. Keep native runs separately authorized. In one future resident batch inspect the two 400 × 350 mm openings in the 38 mm worktop and 16 mm roof. Require all four reveal faces per opening, no spanning triangles, correct position and signed free-form XML after both reloads, independent panel readback and anchor restoration. Include a distinct mixed door/drawer case with staggered plate drilling if calibrated. Stop on any mismatch or unknown result. Do not repeat accepted primitives.
 
 ## Earlier accepted scopes
 
