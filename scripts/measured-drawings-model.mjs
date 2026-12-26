@@ -766,23 +766,40 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
     return box;
   }
 
-  function fitCellText(text, maxWidthMm, fontMm) {
-    let s = String(text ?? '').trim();
-    if (estimateTextWidthMm(s, fontMm) <= maxWidthMm) return s;
-    while (s.length > 3 && estimateTextWidthMm(s + '…', fontMm) > maxWidthMm) {
-      s = s.slice(0, -1);
-    }
-    return s.trimEnd() + '…';
+  function cell(text,width,x,y,font,opts) {
+    const size=Math.min(font,font*width*0.88/estimateTextWidthMm(text,font));
+    addLabel(text,x,y,Math.floor(size*100)/100,opts);
+  }
+
+  // Break extension, dimension and leader strokes around the final text boxes,
+  // including strokes added by a later tier. Clip parametrically, also for ticks.
+  function maskDimensions() {
+    const boxes=labels.filter(l=>l.kind==='dimension');
+    primitives.lines=primitives.lines.flatMap(line=>{
+      if (line.layer!=='DIMENSION') return [line];
+      const {x1,y1,x2,y2}=line, dx=x2-x1, dy=y2-y1;
+      let spans=[[0,1]];
+      for (const b of boxes) {
+        let lo=0, hi=1;
+        for (const [v,d,min,max] of [[x1,dx,b.x-0.6,b.x+b.w+0.6],[y1,dy,b.y-0.45,b.y+b.h+0.45]]) {
+          if (!d) { if (v<min || v>max) hi=-1; continue; }
+          lo=Math.max(lo,((d>0?min:max)-v)/d);
+          hi=Math.min(hi,((d>0?max:min)-v)/d);
+        }
+        if (hi>lo) spans=spans.flatMap(([a,z])=>[[a,Math.min(z,lo)],[Math.max(hi,a),z]].filter(([u,v])=>v-u>1e-6));
+      }
+      return spans.map(([a,z])=>({...line,x1:x1+a*dx,y1:y1+a*dy,x2:x1+z*dx,y2:y1+z*dy}));
+    });
   }
 
   function finalize(sheetNumber, totalSheets, meta = {}) {
-    // Populate header & title block text (clipped cleanly inside each stamp cell).
+    maskDimensions();
     if (headerH > 0) {
       const c1 = frame.x + Math.round(frame.w * 0.25);
       const c2 = frame.x + Math.round(frame.w * 0.62);
-      addLabel(fitCellText(`Заказ: ${titleBlockCfg.orderNumber}`, c1 - frame.x - 4, 2.6), frame.x + 2, frame.y + 3, 2.6, { layer: 'TITLEBLOCK', kind: 'header', checked: false });
-      addLabel(fitCellText(`Конструктор: ${titleBlockCfg.designer}`, c2 - c1 - 4, 2.6), c1 + 2, frame.y + 3, 2.6, { layer: 'TITLEBLOCK', kind: 'header', checked: false });
-      addLabel(fitCellText('ПРЕДВАРИТЕЛЬНЫЙ ЧЕРТЁЖ · НЕ УТВЕРЖДЁН В ПРОИЗВОДСТВО', frame.x + frame.w - c2 - 4, 2.2), c2 + 2, frame.y + 3, 2.2, { layer: 'TITLEBLOCK', kind: 'header', checked: false });
+      cell(`Заказ: ${titleBlockCfg.orderNumber}`, c1 - frame.x - 4, frame.x + 2, frame.y + 3, 2.6, { layer: 'TITLEBLOCK', kind: 'header', checked: false });
+      cell(`Конструктор: ${titleBlockCfg.designer}`, c2 - c1 - 4, c1 + 2, frame.y + 3, 2.6, { layer: 'TITLEBLOCK', kind: 'header', checked: false });
+      cell('ПРЕДВАРИТЕЛЬНЫЙ ЧЕРТЁЖ · НЕ УТВЕРЖДЁН В ПРОИЗВОДСТВО', frame.x + frame.w - c2 - 4, c2 + 2, frame.y + 3, 2.2, { layer: 'TITLEBLOCK', kind: 'header', checked: false });
     }
     const stampRows = [
       ['Должность', 'ФИО', 'Подп.', 'Дата'],
@@ -800,21 +817,29 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
       const ry = round2(tb.y + r * rowH + 2.6);
       for (let c = 0; c < 4; c++) {
         if (stampRows[r][c]) {
-          addLabel(fitCellText(stampRows[r][c], colBounds[c][1], 2.0), colBounds[c][0], ry, 2.0, { layer: 'TITLEBLOCK', kind: 'stamp', checked: false });
+          cell(stampRows[r][c], colBounds[c][1], colBounds[c][0], ry, 2.0, { layer: 'TITLEBLOCK', kind: 'stamp', checked: false });
         }
       }
     }
     const rightCellW = tb.x + tb.w - rightX - 4;
     const midCellW = logoX - rightX - 4;
     const logoCellW = tb.x + tb.w - logoX - 4;
-    addLabel(fitCellText(titleBlockCfg.productName, rightCellW, 2.8), rightX + 2.2, tb.y + 4.8, 2.8, { layer: 'TITLEBLOCK', kind: 'stamp', checked: false });
-    addLabel(fitCellText(title, midCellW, 2.5), rightX + 2.2, midY + 4.0, 2.5, { layer: 'TITLEBLOCK', kind: 'stamp', checked: false });
+    const words=titleBlockCfg.productName.split(/\s+/);
+    const lines=[''];
+    for (const word of words) {
+      const row=(lines.at(-1)+' '+word).trim();
+      if (lines.length<3 && lines.at(-1) && estimateTextWidthMm(row,2.4)>rightCellW) lines.push(word);
+      else lines[lines.length-1]=row;
+    }
+    lines.forEach((text,i)=>cell(text,rightCellW,rightX+2.2,tb.y+1.4+i*(midY-tb.y-2)/lines.length,
+      Math.min(2.4,(midY-tb.y-2)/lines.length/1.35),{layer:'TITLEBLOCK',kind:'stamp',checked:false}));
+    cell(title, midCellW, rightX + 2.2, midY + 4.0, 2.5, { layer: 'TITLEBLOCK', kind: 'stamp', checked: false });
     if (subtitle) {
-      addLabel(fitCellText(subtitle, midCellW, 2.1), rightX + 2.2, midY + 9.2, 2.1, { layer: 'TITLEBLOCK', kind: 'stamp', checked: false });
+      cell(subtitle, midCellW, rightX + 2.2, midY + 9.2, 2.1, { layer: 'TITLEBLOCK', kind: 'stamp', checked: false });
     }
     const scaleStr = meta.scale ? `М ${meta.scale}  ` : '';
-    addLabel(fitCellText(`${scaleStr}Лист ${sheetNumber} из ${totalSheets}`, midCellW, 2.2), rightX + 2.2, tb.y + tb.h - 5.2, 2.2, { layer: 'TITLEBLOCK', kind: 'stamp', checked: false });
-    addLabel(fitCellText(titleBlockCfg.company, logoCellW, 2.4), logoX + 2.0, midY + 5.2, 2.4, { layer: 'TITLEBLOCK', kind: 'stamp', checked: false });
+    cell(`${scaleStr}Лист ${sheetNumber} из ${totalSheets}`, midCellW, rightX + 2.2, tb.y + tb.h - 5.2, 2.2, { layer: 'TITLEBLOCK', kind: 'stamp', checked: false });
+    cell(titleBlockCfg.company, logoCellW, logoX + 2.0, midY + 5.2, 2.4, { layer: 'TITLEBLOCK', kind: 'stamp', checked: false });
     addLabel(`Формат ${paper.name}`, logoX + 2.0, tb.y + tb.h - 5.2, 2.1, { layer: 'TITLEBLOCK', kind: 'stamp', checked: false });
 
     return {
@@ -923,7 +948,10 @@ function buildSpecSheets(recipe, bom, paper, titleBlockCfg) {
   for (const grp of bom.uniquePanelProfiles) {
     const r = grp.representative;
     allRows.push({key:JSON.stringify([r.material,r.coreThicknessMm]),
-      title:r.materialBase+' · '+r.coreThicknessMm+' мм · '+r.materialCode,row:[
+      title:[r.materialBase,
+        r.materialBase.includes(r.coreThicknessMm+' мм')?'':r.coreThicknessMm+' мм',
+        r.materialBase.toLowerCase().includes(r.materialCode.toLowerCase())?'':r.materialCode
+      ].filter(Boolean).join(' · '),row:[
       grp.positions.join(','),
       grp.designations.length === 1 ? r.designation : `${r.designation} (+${grp.qty - 1})`,
       r.name,
@@ -1531,10 +1559,18 @@ function buildCutSheet(cuts, sheet, index, paper, titleBlockCfg) {
   const {lengthMm:L,widthMm:W,kerfMm,trimMm}=cuts;
   const s=createSheetBuilder({kind:'cutting',paper,titleBlockCfg,
     title:'Раскрой '+(index+1)+' / '+cuts.sheetCount+' · '+baseMaterial(sheet.material),
-    subtitle:L+'×'+W+'×'+sheet.thicknessMm+' мм · текстура вдоль X · пропил '+kerfMm+' · опиловка '+trimMm});
-  const available=s.tb.y-s.body.y;
+    subtitle:L+'×'+W+'×'+sheet.thicknessMm+' мм · '+(sheet.grain==='none'?'без текстуры':'текстура вдоль X')});
+  const used=sheet.parts.reduce((sum,p)=>sum+p.w*p.h,0);
+  const fill=round2(used*100/(L*W));
+  const table=s.addTable({id:'cut-summary',x:s.body.x,y:s.body.y,
+    headers:['Лист X/Y','Материал','Деталей','Заполнение %','Обрезки %','Пропил / Опиловка'],
+    colWidths:[22,s.body.w-146,22,32,26,44],
+    rows:[[(index+1)+'/'+cuts.sheetCount,baseMaterial(sheet.material),String(sheet.parts.length),
+      fmtMm(fill),fmtMm(round2(100-fill)),kerfMm+' / '+trimMm+' мм']]});
+  const top=table.y+table.h+2;
+  const available=s.tb.y-top;
   const scale=pickStandardScale(L,W,s.body.w-8,available-8), sc=scale.ratio;
-  const x=round2(s.body.x+(s.body.w-L*sc)/2), y=round2(s.body.y+(available-W*sc)/2);
+  const x=round2(s.body.x+(s.body.w-L*sc)/2), y=round2(top+(available-W*sc)/2);
   s.primitives.rects.push({x,y,w:L*sc,h:W*sc,layer:'CONTOUR'});
   for (const p of sheet.parts) {
     const r={x:x+p.x*sc,y:y+p.y*sc,w:p.w*sc,h:p.h*sc,layer:'CUT_PART'};

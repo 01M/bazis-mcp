@@ -224,3 +224,5 @@ Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` 
 - Cutting sheets — seeded kerf and trim, deliberate overlap, grain swaps and drawing frame checks. Mutations `cut-ignore-overlap` and `cut-drop-rotation`. Narrow drilling views retain original local evidence.
 
 - Semantic editing — seeded module dimensions and shelf counts close integer micrometre chains. Independent diff fixtures vary bore and groove depths and reordering. Mutations `edit-ignore-holes` and `edit-lose-unchanged`. Multi-run closure and facing hinges retain fixed negative cases.
+
+- Best short side fit, kerf and grain regression, exact micrometre opening edits, partition bores and opposing leaf motion use pure seeded fixtures. Synthetic 15-part nesting and dimension stroke clearance are separate fixed cases.

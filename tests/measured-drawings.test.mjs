@@ -579,3 +579,22 @@ test('narrow cards rotate in local XY and retain unrotated machining evidence',(
   assert.ok(pack.sheets.some(s=>s.tables.some(t=>t.rows.some(row=>row[0]?.includes(' отв. Ø')))));
   assert.throws(()=>buildMeasuredDrawingPack(recipe,{shopProfile:{sheetSizeMm:[100,100]}}),/Oversize/);
 });
+
+test('stock summary and final dimension strokes clear narrow labels',()=>{
+  const recipe=makeRichRecipe();
+  const pack=buildMeasuredDrawingPack(recipe,{shopProfile:{sheetSizeMm:[2800,2070],grain:'none',kerfMm:4,trimMm:10}});
+  for(const sheet of pack.sheets) {
+    if(sheet.kind==='cutting') {
+      const row=sheet.tables.find(t=>t.id==='cut-summary').rows[0];
+      assert.equal(Number(row[2]),sheet.primitives.rects.filter(r=>r.layer==='CUT_PART').length);
+      assert.equal(row[5],'4 / 10 мм');
+    }
+    for(const l of sheet.labels.filter(l=>l.kind==='dimension'))
+      for(const line of sheet.primitives.lines.filter(a=>a.layer==='DIMENSION')) {
+        const {x1,x2,y1,y2}=line;
+        if(x1===x2 || y1===y2) assert.ok(Math.max(x1,x2)<=l.x || Math.min(x1,x2)>=l.x+l.w ||
+          Math.max(y1,y2)<=l.y || Math.min(y1,y2)>=l.y+l.h);
+      }
+    assert.ok(sheet.labels.filter(l=>l.kind==='stamp').every(l=>!l.text.endsWith('…')));
+  }
+});

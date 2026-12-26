@@ -16,6 +16,20 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ["cut-kerf","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["kerf = um(profile.kerfMm ?? 0)","kerf = 0"]]],
+ ["cut-trim","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["trim = um(profile.trimMm ?? 0)","trim = 0"]]],
+ ["cut-grain","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["grain==='none' ?","true ?"]]],
+ ["cut-lock","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["profile.grain ?? ",""]]],
+ ["cut-best","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["short<best.short","short>best.short"]]],
+ ["cut-overlap","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["x:r.x+a+kerf","x:r.x"]]],
+ ["height-plinth","scripts/measured-edit-operations.mjs","tests/cutting-integrity.test.mjs","edit operations preserve opening sums and reject an absent section",[["(c.plinth?.heightMm??0)","0"]]],
+ ["height-thickness","scripts/measured-edit-operations.mjs","tests/cutting-integrity.test.mjs","edit operations preserve opening sums and reject an absent section",[["(c.shelfThicknessMm??t)","t"]]],
+ ["depth-rear","scripts/measured-edit-operations.mjs","tests/cutting-integrity.test.mjs","edit operations preserve opening sums and reject an absent section",[["depth-offset-rear","depth-offset"]]],
+ ["depth-front","scripts/measured-edit-operations.mjs","tests/cutting-integrity.test.mjs","edit operations preserve opening sums and reject an absent section",[["depth-offset-rear","depth-rear"]]],
+ ["remove-unknown","scripts/measured-edit-operations.mjs","tests/cutting-integrity.test.mjs","edit operations preserve opening sums and reject an absent section",[["index>=0,'Unknown section'","true,'Unknown section'"]]],
+ ["section-adjacent","scripts/opening-kinematics.mjs","tests/cutting-integrity.test.mjs","section leaves swinging around one partition conflict",[["if (!yOverlaps(a, b)) continue;","if (a.id.startsWith('door-right-') || !yOverlaps(a, b)) continue;"]]],
+ ["plate-opposition","scripts/measured-fittings.mjs","tests/section-envelope.test.mjs","opposite partition plates need distinct drilling and correct faces",[["return !perpSameConnector;","return f.kind!=='hinge' && !perpSameConnector;"]]],
+ ["diff-no-grooves","scripts/measured-diff.mjs","tests/measured-diff.test.mjs","stable panel and machining identities survive numbering and order changes",[["(slots??[]).forEach","[].forEach"]]],
  ["edit-ignore-holes","scripts/measured-diff.mjs","tests/measured-diff.test.mjs","stable panel and machining identities survive numbering and order changes",[["bores.forEach((b,i)=>holes.set","[].forEach((b,i)=>holes.set"]]],
  ["edit-lose-unchanged","scripts/measured-diff.mjs","tests/measured-diff.test.mjs","stable panel and machining identities survive numbering and order changes",[["group.unchanged.push(id);","group.removed.push(id);"]]],
  ["cut-ignore-overlap","scripts/measured-drawings-verify.mjs","tests/measured-drawings.test.mjs","guillotine stock coverage, grain, trim and kerf survive independent replay",[["<k-1e-7)","< -Infinity)"]]],

@@ -242,7 +242,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       if (!sheet.parts.length || rects.length!==sheet.parts.length || cov?.index!==i) addIssue('CUT_MAP');
       for (const [j,p] of sheet.parts.entries()) {
         const e=remaining.get(p.identity);
-        const grain=profile?.grainByMaterial?.[e?.material] ?? (e?.texture===0?'y':e?.texture===1?'x':'none');
+        const grain=profile?.grainByMaterial?.[e?.material] ?? profile?.grain ?? (e?.texture===0?'y':e?.texture===1?'x':'none');
         if (!e || sheet.material!==e.material || sheet.thicknessMm!==e.core ||
             typeof p.rotate!=='boolean' || (grain!=='none' && (grain==='y')!==p.rotate) ||
             p.w!==(p.rotate?e.cutWidthMm:e.cutLengthMm) || p.h!==(p.rotate?e.cutLengthMm:e.cutWidthMm))
