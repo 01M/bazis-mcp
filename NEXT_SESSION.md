@@ -2,7 +2,7 @@
 
 ## Verified code
 
-The latest code revision is `b44c684133eb7183ae8538cb8970600bb6ddef77`. The [validation and main runs](docs/status.md#verified-offline-revisions) record both Windows jobs for each package. Native acceptance of the changed workflow and workshop approval remain open. No BAZIS session ran for these increments.
+The latest code revision is `49dfbeedf10a008a150e8ccaf85d25f4dde92028`. See [validation and main runs](docs/status.md#verified-offline-revisions) for Windows evidence and [focused replay](docs/testing.md#replaying-agent-decisions) for offline regression checks. Native acceptance of the changed workflow and workshop approval remain open. No BAZIS session ran for these increments.
 
 Use `node scripts/SessionBrief.mjs` to discover existing markers. It cannot certify liveness or authorize a launch. Review each package on its matching checkout with `node scripts/Review-MeasuredBatch.mjs DIR`. If a record is unreadable, keep the same ID and inspect the other markers. Draft recovery and external host recovery are separate. Never retry a consumed or uncertain package. The [agent decision cases](docs/historical-property-coverage.md#agent-decision-evals) include the already accepted R60 transition and the offline replay commands.
 

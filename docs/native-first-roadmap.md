@@ -4,20 +4,11 @@ Owner approved the complete architecture on 2026-12-14. [Architecture](native-fi
 
 ## Current progress snapshot (2026-12-26)
 
-| Offline scope | Exact validation revision | Windows CI | Tests | Mutations |
-| --- | --- | --- | ---: | ---: |
-| Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
-| Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
-| Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
-| Guillotine best short side fit and ESKD corrections | `358faa5d2b034bd23fa0ba790b108b785c378f6e` | [51925887457](https://github.com/01M/bazis-mcp/actions/runs/51925887457) | 545/545 | 255/255 |
-| Built-in modules and through cuts | `c9179b818e3740ca7a11ba36cc4cdd382b2d9962` | [51927045267](https://github.com/01M/bazis-mcp/actions/runs/51927045267) | 553/553 | 265/265 |
-| Zone verdicts, repeat edits, trimmed stock and physical dimensions | `8132428fd47c3941c3b12a68da4c47c3f08d62b6` | [validation 51931984131](https://github.com/01M/bazis-mcp/actions/runs/51931984131) · [main 51932272698](https://github.com/01M/bazis-mcp/actions/runs/51932272698) | 574/574 | 286/286 |
-| Hierarchical XML, hardware inventory and catalog confidence | `f6e9890fa3a6c31bbbaf216ab643585f0c608dad` | [validation 51933049764](https://github.com/01M/bazis-mcp/actions/runs/51933049764) · [main 51933399530](https://github.com/01M/bazis-mcp/actions/runs/51933399530) | 586/586 | 306/306 |
-| Panel-relative hinge and shelf support recalculation | `efea5a1732e98781aad6626c494adb32b2f71f6e` | [validation 51934409603](https://github.com/01M/bazis-mcp/actions/runs/51934409603) · [main 51934711658](https://github.com/01M/bazis-mcp/actions/runs/51934711658) | 604/604 | 325/325 |
+See [verified offline revisions](status.md#verified-offline-revisions) for exact commits, CI links and counts. Use the [decision evals](historical-property-coverage.md#agent-decision-evals) when resuming interrupted work.
 
 | Phase | Status | Evidence by scope | Key remaining gates |
 | --- | --- | --- | --- |
-| Integrity gate | **Done (ongoing)** | `604/604` tests (`0` skipped), `325/325` source-only mutations on Windows Node `22.14.0` & `26` (`efea5a1`); AST-verified `host.js`, candidate/published reloads, anchor recovery, closed XML comparator, independent 2D drawing verifier | Keep extending seeded properties & mutations with every new feature |
+| Integrity gate | **Ongoing** | Clean filtered controls and named mutation failures on Windows Node `22.14.0` and `26`, AST-verified `host.js`, candidate and published reload checks, anchor recovery, closed XML comparator, independent 2D drawing verifier | Keep extending seeded properties and mutations with each feature |
 | **A — Foundation** | **Accepted for universal `MeasuredDraft` + legacy seeds** | Clean MOVENTO & hinged width/depth seeds; universal `MeasuredDraft` generator (`c1e5df2` → `a8080b1`), `25` MCP tools (`9832e03`), Stage 7.2 Resident Host `MeasuredDraft` batch (`de4fe79`) | Optional legacy height-adaptor replacement; keep backward compatibility |
 | **B — Native composition** | **Largely accepted** | Multi-module assemblies (`F1c`, `F2b`), shared-carcass partitions (`sections`), plinths (`between-sides`/`under-sides`), `overlay`/`inset`/`grooved` (`AddCut`) backs, hinged doors, `MOVENTO` drawers, 45° mitres (solid), `panelCurves` (`R1330` bent), carcass joinery (`PAD`/`TARGET J10`), `TAnimBlock3D` `+Z` animation | Native verification of per-section doors (`sections[*].doors`), live `parallelFaces` inter-module tie `.f3d` probe, corner assemblies and live worktop evidence |
 | **C — Engineering & production profile** | **Partial (offline + `.FDB` live)** | Deterministic GOST 16371 / 13025 / 2.302 + `ProductionProfile` checks (`gost-rules.mjs`), real `.FDB` material catalog binding (`workshop-catalog.mjs`), hardware compatibility gates (`TIP-ON`/unsprung hinge/`MOVENTO ≤16 mm`), strict closed XML (`D1`, `E2`, `F1`, `F2b`, Stage 7.3/7.4, Package 1) | Signed-off real workshop `shop-profile.json`, blank/enamel allowances, preferred inter-module tie `.f3d`, procurement/load sign-off |
