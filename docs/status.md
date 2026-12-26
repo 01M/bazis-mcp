@@ -12,10 +12,13 @@ This file is the canonical acceptance matrix and open-blocker tracker. See [NEXT
 
 ## Verified offline revisions
 
+For the three workshop revisions below, totals refer to exact-SHA pre-integration validation. Both Windows jobs (Node 22.14.0 and 26) on each candidate showed zero skips and failures, both command exits 0, and an exact match with every local mutation ID. Each retained all 827 unique IDs from both [8b739bd logs](https://github.com/01M/bazis-mcp/actions/runs/52008173909). The final preflight covered 100 source-only files and 381 named controls. Local tests and mutations exited 0 on all three revisions.
+
 | Offline scope | Exact validation revision | Windows CI | Tests | Mutations |
 | --- | --- | --- | ---: | ---: |
-| Vector PDF, physical print geometry and revision binding | `e987fe8c86f8cc20b6fe446af2acb6e1a57aeb18` | [validation 52012265899](https://github.com/01M/bazis-mcp/actions/runs/52012265899) | 899/899 | 860/860 |
-| Workshop sheets and independent geometry, schedules and stock | `027af7c6c000f1a579b9159e14214010ba974b07` | [validation 52011461454](https://github.com/01M/bazis-mcp/actions/runs/52011461454) | 895/895 | 855/855 |
+| Shared machining cards, installation references and two-page A4 inventory | `ab1efcbf28f4ecb0e38cd4c92f530cb1e51d8d2f` | [validation 52013279576](https://github.com/01M/bazis-mcp/actions/runs/52013279576) · [main run 52013743525](https://github.com/01M/bazis-mcp/actions/runs/52013743525) | 901/901 | 867/867 |
+| Vector PDF, physical print geometry and revision binding | `e987fe8c86f8cc20b6fe446af2acb6e1a57aeb18` | [validation 52012265899](https://github.com/01M/bazis-mcp/actions/runs/52012265899) · [main 52012843191](https://github.com/01M/bazis-mcp/actions/runs/52012843191) | 899/899 | 860/860 |
+| Workshop sheets and independent geometry, schedules and stock | `027af7c6c000f1a579b9159e14214010ba974b07` | [validation 52011461454](https://github.com/01M/bazis-mcp/actions/runs/52011461454) · [main 52011996434](https://github.com/01M/bazis-mcp/actions/runs/52011996434) | 895/895 | 855/855 |
 | Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
 | Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
 | Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
