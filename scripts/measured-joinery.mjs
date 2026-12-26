@@ -2,6 +2,7 @@
 // source-only mutation sandboxes and bundled native drafts).
 // Never invents offsets, clearances, catalog pins or workshop preferences:
 // every seam pair, connector template, bore geometry and Z offset is explicit.
+import { linearAssembly,rotateFitting } from './measured-corner.mjs';
 
 const EPS = 0.001;
 const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= EPS;
@@ -255,8 +256,18 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
   validateJoinerySpec(joinery);
   const frontPlusZ = options.frontFacing === '+Z';
   const panels = new Map(
-    assemblies.flatMap(a => (a.panels ?? []).map(p => [p.identity, p]))
+    assemblies.flatMap(a => (a.panels ?? []).map(p => [p.identity, {panel:p,owner:a}]))
   );
+  // A seam is measured from its receiver. Use one frame for both parts
+  // even where a perpendicular neighbour supplies the mating edge.
+  function seamPanels({receiverPanelId,edgePanelId}) {
+    const first = panels.get(receiverPanelId), second = panels.get(edgePanelId);
+    req(first && second, `unknown seam panel ${receiverPanelId} or ${edgePanelId}`);
+    const turn = first.owner.quarterTurn;
+    const pair = [first.panel,second.panel];
+    const [receiver,edge] = turn ? linearAssembly({...first.owner,panels:pair}).panels : pair;
+    return {receiver,edge,turn};
+  }
   const sites = [];
 
   for (const group of joinery) {
@@ -270,9 +281,7 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
       const yOffsets = useBottom ? group.yOffsetsFromBottomMm : group.yOffsetsFromTopMm;
 
       group.seams.forEach((seam, seamIdx) => {
-        const receiver = panels.get(seam.receiverPanelId);
-        const edge = panels.get(seam.edgePanelId);
-        req(receiver && edge, `unknown seam panel ${seam.receiverPanelId} or ${seam.edgePanelId}`);
+        const {receiver,edge,turn} = seamPanels(seam);
         const frame = resolveParallelSeamFrame(receiver, edge);
         const panelIds = panelOrder === 'edge-first'
           ? [edge.identity, receiver.identity]
@@ -343,7 +352,7 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
               bores.unshift(primary);
             }
 
-            sites.push({
+            sites.push(rotateFitting({
               id: `${group.idPrefix}_s${seamIdx + 1}_${siteCounter}`,
               catalogId: group.catalogId,
               sha256: group.sha256,
@@ -356,7 +365,7 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
               position,
               ...(group.rotationAngle !== undefined ? { rotationAngle: group.rotationAngle } : {}),
               bores
-            });
+            },turn));
           }
         }
       });
@@ -371,9 +380,7 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
       : useStart ? group.seamOffsetsFromStartMm : group.seamOffsetsFromEndMm;
 
     group.seams.forEach((seam, seamIdx) => {
-      const receiver = panels.get(seam.receiverPanelId);
-      const edge = panels.get(seam.edgePanelId);
-      req(receiver && edge, `unknown seam panel ${seam.receiverPanelId} or ${seam.edgePanelId}`);
+      const {receiver,edge,turn} = seamPanels(seam);
       const edgeFaceMode = seam.edgeFace ?? group.edgeFace ?? 'mid';
       const frame = resolveSeamFrame(receiver, edge, edgeFaceMode);
       if (useFront || useRear) {
@@ -456,7 +463,7 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
         }
 
         const id = `${group.idPrefix}_s${seamIdx + 1}_${offIdx + 1}`;
-        sites.push({
+        sites.push(rotateFitting({
           id,
           catalogId: group.catalogId,
           sha256: group.sha256,
@@ -469,7 +476,7 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
           position,
           ...(group.rotationAngle !== undefined ? { rotationAngle: group.rotationAngle } : {}),
           bores
-        });
+        },turn));
       });
     });
   }

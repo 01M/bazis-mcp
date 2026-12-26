@@ -1,4 +1,4 @@
-// World-space offsets are pinned to the local box-mode catalog file. The
+// Offsets in the carrier's width/depth frame are pinned to the local box-mode catalog file. The
 // fixture with eight holes in fixtures/measured-fittings.mjs is not a native
 // drilling template. E2 and the 400 mm catalog inspection each have four.
 const mm = x => Math.round(x * 1000) / 1000;
@@ -99,6 +99,10 @@ function checkFacade(asm,d,left,right,f,short,datum,sectionId) {
 }
 
 export function runnerSite(asm,binding,panel,f) {
+  // The binding compiler projects both carriers, all five drawer parts and
+  // the actual facade into one frame. Box dimensions stay in catalog axes
+  // even after the mount and drilling points return to the room frame.
+  check(!asm.quarterTurn && panel.frontAxis === undefined,'expected a cabinet-frame drawer');
   const {drawer:d,group,left,right,a,b,bottom,face,back} = drawerFrame(asm,panel,f);
   const c = binding.calibration, short = binding.article === '760H3500S';
   const {spec,blockOriginMm:origin} = asm;

@@ -9,6 +9,7 @@ import {planSheetCuts} from './measured-cutting.mjs';
 
 import { isStandardDrawingScale } from './gost-rules.mjs';
 import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
+import { linearAssembly } from './measured-corner.mjs';
 
 export const DRAWINGS_SCHEMA_VERSION = 1;
 
@@ -123,19 +124,11 @@ export function resolvePanelBandSides(panel, blockOriginMm) {
   for (const band of panel.bands ?? []) {
     let side = band.edge;
     if (side === 'front') {
-      // Determine which local edge lies on panel.frontPlaneZ.
-      const frontZ = panel.frontPlaneZ;
-      if (panel.localX[2] !== 0) {
-        const zAt0 = origin[2];
-        const zAtW = origin[2] + w * panel.localX[2];
-        side = Math.abs(zAtW - frontZ) < Math.abs(zAt0 - frontZ) ? 'right' : 'left';
-      } else if (panel.localY[2] !== 0) {
-        const zAt0 = origin[2];
-        const zAtH = origin[2] + h * panel.localY[2];
-        side = Math.abs(zAtH - frontZ) < Math.abs(zAt0 - frontZ) ? 'top' : 'bottom';
-      } else {
-        side = 'bottom';
-      }
+      const axis = panel.frontAxis ?? 2;
+      const offset = panel.frontPlaneZ - origin[axis];
+      const high = span => Math.abs(span - offset) < Math.abs(offset);
+      side = panel.localX[axis] ? (high(w * panel.localX[axis]) ? 'right' : 'left')
+        : high(h * panel.localY[axis]) ? 'top' : 'bottom';
     }
     if (Object.hasOwn(result, side)) {
       result[side] = {
@@ -308,6 +301,7 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
       const rec = {
         identity: p.identity,
         assemblyId: asm.id,
+        ...(asm.quarterTurn ? { quarterTurn: asm.quarterTurn, frontFacing: asm.frontFacing } : {}),
         assemblyName: asm.blockName || asm.id,
         panelId: p.panelId,
         role,
@@ -1125,8 +1119,20 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
 
   // Fit the whole sweep, including travel past the hinge for angles over 90°.
   const sweeps = bom.panels.filter(p => p.role === 'door' && p.openingAngleDeg !== null);
-  let left = 0, right = W, depth = D + 250;
+  let left = 0, right = W, depth = D + 250, back = 0;
   for (const p of sweeps) {
+    if (p.quarterTurn) {
+      // Wing B spans the page vertically. Reserve the semicircle on the
+      // room side, including any travel beyond the hinge past 90 degrees.
+      const [y1, y2] = panelDepthInterval(p, D, frontPlusZ);
+      const radius = y2 - y1, positive = p.frontFacing === '+X';
+      const cy = (p.hingeSide === 'left') === positive ? y2 : y1;
+      back = Math.min(back, cy - radius);
+      depth = Math.max(depth, cy + radius);
+      if (positive) right = Math.max(right, p.worldMinMm[0] + radius);
+      else left = Math.min(left, p.worldMaxMm[0] - radius);
+      continue;
+    }
     const radius = p.worldMaxMm[0] - p.worldMinMm[0];
     const radians = p.openingAngleDeg * Math.PI / 180;
     const rear = panelDepthInterval(p, D, frontPlusZ)[0];
@@ -1137,7 +1143,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
   const drawAreaW = s.body.w - 48;
   const headroom=recipe.assemblies.some(a=>a.spec?.fillers||a.spec?.countertop||a.spec?.niche)?14:0;
   const drawAreaH = s.tb.y - s.body.y - (sweeps.length ? 42 : 38) - headroom;
-  const scaleObj = pickStandardScale(right - left, H + depth, drawAreaW, drawAreaH);
+  const scaleObj = pickStandardScale(right - left, H + depth - back, drawAreaW, drawAreaH);
   const sc = scaleObj.ratio;
 
   const frontW = round2(W * sc);
@@ -1147,7 +1153,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
   const originX = round2(s.body.x + 26 - left * sc);
   const frontTopY = round2(s.body.y + 16 + headroom);
   const frontBottomY = round2(frontTopY + frontH);
-  const planTopY = round2(frontBottomY + 24);
+  const planTopY = round2(frontBottomY + 24 - back * sc);
 
   const viewBoxes = [
     { x: originX, y: frontTopY, w: frontW, h: frontH },
@@ -1173,7 +1179,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
       fill: isFront ? 'facade' : isBack ? 'none' : 'panel'
     });
     // ESKD door opening triangle (apex pointing toward hinge side).
-    if (p.role === 'door') {
+    if (p.role === 'door' && !p.quarterTurn) {
       const hingeX = p.hingeSide === 'left' ? x1 : x2;
       const latchX = p.hingeSide === 'left' ? x2 : x1;
       const midY = round2((yTop + yBot) / 2);
@@ -1212,6 +1218,20 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
     // Same simplified rear-corner pivot as the opening clearance analysis.
     if (p.role === 'door' && p.openingAngleDeg !== null) {
       const isLeft = p.hingeSide === 'left';
+      if (p.quarterTurn) {
+        const positive = p.frontFacing === '+X';
+        const arc = { doorId:p.identity, layer:'KINEMATICS', cx:positive ? x1 : x2,
+          cy:isLeft === positive ? y2 : y1, r:round2((dMax - dMin) * sc) };
+        // Rotate the canonical sweep a quarter turn in page coordinates.
+        // SVG and DXF share a non-wrapping [0,360] interval per primitive.
+        const closed = isLeft === positive ? 270 : 90;
+        const start = isLeft ? closed : closed - p.openingAngleDeg;
+        const end = isLeft ? closed + p.openingAngleDeg : closed;
+        if (start < 0) s.primitives.arcs.push({...arc,startDeg:start+360,endDeg:360});
+        if (end > 360) s.primitives.arcs.push({...arc,startDeg:0,endDeg:end-360});
+        s.primitives.arcs.push({...arc,startDeg:Math.max(0,start),endDeg:Math.min(360,end)});
+        continue;
+      }
       s.primitives.arcs.push({
         doorId: p.identity, cx: isLeft ? x1 : x2, cy: y1,
         r: round2((p.worldMaxMm[0] - p.worldMinMm[0]) * sc),
@@ -1225,7 +1245,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
   // Dimension chains on Front View & Top Plan.
   const asmXCoords = uniqueSorted([
     0, W,
-    ...recipe.assemblies.flatMap(a => [a.blockOriginMm[0], a.blockOriginMm[0] + a.spec.widthMm])
+    ...recipe.assemblies.filter(a => !a.quarterTurn).flatMap(a => [a.blockOriginMm[0], a.blockOriginMm[0] + a.spec.widthMm])
   ]);
   if (asmXCoords.length > 2) {
     s.addHorizontalChain({ coordsMm: asmXCoords, scaleRatio: sc, originX, refY: frontTopY, side: 'top', tier: 1, chainId: 'ov-bay-x', avoidBoxes: viewBoxes });
@@ -1295,6 +1315,7 @@ function deriveSectionCuts(recipe) {
   const cuts = [];
   let idx = 0;
   for (const asm of recipe.assemblies) {
+    if (asm.quarterTurn) continue; // Cuts on the front elevation run across wing A.
     const x0 = asm.blockOriginMm[0];
     const w = asm.spec.widthMm;
     const secs = Array.isArray(asm.spec?.sections) && asm.spec.sections.length > 0 ? asm.spec.sections : null;
@@ -1420,7 +1441,15 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
     paper,
     titleBlockCfg
   });
-  const asmPanels = bom.panels.filter(p => p.assemblyId === asm.id);
+  let asmPanels = bom.panels.filter(p => p.assemblyId === asm.id);
+  if (asm.quarterTurn) {
+    // Restore the module's own front for its three views and callouts.
+    const local = linearAssembly(asm);
+    asmPanels = asmPanels.map((p,i) => {
+      const {worldMinMm,worldMaxMm,grooves} = local.panels[i];
+      return {...p,worldMinMm,worldMaxMm,grooves:grooves ?? []};
+    });
+  }
   const frontPlusZ = recipe.frontFacing === '+Z';
   if (!asmPanels.length) throw new Error('Empty drawing module: ' + asm.id);
 

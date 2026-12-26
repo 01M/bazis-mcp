@@ -1,6 +1,7 @@
 import { panelSemantics } from './measured-panel-semantics.mjs';
 import { compileCarcassJoinery } from './measured-joinery.mjs';
 import { runnerSite,runnerCalibration,validateRunnerBinding } from './measured-runner-binding.mjs';
+import { linearAssembly,rotateFitting } from './measured-corner.mjs';
 // Offsets are measured in the finished panel frame. This source is also
 // bundled into the worker for validation of the resolved, pinned recipe.
 const mm = value => Math.round(value * 1000) / 1000;
@@ -275,7 +276,12 @@ function verifyMount(fitting,replacement,free=fitting.kind==='hinge'?1:2) {
 // Explicit migration from a previously compiled mount, using its pinned
 // local offsets. This never elevates a recipe to native evidence.
 export function calibrationFromMount(recipe,binding,sourceId) {
-  const source = recipe.fittings?.find(f=>f.id === sourceId);
+  let source = recipe.fittings?.find(f=>f.id === sourceId);
+  const owner = recipe.assemblies.find(a=>a.panels.some(p=>p.identity===binding.panelId));
+  if (owner?.quarterTurn && source) {
+    recipe = {...recipe,assemblies:[linearAssembly(owner)]};
+    source = rotateFitting(source,-owner.quarterTurn);
+  }
   if(bindingKind(binding.article)==='runner')return runnerCalibration(recipe,binding,source);
   if(binding.article==='956A1002'){
     check(binding.calibration===undefined && !binding.manualSites && source?.kind==='ejector' &&
@@ -320,10 +326,15 @@ export function compileHardwareBindings(assemblies,bindings,{frontFacing,manual=
   check(frontFacing === '+Z' || frontFacing === '-Z','missing front orientation');
   const f = frontFacing === '+Z' ? 1 : -1;
   const resolved = [];
+  const frames = new Map();
   for (const b of bindings) {
     const owners = assemblies.filter(a=>a.panels.some(p=>p.identity === b.panelId));
     check(owners.length === 1,'unknown or ambiguous panel '+b.panelId);
-    const asm = owners[0], panel = asm.panels.find(p=>p.identity === b.panelId);
+    const owner = owners[0], turn = owner.quarterTurn;
+    // Catalog calibration is relative to each cabinet's width and depth.
+    // Resolve it once in that frame, then publish only world datums.
+    if (!frames.has(owner)) frames.set(owner,turn ? linearAssembly(owner) : owner);
+    const asm = frames.get(owner), panel = asm.panels.find(p=>p.identity === b.panelId);
     const kind=bindingKind(b.article);
     let sites;
     switch(kind){
@@ -334,11 +345,12 @@ export function compileHardwareBindings(assemblies,bindings,{frontFacing,manual=
       default: sites=hinges(asm,b,panel,f);
     }
     const overrides = new Set(b.manualSites ?? []);
-    const supplied = manual.filter(m=>bindingOwns(b,m,assemblies));
+    const supplied = manual.filter(m=>bindingOwns(b,m,assemblies))
+      .map(m=>turn ? rotateFitting(m,-turn) : m);
     check(supplied.length === overrides.size && supplied.every(m=>overrides.has(m.id)),
       'explicit manualSites required for additional fittings on '+b.panelId);
     for (const fitting of sites) {
-      if (!overrides.delete(fitting.id)) resolved.push(fitting);
+      if (!overrides.delete(fitting.id)) resolved.push(turn ? rotateFitting(fitting,turn) : fitting);
       else {
         const replacement = supplied.find(m=>m.id === fitting.id);
         if(kind==='ejector'){

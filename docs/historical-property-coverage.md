@@ -1,5 +1,27 @@
 # Historical defect property coverage
 
+## Corner assemblies
+
+The targeted run below passed 32 checks with zero skips on each seed. It includes the existing stateful harness controls matched by the same pattern.
+
+```powershell
+npm run build
+foreach ($seed in '0','20261226','4294967295') {
+  $env:BAZIS_PROPERTY_SEED=$seed
+  node --test --test-name-pattern='corner|wing|return|perpendicular|wall|upper handles|cardinal|two measured|full strokes|hinge|handle|property:' tests/corner-*.test.mjs tests/measured-corner*.test.mjs tests/measured-draft-runtime.test.mjs
+}
+```
+
+| Regression | Independent check |
+| --- | --- |
+| A bare 560 mm carcass shifted by the unused 18 mm of depth in preview | `corner-wall-closure` compares every preview box with physical world bounds, then offsets either wall by 0.001 mm |
+| An open base concealed a conflicting upper pull | `corner-overhead-handle` accepts exact clearance and rejects another 0.001 mm of projection |
+| A roleless return or reversed local axes preserved the same box | `corner-frame-tamper` changes metadata or both basis signs independently of physical extents |
+| A filler edit left stale hinge bores or a return lost its runner orientation | `corner-edit-anchors` checks signed positions after a resize and reversal. The stateful runner loses its basis during reload and must stop before publication |
+| A turned worktop lost contact with its support or plinth | `corner-kitchen` varies overhangs and recesses and corrupts one edge at a time. Independent source-only controls also perturb the seam and bearing |
+
+The four cardinal directions, simultaneous moving pairs, one-degree limiter replay, handle envelopes, signed XML hole directions and plan arcs have separate controls under `tests/corner-*.test.mjs`. Native-only acceptance remains pending as described in [the handoff](../NEXT_SESSION.md).
+
 ## Kitchen scale
 
 At `f6d035a`, the 29 focused checks below passed with zero skips on each of the seeds `0`, `20261226` and `4294967295`. The seeds affect the generated cases. Replay from a built checkout in PowerShell.

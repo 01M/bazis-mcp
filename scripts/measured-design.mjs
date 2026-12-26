@@ -5,7 +5,8 @@ import {MAX_FITTINGS,validateFittingIntent} from './measured-fittings.mjs';
 import {validateJoinerySpec} from './measured-joinery.mjs';
 import {OPENING_STEP_LIMITS} from './opening-kinematics.mjs';
 import {z} from 'zod';
-import {cabinetSpecSchema} from '../dist/cabinet-plan.js';
+import {cabinetSpecSchema,planCornerJoint} from '../dist/cabinet-plan.js';
+import {cornerFrame,rotateVector} from './measured-corner.mjs';
 import {cabinetProbeLayout} from './cabinet-probe-layout.mjs';
 import {comparePanelLayout,placeMeasuredCarcass,measuredFrontOffsetUm} from './measured-transfer.mjs';
 
@@ -38,6 +39,10 @@ const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
 const exclusive=l=>[l.bays,l.reserve,l.cabinet,l.modules].filter(Boolean).length<=1;
 const unit=z.strictObject({id,width:length,...treatment}).refine(exclusive);
 const level=z.strictObject({id,height:length,...treatment,modules:unique(unit).optional()}).refine(exclusive);
+const rowSchema=unique(z.strictObject({id,width:length,levels:unique(level)}));
+const both=s=>z.strictObject({A:s,B:s});
+const cornerSchema=z.strictObject({turn:z.enum(['left','right']),width:length,depth:length,runs:rowSchema,
+  fillerMm:both(z.number().int().min(1).max(3000)),handleMm:both(mm),clearanceMm:length});
 const kinObstacle=z.strictObject({id:z.string().trim().min(1).max(64),
   minMm:z.tuple([z.number().finite(),z.number().finite(),z.number().finite()]),
   maxMm:z.tuple([z.number().finite(),z.number().finite(),z.number().finite()])});
@@ -59,17 +64,68 @@ const schema=z.strictObject({fittings:z.array(z.unknown()).max(MAX_FITTINGS).opt
   panelCurves:z.array(z.unknown()).max(64).optional(),
   kinematics:kinematicsSchema.optional(),
   width:length,height:length,depth:length,source:z.string().trim().min(1).max(2048),
-  site:site.optional(),runs:unique(z.strictObject({id,width:length,levels:unique(level)}))});
+  site:site.optional(),runs:rowSchema,corner:cornerSchema.optional()});
 const vec=(x,y,z)=>({x:x/1000,y:y/1000,z:z/1000});
 const check=(ok,message)=>{if(!ok)throw Error(message)};
 
+// All run widths are net installed spans. Only the two cabinets adjoining
+// the inside corner carry the joint. Their inner extensions are derived.
+function resolveCorner(input,frontFacing,constraints) {
+  const {corner:c}=input;
+  check(!input.fittings?.length,'Corner mounts require declarative bindings or joinery');
+  check(new Set([...input.runs,...c.runs].map(r=>r.id)).size===input.runs.length+c.runs.length,
+    'Corner run IDs must be unique across both walls');
+  const anchors={};
+  function wing(key,row,left) {
+    const run=row.runs.at(left?0:-1), level=run.levels[0], unit=level.modules?.at(left?0:-1)??level;
+    const body=unit.cabinet,side=left?'left':'right';
+    check(body && !body.niche && !body.fillers?.some(f=>f.side===side) &&
+      !body.countertop?.[side+'Mm'],'Corner requires a physical base cabinet with a free inner edge');
+    const anchorId=run.id+'/'+level.id+(unit===level?'':'/unit/'+unit.id);
+    const offset=measuredFrontOffsetUm(body,row.depth,body.front,anchorId);
+    const spanMm=row.runs.reduce((sum,r)=>sum+r.width,0)/1000;
+    anchors[key]={body,side,left,height:level.height};
+    return {anchorId,spanMm,lengthMm:row.width/1000,depthMm:row.depth/1000,faceMm:(row.depth-offset)/1000};
+  }
+  const A=wing('A',input,c.turn==='left'),B=wing('B',c,c.turn==='right');
+  const corner={turn:c.turn,A,B,fillerMm:c.fillerMm,handleMm:{A:c.handleMm.A/1000,B:c.handleMm.B/1000},
+    clearanceMm:c.clearanceMm/1000,datumMm:[c.turn==='left'?0:A.lengthMm,0,frontFacing==='+Z'?0:B.lengthMm]};
+  const {A:a,B:b}=anchors;
+  check(a.height===b.height && (a.body.plinth?.heightMm??0)===(b.body.plinth?.heightMm??0) &&
+    (a.body.countertop?.thicknessMm??0)===(b.body.countertop?.thicknessMm??0),
+    'Corner heights, plinths and worktops must mate');
+  const joints=new Map();
+  for (const [key,other] of [['A','B'],['B','A']]) {
+    const own=corner[key], across=corner[other],{body,side,left}=anchors[key];
+    const peer=anchors[other].body, filler=c.fillerMm[key];
+    const reach=across.faceMm+filler;
+    check(Math.round((reach+own.spanMm)*1000)===Math.round(own.lengthMm*1000),'Corner wall '+key+' width residual');
+    constraints.push({id:'corner/'+key,axis:'width',totalMm:own.lengthMm,returnMm:across.faceMm,
+      fillerMm:filler,runMm:own.spanMm,status:'closed',residualMm:0});
+    const ct=body.countertop, toe=peer.plinth;
+    const extension=key==='A'?reach:filler-(peer.countertop?.frontMm??0);
+    if (ct) check(own.faceMm===body.depthMm+(ct.rearMm??0) &&
+      Number.isSafeInteger(extension) && extension>=0,'Worktops must close against walls and meet at the seam');
+    const toeInset=toe?.frontInsetMm??0, toeT=toe?.thicknessMm??peer.panelThicknessMm;
+    const bearing=ct && key==='A'?{length:across.faceMm-Math.max(peer.panelThicknessMm,toeInset+toeT),
+      reach,at:-(ct.frontMm??0)}:undefined;
+    joints.set(own.anchorId,{side,extension,left,bearing,
+      filler:filler+(key==='A'?peer.panelThicknessMm:0),
+      plinth:filler+toeInset+(key==='A'?toeT:0)});
+  }
+  return {corner,joints};
+}
+
 export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
   check(['+Z','-Z'].includes(frontFacing),'Invalid front orientation');
-  const {width,height,depth,source,runs,site,fittings,hardwareBindings,joinery,mitreCuts,panelCurves,kinematics}=schema.parse(input);
+  const parsed=schema.parse(input);
+  const {width,height,source,site,fittings,hardwareBindings,joinery,mitreCuts,panelCurves,kinematics}=parsed;
+  let depth=parsed.depth, wing='A';
   if(fittings)validateFittingIntent(fittings);
   if(hardwareBindings)validateHardwareBindings(hardwareBindings);
   if(joinery)validateJoinerySpec(joinery);
   const boxes=[],openings=[],unresolved=[],constraints=[],transfer=[],zones=[];
+  const {corner,joints}=parsed.corner?resolveCorner(parsed,frontFacing,constraints):{};
   if(site){
     const gap=site.height-height;
     constraints.push({id:'site',source:site.source,gapMm:site.commonDatum?gap/1000:null,
@@ -102,7 +158,8 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
       }else if(l.cabinet){
         check(l.cabinet.depthMm*1000<=depth,key+' exceeds available depth');
         const {front,clearHeights,...body}=l.cabinet;
-        const offset=measuredFrontOffsetUm(body,depth,front,key);
+        const joint=joints?.get(key);
+        const offset=measuredFrontOffsetUm(body,depth,front,key,!!corner && !joint);
         const allDrawers=[...(body.drawers??[]),...(body.sections??[]).flatMap(s=>s.drawers??[])];
         const overlayDrawer=allDrawers.find(d=>d.front?.mode==='overlay')?.front??null;
         const doors=body.doors??body.sections?.find(s=>s.doors)?.doors;
@@ -118,11 +175,16 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
         const left=margin('left'),right=margin('right');
         const installed=!!(n||top||body.fillers);
         if(n) check(n.widthMm===w/1000 && n.depthMm===depth/1000,key+' niche width/depth mismatch');
-        if(installed && front && !doorMeta) throw Error('Built-in front requires physical panels');
+        if((installed || corner) && front && !doorMeta) throw Error('Built-in front requires physical panels');
         const spec={...body,widthMm:w/1000-left-right,heightMm:h/1000-(top?.thicknessMm??0)};
         x+=left*1000;
         h=spec.heightMm*1000;
-        const nominal=cabinetProbeLayout(spec),plan=nominal.plan;
+        if (joint && top) {
+          spec.countertop={...top,[joint.side+'Mm']:joint.extension};
+          if (joint.left && top.cutouts) spec.countertop.cutouts=top.cutouts.map(hole=>
+            ({...hole,xMm:hole.xMm+joint.extension}));
+        }
+        const nominal=cabinetProbeLayout(spec,joint?planCornerJoint(spec,joint):[]),plan=nominal.plan;
         if(n) {
           const wallPanels={};
           for(const [wall,axis,high] of [['left','x',false],['right','x',true],['front','z',false],['rear','z',true]]) {
@@ -148,7 +210,7 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
           }
           check(cursor+clearHeights.at(-1)+t===h,key+' opening height mismatch');
         }
-        const boxFrontZ=(installed||doors||overlayDrawer)?depth-offset:depth;
+        const boxFrontZ=(corner||installed||doors||overlayDrawer)?depth-offset:depth;
         for(const p of plan.panels){
           const o=p.originMm;
           boxes.push({id:key+'/'+p.id,role:'panel',originMm:{x:x/1000+o.x,y:shelfY.get(p.id)??y/1000+o.y,
@@ -163,10 +225,11 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
         const slots = drawerSlots(spec);
         for (const p of layout.placements) {
           const part = decodePanelSlot(p.panelId, slots);
-          check(part.role === roles.get(p.panelId), 'Planner and measured role differ on ' + p.panelId);
+          check((part.role.startsWith('corner-')?'filler':part.role) === roles.get(p.panelId),
+            'Planner and measured role differ on ' + p.panelId);
           Object.assign(p, part);
         }
-        transfer.push({id:key,spec,...compare(nominal),layout});
+        transfer.push({id:key,spec,...compare(nominal),layout,...(corner?{wing}:{})});
       }else if(l.bays){
         // Horizontal members span the run. Uprights terminate at the adjacent rails.
         let bottom=0;
@@ -192,18 +255,34 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
         add('',l.reserve?'reserve':'unresolved',0,0,w,h);
       }
   }
-  let x=0;
-  for(const run of runs){
-    let y=0;
-    for(const l of run.levels){
-      place(l,run.id+'/'+l.id,x,y,run.width,l.height);
-      y+=l.height;
+  for (const row of [parsed,...(parsed.corner?[parsed.corner]:[])]) {
+    wing=row===parsed?'A':'B';
+    depth=row.depth;
+    const start=boxes.length,holes=openings.length;
+    let x=0;
+    for(const run of row.runs){
+      let y=0;
+      for(const l of run.levels){
+        place(l,run.id+'/'+l.id,x,y,run.width,l.height);
+        y+=l.height;
+      }
+      check(y===height,run.id+' height residual mm '+(height-y)/1000);
+      x+=run.width;
     }
-    check(y===height,run.id+' height residual mm '+(height-y)/1000);
-    x+=run.width;
+    if (!corner) check(x===width,'width residual mm '+(width-x)/1000);
+    else {
+      const {turn,shift}=cornerFrame(corner,wing,frontFacing);
+      for (const item of [...boxes.slice(start),...openings.slice(holes)]) {
+        const {x,y,z}=item.originMm, s=item.sizeMm;
+        const localZ=frontFacing==='+Z'?z:depth/1000-z-s.z;
+        const a=rotateVector([x,y,localZ],turn), b=rotateVector([s.x,s.y,s.z],turn);
+        item.originMm=vec(...a.map((n,i)=>Math.round((n+Math.min(0,b[i])+shift[i])*1000)));
+        item.sizeMm=vec(...b.map(n=>Math.round(Math.abs(n)*1000)));
+      }
+    }
   }
-  check(x===width,'width residual mm '+(width-x)/1000);
-  return {source,width:width/1000,height:height/1000,depth:depth/1000,
-    frame:'mm, lower left rear, +Z toward viewer',frontFacing,zones,boxes,openings,unresolved,
+  return {source,width:width/1000,height:height/1000,depth:corner?.B.lengthMm??depth/1000,
+    ...(corner?{corner}:{}),frame:corner?'world mm, Y up, corner.datumMm at wall intersection':
+      'mm, lower left rear, +Z toward viewer',frontFacing,zones,boxes,openings,unresolved,
     constraints,transfer,...(hardwareBindings?.length?{hardwareBindings}:{}),...(fittings?.length?{fittings}:{}),...(joinery?.length?{joinery}:{}),...(mitreCuts?.length?{mitreCuts}:{}),...(panelCurves?.length?{panelCurves}:{}),...(kinematics?{kinematics}:{}),nativeBuildReady:false,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false};
 }

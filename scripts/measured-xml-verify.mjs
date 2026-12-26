@@ -27,10 +27,12 @@ function articleMatches(spec, material, code) {
   return !pin?.trim() || pin.trim() === (code || article);
 }
 
-function expectedCutSizeMm(panel) {
+function expectedCutSizeMm(panel, quarterTurn) {
   let cutLen = panel.faceSizeMm[0];
   let cutWid = panel.faceSizeMm[1];
-  const isSide = panel.localZ[0] !== 0;
+  // XML dimensions are stock-local. Determine the side normal from the
+  // wing frame, independently of reported front-edge codes or cut sizes.
+  const isSide = panel.localZ[quarterTurn ? 2 : 0] !== 0;
   for (const band of panel.bands ?? []) {
     if (!band.clipPanel) continue;
     if (band.edge === 'left' || band.edge === 'right') cutLen -= band.thicknessMm;
@@ -283,7 +285,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   const bores = indexBores(recipe.fittings);
   for (const asm of recipe.assemblies) {
     for (const p of asm.panels) {
-      const [cutLengthMm, cutWidthMm] = expectedCutSizeMm(p);
+      const [cutLengthMm, cutWidthMm] = expectedCutSizeMm(p, asm.quarterTurn);
       expectedPanels.push({
         identity: p.identity,
         name: p.name,

@@ -39,7 +39,7 @@ const panelMaterialBindingSchema = z.strictObject({
 
 const baseMeasuredFields = {
   measured: z.record(z.string(), z.unknown()).describe(
-    'mm: source, width, height, depth, runs[{id,width,levels:[{id,height,cabinet:{depthMm,panelThicknessMm,shelfCount or sections}}]}].'
+    'mm: source, width, height, depth, runs[{id,width,levels:[{id,height,cabinet:{depthMm,panelThicknessMm,shelfCount or sections}}]}]. Optional corner {turn:left|right,width,depth,runs,fillerMm:{A,B},handleMm:{A,B},clearanceMm}. Widths include the return body plane plus filler. Each depth is the installed depth of its wing.'
   ),
   projectId: z.string().regex(/^measured-[a-f0-9]{32}$/).optional(),
   materialName: label.optional(),

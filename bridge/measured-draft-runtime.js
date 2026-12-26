@@ -126,7 +126,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
       'Pinned fixture test panel differs; refusing to modify non-fixture document.');
   }
 
-  function inspectContourSegments(panel, frontPlaneZ) {
+  function inspectContourSegments(panel, frontPlaneZ, axis = 2) {
     check(panel.Contour.Count === 4, 'Expected rectangular four-segment contour.');
     const segments = [];
     const frontIndices = [];
@@ -138,7 +138,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
       const b = [line.Pos2.x, line.Pos2.y];
       const globalA = arr(panel.ToGlobal(vec([a[0], a[1], 0])));
       const globalB = arr(panel.ToGlobal(vec([b[0], b[1], 0])));
-      if (near(globalA[2], frontPlaneZ) && near(globalB[2], frontPlaneZ)) {
+      if (near(globalA[axis], frontPlaneZ) && near(globalB[axis], frontPlaneZ)) {
         frontIndices.push(i);
       }
       segments.push({ index: i, a, b, globalA, globalB });
@@ -158,20 +158,21 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     return matches[0].index;
   }
 
-  function classifyBandEdge(seg, segments, faceW, faceH, frontPlusZ) {
+  function classifyBandEdge(seg, segments, faceW, faceH, facing) {
     if (!seg) return 'unknown';
-    const zs = segments.flatMap(s => [s.globalA[2], s.globalB[2]]);
-    const minZ = Math.min(...zs);
-    const maxZ = Math.max(...zs);
-    if (near(minZ, maxZ)) {
+    const axis = facing === '+X' || facing === '-X' ? 0 : 2;
+    const values = segments.flatMap(s => [s.globalA[axis], s.globalB[axis]]);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    if (near(min, max)) {
       if (near(seg.a[0], 0) && near(seg.b[0], 0)) return 'left';
       if (near(seg.a[0], faceW) && near(seg.b[0], faceW)) return 'right';
       if (near(seg.a[1], 0) && near(seg.b[1], 0)) return 'bottom';
       if (near(seg.a[1], faceH) && near(seg.b[1], faceH)) return 'top';
       return 'unknown';
     }
-    const frontZ = frontPlusZ ? maxZ : minZ;
-    return near(seg.globalA[2], frontZ) && near(seg.globalB[2], frontZ) ? 'front' : 'other';
+    const front = facing === '+X' || facing === '+Z' ? max : min;
+    return near(seg.globalA[axis], front) && near(seg.globalB[axis], front) ? 'front' : 'other';
   }
 
   function arrangeMeasuredModel(model, mode) {
@@ -347,7 +348,16 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
       Array.from({length:model.Count},(_,i)=>String(model.Objects[i].UID)).includes(String(mounted.UID)),
       composite ? 'Expected one composite catalog fitting: '+f.id : 'Expected one rigid catalog fastener: '+f.id);
     if (composite && modeName==='box') {
-      if (f.rotate180Y === true) {
+      // MountFurniture's boxSize is catalog-local. Orient the complete
+      // composite, including its elastic frame, about the carrier corner.
+      const owner = grant.recipe.assemblies.find(a=>a.panels.some(p=>p.identity===f.panelIds[0]));
+      const turn = owner.quarterTurn;
+      if (turn) {
+        const [x,y,z] = f.position;
+        const reverse = f.rotate180Y === true;
+        mounted.Orient(vec([reverse ? -turn : turn,0,0]), vec([0,1,0]));
+        mounted.Position = vec([x,y,z - (reverse ? turn*f.boxSize[0] : 0)]);
+      } else if (f.rotate180Y === true) {
         mounted.Orient(vec([0,0,-1]), vec([0,1,0]));
         mounted.Position = vec([f.position[0] + f.boxSize[0], f.position[1], f.position[2]]);
       } else {
@@ -524,6 +534,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
       const rawId = objectData.GetObjectUserProperties(root).get(IDENTITY_KEY);
       const asmId = typeof rawId === 'string' && rawId.startsWith('assembly:')
         ? rawId.slice('assembly:'.length) : null;
+      const facing = grant.recipe.assemblies.find(a => a.id === asmId)?.frontFacing ?? grant.recipe.frontFacing;
       const panels = [];
       const animatedBlocks = [];
 
@@ -594,7 +605,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
           const seg = segments[butt.ElemIndex];
           const lengthMm = seg ? Math.hypot(seg.b[0] - seg.a[0], seg.b[1] - seg.a[1]) : 0;
           bands.push({
-            edge: classifyBandEdge(seg, segments, faceSize[0], faceSize[1], grant.recipe.frontFacing === '+Z'),
+            edge: classifyBandEdge(seg, segments, faceSize[0], faceSize[1], facing),
             material: butt.Material,
             thicknessMm: butt.Thickness,
             widthMm: butt.Width,
@@ -854,7 +865,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         }
 
         for (const band of p.bands) {
-          const contour = inspectContourSegments(panel, p.frontPlaneZ);
+          const contour = inspectContourSegments(panel, p.frontPlaneZ, p.frontAxis);
           const elemIndex = bandElemIndex(contour, p, band);
           const buttData = materialData.CreateButtMaterialData(
             band.material, band.thicknessMm, band.widthMm, true, band.sign, 0, band.clipPanel, 0

@@ -1,4 +1,5 @@
 import { panelSemantics } from './measured-panel-semantics.mjs';
+import { linearAssembly,rotateFitting } from './measured-corner.mjs';
 // Recipe and readback use world millimetres, independent of catalog-local origins.
 import { verifyCatalogFittingPlacement } from './catalog-fitting-check.mjs';
 import { prepareMesh } from './mesh-collisions.mjs';
@@ -95,19 +96,23 @@ export function validateFittingIntent(fittings) {
   return fittings;
 }
 
-function supportGap(f, panels) {
+function supportGap(f, panels, widthAxis = 0) {
   const [side,shelf] = f.panelIds.map(id=>panels.get(id));
+  const depthAxis = 2-widthAxis;
   const b = f.assembly === 'composite'
     ? f.bores.find(h => h.panelId === f.panelIds[0])
     : f.bores[0];
   requireFit(Boolean(b), 'invalid shelf support');
-  const gap = b.axis[0] === -1 ? shelf.worldMinMm[0]-side.worldMaxMm[0] : side.worldMinMm[0]-shelf.worldMaxMm[0];
+  const gap = b.axis[widthAxis] === -1
+    ? shelf.worldMinMm[widthAxis]-side.worldMaxMm[widthAxis]
+    : side.worldMinMm[widthAxis]-shelf.worldMaxMm[widthAxis];
   const yOk = f.assembly === 'composite'
     ? b.at[1] >= shelf.worldMinMm[1] - 20 - eps && b.at[1] <= shelf.worldMaxMm[1] + eps
     : b.at[1] <= shelf.worldMinMm[1];
   const isShelf = panelSemantics(shelf).role === 'shelf';
-  requireFit(isShelf && Math.abs(b.axis[0]) === 1 && gap >= -eps && yOk &&
-    b.at[2] >= shelf.worldMinMm[2] - eps && b.at[2] <= shelf.worldMaxMm[2] + eps, 'invalid shelf support');
+  requireFit(isShelf && Math.abs(b.axis[widthAxis]) === 1 && gap >= -eps && yOk &&
+    b.at[depthAxis] >= shelf.worldMinMm[depthAxis] - eps &&
+    b.at[depthAxis] <= shelf.worldMaxMm[depthAxis] + eps, 'invalid shelf support');
   return Math.max(0, gap);
 }
 
@@ -235,14 +240,24 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
   validateFittingIntent(fittings);
   const frontPlusZ = options.frontFacing === '+Z';
   const panels = new Map(assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
+  // Calibrated mechanical clearances use cabinet axes. Check the physical
+  // bores against the original world envelopes and grooves independently.
+  const turns = new Map(assemblies.filter(a=>a.quarterTurn).flatMap(a=>a.panels.map(p=>[p.identity,a.quarterTurn])));
+  const local = turns.size ? assemblies.map(a=>a.quarterTurn ? linearAssembly(a) : a) : assemblies;
+  const carriers = turns.size ? new Map(local.flatMap(a=>a.panels.map(p=>[p.identity,p]))) : panels;
   const occupied = new Map();
   let count = 0;
   for (const f of fittings) {
     requireFit(f.panelIds.every(id=>panels.has(id)), 'unknown panel');
-    if (f.kind === 'shelfSupport') supportGap(f,panels);
-    else if (f.kind === 'hinge') validateHingePair(f,panels,assemblies);
-    else if (f.kind === 'runner') validateRunnerBox(f,panels,frontPlusZ);
-    else if (f.kind === 'ejector') validateEjectorPair(f,panels);
+    const turn = turns.get(f.panelIds[0]);
+    if (f.kind !== 'connector' && f.kind !== 'dowel') {
+      requireFit(f.panelIds.every(id=>turns.get(id)===turn),'inconsistent mounting frame');
+    }
+    const mount = turn ? rotateFitting(f,-turn) : f;
+    if (f.kind === 'shelfSupport') supportGap(mount,carriers);
+    else if (f.kind === 'hinge') validateHingePair(mount,carriers,local);
+    else if (f.kind === 'runner') validateRunnerBox(mount,carriers,frontPlusZ);
+    else if (f.kind === 'ejector') validateEjectorPair(mount,carriers);
     else {
       const [a,b] = f.panelIds.map(id=>panels.get(id));
       const overlap = a.worldMinMm.map((v,i)=>Math.min(a.worldMaxMm[i],b.worldMaxMm[i])-Math.max(v,b.worldMinMm[i]));
@@ -300,7 +315,7 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
       count++;
     }
   }
-  validateHardwareCompatibility(fittings, panels);
+  validateHardwareCompatibility(fittings, carriers);
   return count;
 }
 
@@ -317,17 +332,19 @@ export function resolveFittingMesh(raw, transformed, min, max) {
   return {frame:global?'global':'local', vertices:global?raw:transformed, float32Source};
 }
 
-// The support axis is parallel to X. Only the portion under the shelf
+// The support axis is parallel to the cabinet width. Only the portion under the shelf
 // contributes to the bearing radius. The collar is outside the footprint.
-function verifyShelfContact(vertices, hole, shelf) {
-  const [left, underside, front] = shelf.worldMinMm;
-  const [right, , rear] = shelf.worldMaxMm;
-  const [, axisY, axisZ] = hole.at;
+function verifyShelfContact(vertices, hole, shelf, widthAxis) {
+  const depthAxis = 2-widthAxis;
+  const [left, underside, front] = [widthAxis,1,depthAxis].map(i=>shelf.worldMinMm[i]);
+  const [right, , rear] = [widthAxis,1,depthAxis].map(i=>shelf.worldMaxMm[i]);
+  const axisY = hole.at[1], axisZ = hole.at[depthAxis];
   requireFit(axisZ >= front && axisZ <= rear, 'support axis outside shelf');
   let maxSupportRadius = 0;
   let highest = -Infinity;
   const bearing = [];
-  for (const [x,y,z] of vertices) {
+  for (const v of vertices) {
+    const x = v[widthAxis], y = v[1], z = v[depthAxis];
     if (x < left || x > right || z < front || z > rear) continue;
     requireFit(y <= underside + eps, 'support penetrates shelf');
     const radius = Math.hypot(y-axisY,z-axisZ);
@@ -446,13 +463,15 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
       }
       return {id:f.id,physicalMeshVerified:true,frame,toleranceMm};
     }
-    const gap = f.kind==='shelfSupport' ? supportGap(f,panels) : null;
+    const supportWidth = f.kind==='shelfSupport' &&
+      assemblies.some(a=>a.quarterTurn && a.panels.includes(panels.get(f.panelIds[1]))) ? 2 : 0;
+    const gap = f.kind==='shelfSupport' ? supportGap(f,panels,supportWidth) : null;
     const result = verifyCatalogFittingPlacement({vertices,nativeHole,expectedBore:f.bores[0],
       collarClearanceMm:gap,foreignPanels});
     requireFit(result.ok, 'placement ' + f.id + ' ' + result.issues.map(i=>i.code).join(','));
     if (gap!==null) {
       const shelf = panels.get(f.panelIds[1]);
-      result.metrics.supportRadiusMm = verifyShelfContact(vertices,nativeHole,shelf);
+      result.metrics.supportRadiusMm = verifyShelfContact(vertices,nativeHole,shelf,supportWidth);
     }
     return {id:f.id,physicalMeshVerified:true,frame,toleranceMm,metrics:result.metrics};
   });

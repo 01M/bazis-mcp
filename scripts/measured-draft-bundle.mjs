@@ -32,6 +32,7 @@ function stripEsmSyntax(source) {
 export function loadMeasuredDraftSources() {
   const read = rel => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
   return {
+    cornerSource: read('./measured-corner.mjs'),
     semanticsSource: read('./measured-panel-semantics.mjs'),
     curveSource: read('../bridge/curved-panel.js'),
     curveSpecSource: read('./curved-panel.mjs'),
@@ -55,7 +56,7 @@ export function loadMeasuredDraftSources() {
 let cachedTemplate;
 
 function buildMeasuredDraftCore({
-  semanticsSource, curveSource, curveSpecSource, bindingSource, runnerSource,
+  cornerSource, semanticsSource, curveSource, curveSpecSource, bindingSource, runnerSource,
   meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
   gostSource,
   finishSource,
@@ -70,6 +71,7 @@ function buildMeasuredDraftCore({
   }
 
   const implementationSha256 = sha256(JSON.stringify([
+    ['corner',toLf(cornerSource)],
     ['semantics',toLf(semanticsSource)],
     ['curves',toLf(curveSource)], ['curveSpec',toLf(curveSpecSource)],
     ['mesh',toLf(meshSource)], ['placement',toLf(placementSource)], ['fittings',toLf(fittingSource)],
@@ -85,6 +87,7 @@ function buildMeasuredDraftCore({
 
   const planBundle = [
     'const measuredDraftPlan = (() => {',
+    stripEsmSyntax(cornerSource),
     stripEsmSyntax(semanticsSource),
     stripEsmSyntax(curveSource), stripEsmSyntax(curveSpecSource),
     '  const prepareMesh = (() => {',stripEsmSyntax(meshSource),'return prepareMesh; })();',

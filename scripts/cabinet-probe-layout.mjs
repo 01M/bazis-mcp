@@ -4,8 +4,9 @@ import { planCabinet } from '../dist/cabinet-plan.js';
 const defaultSpec = Object.freeze({ widthMm: 800, heightMm: 720, depthMm: 560,
   panelThicknessMm: 16, shelfCount: 2, shelfFrontInsetMm: 20,
   frontEdgeBandThicknessMm: 1, carcassJoinery: 'dowel8x30' });
-export function cabinetProbeLayout(spec = defaultSpec) {
+export function cabinetProbeLayout(spec = defaultSpec, jointParts = []) {
   const plan = planCabinet(spec);
+  plan.panels.push(...jointParts);
   const blockOriginMm = [1000, 0, 0]; // Separate from the original fixture panel.
   const groovesByPanel = new Map();
   for (const g of [...(plan.backGrooves ?? []),...(plan.countertopOpenings ?? [])]) {

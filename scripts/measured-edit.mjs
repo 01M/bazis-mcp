@@ -1,4 +1,4 @@
-import {requireEdit,modules,applyModuleEdit,reconcilePanelMaterials} from './measured-edit-operations.mjs';
+import {requireEdit,modules,applyModuleEdit,reconcilePanelMaterials,closeCornerWalls} from './measured-edit-operations.mjs';
 import {z} from 'zod';
 import {cabinetSpecSchema} from '../dist/cabinet-plan.js';
 import {planMeasured} from './measured-design.mjs';
@@ -14,7 +14,8 @@ const spec=cabinetSpecSchema.shape;
 const operation=(op,fields)=>z.strictObject({op:z.literal(op),...fields});
 const edits=z.array(z.discriminatedUnion('op',[
   operation('resize',{...moduleTarget,width:mm.optional(),height:mm.optional(),depth:mm.optional(),
-    scope:z.enum(['module','project']).optional()}),
+    scope:z.enum(['module','project','wing']).optional()}),
+  operation('setCornerFiller',{wing:z.enum(['A','B']),widthMm:mm.max(3000)}),
   operation('addShelf',opening),operation('removeShelf',opening),
   operation('addSection',{...moduleTarget,section:spec.sections.unwrap().element,existingId:id.optional()}),
   operation('removeSection',{...moduleTarget,sectionId:id}),
@@ -39,7 +40,8 @@ const edits=z.array(z.discriminatedUnion('op',[
 // state once so related edits can move anchors and fittings together.
 export function editMeasuredProject(measured,operations,options={}) {
   const project=structuredClone(measured), config=structuredClone(options);
-  const before=compileMeasuredDraftRecipe(planMeasured(project,config),config).recipe;
+  const original=planMeasured(project,config);
+  const before=compileMeasuredDraftRecipe(original,config).recipe;
   const targets=modules(project);
   const bindings=new Map();
   for (const op of edits.parse(operations)) {
@@ -51,6 +53,9 @@ export function editMeasuredProject(measured,operations,options={}) {
         bindings.clear();
         config.materialName=op.material;
       }
+    } else if (op.op==='setCornerFiller') {
+      requireEdit(project.corner,'Corner filler requires a corner');
+      project.corner.fillerMm[op.wing]=op.widthMm;
     } else if (op.op==='setEdge') config.frontEdgeBand=op.edge;
     else if (op.op==='addHardwareBinding') {
       const groups=project.hardwareBindings??=[];
@@ -74,6 +79,7 @@ export function editMeasuredProject(measured,operations,options={}) {
     }
   }
   project.height=project.runs[0].levels.reduce((um,l)=>um+Math.round(l.height*1000),0)/1000;
+  if (original.corner) closeCornerWalls(project,original.corner,targets);
   const plan=planMeasured(project,config);
   if (bindings.size && !config.materialByPanel) {
     requireEdit(!config.veneer,'Provide a complete layer map for veneer');

@@ -1,5 +1,20 @@
 # Testing and evidence integrity
 
+## Corner assemblies
+
+Build first and run the corner cases from the repository root.
+
+```powershell
+npm run build
+node --test tests/corner-*.test.mjs tests/measured-corner*.test.mjs
+node --test --test-name-pattern=corner tests/measured-draft-runtime.test.mjs
+node scripts/MutationIntegrity.mjs --check-targets
+```
+
+The tests compare signed room measurements, angle limits on replay, full drawer strokes, both plinth returns, support contact, paired openings, bore directions and positions, edge lengths, XML, printed arcs and each plan rectangle. API 9 doubles retain stored orientations through two reloads and inject a lost MOVENTO basis. The geometry and editor integration suites use built plans. The mutation runner uses only source files for the independent hardware, motion, projection, XML and stateful controls. The 50,000 sample, 100,000 pair and 5,000,000 comparison caps remain active. Fixed-obstacle limiter searches reserve comparisons in advance.
+
+Use the [property replay](historical-property-coverage.md#corner-assemblies) and [revision table](status.md#verified-offline-revisions) for evidence. A physical acceptance requires a fresh authorized host and independently captured native files.
+
 ## Synthetic scale checks
 
 After `npm run build`, run `node --test tests/*-scale.test.mjs` with the default seed or set `BAZIS_PROPERTY_SEED` to replay another sequence. The full compiler tests need the built plan. The motion, mesh, XML and order limits suites also run in the source-only mutation gate.

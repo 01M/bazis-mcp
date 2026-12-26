@@ -57,7 +57,8 @@ export function compactMeasuredResult(result) {
       }
     }
     Object.assign(row, numbers(item, ['residualMm','gapMm','minGapMm','maxGapMm','actualMm','limitMm',
-      'coreMm','spanMm','maxSpanMm','recipeThicknessMm','catalogThicknessMm','sheetNumber','expectedCount','actualCount']));
+      'coreMm','spanMm','maxSpanMm','recipeThicknessMm','catalogThicknessMm','sheetNumber','expectedCount','actualCount',
+      'maxSafeDoorLimiterDeg','maxSafeSymmetricLimiterDeg']));
     // Keep an exact path rather than a potentially ambiguous prefix of a long identity.
     if (typeof code !== 'string' || Buffer.byteLength(JSON.stringify(row)) > 512) {
       target.push({path, code:typeof code === 'string' && code.length <= 64 ? code : 'SEE_FULL_RESULT', truncated:true});

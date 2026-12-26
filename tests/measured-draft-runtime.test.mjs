@@ -18,9 +18,12 @@ import {
   pin
 } from '../fixtures/measured-fittings.mjs';
 import { property } from '../fixtures/property.mjs';
+import { runnerBinding, runnerProject } from '../fixtures/measured-runner-binding.mjs';
 import { compilePanelLab } from '../scripts/panel-lab.mjs';
 import {
   MEASURED_IDENTITY_KEY,
+  validateMeasuredDraftRecipe,
+  verifyMeasuredDraftReadback,
   compileMeasuredDraftRecipe
 } from '../scripts/measured-draft-plan.mjs';
 import {
@@ -216,13 +219,15 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     return asm;
   }
 
-  function compositeMovento(parent, site, properties = [], startAtOrigin = false) {
+  function compositeMovento(parent, site, properties = [], saved = null) {
     const pos = site.position;
     const rotated = site.rotate180Y === true;
     const asm = attach(parent, makeList('furnAsm', 'MOVENTO TIP-ON BLUMOTION', nextUid++, parent));
     // Live API 9 box-mode MountFurniture can return Position=[0,0,0] until runtime sets mounted.Position!
-    asm.Position = startAtOrigin ? vec(0, 0, 0) : vec(...(rotated ? [pos[0] + site.boxSize[0], pos[1], pos[2]] : pos));
-    if (!startAtOrigin && rotated) asm.Orient(vec(0, 0, -1), vec(0, 1, 0));
+    if (saved) {
+      asm.Position = vec(...saved.position);
+      if (fault !== 'movento-lost-angle') asm.axes = saved.axes;
+    }
     asm.properties = new Map(properties);
     asm.siteId = site.id;
     asm.isMovento = true;
@@ -257,12 +262,18 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
       properties: new Map(), ToGlobal: p => asm.ToGlobal(p),
       GabMin: vec(...pos), GabMax: vec(...pos), TriListsCount: 0, TriCount: () => 0, TriLists: []
     });
+    // The four-hole 350 mm fixture has an independently dimensioned local
+    // template. Exercise the actual mount transform and serialized axes.
+    const calibrated = site.bores.length === 4;
     for (const [k, b] of site.bores.entries()) {
-      const rel = toLocal(b.at.map((v, i) => i === 2 ? (v - pos[2]) * inwardZ : v - pos[i]));
+      const right = (k >= 2) !== rotated;
+      const rel = calibrated ? [right ? site.boxSize[0] : 0,36,k%2 ? -255 : -35]
+        : toLocal(b.at.map((v, i) => i === 2 ? (v - pos[2]) * inwardZ : v - pos[i]));
+      const direction = calibrated ? [right ? 1 : -1,0,0] : toDir([b.axis[0], b.axis[1], b.axis[2] * inwardZ]);
       attach(runnerAsm, {
         kind: 'fastener', UID: nextUid++, Owner: runnerAsm, List: false, Name: 'Runner Carrier ' + (k + 1),
         targetPanelId: b.panelId, properties: new Map(),
-        Holes: { Count: 1, Items: [{ Position: vec(...rel), Direction: vec(...toDir([b.axis[0], b.axis[1], b.axis[2] * inwardZ])), Diameter: b.d, Depth: b.t, DrillMode: b.drillMode }] },
+        Holes: { Count: 1, Items: [{ Position: vec(...rel), Direction: vec(...direction), Diameter: b.d, Depth: b.t, DrillMode: b.drillMode }] },
         ToGlobal: p => runnerAsm.ToGlobal(p), GabMin: vec(...b.at), GabMax: vec(...b.at),
         TriListsCount: 0, TriCount: () => 0, TriLists: []
       });
@@ -734,7 +745,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
   function serializeModel(model) {
     return JSON.stringify({
       fittings:model.Objects.filter(o=>o.kind==='fastener'||o.kind==='furnAsm').map(o=>o.kind==='furnAsm'
-        ? {kind:'furnAsm',properties:[...o.properties],siteId:o.siteId}
+        ? {kind:'furnAsm',properties:[...o.properties],siteId:o.siteId,position:arr(o.Position),axes:o.axes}
         : o.isJoineryRigid
           ? {kind:'fastener',isJoineryRigid:true,properties:[...o.properties],siteId:o.siteId}
           : {kind:'fastener',properties:[...o.properties],mode:o.DatumMode,sitePos:o.sitePos}),
@@ -834,7 +845,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     for (const f of data.fittings) {
       if (f.kind === 'furnAsm') {
         const site = recipe.fittings.find(s => s.id === f.siteId);
-        if (site.kind === 'runner') compositeMovento(root, site, f.properties, false);
+        if (site.kind === 'runner') compositeMovento(root, site, f.properties, f);
         else if (site.catalogId === 'flipper2574' || site.catalogId === 'tipon956a') compositeGeneric(root, site, f.properties);
         else compositeHinge(root, site, f.properties);
       } else if (f.isJoineryRigid) {
@@ -1049,7 +1060,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
           const site=recipe.fittings.find(f=>f.catalogId==='movento350' &&
             f.position.every((v,i)=>Math.abs(v-pArr[i])<0.001));
           assert.ok(site, 'Matching MOVENTO runner site not found');
-          return compositeMovento(params.furnOwner, site, [], true);
+          assert.deepEqual(arr(params.boxSize),site.boxSize);
+          return compositeMovento(params.furnOwner, site);
         }
         if (isHingeFile) {
           assert.deepEqual(Object.keys(params).sort(),['furnOwner','panel1','panel2','position']);
@@ -1849,6 +1861,150 @@ test('veneered panels with 45-degree mitre bevels and mirrored ArtPos separation
     assert.equal(fh.files.has(fh.outputPath), false, fault);
     assert.equal(fh.reports.get('failure.json').stage, stage, fault);
     assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified', fault);
+  }
+});
+
+function cornerDoorPlan(turn,frontFacing) {
+  const left=turn==='left';
+  function wing(id,wing,atLeft,strip) {
+    const body=makeAssemblyTransfer({id,originMm:[0,0,18],widthMm:600,heightMm:720,
+      depthMm:560,panelThicknessMm:16,clearHeights:[688],doors:'overlay-double16'});
+    const x=atLeft?-strip:600;
+    body.layout.placements.push({panelId:'corner-filler',faceSizeMm:[strip,720,16],
+      ownerOriginMm:[x,0,0],localX:[1,0,0],localY:[0,1,0],localZ:[0,0,1],
+      vertical:true,worldMinMm:[x,0,18],worldMaxMm:[x+strip,720,34],frontPlaneZ:18});
+    return {...body,wing};
+  }
+  const wall=anchorId=>({anchorId,lengthMm:1220,spanMm:600,faceMm:560,depthMm:578});
+  return {source:'synthetic corner',width:1220,height:720,depth:1220,frontFacing,
+    corner:{turn,A:wall('a/base'),B:wall('b/base'),fillerMm:{A:60,B:60},handleMm:{A:0,B:0},
+      clearanceMm:2,datumMm:[left?0:1220,0,frontFacing==='+Z'?0:1220]},
+    transfer:[wing('a/base','A',left,76),wing('b/base','B',!left,60)]};
+}
+
+test('corner leaf pivots, edge indices and panel frames survive both stored copies',()=>{
+  for (const turn of ['left','right']) for (const frontFacing of ['+Z','-Z']) {
+    const plan=cornerDoorPlan(turn,frontFacing);
+    const {recipe,kinematics}=compileMeasuredDraftRecipe(plan,{animateOpenings:true,
+      frontEdgeBand:{thicknessMm:1},kinematics:{doorMaxAngleDeg:45}});
+    assert.equal(kinematics.ok,true);
+    const receipt=createSyntheticBazisHarness({recipe,clearOnCheck:true}).run();
+    assert.equal(receipt.status,'MeasuredDraftReopened');
+    const snap=JSON.parse(JSON.stringify(receipt.inspection));
+    const b=snap.assemblies.find(a=>a.id==='b/base'),left=turn==='left',plus=frontFacing==='+Z';
+    const door=b.animatedBlocks.find(a=>a.id.endsWith('/door-left')).animation;
+    const world=door.axisStartMm.map((n,i)=>n+b.originMm[i]);
+    assert.deepEqual(world,[left?562:658,2,left?(plus?1218:2):(plus?622:598)]);
+    assert.equal(door.doorAngleDeg,plus?-45:45);
+    const side=b.panels.find(p=>p.identity.endsWith('/side-left'));
+    assert.equal(side.bands[0].edge,'front');
+    assert.equal(verifyMeasuredDraftReadback(recipe,snap).ok,true);
+    door.axisStartMm[0]+=1;
+    assert.ok(verifyMeasuredDraftReadback(recipe,snap).issues.some(i=>i.code==='ANIMATION_ROTATE_MISMATCH'));
+    side.frameMm[0][0]+=1;
+    assert.ok(verifyMeasuredDraftReadback(recipe,snap).issues.some(i=>i.code==='PANEL_FRAME_MISMATCH'));
+  }
+});
+
+test('corner admission distrusts declarations, wall closure and moving datums',()=>{
+  const plan=cornerDoorPlan('left','+Z');
+  const {recipe,kinematics}=compileMeasuredDraftRecipe(plan,{animateOpenings:true});
+  const hit=kinematics.conflicts.find(c=>c.kind==='door-vs-door');
+  assert.deepEqual([hit.firstDoorId,hit.secondDoorId,hit.maxSafeSymmetricLimiterDeg],
+    ['a/base/door-left','b/base/door-right',50]);
+  for (const change of [
+    r=>r.corner.datumMm[0]++,r=>r.corner.B.spanMm++,r=>r.corner.handleMm.B=40.001,
+    r=>r.corner.B.depthMm++,r=>r.assemblies[1].panels.forEach(p=>{delete p.role}),
+    r=>r.assemblies[1].quarterTurn=-1,r=>r.assemblies[1].frontFacing='-X',
+    r=>r.assemblies[1].panels.at(-1).worldMaxMm[2]--,
+    r=>r.assemblies[1].animatedBlocks[0].animation.axisStartMm[2]++,
+    r=>r.assemblies[1].animatedBlocks[0].animation.doorAngleDeg*=-1
+  ]) {
+    const copy=structuredClone(recipe);
+    change(copy);
+    assert.throws(()=>validateMeasuredDraftRecipe(copy),/Corner/);
+  }
+});
+
+test('corner bearing straddles the full butt seam and both plinth returns close',()=>{
+  const plan=cornerDoorPlan('left','+Z');
+  plan.height=758;
+  // Independent local survey. A carries the seam support. The 18 mm lip
+  // leaves 42 mm between the seam and the first B cabinet.
+  for (const asm of plan.transfer) {
+    const a=asm.wing==='A', parts=asm.layout.placements;
+    const strip=(panelId,x,y,z,w,h,t,flat=false)=>parts.push({panelId,
+      faceSizeMm:flat?[w,t,h]:[w,h,t],ownerOriginMm:[x,y,z+(flat?t:0)],
+      localX:[1,0,0],localY:flat?[0,0,-1]:[0,1,0],localZ:flat?[0,1,0]:[0,0,1],
+      worldMinMm:[x,y,z+18],worldMaxMm:[x+w,y+h,z+t+18],frontPlaneZ:z+18});
+    asm.spec.countertop={thicknessMm:38,frontMm:18,...(a?{leftMm:620}:{rightMm:42})};
+    asm.spec.plinth={heightMm:100,frontInsetMm:40};
+    for (const p of parts) {
+      if (p.panelId==='bottom' || p.panelId==='corner-filler' || p.panelId.startsWith('door-')) {
+        p.worldMinMm[1]+=100;
+        p.ownerOriginMm[1]+=100;
+        if (p.panelId==='bottom') p.worldMaxMm[1]+=100;
+        else p.faceSizeMm[1]-=100;
+      }
+    }
+    strip('countertop',a?-620:0,720,-18,a?1220:642,38,578,true);
+    strip('plinth',16,0,40,568,100,16);
+    strip('corner-plinth',a?-116:600,0,40,a?116:100,100,16);
+    if (a) strip('corner-support',-620,0,-26,504,720,16);
+  }
+  const {recipe}=compileMeasuredDraftRecipe(plan);
+  for (const [wing,id,axis,reason] of [[0,'corner-support',2,'corner-support joint'],
+    [1,'corner-plinth',2,'corner-plinth joint'],[1,'countertop',2,'worktop seam']]) {
+    const broken=structuredClone(recipe);
+    const p=broken.assemblies[wing].panels.find(p=>p.panelId===id);
+    p.worldMinMm[axis]+=1;
+    assert.throws(()=>validateMeasuredDraftRecipe(broken),new RegExp(reason));
+  }
+});
+
+test('corner MOVENTO follows both perpendicular axes through numbering and reloads', () => {
+  for (const turn of ['left','right']) for (const frontFacing of ['+Z','-Z']) {
+    const left=turn==='left', plus=frontFacing==='+Z';
+    const body=(id,wing,z)=>({...makeAssemblyTransfer({id,originMm:[0,0,z],widthMm:600,
+      heightMm:900,depthMm:380,panelThicknessMm:16,clearHeights:[868]}),wing});
+    const a=body('wall/base','A',0), b=body('r/a','B',20);
+    const add=(asm,panelId,x,y,z,w,h,t,axis=2)=>{
+      const dz=asm.layout.blockOriginMm[2], side=axis===0, flat=axis===1;
+      asm.layout.placements.push({panelId,faceSizeMm:side?[t,h,w]:flat?[w,t,h]:[w,h,t],
+        ownerOriginMm:[x+(side?w:0),y,z+(flat?t:0)],
+        localX:side?[0,0,1]:[1,0,0],localY:flat?[0,0,-1]:[0,1,0],
+        localZ:side?[-1,0,0]:flat?[0,1,0]:[0,0,1],vertical:axis===2,
+        worldMinMm:[x,y,z+dz],worldMaxMm:[x+w,y+h,z+dz+t],frontPlaneZ:z+dz});
+    };
+    add(a,'corner-filler',left?-76:600,0,0,76,900,16);
+    add(b,'corner-filler',left?600:-60,0,0,60,900,16);
+    b.spec.drawers=runnerProject(350).runs[0].levels[0].cabinet.drawers;
+    add(b,'d-side-left',21,30,0,16,140,340,0);
+    add(b,'d-side-right',563,30,0,16,140,340,0);
+    add(b,'d-bottom',37,42,0,526,16,340,1);
+    add(b,'d-front',37,58,0,526,112,16);
+    add(b,'d-back',37,58,324,526,112,16);
+    add(b,'d-facade',2,2,-20,596,220,18);
+    const wing=(anchorId,depthMm)=>({anchorId,spanMm:600,lengthMm:1040,faceMm:380,depthMm});
+    const corner={turn,A:wing(a.id,380),B:wing(b.id,400),fillerMm:{A:60,B:60},
+      handleMm:{A:0,B:0},clearanceMm:2,datumMm:[left?0:1040,0,plus?0:1040]};
+    const {recipe}=compileMeasuredDraftRecipe({source:'synthetic perpendicular MOVENTO',frontFacing,
+      width:1040,height:900,depth:1040,corner,transfer:[a,b],hardwareBindings:[runnerBinding(350)]},
+      {frontEdgeBand:null,animateOpenings:true});
+    const result=createSyntheticBazisHarness({recipe,clearOnCheck:true}).run();
+    assert.equal(result.status,'MeasuredDraftReopened');
+    assert.equal(result.anchorRestored,true);
+    const observed=Array.from(result.inspection.bores,h=>[h.panelId,...h.at,...h.axis,h.d,h.t]);
+    const expected=[];
+    for (const [hand,u,s] of [['left',16,-1],['right',584,1]]) for (const inset of [58,278]) {
+      const z=left?(plus?1040-u:u):(plus?440+u:600-u);
+      expected.push(['r/a/side-'+hand,left?400-inset:640+inset,64,z,0,0,left===plus?-s:s,2,10]);
+    }
+    assert.deepEqual(observed.sort(),expected.sort());
+    const broken=createSyntheticBazisHarness({recipe,fault:'movento-lost-angle'});
+    assert.throws(()=>broken.run(),/native hole mismatch/);
+    assert.equal(broken.reports.get('failure.json').stage,'reload-candidate');
+    assert.equal(broken.files.has(broken.outputPath),false);
   }
 });
 

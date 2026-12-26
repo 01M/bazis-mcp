@@ -4,6 +4,31 @@ import { CabinetGeometryError, cabinetFabrication, resolveCabinetDoors,
 
 export { CabinetGeometryError };
 
+// Local X points right, Z goes into the body. The A strip runs through
+// the butt joint. Its return meets the edge of the B strip without overlap.
+export function planCornerJoint(spec: {widthMm:number; heightMm:number; panelThicknessMm:number;
+    plinth?:{heightMm:number; frontInsetMm:number; thicknessMm?:number}},
+  joint: {left:boolean; filler:number; plinth:number; bearing?:{length:number; reach:number; at:number}}) {
+  const {widthMm:w,heightMm:h,panelThicknessMm:t,plinth:p}=spec;
+  const y=p?.heightMm??0;
+  const parts: Panel[]=[];
+  function strip(id:string, length:number, bottom:number, height:number, front:number, thickness:number,
+      reach=length) {
+    if (![length,height,thickness].every(v=>Number.isFinite(v) && v>0 && v<=3000) ||
+        !Number.isFinite(front)) throw new CabinetGeometryError('Invalid corner joint span');
+    parts.push({id,role:'filler',originMm:{x:joint.left?-reach:w+reach-length,y:bottom,z:front},
+      sizeMm:{x:length,y:height,z:thickness}});
+  }
+  strip('corner-filler',joint.filler,y,h-y,0,t);
+  if (p) strip('corner-plinth',joint.plinth,0,y,p.frontInsetMm,p.thicknessMm??t);
+  if (joint.bearing) {
+    const {length,at}=joint.bearing;
+    // Bearing is against the return wall, under both edges of the seam.
+    strip('corner-support',length,0,h,at-t/2,t,joint.bearing.reach);
+  }
+  return parts;
+}
+
 const exteriorDimension = z.number().int().min(1).max(3000);
 export const legacyCabinetSpecSchema = z.strictObject({
   widthMm: exteriorDimension,

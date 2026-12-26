@@ -16,7 +16,7 @@ const round3 = v => Math.round(v * 1000) / 1000;
 function expectedCutSizeMm(panel) {
   let cutLen = panel.faceSizeMm[0];
   let cutWid = panel.faceSizeMm[1];
-  const isSide = panel.localZ[0] !== 0;
+  const isSide = panel.frontAxis === 0 ? panel.localX[0] !== 0 : panel.localZ[0] !== 0;
   for (const band of panel.bands ?? []) {
     if (!band.clipPanel) continue;
     if (band.edge === 'left' || band.edge === 'right') cutLen -= band.thicknessMm;
@@ -127,12 +127,14 @@ function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
   }
   const lo = [0, 1, 2].map(i => Math.min(...asm.panels.map(p => p.worldMinMm[i])));
   const hi = [0, 1, 2].map(i => Math.max(...asm.panels.map(p => p.worldMaxMm[i])));
+  const width = asm.quarterTurn ? 2 : 0, depth = 2 - width;
   const dimensions = sheet.dimensions ?? [];
   const labels = sheet.labels ?? [];
   if (dimensions.length !== 3 || labels.filter(l => l.kind === 'dimension').length !== 3)
     issue('MODULE_DIMENSION_COUNT');
   for (const [i, axis] of ['w', 'h', 'd'].entries()) {
-    const expected = round3(hi[i] - lo[i]);
+    const k = [width, 1, depth][i];
+    const expected = round3(hi[k] - lo[k]);
     const d = dimensions.find(item => item.chainId === `mod-${asm.id}-${axis}`);
     const printed = String(Math.round(expected * 10) / 10).replace('.', ',');
     if (!d || d.orientation !== (i === 1 ? 'vertical' : 'horizontal') ||
@@ -165,19 +167,21 @@ function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
     rects.splice(index, 1);
     return true;
   }
-  const rear = p => (frontFacing === '+Z' ? p.worldMinMm[2] - lo[2] : hi[2] - p.worldMaxMm[2]) * scale;
+  const positive = asm.quarterTurn ? asm.frontFacing === '+X' : frontFacing === '+Z';
+  const rear = p => (positive ? p.worldMinMm[depth] - lo[depth] : hi[depth] - p.worldMaxMm[depth]) * scale;
+  const left = p => originX + (asm.quarterTurn === 1 ? hi[2] - p.worldMaxMm[2] : p.worldMinMm[width] - lo[width]) * scale;
+  const extent = (p, i) => (p.worldMaxMm[i] - p.worldMinMm[i]) * scale;
   for (const p of asm.panels) {
     const layer = p.panelId === 'back' ? 'HIDDEN' : 'CONTOUR';
-    const x = originX + (p.worldMinMm[0] - lo[0]) * scale;
+    const x = left(p);
     const y = frontBotY - (p.worldMaxMm[1] - lo[1]) * scale;
     const z = rear(p);
-    const [w, h, d] = p.worldMaxMm.map((v, i) => (v - p.worldMinMm[i]) * scale);
+    const [w, h, d] = [width, 1, depth].map(i => extent(p, i));
     if (!take(layer, x, y, w, h) || !take(layer, sideOriginX + z, y, d, h) ||
         !take(layer, x, topViewY + z, w, d)) issue('MODULE_PANEL_PROJECTION', { identity: p.identity });
     if (p.panelId !== 'countertop') continue;
     for (const g of p.grooves ?? []) {
-      if (g.through && !take('CONTOUR', originX + (g.worldMinMm[0] - lo[0]) * scale, topViewY + rear(g),
-        (g.worldMaxMm[0] - g.worldMinMm[0]) * scale, (g.worldMaxMm[2] - g.worldMinMm[2]) * scale, g.sign))
+      if (g.through && !take('CONTOUR', left(g), topViewY + rear(g), extent(g,width), extent(g,depth), g.sign))
         issue('MODULE_WINDOW_PROJECTION', { sign: g.sign });
     }
   }
@@ -211,6 +215,37 @@ function expectedDoorAngle(p, hingeSide, asm, kinematics) {
   return angles.size === 1 && Number.isFinite(angle) && angle >= 1 && angle <= 180 ? angle : null;
 }
 
+// Compare the printed XZ plan against world extents. A stack of panels can
+// legitimately have coincident footprints. Consume each projection once.
+function verifyCornerPlan(recipe, sheet, addIssue) {
+  const {originX,planTopY} = sheet.sourceCoverage, scale = sheet.scaleRatio;
+  const {width, depth} = recipe.projectBoundsMm;
+  const rects = sheet.primitives.rects.filter(r =>
+    ['CONTOUR','HIDDEN'].includes(r.layer) && r.y >= planTopY);
+  function consume(p, box, sign) {
+    const lo = box.worldMinMm, hi = box.worldMaxMm;
+    const x = originX + lo[0] * scale;
+    const y = planTopY + (recipe.frontFacing === '+Z' ? lo[2] : depth-hi[2]) * scale;
+    const w = (hi[0]-lo[0]) * scale, h = (hi[2]-lo[2]) * scale;
+    const i = rects.findIndex(r => r.layer === (p.panelId === 'back' ? 'HIDDEN' : 'CONTOUR') &&
+      r.cutoutSign === sign && [r.x,r.y,r.w,r.h].every(Number.isFinite) && r.w > 0 && r.h > 0 &&
+      Math.abs(r.x-x) <= 0.005001 && Math.abs(r.y-y) <= 0.005001 &&
+      Math.abs(r.w-w) <= 0.010001 && Math.abs(r.h-h) <= 0.010001);
+    if (i < 0) addIssue('CORNER_PLAN_PROJECTION', {identity:p.identity, sign});
+    else rects.splice(i,1);
+  }
+  for (const asm of recipe.assemblies) for (const p of asm.panels) {
+    consume(p,p);
+    if (p.panelId === 'countertop') for (const g of p.grooves ?? []) if (g.through) consume(p,g,g.sign);
+  }
+  if (rects.length) addIssue('CORNER_PLAN_EXTRA');
+  for (const [chainId,size] of [['ov-total-x',width],['ov-depth',depth]]) {
+    const dims = sheet.dimensions.filter(d => d.chainId === chainId);
+    if (dims.length !== 1 || dims[0].startMm !== 0 || dims[0].endMm !== size || dims[0].text !== mmText(size))
+      addIssue('CORNER_PLAN_DIMENSION', {chainId});
+  }
+}
+
 function verifyDoorSymbols(recipe, sheets, kinematics, addIssue) {
   const overviews = sheets.filter(s => s.kind === 'overview');
   if (overviews.length !== 1) return addIssue('OVERVIEW_COUNT');
@@ -229,6 +264,27 @@ function verifyDoorSymbols(recipe, sheets, kinematics, addIssue) {
       if (role !== 'door') continue;
       const left = hingeSide === 'left', identity = p.identity;
       const lo = p.worldMinMm, hi = p.worldMaxMm;
+      const angle = expectedDoorAngle(p, hingeSide, asm, kinematics);
+      if (asm.quarterTurn) {
+        // A side-on leaf has no front triangle. Determine its rear pivot
+        // from the world hinge endpoint and the physical opening direction.
+        if (angle === null) continue;
+        const plus = asm.frontFacing === '+X';
+        const hingeZ = (left === (asm.quarterTurn === 1) ? hi : lo)[2];
+        const cx = originX + (plus ? lo : hi)[0] * scale;
+        const cy = planTopY + (recipe.frontFacing === '+Z' ? hingeZ : recipe.projectBoundsMm.depth-hingeZ) * scale;
+        const span = (hi[2] - lo[2]) * scale;
+        const pieces = arcs.filter(a => a.doorId === identity).sort((a,b) => a.startDeg - b.startDeg);
+        const intervals = !plus ? (left ? [[90,90+angle]] : [[270-angle,270]])
+          : angle <= 90 ? (left ? [[270,270+angle]] : [[90-angle,90]])
+          : left ? [[0,angle-90],[270,360]] : [[0,90],[450-angle,360]];
+        expectedArcs += intervals.length;
+        if (intervals.length !== pieces.length || pieces.some((a,i) =>
+          a.layer !== 'KINEMATICS' || !close(a.cx,cx) || !close(a.cy,cy) || !close(a.r,span) ||
+          !(Math.abs(a.startDeg-intervals[i][0]) < 1e-10 && Math.abs(a.endDeg-intervals[i][1]) < 1e-10)))
+          addIssue('DOOR_SWEEP_MISMATCH', {identity});
+        continue;
+      }
       const hinge = originX + (left ? lo : hi)[0] * scale;
       const latch = originX + (left ? hi : lo)[0] * scale;
       const edges = lines.filter(l => l.doorId === identity).sort((a,b) => a.y1 - b.y1);
@@ -239,7 +295,6 @@ function verifyDoorSymbols(recipe, sheets, kinematics, addIssue) {
           !Number.isFinite(l.y2) || Math.abs(l.y2 - middle) > 0.010001)) {
         addIssue('DOOR_HINGE_SYMBOL', { identity });
       }
-      const angle = expectedDoorAngle(p, hingeSide, asm, kinematics);
       if (angle === null) continue;
       expectedArcs++;
       const rear = recipe.frontFacing === '+Z' ? lo[2] : recipe.projectBoundsMm.depth - hi[2];
@@ -252,6 +307,7 @@ function verifyDoorSymbols(recipe, sheets, kinematics, addIssue) {
     }
   }
   if (arcs.length !== expectedArcs || lines.length !== expectedLines) addIssue('DOOR_SYMBOL_COUNT');
+  if (recipe.corner) verifyCornerPlan(recipe, sheet, addIssue);
 }
 
 const mmText = v => String(Math.round(v*10)/10).replace('.', ',');
@@ -266,8 +322,9 @@ function expectedEdges(p, block, rotated) {
   for (const band of p.bands ?? []) {
     let side = band.edge;
     if (side === 'front') {
-      const low = Math.abs(p.frontPlaneZ - block[2] - p.panelOriginMm[2]) <= 0.001;
-      side = p.localX[2] ? (low?'left':'right') : (low?'bottom':'top');
+      const axis = p.frontAxis ?? 2;
+      const low = Math.abs(p.frontPlaneZ - block[axis] - p.panelOriginMm[axis]) <= 0.001;
+      side = p.localX[axis] ? (low?'left':'right') : (low?'bottom':'top');
     }
     entries.push([labels[sides.indexOf(side)],band]);
   }

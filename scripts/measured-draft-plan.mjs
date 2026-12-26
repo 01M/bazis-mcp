@@ -2,6 +2,7 @@
 // universal measured-carcass native BAZIS drafts (suitable for source-only
 // mutation sandboxes). Never approves manufacturing blanks, hardware or site fit.
 import { drawerSlots, decodePanelSlot, panelSemantics } from './measured-panel-semantics.mjs';
+import {cornerFrame,linearAssembly,rotateAssembly,verifyCorner} from './measured-corner.mjs';
 import { MAX_HARDWARE_BINDINGS,compileHardwareBindings,bindingOwns } from './measured-hardware-bindings.mjs';
 import { validateFittingLayout, verifyFittingEvidence } from './measured-fittings.mjs';
 import { compileCarcassJoinery } from './measured-joinery.mjs';
@@ -481,6 +482,8 @@ export function measuredVerdict(plan, compliance, kinematics) {
     const ids = [conflict.doorId,conflict.drawerId,conflict.firstDrawerId,conflict.secondDrawerId,
       conflict.firstDoorId,conflict.secondDoorId,conflict.obstacleId].filter(Boolean);
     const issue = {code:conflict.kind, ids};
+    if (plan.corner) for (const key of ['maxSafeDoorLimiterDeg','maxSafeSymmetricLimiterDeg'])
+      if (Number.isFinite(conflict[key])) issue[key]=conflict[key];
     issues.push(issue);
     for (const zone of zones) {
       if (ids.some(id => id.startsWith(zone.id + '/'))) zone.issues.push(issue);
@@ -531,7 +534,9 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const frontFacing = options.frontFacing ?? plan.frontFacing ?? DEFAULT_FRONT_FACING;
   check(frontFacing === '-Z' || frontFacing === '+Z', 'frontFacing must be "-Z" or "+Z"');
   const frontPlusZ = frontFacing === '+Z';
-  const projectDepthUm = toUm(plan.depth, { allowZero: false });
+  const corner=plan.corner;
+  if (corner) check(frontFacing===plan.frontFacing && !plan.fittings?.length,
+    'Corner orientation and bindings must match the survey');
 
   const assemblies = [];
   const seenAssemblyIds = new Set();
@@ -559,6 +564,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   let totalAnimatedBlocks = 0;
 
   for (const [asmIndex, entry] of plan.transfer.entries()) {
+    const projectDepthUm = toUm(corner?corner[entry.wing].depthMm:plan.depth);
     check(entry && typeof entry.id === 'string' && entry.id.trim().length > 0, 'Invalid assembly transfer entry');
     check(!seenAssemblyIds.has(entry.id), `Duplicate assembly id: ${entry.id}`);
     seenAssemblyIds.add(entry.id);
@@ -881,11 +887,6 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       };
 
       panels.push(panelSpec);
-      allWorldBoxes.push({
-        identity, asmId: entry.id, panelId: raw.panelId,
-        min: worldMinMm, max: worldMaxMm,
-        ...(panelGrooves.length > 0 ? { grooves: panelGrooves } : {})
-      });
       totalPanels++;
       check(totalPanels <= MAX_TOTAL_PANELS, `Recipe exceeds maximum panel limit (${MAX_TOTAL_PANELS})`);
 
@@ -982,7 +983,11 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       for (const p of panels) {
         if (p.role !== 'door') continue;
         const isLeft = p.hingeSide === 'left';
-        const doorAngleDeg = p.openingAngleDeg;
+        // A rotated leaf cannot rely on the salon default depth axis.
+        // Subblocks have zero translation relative to the assembly.
+        const doorAngleDeg = corner && isLeft===frontPlusZ ? -p.openingAngleDeg : p.openingAngleDeg;
+        const pivot=y=>[(isLeft?p.worldMinMm:p.worldMaxMm)[0],y,
+          (frontPlusZ?p.worldMinMm:p.worldMaxMm)[2]].map((n,i)=>Math.round((n-blockOriginMm[i])*1000)/1000);
         animatedBlocks.push({
           id: p.identity,
           name: isLeft ? 'Дверь левая' : 'Дверь правая',
@@ -991,6 +996,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           animation: {
             kind: 'rotate',
             doorAngleDeg,
+            ...(corner?{axisStartMm:pivot(p.worldMinMm[1]),axisEndMm:pivot(p.worldMaxMm[1])}:{}),
             doorShiftMm: 0,
             durationSec: 1
           }
@@ -1007,13 +1013,22 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           nominalMm:niche[axis+'Mm']-(niche[first]??0)-(niche[last]??0),actualMm:extent});
       }
     }
-    assemblies.push({
+    let assembly={
       id: entry.id,
       blockName,
       blockOriginMm,
       spec: entry.spec,
       panels,
       ...(animatedBlocks.length ? { animatedBlocks } : {})
+    };
+    if (corner) {
+      const {turn,shift,facing}=cornerFrame(corner,entry.wing,frontFacing);
+      assembly={...rotateAssembly(assembly,turn,shift),wing:entry.wing,frontFacing:facing};
+    }
+    assemblies.push(assembly);
+    for (const p of assembly.panels) allWorldBoxes.push({
+      identity:p.identity, asmId:entry.id, panelId:p.panelId,
+      min:p.worldMinMm, max:p.worldMaxMm, grooves:p.grooves
     });
   }
 
@@ -1070,6 +1085,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const fittings = [...mirroredFittings, ...bound, ...joineryFittings];
   const calculatedHoles = validateFittingLayout(fittings, assemblies, { frontFacing });
   const recipe = {
+    ...(corner?{corner}:{}),
     ...(fittings.length ? {fittings} : {}),
     ...(bindings.length ? {hardwareBindings:bindings} : {}),
     ...(mirroredBevelPairs.length ? { mirroredBevelPairs } : {}),
@@ -1110,7 +1126,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
   let kinematics;
   {
-    const toKinBounds = (min, max) => frontPlusZ
+    const toKinBounds = (min, max) => frontPlusZ && !corner
       ? {
           minMm: [min[0], min[1], Math.round((plan.depth - max[2]) * 1000) / 1000],
           maxMm: [max[0], max[1], Math.round((plan.depth - min[2]) * 1000) / 1000]
@@ -1120,6 +1136,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     const derivedDrawers = [];
     const fixedPanels = [];
     for (const asm of assemblies) {
+      const motion=corner?{frontFacing:asm.frontFacing,handleProjectionMm:corner.handleMm[asm.wing]}:{};
       for (const p of asm.panels) {
         if (p.role !== 'door') {
           // Use finished envelopes in the same frame as the sweep. Drawer
@@ -1132,7 +1149,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         derivedDoors.push({
           id: p.identity,
           ...toKinBounds(p.worldMinMm, p.worldMaxMm),
-          hingeSide: p.hingeSide,
+          ...motion,
+          hingeSide: asm.quarterTurn===1?(p.hingeSide==='left'?'right':'left'):p.hingeSide,
           maxAngleDeg: kCfg.doorMaxAngleDeg
         });
       }
@@ -1142,6 +1160,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           if (facade) {
             derivedDrawers.push({
               id: facade.identity,
+              ...motion,
               ...toKinBounds(facade.worldMinMm, facade.worldMaxMm),
               // A front and its box have different X/Y footprints. A single
               // bounding box would also fill the empty space behind the lip.
@@ -1156,6 +1175,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
               const rawMax = [0, 1, 2].map(i => Math.max(...boxParts.map(p => p.worldMaxMm[i])));
               derivedDrawers.push({
                 id: drawerMotionId(asm.id, asm.panels, dr.id),
+                ...(corner?{frontFacing:asm.frontFacing}:{}),
                 ...toKinBounds(rawMin, rawMax),
                 travelMm: dr.nominalLengthMm
               });
@@ -1211,7 +1231,7 @@ function normalizeDoorSpec(doors) {
 
 // Reconstruct installed bounds independently from the measured spec, including
 // the two different local coordinate systems of roof and worktop.
-function verifyInstallation(asm,frontPlusZ,bounds) {
+function verifyInstallation(asm,frontPlusZ,bounds,cornerAnchor=false) {
   const s=asm.spec;
   const {panels,blockOriginMm:[bx,by,bz]}=asm;
   const through=panels.flatMap(p=>(p.grooves??[]).filter(g=>g.through===true));
@@ -1220,7 +1240,7 @@ function verifyInstallation(asm,frontPlusZ,bounds) {
   const ct=s?.countertop, fills=s?.fillers??[], n=s?.niche;
   check(tops.length===Number(!!ct) && strips.length===fills.length &&
     through.length===2*(ct?.cutouts?.length??0),'Installation inventory mismatch');
-  if (!ct && !fills.length && !n) return;
+  if (!ct && !fills.length && !n && !cornerAnchor) return;
   const W=s.widthMm,H=s.heightMm,D=s.depthMm,t=s.panelThicknessMm;
   const pos=(x,y,z)=>[bx+x,by+y,bz+(frontPlusZ?D-z:z)];
   const checkBox=(p,x,y,z,w,h,d)=>{
@@ -1279,7 +1299,7 @@ function verifyInstallation(asm,frontPlusZ,bounds) {
   }
   const lo=[0,1,2].map(k=>Math.min(...panels.map(p=>p.worldMinMm[k])));
   const hi=[0,1,2].map(k=>Math.max(...panels.map(p=>p.worldMaxMm[k])));
-  check(lo.every(v=>v>=-1e-6) && hi.every((v,k)=>v<=[bounds.width,bounds.height,bounds.depth][k]+1e-6),
+  check(cornerAnchor || lo.every(v=>v>=-1e-6) && hi.every((v,k)=>v<=[bounds.width,bounds.height,bounds.depth][k]+1e-6),
     'Installed assembly outside project');
   if (n) {
     const gaps=[n.leftGapMm??0,n.rightGapMm??0,n.frontGapMm??0,n.rearGapMm??0];
@@ -1511,6 +1531,7 @@ export function validateMeasuredDraftRecipe(recipe) {
     check(recipe.frontFacing === '-Z' || recipe.frontFacing === '+Z', 'Invalid recipe frontFacing');
   }
   const frontPlusZ = recipe.frontFacing === '+Z';
+  const corner=recipe.corner;
   const curves = syntheticCurvedPanels();
   if(recipe.panelLab!==undefined){
     check(recipe.panelLab===true && recipe.assemblies.length===1 && recipe.assemblies[0].id==='probe' &&
@@ -1532,6 +1553,12 @@ export function validateMeasuredDraftRecipe(recipe) {
   let groovesCount = 0;
   let curvedPanelsCount = 0;
   let animatedBlocksCount = 0;
+
+  if (corner!==undefined) {
+    check(recipe.assemblies.reduce((sum,a)=>sum+a.panels.length,0)<=MAX_TOTAL_PANELS,
+      'Recipe exceeds maximum panel limit');
+    verifyCorner(recipe);
+  }
 
   for (const asm of recipe.assemblies) {
     check(asm && typeof asm.id === 'string' && asm.id.trim().length > 0 && !seenAssemblyIds.has(asm.id),
@@ -1562,8 +1589,14 @@ export function validateMeasuredDraftRecipe(recipe) {
           p.openingAngleDeg === undefined, 'Missing role on annotated panel');
       }
     }
-    verifyInstallation(asm,frontPlusZ,recipe.projectBoundsMm);
-    verifyCarcassOptions(asm, frontPlusZ, slots);
+    if (!corner) check(asm.quarterTurn===undefined && asm.wing===undefined && asm.frontFacing===undefined &&
+      asm.panels.every(p=>p.frontAxis===undefined && !/^corner-(filler|plinth|support)$/.test(p.panelId)),
+      'Unexpected corner transform');
+    const local=corner?linearAssembly(asm,cornerFrame(corner,asm.wing,recipe.frontFacing).shift):asm;
+    const row=corner?.[asm.wing];
+    verifyInstallation(local,frontPlusZ,row?{width:row.spanMm,height:recipe.projectBoundsMm.height,
+      depth:row.depthMm}:recipe.projectBoundsMm,row?.anchorId===asm.id);
+    verifyCarcassOptions(local, frontPlusZ, slots);
     for (const dr of [...(asm.spec?.drawers ?? []), ...(asm.spec?.sections ?? []).flatMap(s => s.drawers ?? [])]) {
       if (dr.boxBottomYmm === undefined) continue;
       const owned = asm.panels.filter(p => panelSemantics(p, slots).drawerId === dr.id);
@@ -1654,12 +1687,14 @@ export function validateMeasuredDraftRecipe(recipe) {
         toUm(b.thicknessMm, { allowZero: false });
         check(toUm(b.widthMm, { allowZero: false }) === finishedUm, 'Band width does not match finished thickness');
         if (b.edge === 'front') {
-          check(p.localZ[2] === 0 && toUm(p.frontPlaneZ, {allowZero:true, allowNegative:true}) ===
-            (frontPlusZ ? worldMaxUm : worldMinUm)[2], 'Invalid front band datum');
+          const axis=p.frontAxis??2;
+          const positive=asm.frontFacing?asm.frontFacing[0]==='+':frontPlusZ;
+          check(p.localZ[axis] === 0 && toUm(p.frontPlaneZ, {allowZero:true, allowNegative:true}) ===
+            (positive ? worldMaxUm : worldMinUm)[axis], 'Invalid front band datum');
         }
         const expectedLenUm = isFourEdgeFront
           ? (b.edge === 'left' || b.edge === 'right' ? heightUm : widthUm)
-          : (p.localX[2] === 0 ? widthUm : heightUm);
+          : (p.localX[p.frontAxis??2] === 0 ? widthUm : heightUm);
         check(toUm(b.lengthMm, { allowZero: false }) === expectedLenUm, 'Panel band length mismatch');
         bandLengthUm += toUm(b.lengthMm, { allowZero: false });
         bandsCount++;
@@ -1748,7 +1783,20 @@ export function validateMeasuredDraftRecipe(recipe) {
           } else if (a?.kind === 'rotate') {
             check(members.length === 1 && first.role === 'door' && ab.id === first.identity &&
               ab.salonType === (first.hingeSide === 'left' ? 'doorLeft' : 'doorRight') &&
-              a.doorAngleDeg === first.openingAngleDeg, 'Inconsistent animated door');
+              (corner?Math.abs(a.doorAngleDeg):a.doorAngleDeg) === first.openingAngleDeg, 'Inconsistent animated door');
+            if (corner) {
+              const width=asm.wing==='B'?2:0, depth=2-width;
+              const positive=asm.frontFacing[0]==='+';
+              const low=(first.hingeSide==='left')!==(asm.quarterTurn===1);
+              const axis=[0,0,0];
+              axis[width]=(low?first.worldMinMm:first.worldMaxMm)[width];
+              axis[depth]=(positive?first.worldMinMm:first.worldMaxMm)[depth];
+              const point=y=>axis.map((n,i)=>(i===1?y:n)-asm.blockOriginMm[i]);
+              const sign=(low===positive?-1:1)*(width===2?-1:1);
+              check(a.doorAngleDeg===sign*first.openingAngleDeg && a.doorShiftMm===0 &&
+                equalVec(a.axisStartMm,point(first.worldMinMm[1])) && equalVec(a.axisEndMm,point(first.worldMaxMm[1])),
+                'Corner hinge axis or direction mismatch');
+            }
           }
         }
         check(a && typeof a === 'object' && typeof a.durationSec === 'number' &&
@@ -1760,6 +1808,13 @@ export function validateMeasuredDraftRecipe(recipe) {
           const eUm = toVecUm(a.axisEndMm);
           const len = Math.hypot(eUm[0] - sUm[0], eUm[1] - sUm[1], eUm[2] - sUm[2]);
           check(len > 100, 'Zero slide vector on ' + ab.id);
+          if (corner) {
+            const drawer=[...(asm.spec.drawers??[]),...(asm.spec.sections??[]).flatMap(s=>s.drawers??[])]
+              .find(d=>d.id===asm.panels.find(p=>p.identity===ab.panelIdentities[0]).drawerId);
+            const axis=asm.wing==='B'?0:2;
+            check(drawer && sUm.every(n=>n===0) && eUm.every((n,i)=>n===(i===axis?
+              drawer.nominalLengthMm*(asm.frontFacing[0]==='+'?1000:-1000):0)), 'Corner slide direction mismatch');
+          }
         } else if (a.kind === 'rotate') {
           check(ROTATE_SALON_TYPES.has(ab.salonType), 'Invalid rotate salonType on ' + ab.id);
           check(typeof a.doorAngleDeg === 'number' && Number.isFinite(a.doorAngleDeg) &&

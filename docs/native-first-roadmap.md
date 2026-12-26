@@ -48,7 +48,9 @@ See [testing.md](testing.md).
 - [ ] Live-verify `parallelFaces` inter-module tie mounting and closed XML with a real local `.f3d` tie on adjacent modules.
 - [x] Plan rectangular built-ins with fillers, niche clearances, overhanging worktops and paired through cuts offline. Verify card geometry, synthetic reload and closed XML projections.
 - [ ] Verify paired cutouts on a licensed scratch model with native mesh, XML, support and actual site evidence.
-- [ ] Extend composition to corner assemblies and additional drawer/front systems as required by real orders.
+- [x] Implement [90° measured corner assemblies](measured-design.md#two-walls-at-90-degrees) offline. Both hands and front signs use the existing planner, worker, hardware bindings, motion limits, editor, XML and drawing checks.
+- [ ] Verify corner assemblies in a separately authorized native batch, including signed pivots and pulls, rotated carrier bores, seam support, openings and both reloads. Retain shop and site approval gates.
+- [ ] Extend drawer and front systems as required by real orders.
 
 ## C — Engineering and production profile
 

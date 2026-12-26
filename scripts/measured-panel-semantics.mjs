@@ -33,6 +33,7 @@ export function decodePanelSlot(panelId, slots) {
   if (['top','bottom','plinth','back','countertop'].includes(panelId)) return {role:panelId};
   if (/^side-(left|right)$/.test(panelId)) return {role:'side'};
   if (/^filler-(left|right)$/.test(panelId)) return {role:'filler'};
+  if (/^corner-(filler|plinth|support)$/.test(panelId)) return {role:panelId};
   if (/^partition-\d+$/.test(panelId)) return {role:'partition'};
   const shelf = /^(?:section-([a-z][a-z0-9-]{0,15})-)?shelf-(\d+)$/.exec(panelId);
   if (shelf) return {role:'shelf',...(shelf[1] ? {sectionId:shelf[1]} : {})};

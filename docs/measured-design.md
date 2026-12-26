@@ -1,5 +1,42 @@
 # Measured elevation to review geometry
 
+## Two walls at 90 degrees
+
+Use the regular measured project for wing A and add `corner` for wing B. Omit the object for a linear project. The input below is synthetic. Dimensions and offsets are millimetres. Run IDs must be unique across the two walls. The same `run/level[/unit/id]/panel` keys drive edits, materials, drilling and readback.
+
+```json
+{
+  "source": "synthetic right angle",
+  "width": 1220, "depth": 578, "height": 720,
+  "runs": [{"id":"a","width":600,"levels":[{"id":"base","height":720,
+    "cabinet":{"panelThicknessMm":16,"depthMm":560,"shelfCount":1,"doors":"overlay-double16"}}]}],
+  "corner": {
+    "turn": "left", "width": 1220, "depth": 578,
+    "fillerMm": {"A":60,"B":60}, "handleMm": {"A":0,"B":0}, "clearanceMm": 2,
+    "runs": [{"id":"b","width":600,"levels":[{"id":"base","height":720,
+      "cabinet":{"panelThicknessMm":16,"depthMm":560,"shelfCount":1,"doors":"overlay-double16"}}]}]
+  },
+  "kinematics": {"doorLimiters":{"a/base/door-left":50,"b/base/door-right":50}}
+}
+```
+
+Each input `width` measures the whole wall from the common inner corner. Each `depth` measures the installed depth of its row. Run widths exclude the dead corner and the generated joint. Wall A equals the sum of A runs plus the distance from wall B to its carcass front plus `fillerMm.A`. Swap A and B for the other chain. Here both walls close at 600 + 560 + 60 = 1220. An overlay back or rear overhang changes the carcass plane. The two explicit `corner/A` and `corner/B` checks must close at micrometre precision. Shallow upper cabinets retain their rear datum. The recipe occupies X from zero to A width and Z from zero to B width.
+
+| Turn | Wall B | B front | A anchor | B anchor |
+| --- | --- | --- | --- | --- |
+| `left` | X = 0 | +X | first | last |
+| `right` | X = A width | −X | last | first |
+
+Choose `frontFacing` in the existing options. With `+Z`, wall A is at Z = 0. With `-Z`, wall A is at Z = B width. The wall intersection is `recipe.corner.datumMm`. Rows follow local increasing X before the turn. Each anchor is the adjoining module on the lowest level. Use the same base height, plinth height and worktop thickness on the two anchors. Leave the inner side free of niche gaps, side fillers and manual top extensions. Further levels, units and runs retain their usual identities. Legacy manual XYZ fittings are ambiguous across this joint. Use pinned `hardwareBindings` and `joinery` instead.
+
+The two `corner-filler` panels meet at the carcass front planes. A runs through by B's strip thickness. A pair of `corner-plinth` returns follows the actual recesses and thicknesses. Each visible filler must cover the opposing front projection including gap, the declared pull projection and the positive clearance. Declare zero explicitly for a flush grip. The check includes upper fronts. The example's 50° limit is specific to those dimensions and the sampled rigid pivots. Remove the two limits to see the conflict. A blocked verdict prevents preparation. With `kinematics.enforce` the compiler throws immediately. For corners use world millimetres for fixed obstacles. Preserve the original linear obstacle convention on straight orders.
+
+For a kitchen, add e.g. `"countertop":{"thicknessMm":38,"frontMm":40}` to **both** base cabinets and set both installed depths to 600. A runs to the return wall, B stops at A's leading edge. Each top must reach its own rear wall. The vertical `corner-support` spans the seam from below and stays clear of the recessed plinth. Enter cutout X from the original top's local left edge before automatic extension. The paired roof cut, opening clearance, band distance, overlap and support checks remain active. Structural capacity, material spans, fixing method, waterproofing and site fit need workshop evidence.
+
+Edit a return with `{"op":"resize","moduleId":"b/base","width":640,"depth":610,"scope":"wing"}`. Width changes the selected module. Wing depth changes the whole row by the depth delta. Use `{"op":"setCornerFiller","wing":"B","widthMm":72}` for the exposed return strip. Both wall lengths are recomputed, so compare revised lengths with the survey before accepting an edit. Recheck limits after any resize. The handles and limits remain explicit.
+
+In the recipe, `wing`, `frontFacing` and B's signed `quarterTurn` describe the placement. Panel axes, world bounds, grooves, fitting sites and bore vectors use that placement. B uses `frontAxis: 0` for its world X front plane in the historical `frontPlaneZ` field. Local contours, band indices, box sizes and machining dimensions remain panel-relative. The overview plan checks the two footprints, cuts and door arcs. Module views use cabinet axes. The overall elevation and sections describe A. XML verification projects world holes back into stock coordinates.
+
 ### Orthogonal opening envelopes
 
 The standalone analyzer accepts a world `frontFacing` of `-Z` (legacy default), `+Z`, `-X` or `+X` per mover. A left pivot is at minimum world width (X on Z fronts, Z on X fronts). A nonnegative `handleProjectionMm` reserves the whole front, moving with it about the original pivot. Attached drawer parts share the selected stroke. The XZ broad phase runs after testing Y overlap. Independent drawer strokes use the complete swept rectangles. Door conflicts and door versus pull use the configured grid and exact endpoints. An explicit direction also enables a whole-degree limiter against fixed obstacles. A zero limit has no usable opening. Recheck the entire layout with the proposed limits. A sampled clearance does not certify a physical hinge or a localized handle.

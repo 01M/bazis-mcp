@@ -2,7 +2,7 @@
 export function computePanelCutSizeMm(panel) {
   let cutLen = panel.faceSizeMm[0];
   let cutWid = panel.faceSizeMm[1];
-  const isSide = panel.localZ[0] !== 0;
+  const isSide = panel.localZ[panel.frontAxis===0?2:0] !== 0;
   for (const band of panel.bands ?? []) {
     if (!band.clipPanel) continue;
     if (band.edge === 'left' || band.edge === 'right') cutLen -= band.thicknessMm;

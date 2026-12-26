@@ -34,7 +34,7 @@ function drawerOverlayFrontUm(body) {
 }
 
 // Front dimensions and total depth have already been converted to integer micrometres.
-export function measuredFrontOffsetUm(body, depth, front, key) {
+export function measuredFrontOffsetUm(body, depth, front, key, allowSetback=false) {
   const rear = body.back === 'overlay6' ? 6 : body.back?.mode === 'overlay' ? body.back.thicknessMm : 0;
   const offset = depth - um(body.depthMm) - Math.max(um(rear),um(body.countertop?.rearMm??0)) - um(body.niche?.rearGapMm??0);
   if (offset < 0) throw Error(key+' exceeds available depth');
@@ -55,7 +55,8 @@ export function measuredFrontOffsetUm(body, depth, front, key) {
   const requiredFront = panelFront ?? front;
   const projection=Math.max(requiredFront ? requiredFront.thickness + requiredFront.gap : 0,
     um(body.countertop?.frontMm??0))+um(body.niche?.frontGapMm??0);
-  if ((requiredFront || rear || body.countertop || body.fillers || body.niche) && offset !== projection)
+  if ((requiredFront || rear || body.countertop || body.fillers || body.niche) &&
+      !(allowSetback && !body.niche && offset>projection) && offset !== projection)
     throw Error(key+' front depth mismatch');
   return offset;
 }

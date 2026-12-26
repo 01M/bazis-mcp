@@ -12,6 +12,8 @@ The goal is an AI-assisted furniture engineering workflow: move from measurement
 
 ## Current capabilities and evidence
 
+**[90° measured kitchens and wardrobes](docs/measured-design.md#two-walls-at-90-degrees)** use the existing measured tools. Specify a return wall, both fillers, handle projections and required clearance. The planner closes both walls, turns the return, checks motion and lays out the worktop seam. Try the [synthetic corner](fixtures/corner.mjs) after `npm run build`. The [offline checks](docs/testing.md#corner-assemblies) cover both hands and both front signs. Native reopening, real hardware clearance and workshop acceptance remain open.
+
 | Area | Current status |
 | --- | --- |
 | Read-only native inspection (MCP stdio → loopback bridge) | Native accepted (Protocol v3, single script-owning saved document) |

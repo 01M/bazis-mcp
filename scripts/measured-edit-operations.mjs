@@ -1,17 +1,34 @@
+import {measuredFrontOffsetUm} from './measured-transfer.mjs';
+
 export function requireEdit(ok,msg) {
   if (!ok) throw Error(msg);
 }
 
 export function modules(project) {
   const result=new Map();
-  for (const run of project.runs) for (const level of run.levels) {
-    for (const unit of level.modules??[level]) {
-      if (!unit.cabinet) continue;
-      const key=run.id+'/'+level.id+(unit===level?'':'/unit/'+unit.id);
-      result.set(key,{run,level,unit,c:unit.cabinet});
+  for (const row of project.corner?[project,project.corner]:[project]) {
+    for (const run of row.runs) for (const level of run.levels) {
+      for (const unit of level.modules??[level]) {
+        if (!unit.cabinet) continue;
+        const key=run.id+'/'+level.id+(unit===level?'':'/unit/'+unit.id);
+        result.set(key,{row,run,level,unit,c:unit.cabinet});
+      }
     }
   }
   return result;
+}
+
+// No edit changes a module's identity or its wall order. Read the updated
+// carcass plane from the same physical anchor, allowing for overlay backs
+// and worktop overhangs. Width deltas must never be charged to both walls.
+export function closeCornerWalls(project,corner,targets) {
+  for (const [key,row,other] of [['A',project,corner.B],['B',project.corner,corner.A]]) {
+    const peer=targets.get(other.anchorId);
+    const depth=Math.round(peer.row.depth*1000);
+    const face=depth-measuredFrontOffsetUm(peer.c,depth,null,other.anchorId);
+    const span=row.runs.reduce((sum,r)=>sum+Math.round(r.width*1000),0);
+    row.width=(span+face+project.corner.fillerMm[key]*1000)/1000;
+  }
 }
 
 function sideSpace(c) {
@@ -62,14 +79,14 @@ function rebalanceHeights(c,height,targets=c.sections??[c]) {
 }
 
 function resize(project,mod,op,joinery) {
-  const {run,unit,level,c}=mod;
+  const {row=project,run,unit,level,c}=mod;
   requireEdit(op.width || op.height || op.depth,'Empty resize');
   requireEdit(!op.scope || op.depth,'Resize scope requires depth');
   if (op.width) {
     const delta=op.width-(level===unit?run.width:unit.width);
     if (unit!==level) unit.width=op.width;
     run.width+=delta;
-    project.width+=delta;
+    if (!project.corner) project.width+=delta;
     if (c.sections) c.sections.at(-1).openingWidthMm+=delta;
   }
   if (op.height && op.height!==level.height) {
@@ -84,22 +101,24 @@ function resize(project,mod,op,joinery) {
       }
   }
   if (op.depth) {
-    if (op.scope==='project') {
-      const delta=op.depth-project.depth;
-      project.depth=op.depth;
-      for (const {c:body} of modules(project).values()) body.depthMm+=delta;
+    if (op.scope==='project' || op.scope==='wing') {
+      requireEdit(op.scope===(project.corner?'wing':'project'),
+        project.corner?'Use scope wing for corner depth':'Wing depth requires a corner');
+      const delta=op.depth-row.depth;
+      row.depth=op.depth;
+      for (const {row:owner,c:body} of modules(project).values()) if (owner===row) body.depthMm+=delta;
       return;
     }
     const previous=installedDepth(c);
     if (op.depth===previous) return;
-    const sole=project.runs.length===1 && run.levels.length===1 && (level.modules?.length??1)===1;
+    const sole=row.runs.length===1 && run.levels.length===1 && (level.modules?.length??1)===1;
     // All modules share a rear datum. Growing the envelope changes the
     // transfer-frame origin for existing mounts and obstacles.
-    if (!sole && op.depth>project.depth) {
+    if (!sole && op.depth>row.depth) {
       requireEdit(!project.fittings?.length && !joinery?.length && !project.kinematics?.obstacles?.length,
         'Cannot implicitly expand depth with existing fitting, joint or obstacle coordinates');
     }
-    if (op.depth>project.depth || (sole && previous===project.depth)) project.depth=op.depth;
+    if (op.depth>row.depth || (sole && previous===row.depth)) row.depth=op.depth;
     adjustDepth(c,op.depth);
   }
 }
@@ -156,7 +175,7 @@ export function applyModuleEdit(project,mod,op,joinery=project.joinery) {
   requireEdit(mod,'Unknown module '+op.moduleId);
   const {c,level}=mod;
   if (op.op==='resize') return resize(project,mod,op,joinery);
-  const depth=c.depthMm===undefined?project.depth:installedDepth(c);
+  const depth=c.depthMm===undefined?(mod.row??project).depth:installedDepth(c);
   if (op.op==='addSection'||op.op==='removeSection') {
     changeSections(mod,op);
     return adjustDepth(c,depth);
