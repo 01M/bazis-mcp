@@ -12,6 +12,8 @@ This file is the canonical acceptance matrix and open-blocker tracker. See [NEXT
 
 ## Verified offline revisions
 
+**Workshop operations `dd5c2d38d113ba5344e727f837558f38528b6579`.** Local mutation preflight validated 942 edits in 102 files with 395 named controls. Local tests passed 918/918 and killed 942/942 mutations. The [Windows validation](https://github.com/01M/bazis-mcp/actions/runs/52018527848) raw logs for [Node 22.14.0](https://github.com/01M/bazis-mcp/actions/runs/52018527848/job/160837156746) and [Node 26](https://github.com/01M/bazis-mcp/actions/runs/52018527848/job/160837156414) each confirm that exact checkout, the same totals, zero failures, skips, cancellations or pending tests, both exits 0 and the identical set of 942 unique mutation IDs. Rebuilding all ten synthetic albums reproduced the same 478 output files byte for byte, excluding separately rasterized PNGs. No new native or shop acceptance.
+
 For the three workshop revisions below, totals refer to exact-SHA pre-integration validation. Both Windows jobs (Node 22.14.0 and 26) on each candidate showed zero skips and failures, both command exits 0, and an exact match with every local mutation ID. Each retained all 827 unique IDs from both [8b739bd logs](https://github.com/01M/bazis-mcp/actions/runs/52008173909). The final preflight covered 100 source-only files and 381 named controls. Local tests and mutations exited 0 on all three revisions.
 
 | Offline scope | Exact validation revision | Windows CI | Tests | Mutations |
