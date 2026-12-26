@@ -23,6 +23,9 @@ Each Windows CI job runs `npm test` and `npm run test:mutations` in parallel and
 | Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
 | Guillotine best short side fit and ESKD corrections | `358faa5d2b034bd23fa0ba790b108b785c378f6e` | [51925887457](https://github.com/01M/bazis-mcp/actions/runs/51925887457) | 545/545 | 255/255 |
 | Built-in modules and through cuts | `c9179b818e3740ca7a11ba36cc4cdd382b2d9962` | [51927045267](https://github.com/01M/bazis-mcp/actions/runs/51927045267) | 553/553 | 265/265 |
+| Zone verdicts, repeat edits, trimmed stock and physical dimensions | `8132428fd47c3941c3b12a68da4c47c3f08d62b6` | [validation 51931984131](https://github.com/01M/bazis-mcp/actions/runs/51931984131) · [main 51932272698](https://github.com/01M/bazis-mcp/actions/runs/51932272698) | 574/574 | 286/286 |
+| Hierarchical XML, hardware inventory and catalog confidence | `f6e9890fa3a6c31bbbaf216ab643585f0c608dad` | [validation 51933049764](https://github.com/01M/bazis-mcp/actions/runs/51933049764) · [main 51933399530](https://github.com/01M/bazis-mcp/actions/runs/51933399530) | 586/586 | 306/306 |
+| Panel-relative hinge and shelf support recalculation | `efea5a1732e98781aad6626c494adb32b2f71f6e` | [validation 51934409603](https://github.com/01M/bazis-mcp/actions/runs/51934409603) · [main 51934711658](https://github.com/01M/bazis-mcp/actions/runs/51934711658) | 604/604 | 325/325 |
 
 Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
 - A passing CI run or documentation-only commit never substitutes for live native BAZIS acceptance or engineering/production approval.
@@ -33,21 +36,27 @@ Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` 
 | --- | --- |
 | Universal measured geometry & planning | Micrometre dimensional chains, mixed panel/shelf thicknesses, fractional shelf openings, `overlay`/`inset`/`grooved` backs, `between-sides`/`under-sides` plinths, shared-carcass partitions (`sections`), 4-edge banded doors, parametric `MOVENTO`/`TANDEM` drawer boxes, dual veneers, general `panelCurves` (`bend`/`round`), inter-assembly collisions. Geometry/intent verification only — not structural/load certification. |
 | GOST & shop compliance | `ГОСТ 16371-2014`, `ГОСТ 13025.1-85`, `ГОСТ 2.302-68` and explicit caller-supplied `ProductionProfile` sheet/span/gap gates (`scripts/gost-rules.mjs`, `scripts/measured-compliance.mjs`). Offline standards checks, not lab certification. |
-| Workshop `.FDB` catalog binding | Pure `.FDB`/XML material string parsing and exact core/layer/band/thickness/article matching (`scripts/workshop-catalog.mjs`), rejecting unverified zero-thickness enamel markers. Does not write to BAZIS material DB. |
+| Audit regressions | Per-zone decisions, partial preparation, unchanged openings, local depth, newly materialized shelves, stock after trim, panel-derived dimensions, and empty sheet refusal. |
+| Bound catalog sites | Native-independent expected points and bores on both hands and both fronts. A structured XML fixture and the synthetic worker independently reject a stale pilot. Real post-resize saves and both reloads remain pending. |
+| Workshop `.FDB` catalog binding | Provisional name-only and inferred matches retain explicit reasons. Pure `.FDB`/XML material string parsing and exact core/layer/band/thickness/article matching (`scripts/workshop-catalog.mjs`), rejecting unverified zero-thickness enamel markers. Does not write to BAZIS material DB. |
 | Catalog fittings & carcass joinery | Rigid (`face`/`faceFace`/`faceButt`/`faceEdge`) and composite (`TFurnAsm` hinges, `FLIPPER`, `TIP-ON`, `MOVENTO` `box`) mounting plans, `measured-joinery.mjs` (`faceFace` carcass seams, `parallel` inter-module seams, Z-normal plinth seams), collar/shank/datum precision (`catalog-fitting-check.mjs`), foreign-panel mesh collisions (`mesh-collisions.mjs`), bore-vs-groove collision rejection, through/blind residual checks and hardware compatibility gates. |
 | 3D mesh, bevels, grooves & kinematics | `verifyMitreBevelMesh`, `verifyMirroredBevelSeparation`, `verifyGrooveMesh`, `isRoundCommitTransition` (`panel-finish-geometry.mjs`) and simultaneous door/drawer sweep kinematics (`opening-kinematics.mjs`, `simplifiedPivotModel: true`). Pure geometry checks — not a BAZIS solid-kernel simulator. |
 | Stateful API 9 `MeasuredDraft` runtime | Bundled LF/CRLF `bridge/measured-draft-runtime.js` against a stateful synthetic API 9 test double covering fixture removal, `AddButt`, `AddPlastic`, `AddCut(freeForm)` bevel/groove trajectories, `panelCurves`, `TAnimBlock3D` animation, `ArrangeObjects` `UID -> Designation` restore, candidate/published reloads, anchor restoration and fault recovery. |
 | Resident Host, AST & mixed batches | `bridge/resident-host.js`, `scripts/resident-source-evidence.mjs`, `scripts/measured-resident-artifact.mjs`, `scripts/resident-batch.mjs`: TypeScript AST verification of reformatted `host.js` (including embedded `MeasuredDraft` library), `Symbol.for('bazis-mcp.resident-host')` & 60-min TTL guards, grant/fingerprint/output SHA-256 pinning, admission deadlines, post-restore revocation and all-four-`false` approval checks. |
-| Strict closed production XML | Zero-dependency `scripts/measured-xml-verify.mjs` + `saxes` CLI `Verify-MeasuredXml.mjs`: 1-to-1 panel bijection across grouped quantities, clipped cut sizes, edge bands, local bore positions/directions/types (`Глухое`/`Сквозное`), `<СписокПазов><Паз>` (`freeForm` `<Тип>0</Тип>` exact length/name/sign), hardware article counts, zero-width profile & duplicate detection; plus P1 bound XML intake (`tests/p1-xml-*.test.mjs`). |
+| Strict closed production XML | Zero-dependency `scripts/measured-xml-verify.mjs` + `saxes` CLI `Verify-MeasuredXml.mjs`: 1-to-1 panel bijection across ancestor quantities, clipped cut sizes, per-side face stacks, numbered edge slots with explicit unresolved orientation, unexpected hardware and local bore positions/directions/types (`Глухое`/`Сквозное`), `<СписокПазов><Паз>` (`freeForm` `<Тип>0</Тип>` exact length/name/sign), hardware article counts, zero-width profile & duplicate detection; plus P1 bound XML intake (`tests/p1-xml-*.test.mjs`). |
 | MCP stdio & loopback HTTP transport | All 27 MCP tools (`src/mcp-server.ts`, `src/measured-tools.ts`, `src/response-contract.ts`) over real stdio & loopback HTTP against a synthetic bridge, enforcing read-only defaults, path/scope containment, pinned synthetic fixture and `authorizeLocalLabWrite: true`. |
 | ESKD 2D drawing packs & DXF | Pure `measured-drawings-model.mjs`, separate independent verifier `measured-drawings-verify.mjs` and SVG/HTML/DXF renderer `measured-drawings-render.mjs`: GOST 2.302-68 scales, A3/A4 assembly album, BOM, deduplicated panel drilling cards, anti-collision dimension/label solver (`labelOverlaps: 0`, `outOfBounds: 0`), CLI & MCP `bazis_generate_measured_drawings`. |
 | Legacy compatibility workers | Retained MOVENTO, hinged width/depth, calibrated mixed composition, shared-carcass v3–v5, private `rear16` extension and PowerShell operator regressions (`MoventoBatch.ps1`, `operator-common.ps1`). |
 
-## Targeted source-only mutation catalogue (265/265)
+## Targeted source-only mutation catalogue (325/325)
 
-The two latest increments add 14 and 10 targeted mutations respectively. Pure edit operations run without Zod or compiled plans. The actual editor, measured transfer, XML parser, drawing cards and both front directions are exercised after TypeScript compilation. For focused replay after building, run
+The three audit increments add 21, 20 and 19 targeted mutations. The SAX event reducer runs without dependencies. Real `saxes` integration and MCP edits run in the full suite. Pure edit operations run without Zod or compiled plans. The actual editor, measured transfer, XML parser, drawing cards and both front directions are exercised after TypeScript compilation. For focused replay after building, run
 
 ```powershell
+node --test tests/measured-verdict.test.mjs tests/measured-edit-roundtrip.test.mjs tests/measured-module-drawing.test.mjs tests/shop-sheet-stock-api.test.mjs
+node --test tests/specification-xml.test.mjs tests/specification-xml-saxes.test.mjs tests/measured-xml-cli.test.mjs tests/workshop-catalog-integrity.test.mjs
+node --test tests/measured-hardware-bindings.test.mjs tests/measured-hardware-edit.test.mjs tests/measured-draft-plan.test.mjs
+node --test --test-name-pattern="resized 71B3550" tests/measured-draft-runtime.test.mjs
 node --test tests/cutting-integrity.test.mjs tests/built-in-integrity.test.mjs tests/measured-built-in.test.mjs tests/measured-xml-verify.test.mjs
 node --test --test-name-pattern="countertop AddCut" tests/measured-draft-runtime.test.mjs
 ```
@@ -64,7 +73,7 @@ The full mutation catalogue lives in [scripts/MutationIntegrity.mjs](../scripts/
 | Semantic recipe diff | 2 | Lost unchanged identity or missing fitting bores |
 | Legacy composition, shared carcass & dowel/hinge/depth oracles | 29+ | Source oracle, calibrated restoration, rigid basis/depth bounds, dowel representation, hinged front status, section numbering/drilling, XML model profiles |
 
-`265/265` confirms detection of this finite targeted defect set, not a 100% global mutation score.
+The `325/325` result covers this finite list of seeded defects. It is not a global mutation score.
 
 ## Historical defect properties
 

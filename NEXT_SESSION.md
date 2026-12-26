@@ -9,12 +9,21 @@
 | Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
 | Guillotine best short side fit and ESKD corrections | `358faa5d2b034bd23fa0ba790b108b785c378f6e` | [51925887457](https://github.com/01M/bazis-mcp/actions/runs/51925887457) | 545/545 | 255/255 |
 | Built-in modules and through cuts | `c9179b818e3740ca7a11ba36cc4cdd382b2d9962` | [51927045267](https://github.com/01M/bazis-mcp/actions/runs/51927045267) | 553/553 | 265/265 |
+| Zone verdicts, repeat edits, trimmed stock and physical dimensions | `8132428fd47c3941c3b12a68da4c47c3f08d62b6` | [validation 51931984131](https://github.com/01M/bazis-mcp/actions/runs/51931984131) · [main 51932272698](https://github.com/01M/bazis-mcp/actions/runs/51932272698) | 574/574 | 286/286 |
+| Hierarchical XML, hardware inventory and catalog confidence | `f6e9890fa3a6c31bbbaf216ab643585f0c608dad` | [validation 51933049764](https://github.com/01M/bazis-mcp/actions/runs/51933049764) · [main 51933399530](https://github.com/01M/bazis-mcp/actions/runs/51933399530) | 586/586 | 306/306 |
+| Panel-relative hinge and shelf support recalculation | `efea5a1732e98781aad6626c494adb32b2f71f6e` | [validation 51934409603](https://github.com/01M/bazis-mcp/actions/runs/51934409603) · [main 51934711658](https://github.com/01M/bazis-mcp/actions/runs/51934711658) | 604/604 | 325/325 |
 
 Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
 
-**Current code** · [c9179b8](https://github.com/01M/bazis-mcp/actions/runs/51927045267) · 553/553 tests · 0 skipped · 265/265 source-only mutations · 27 MCP tools
+**Current code** · [efea5a1732e98781aad6626c494adb32b2f71f6e](https://github.com/01M/bazis-mcp/actions/runs/51934409603) · 604/604 tests · 0 skipped · 325/325 source-only mutations · 27 MCP tools
 
-**Next task** · Confirm stock grain, kerf, trim, support, appliance clearances and actual hinge geometry with workshop evidence. Use the README built-in example and replay `node --test tests/measured-built-in.test.mjs tests/built-in-integrity.test.mjs tests/cutting-integrity.test.mjs` after building. Keep native runs separately authorized. In one future resident batch inspect the two 400 × 350 mm openings in the 38 mm worktop and 16 mm roof. Require all four reveal faces per opening, no spanning triangles, correct position and signed free-form XML after both reloads, independent panel readback and anchor restoration. Include a distinct mixed door/drawer case with staggered plate drilling if calibrated. Stop on any mismatch or unknown result. Do not repeat accepted primitives.
+**Next task** · Reconcile the new strict XML report with any available historical private export, matching recipe and receipt. Preserve original files. Report the first failing path, parent multiplier, slot, face or hardware classification. Do not waive discrepancies. Keep the custom nesting and rendering scope frozen.
+
+For an offline baseline, build and run `node --test tests/measured-verdict.test.mjs tests/measured-xml-cli.test.mjs tests/measured-hardware-edit.test.mjs`. The [double-door example](docs/measured-design.md#panel-relative-hardware-bindings) should preserve IDs after a 900→920 mm resize. Expect four moved sites, fourteen changed bores, seven matched panels and 28 matching bores for both front directions. The stale pilot must fail. Absolute overrides stay explicit. A 70T3550 group needs its own pinned offsets or `calibrateFromFittingId` from the original project.
+
+**Pending native and shop gates** · No BAZIS session ran for these increments. Only after separate authorization, group the unverified resized mounts, numbered edge calibration and mixed section evidence in one revision-bound resident batch. Check full drilling, independent panel and fitting readback, both reloads, closed XML and anchor restoration. Stop on any mismatch or unknown result. Do not repeat accepted primitives. Half-overlay hardware, load, stock, kerf, trim, support, appliance clearance and actual site fit still need independent evidence. Measure engineering time and rework on an unseen order.
+
+Retain the built-in acceptance case from the README. Check both 400 × 350 mm openings in the 38 mm worktop and 16 mm roof. Require all four reveal faces per opening, no spanning triangles, correct position and signed free-form XML after both reloads.
 
 ## Earlier accepted scopes
 
