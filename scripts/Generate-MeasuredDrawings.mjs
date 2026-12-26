@@ -78,6 +78,7 @@ function safeFileSlug(sheet) {
 
 export function generateMeasuredDrawingsDirectory({
   recipe,
+  shopProfile = null,
   receipt = null,
   titleBlock = null,
   kinematics = null,
@@ -88,13 +89,14 @@ export function generateMeasuredDrawingsDirectory({
 }) {
   validateMeasuredDraftRecipe(recipe);
   const pack = buildMeasuredDrawingPack(recipe, {
+    shopProfile,
     receipt,
     titleBlock,
     kinematics,
     paperFormat,
     includePanelSheets
   });
-  const verification = verifyMeasuredDrawingPack(recipe, pack, { receipt });
+  const verification = verifyMeasuredDrawingPack(recipe, pack, { receipt, shopProfile });
 
   fs.mkdirSync(outDir, { recursive: true });
   const svgDir = path.join(outDir, 'sheets');
@@ -132,6 +134,7 @@ export function generateMeasuredDrawingsDirectory({
     includeDxf,
     albumHtml: 'album.html',
     sheetFiles,
+    cutting: pack.cutting,
     bomTotals: pack.bom.totals,
     verification,
     engineeringApproved: false,
@@ -170,6 +173,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       receipt,
       titleBlock,
       kinematics,
+      shopProfile: args.shopProfile ? readJson(args.shopProfile) : null,
       outDir: path.resolve(args.out),
       paperFormat: args.paper,
       includePanelSheets: args.includePanelSheets,

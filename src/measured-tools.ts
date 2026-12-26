@@ -472,6 +472,7 @@ export async function generateMeasuredDrawings(input: unknown) {
     }
 
     const pack = drawingsModel.buildMeasuredDrawingPack(recipe, {
+      shopProfile: parsed.shopProfile,
       receipt: parsed.receipt ?? null,
       titleBlock: parsed.titleBlock ?? null,
       kinematics,
@@ -479,6 +480,7 @@ export async function generateMeasuredDrawings(input: unknown) {
       includePanelSheets: parsed.includePanelSheets !== false
     });
     const verification = drawingsVerify.verifyMeasuredDrawingPack(recipe, pack, {
+      shopProfile: parsed.shopProfile,
       receipt: parsed.receipt ?? null
     });
 
@@ -497,6 +499,7 @@ export async function generateMeasuredDrawings(input: unknown) {
       schemaVersion: pack.schemaVersion,
       projectId: pack.projectId,
       paperFormat: pack.paperFormat,
+      cutting: pack.cutting,
       bomTotals: pack.bom.totals,
       bom: {
         materials: pack.bom.materials,

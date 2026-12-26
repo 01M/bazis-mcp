@@ -23,6 +23,7 @@ const LAYER_STYLE = Object.freeze({
   CONTOUR: { stroke: '#111111', width: 0.45, aci: 7, ltype: 'CONTINUOUS' },
   HIDDEN: { stroke: '#6b7280', width: 0.22, dash: '2.2,1.2', aci: 8, ltype: 'DASHED' },
   DIMENSION: { stroke: '#1d4ed8', width: 0.2, aci: 5, ltype: 'CONTINUOUS' },
+  CUT_PART: { stroke: '#174d65', width: 0.22, aci: 4, ltype: 'CONTINUOUS' },
   GROOVE: { stroke: '#b45309', width: 0.3, aci: 30, ltype: 'DASHED' },
   BORE_FACE: { stroke: '#047857', width: 0.28, aci: 3, ltype: 'CONTINUOUS' },
   BORE_THROUGH: { stroke: '#b91c1c', width: 0.3, aci: 1, ltype: 'CONTINUOUS' },
@@ -89,6 +90,10 @@ function renderTableSvg(t) {
     const ry = round3(y + t.headerH + r * t.rowH);
     if (r > 0) {
       out.push(`<line x1="${round3(t.x)}" y1="${ry}" x2="${round3(t.x + t.w)}" y2="${ry}" stroke="#94a3b8" stroke-width="0.15"/>`);
+    }
+    if (t.rows[r].length===1 && t.colWidths.length>1) {
+      out.push(`<rect x="${t.x+0.2}" y="${ry+0.1}" width="${t.w-0.4}" height="${t.rowH-0.2}" fill="#e2edf2"/><text x="${t.x+1}" y="${ry+t.rowH-0.9}" font-size="${t.fontMm}" font-weight="600">${escXml(t.rows[r][0])}</text>`);
+      continue;
     }
     let rx = t.x;
     for (let c = 0; c < t.colWidths.length; c++) {
@@ -307,7 +312,13 @@ export function renderDrawingSheetDxf(sheet) {
     addLine(t.x, y + t.headerH, t.x + t.w, y + t.headerH, 'TABLE');
     let cx = t.x;
     for (let c = 0; c < t.colWidths.length; c++) {
-      if (c > 0) addLine(cx, y, cx, y + totalH, 'TABLE');
+      if (c > 0) {
+        addLine(cx,y,cx,y+t.headerH,'TABLE');
+        t.rows.forEach((row,i)=>{
+          const top=y+t.headerH+i*t.rowH;
+          if(row.length>1) addLine(cx,top,cx,top+t.rowH,'TABLE');
+        });
+      }
       addText(t.headers[c], cx + 1.0, y + t.headerH - 1.2, t.fontMm, 'TABLE');
       cx += t.colWidths[c];
     }

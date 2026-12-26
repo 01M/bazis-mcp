@@ -157,6 +157,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       expectedBoresTotal += bores.length;
       expectedGroovesTotal += (p.grooves ?? []).length;
       expectedByIdentity.set(p.identity, {
+        material:p.material,core:p.coreThicknessMm,texture:p.textureOrientation,
         assemblyId: asm.id,
         finishedLengthMm: p.faceSizeMm[0],
         finishedWidthMm: p.faceSizeMm[1],
@@ -217,6 +218,53 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     addIssue('BOM_HARDWARE_COUNT_MISMATCH', { expected: expectedFittings, actual: hwQtySum });
   }
 
+  const views=pack.sheets.filter(s=>s.kind==='views');
+  if (views.length!==1 || !views[0].primitives.lines.length ||
+      views[0].primitives.lines.some(l=>Math.max(l.y1,l.y2)>views[0].titleBlockMm.y && l.layer!=='TITLEBLOCK' && ['KINEMATICS','CONTOUR'].includes(l.layer)))
+    addIssue('VIEWS_FRAME');
+  const cuts=pack.cutting;
+  const maps=pack.sheets.filter(s=>s.kind==='cutting');
+  if (options.shopProfile?.sheetSizeMm && !cuts) addIssue('MISSING_CUTTING');
+  if (cuts) {
+    const {lengthMm:L,widthMm:W,kerfMm:k,trimMm:t,sheets}=cuts;
+    const profile=options.shopProfile, size=profile?.sheetSizeMm;
+    if (![L,W,k,t].every(n=>Number.isFinite(n)&&n>=0) || Math.min(L,W)<=2*t ||
+        (size && (L!==(size.lengthMm??size[0]) || W!==(size.widthMm??size[1]) ||
+          k!==(profile.kerfMm??0) || t!==(profile.trimMm??0)))) addIssue('CUT_STOCK');
+    const remaining=new Map(expectedByIdentity);
+    let used=0;
+    for (const [i,sheet] of sheets.entries()) {
+      const map=maps[i], cov=map?.sourceCoverage;
+      const rects=map?.primitives.rects.filter(r=>r.layer==='CUT_PART')??[];
+      if (!map || !cov || !(cov.x>=map.frameMm.x && cov.y>=map.frameMm.y &&
+          cov.x+L*map.scaleRatio<=map.frameMm.x+map.frameMm.w &&
+          cov.y+W*map.scaleRatio<=map.titleBlockMm.y)) addIssue('CUT_FRAME');
+      if (!sheet.parts.length || rects.length!==sheet.parts.length || cov?.index!==i) addIssue('CUT_MAP');
+      for (const [j,p] of sheet.parts.entries()) {
+        const e=remaining.get(p.identity);
+        const grain=profile?.grainByMaterial?.[e?.material] ?? (e?.texture===0?'y':e?.texture===1?'x':'none');
+        if (!e || sheet.material!==e.material || sheet.thicknessMm!==e.core ||
+            typeof p.rotate!=='boolean' || (grain!=='none' && (grain==='y')!==p.rotate) ||
+            p.w!==(p.rotate?e.cutWidthMm:e.cutLengthMm) || p.h!==(p.rotate?e.cutLengthMm:e.cutWidthMm))
+          addIssue('CUT_PART',{identity:p.identity});
+        remaining.delete(p.identity);
+        used+=p.w*p.h;
+        if (![p.x,p.y,p.w,p.h].every(Number.isFinite) || Math.min(p.w,p.h)<=0 || p.x<t || p.y<t ||
+            p.x+p.w>L-t+1e-7 || p.y+p.h>W-t+1e-7) addIssue('CUT_BOUNDS');
+        for (const q of sheet.parts.slice(0,j)) {
+          if (Math.max(q.x-p.x-p.w,p.x-q.x-q.w,q.y-p.y-p.h,p.y-q.y-q.h)<k-1e-7)
+            addIssue('CUT_OVERLAP',{identity:p.identity,other:q.identity});
+        }
+        const r=rects[j], sc=map?.scaleRatio;
+        if (!r || ![r.x-cov?.x-p.x*sc,r.y-cov?.y-p.y*sc,r.w-p.w*sc,r.h-p.h*sc]
+          .every(v=>Math.abs(v)<0.006)) addIssue('CUT_RENDER');
+      }
+    }
+    const waste=sheets.length?Math.round((1-used/(L*W*sheets.length))*10000)/100:0;
+    if (remaining.size || maps.length!==sheets.length || sheets.length!==cuts.sheetCount ||
+        waste!==cuts.wastePercent) addIssue('CUT_TOTALS');
+  } else if (maps.length) addIssue('CUT_MAP');
+
   // 4. Inspect every sheet for numbering, GOST 2.302-68 scale, bounds, label collisions, and geometry coverage.
   let labelOverlaps = 0;
   let outOfBounds = 0;
@@ -236,7 +284,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     }
 
     // GOST 2.302-68 scale check on all scaled technical sheets.
-    const requiresScale = sheet.kind === 'overview' || sheet.kind === 'sections' || sheet.kind === 'module' || sheet.kind === 'panel';
+    const requiresScale = ['cutting','views'].includes(sheet.kind) || sheet.kind === 'overview' || sheet.kind === 'sections' || sheet.kind === 'module' || sheet.kind === 'panel';
     if (requiresScale) {
       if (typeof sheet.scale !== 'string' || !isStandardDrawingScale(sheet.scale)) {
         nonStandardScales++;

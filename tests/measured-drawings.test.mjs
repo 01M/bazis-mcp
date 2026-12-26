@@ -542,3 +542,40 @@ test('property: drawing-tight-bore-collision-free keeps zero overlapping labels 
     assert.equal(verdict.outOfBounds, 0);
   });
 });
+
+test('guillotine stock coverage, grain, trim and kerf survive independent replay',()=>{
+  property('cut sheets',15,({int})=>{
+    const recipe=makeRichRecipe();
+    const shopProfile={sheetSizeMm:[2800,2070],kerfMm:int(2,6),trimMm:int(5,25)};
+    const pack=buildMeasuredDrawingPack(recipe,{shopProfile});
+    const verify=()=>verifyMeasuredDrawingPack(recipe,pack,{shopProfile});
+    assert.deepEqual(verify().issues,[]);
+    const sheets=pack.cutting.sheets;
+    assert.equal(pack.cutting.sheetCount,sheets.length);
+    assert.ok(pack.cutting.wastePercent>0 && pack.cutting.wastePercent<100);
+    assert.equal(pack.sheets.filter(s=>s.kind==='views').length,1);
+    assert.ok(pack.sheets[1].tables.filter(t=>t.id.startsWith('spec-panels')).length>=2);
+    const map=pack.sheets.find(s=>s.kind==='cutting');
+    assert.match(renderDrawingSheetDxf(map),/CUT_PART/);
+    assert.match(renderDrawingSheetSvg(map),/<rect/);
+    const [a,b]=sheets.find(sh=>sh.parts.length>1).parts;
+    b.x=a.x+a.w+shopProfile.kerfMm-1;
+    b.y=a.y;
+    assert.ok(verify().issues.some(i=>i.code==='CUT_OVERLAP'));
+    b.x=a.x;
+    b.rotate=!b.rotate;
+    assert.ok(verify().issues.some(i=>i.code==='CUT_PART'));
+  });
+});
+
+test('narrow cards rotate in local XY and retain unrotated machining evidence',()=>{
+  const recipe=makeRichRecipe();
+  const panel=recipe.assemblies[0].panels[0];
+  panel.faceSizeMm[0]=200;
+  const pack=buildMeasuredDrawingPack(recipe);
+  const card=pack.sheets.find(s=>s.kind==='panel' && s.sourceCoverage.panelIdentities.includes(panel.identity));
+  assert.equal(card.sourceCoverage.rotated,true);
+  assert.equal(card.sourceCoverage.finishedSizeMm[0],200);
+  assert.ok(pack.sheets.some(s=>s.tables.some(t=>t.rows.some(row=>row[0]?.includes(' отв. Ø')))));
+  assert.throws(()=>buildMeasuredDrawingPack(recipe,{shopProfile:{sheetSizeMm:[100,100]}}),/Oversize/);
+});

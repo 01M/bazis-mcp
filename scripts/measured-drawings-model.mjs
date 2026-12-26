@@ -1,3 +1,4 @@
+import {planSheetCuts} from './measured-cutting.mjs';
 // Deterministic zero-dependency ESKD 2D drawing pack builder (GOST 2.302-68 scales,
 // GOST 2.104 sheet frames/title blocks, A3/A4 assembly album, vertical sections,
 // module sheets with isometric callouts, collision-free panel drilling/machining cards,
@@ -235,7 +236,8 @@ function panelProfileSignature(item) {
   const curve = item.curve ? [item.curve.kind, item.curve.radiusMm, item.curve.ccw ?? null] : null;
   const bores = item.bores.map(b => [b.x, b.y, b.z, b.dx, b.dy, b.dz, b.d, b.t, b.kindLabel]);
   return JSON.stringify({
-    material: item.materialBase,
+    material: item.material,
+    grain:item.textureOrientation,
     core: item.coreThicknessMm,
     finished: item.finishedThicknessMm,
     face: [item.finishedLengthMm, item.finishedWidthMm],
@@ -292,6 +294,7 @@ export function computeDrawingBom(recipe, receipt = null) {
         designation: p.designation || p.identity,
         articlePosition: artPos,
         material: p.material,
+        textureOrientation: p.textureOrientation,
         materialBase: baseMaterial(p.material),
         materialCode: materialCode(p.material),
         coreThicknessMm: p.coreThicknessMm,
@@ -919,7 +922,8 @@ function buildSpecSheets(recipe, bom, paper, titleBlockCfg) {
   const allRows = [];
   for (const grp of bom.uniquePanelProfiles) {
     const r = grp.representative;
-    allRows.push([
+    allRows.push({key:JSON.stringify([r.material,r.coreThicknessMm]),
+      title:r.materialBase+' · '+r.coreThicknessMm+' мм · '+r.materialCode,row:[
       grp.positions.join(','),
       grp.designations.length === 1 ? r.designation : `${r.designation} (+${grp.qty - 1})`,
       r.name,
@@ -929,9 +933,10 @@ function buildSpecSheets(recipe, bom, paper, titleBlockCfg) {
       r.machiningNote,
       r.bandSummary,
       r.materialBase
-    ]);
+    ]});
   }
 
+  allRows.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
   const maxRowsPage1 = paper.name === 'A3' ? 24 : 14;
   const maxRowsCont = paper.name === 'A3' ? 42 : 24;
 
@@ -946,24 +951,24 @@ function buildSpecSheets(recipe, bom, paper, titleBlockCfg) {
       paper,
       titleBlockCfg
     });
-    const limit = isFirst ? maxRowsPage1 : maxRowsCont;
-    const slice = allRows.slice(cursor, cursor + limit);
-    cursor += slice.length;
-
     let curY = s.body.y + 1;
-    const pTable = s.addTable({
-      id: `spec-panels-${pageIdx + 1}`,
-      title: `Спецификация панелей (уникальных профилей: ${bom.totals.uniqueProfiles}, всего панелей: ${bom.totals.panels})`,
-      x: startX,
-      y: curY,
-      colWidths,
-      headers,
-      rows: slice,
-      rowH: 4.6,
-      headerH: 5.4,
-      fontMm: 2.1
-    });
-    curY = round2(pTable.y + pTable.h + 4);
+    let budget = isFirst ? maxRowsPage1 : maxRowsCont;
+    let groups = 0;
+    while (cursor < allRows.length && budget >= 1) {
+      const first=allRows[cursor];
+      const rows=[];
+      while (budget>0 && cursor<allRows.length && allRows[cursor].key===first.key) {
+        rows.push(allRows[cursor++].row);
+        budget--;
+      }
+      const table=s.addTable({
+        id:'spec-panels-'+(pageIdx+1)+'-'+(++groups),
+        title:first.title, x:startX, y:curY, colWidths, headers, rows,
+        rowH:4.6, headerH:5.4, fontMm:2.1
+      });
+      curY=round2(table.y+table.h+4);
+      budget-=4;
+    }
 
     if (isFirst) {
       // Material & edge band estimate on left, hardware table on right/below.
@@ -1522,12 +1527,75 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
   };
 }
 
+function buildCutSheet(cuts, sheet, index, paper, titleBlockCfg) {
+  const {lengthMm:L,widthMm:W,kerfMm,trimMm}=cuts;
+  const s=createSheetBuilder({kind:'cutting',paper,titleBlockCfg,
+    title:'Раскрой '+(index+1)+' / '+cuts.sheetCount+' · '+baseMaterial(sheet.material),
+    subtitle:L+'×'+W+'×'+sheet.thicknessMm+' мм · текстура вдоль X · пропил '+kerfMm+' · опиловка '+trimMm});
+  const available=s.tb.y-s.body.y;
+  const scale=pickStandardScale(L,W,s.body.w-8,available-8), sc=scale.ratio;
+  const x=round2(s.body.x+(s.body.w-L*sc)/2), y=round2(s.body.y+(available-W*sc)/2);
+  s.primitives.rects.push({x,y,w:L*sc,h:W*sc,layer:'CONTOUR'});
+  for (const p of sheet.parts) {
+    const r={x:x+p.x*sc,y:y+p.y*sc,w:p.w*sc,h:p.h*sc,layer:'CUT_PART'};
+    s.primitives.rects.push(r);
+    const text=p.position+' · '+p.w+'×'+p.h;
+    const label=estimateTextWidthMm(text,2.2)<r.w-3?text:String(p.position);
+    if (r.h>5 && estimateTextWidthMm(label,2.2)<r.w-3)
+      s.addLabel(label,r.x+1.5,r.y+r.h/2+0.7,2.2,{kind:'cut-part'});
+  }
+  return {builder:s,meta:{scale:scale.label,scaleRatio:sc,sourceCoverage:{kind:'cutting',index,x,y}}};
+}
+
+function buildViews(recipe,bom,paper,titleBlockCfg) {
+  const s=createSheetBuilder({kind:'views',paper,titleBlockCfg,title:'Аксонометрия',subtitle:'Общие виды'});
+  const {width:W,height:H,depth:D}=recipe.projectBoundsMm;
+  const available=s.tb.y-s.body.y;
+  const cell=s.body.w/3, u=Math.sqrt(3)/2;
+  const scale=pickStandardScale((W+D)*u,H+(W+D)/2,cell-6,available-18);
+  const sc=scale.ratio;
+  for (const [i,name] of ['Спереди','Без фасадов','Сзади'].entries()) {
+    const cx=s.body.x+(i+0.5)*cell, top=s.body.y+12+(available-16-(H+(W+D)/2)*sc)/2;
+    s.addLabel(name,cx-estimateTextWidthMm(name,3)/2,s.body.y+6,3,{kind:'view'});
+    const project=(x,y,d)=>{
+      if (i===2) { x=W-x; d=D-d; }
+      return [cx+(x+d-(W+D)/2)*u*sc,top+(H-y+(W-x+d)/2)*sc];
+    };
+    for (const p of bom.panels) {
+      const facade=p.panelId.startsWith('door-')||p.panelId.endsWith('-facade');
+      if (facade && i===1) continue;
+      const z=panelDepthInterval(p,D,recipe.frontFacing==='+Z');
+      const pts=Array.from({length:8},(_,n)=>project((n&1?p.worldMaxMm:p.worldMinMm)[0],
+        (n&2?p.worldMaxMm:p.worldMinMm)[1],z[n>>2]));
+      for (let a=0;a<8;a++) for (const bit of [1,2,4]) if (!(a&bit)) {
+        const [x1,y1]=pts[a], [x2,y2]=pts[a+bit];
+        s.primitives.lines.push({x1,y1,x2,y2,layer:facade?'KINEMATICS':'CONTOUR'});
+      }
+    }
+  }
+  return {builder:s,meta:{scale:scale.label,scaleRatio:sc,sourceCoverage:{kind:'views'}}};
+}
+
+function orientPanel(p) {
+  if (p.curve || p.finishedLengthMm>=p.finishedWidthMm*0.45) return p;
+  const L=p.finishedLengthMm, b=p.bandSides;
+  return {...p,finishedLengthMm:p.finishedWidthMm,finishedWidthMm:L,
+    cutLengthMm:p.cutWidthMm,cutWidthMm:p.cutLengthMm,
+    bandSides:{left:b.bottom,right:b.top,top:b.left,bottom:b.right},
+    bandSummary:formatBandSummary({left:b.bottom,right:b.top,top:b.left,bottom:b.right}),
+    bores:p.bores.map(h=>({...h,x:h.y,y:round3(L-h.x),dx:h.dy,dy:-h.dx})),
+    grooves:p.grooves.map(g=>({...g,axis:1-g.axis,...(g.axis===0
+      ?{startMm:L-g.endMm,endMm:L-g.startMm}:{centerMm:L-g.centerMm})})),
+    mitreCuts:p.mitreCuts.map(m=>({...m,axis:1-m.axis,max:m.axis===0?!m.max:m.max}))};
+}
+
 function buildPanelDrillingSheet(profile, paper, titleBlockCfg) {
-  const p = profile.representative;
+  const raw = profile.representative;
+  const p = orientPanel(raw);
   const s = createSheetBuilder({
     kind: 'panel',
     title: `Деталировка: Поз. ${profile.positions.join(',')} — ${p.name}`,
-    subtitle: `Кол-во: ${profile.qty} шт. · ${fmtMm(p.finishedLengthMm)}×${fmtMm(p.finishedWidthMm)}×${fmtMm(p.finishedThicknessMm)} мм`,
+    subtitle: (raw===p?'':'Поворот 90° по часовой · ') + `Кол-во: ${profile.qty} шт. · ${fmtMm(p.finishedLengthMm)}×${fmtMm(p.finishedWidthMm)}×${fmtMm(p.finishedThicknessMm)} мм`,
     paper,
     titleBlockCfg
   });
@@ -1701,7 +1769,9 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg) {
   if (p.bores.length > 0) {
     const rowH = p.bores.length > 22 ? 3.5 : 4.1;
     const maxSingleColRows = Math.max(4, Math.floor((maxBoreTableH - 10) / rowH));
-    const boreRows = p.bores.map(b => [
+    const groups = Map.groupBy(p.bores,b=> 'Ø'+fmtMm(b.d)+'×'+fmtMm(b.t)+' '+b.kindLabel);
+    const boreRows = [...groups].flatMap(([title,holes])=>[
+      [holes.length+' отв. '+title],...holes.map(b => [
       String(b.index),
       fmtMm(b.d),
       b.isThrough ? 'скв.' : fmtMm(b.t),
@@ -1709,7 +1779,7 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg) {
       fmtMm(b.y),
       fmtMm(b.z),
       b.kindLabel
-    ]);
+    ])]);
 
     if (boreRows.length <= maxSingleColRows) {
       const bCols = [10, 14, 15, round2((rightW - 65) / 2), round2((rightW - 65) / 2), 13, 13];
@@ -1835,12 +1905,13 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg) {
         qty: profile.qty,
         panelIdentities: profile.identities,
         positions: profile.positions,
-        finishedSizeMm: [L, W, p.finishedThicknessMm],
-        cutSizeMm: [p.cutLengthMm, p.cutWidthMm],
+        rotated: p!==raw,
+        finishedSizeMm: [raw.finishedLengthMm, raw.finishedWidthMm, p.finishedThicknessMm],
+        cutSizeMm: [raw.cutLengthMm, raw.cutWidthMm],
         boreCount: p.bores.length,
-        bores: p.bores.map(b => ({ index: b.index, x: b.x, y: b.y, z: b.z, d: b.d, t: b.t, kindLabel: b.kindLabel })),
+        bores: raw.bores.map(b => ({ index: b.index, x: b.x, y: b.y, z: b.z, d: b.d, t: b.t, kindLabel: b.kindLabel })),
         grooveCount: p.grooves.length,
-        grooves: p.grooves.map(g => ({ sign: g.sign || g.name, axis: g.axis, centerMm: g.centerMm, widthMm: g.widthMm, depthMm: g.depthMm })),
+        grooves: raw.grooves.map(g => ({ sign: g.sign || g.name, axis: g.axis, centerMm: g.centerMm, widthMm: g.widthMm, depthMm: g.depthMm })),
         mitreCutCount: p.mitreCuts.length,
         bandSummary: p.bandSummary
       }
@@ -1872,6 +1943,7 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
   const drafts = [
     buildTitleSheet(recipe, bom, paper, titleBlockCfg),
     ...buildSpecSheets(recipe, bom, paper, titleBlockCfg),
+    buildViews(recipe,bom,paper,titleBlockCfg),
     buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, options.kinematics ?? null),
     buildSectionsSheet(recipe, bom, paper, titleBlockCfg, sectionCuts),
     ...recipe.assemblies.map(asm => buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg))
@@ -1882,6 +1954,8 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
     }
   }
 
+  const cutting=options.shopProfile?.sheetSizeMm ? planSheetCuts(bom.panels,options.shopProfile) : null;
+  if (cutting) cutting.sheets.forEach((sheet,i)=>drafts.push(buildCutSheet(cutting,sheet,i,paper,titleBlockCfg)));
   const totalSheets = drafts.length;
   const sheets = drafts.map((d, idx) => d.builder.finalize(idx + 1, totalSheets, d.meta));
 
@@ -1892,6 +1966,7 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
     includePanelSheets,
     titleBlock: titleBlockCfg,
     bom,
+    cutting,
     sheets,
     engineeringApproved: false,
     productionApproved: false,
