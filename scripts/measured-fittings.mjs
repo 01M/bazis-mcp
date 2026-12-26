@@ -249,6 +249,8 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
   let count = 0;
   for (const f of fittings) {
     requireFit(f.panelIds.every(id=>panels.has(id)), 'unknown panel');
+    requireFit(f.panelIds.every(id=>panelSemantics(panels.get(id)).hingeSide!=='top'),
+      'uncalibrated lift hardware');
     const turn = turns.get(f.panelIds[0]);
     if (f.kind !== 'connector' && f.kind !== 'dowel') {
       requireFit(f.panelIds.every(id=>turns.get(id)===turn),'inconsistent mounting frame');

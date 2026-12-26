@@ -93,7 +93,7 @@ const groovedBackSchema = z.strictObject({
   sign: z.string().trim().min(1).max(32).optional()
 });
 const doorSchema = z.strictObject({
-    mode: z.enum(['overlay-single-left', 'overlay-single-right', 'overlay-double']),
+    mode: z.enum(['overlay-single-left', 'overlay-single-right', 'overlay-double', 'overlay-lift']),
     thicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm,
     gapMm: doorGapDimension.optional(),
     perimeterGapMm: doorGapDimension.optional(),
@@ -491,7 +491,8 @@ export function planCabinet(input: unknown) {
       panels.push(panel('door-right'+suffix, 'door', roundMm(start + (doorPerimUm + doorLeftUm + doorCenterUm) / 1000),
         doorBottomYUm / 1000, doorFrontZUm / 1000, doorRightUm / 1000, doorHeightUm / 1000, doorThickness));
     } else {
-      const id = doorSpec.mode === 'overlay-single-left' ? 'door-left' : 'door-right';
+      const id = doorSpec.mode === 'overlay-lift' ? 'door-top'
+        : doorSpec.mode === 'overlay-single-left' ? 'door-left' : 'door-right';
       panels.push(panel(id+suffix, 'door', roundMm(start + doorPerimUm / 1000), doorBottomYUm / 1000, doorFrontZUm / 1000,
         singleDoorWidthUm / 1000, doorHeightUm / 1000, doorThickness));
     }

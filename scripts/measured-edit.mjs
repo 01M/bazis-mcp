@@ -1,4 +1,4 @@
-import {requireEdit,modules,applyModuleEdit,reconcilePanelMaterials,closeCornerWalls} from './measured-edit-operations.mjs';
+import {requireEdit,modules,applyModuleEdit,reconcilePanelMaterials,closeCornerWalls,resizeLevel} from './measured-edit-operations.mjs';
 import {z} from 'zod';
 import {cabinetSpecSchema} from '../dist/cabinet-plan.js';
 import {planMeasured} from './measured-design.mjs';
@@ -15,6 +15,9 @@ const operation=(op,fields)=>z.strictObject({op:z.literal(op),...fields});
 const edits=z.array(z.discriminatedUnion('op',[
   operation('resize',{...moduleTarget,width:mm.optional(),height:mm.optional(),depth:mm.optional(),
     scope:z.enum(['module','project','wing']).optional()}),
+  operation('resizeLevel',{levelId:id,height:mm.optional(),depth:mm.optional()}),
+  operation('setDoorLimiter',{doorId:z.string().min(1).max(192),
+    angleDeg:z.number().finite().min(1).max(180).nullable()}),
   operation('setCornerFiller',{wing:z.enum(['A','B']),widthMm:mm.max(3000)}),
   operation('addShelf',opening),operation('removeShelf',opening),
   operation('addSection',{...moduleTarget,section:spec.sections.unwrap().element,existingId:id.optional()}),
@@ -42,7 +45,7 @@ export function editMeasuredProject(measured,operations,options={}) {
   const project=structuredClone(measured), config=structuredClone(options);
   const original=planMeasured(project,config);
   const before=compileMeasuredDraftRecipe(original,config).recipe;
-  const targets=modules(project);
+  const targets=modules(project,original);
   const bindings=new Map();
   for (const op of edits.parse(operations)) {
     if (op.op==='setMaterial') {
@@ -52,6 +55,22 @@ export function editMeasuredProject(measured,operations,options={}) {
         requireEdit(!config.materialByPanel,'Use panelId with a complete material map');
         bindings.clear();
         config.materialName=op.material;
+      }
+    } else if (op.op==='resizeLevel') {
+      resizeLevel(project,op);
+    } else if (op.op==='setDoorLimiter') {
+      const motion=project.kinematics??={};
+      const limits=motion.doorLimiters??={};
+      const overrides=config.kinematics?.doorLimiters;
+      if (op.angleDeg===null) {
+        requireEdit(Object.hasOwn(limits,op.doorId) || Object.hasOwn(overrides??{},op.doorId),'Missing door limiter');
+        delete limits[op.doorId];
+        if (!Object.keys(limits).length) delete motion.doorLimiters;
+        if (overrides) delete overrides[op.doorId];
+      } else {
+        // The final compilation binds the full identity, including newly added doors.
+        motion.doorLimiters={...limits,[op.doorId]:op.angleDeg};
+        if (config.kinematics) config.kinematics.doorLimiters={...overrides,[op.doorId]:op.angleDeg};
       }
     } else if (op.op==='setCornerFiller') {
       requireEdit(project.corner,'Corner filler requires a corner');

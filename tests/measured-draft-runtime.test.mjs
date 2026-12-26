@@ -98,7 +98,8 @@ function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelT
       addDoor('door-left', perimUm / 1000, perimUm / 1000, frontZ, leftUm / 1000, dh, d.thicknessMm);
       addDoor('door-right', (perimUm + leftUm + centerUm) / 1000, perimUm / 1000, frontZ, rightUm / 1000, dh, d.thicknessMm);
     } else {
-      const pid = d.mode === 'overlay-single-left' ? 'door-left' : 'door-right';
+      const pid = d.mode === 'overlay-lift' ? 'door-top'
+        : d.mode === 'overlay-single-left' ? 'door-left' : 'door-right';
       addDoor(pid, perimUm / 1000, perimUm / 1000, frontZ, (widthMm * 1000 - 2 * perimUm) / 1000, dh, d.thicknessMm);
     }
   }
@@ -1234,6 +1235,9 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
           .filter(o => o.kind === 'block')
           .flatMap(b => b.Objects.filter(c => c.kind === 'block'));
         if (subBlocks.length) {
+          const lift = subBlocks.find(s => s._salonType === salonTypeEnum.doorLift);
+          if (fault === 'lift-axis' && filepath === candidatePath) lift._animation.AxisStart.y--;
+          if (fault === 'lift-sign' && filepath === outputPath) lift._animation.DoorAngle *= -1;
           if (fault === 'anim-lost-reload' && filepath === candidatePath) subBlocks[0]._animation = null;
           if (fault === 'anim-wrong-angle' && filepath === outputPath) {
             const doorSub = subBlocks.find(s => s._salonType === salonTypeEnum.doorRight || s._salonType === salonTypeEnum.doorLeft);
@@ -1881,6 +1885,168 @@ function cornerDoorPlan(turn,frontFacing) {
       clearanceMm:2,datumMm:[left?0:1220,0,frontFacing==='+Z'?0:1220]},
     transfer:[wing('a/base','A',left,76),wing('b/base','B',!left,60)]};
 }
+
+// Independent transfer geometry, including a real half-overlay section at
+// the middle partition. Keep this fixture usable without dist or Zod.
+function upperLiftPlan(facing, {primary='+Z',height=430,angle=86,section=false,projection=0}={}) {
+  const side = facing.endsWith('X');
+  const plan = side ? cornerDoorPlan(facing==='+X'?'left':'right',primary)
+    : {source:'synthetic suspended cabinet',width:600,depth:578,frontFacing:facing,transfer:[]};
+  const doors = {mode:'overlay-lift',thicknessMm:16};
+  const upper = makeAssemblyTransfer({id:'b/upper',originMm:[0,1400,278],widthMm:600,heightMm:height,
+    depthMm:300,panelThicknessMm:16,clearHeights:[height-32],doors});
+  const parts = upper.layout.placements;
+  const leaf = parts.at(-1);
+  if (section) {
+    delete upper.spec.doors;
+    delete upper.spec.shelfCount;
+    upper.spec.sections = [{id:'open',openingWidthMm:276,shelfCount:0},
+      {id:'store',openingWidthMm:276,shelfCount:0,doors}];
+    leaf.panelId = 'door-top-store';
+    leaf.faceSizeMm[0] = 296;
+    leaf.ownerOriginMm[0] = leaf.worldMinMm[0] = 302;
+    parts.push({...parts[0],panelId:'partition-1',ownerOriginMm:[308,16,0],faceSizeMm:[300,height-32,16],
+      worldMinMm:[292,1416,278],worldMaxMm:[308,1400+height-16,578]});
+  }
+  if (side) upper.wing = 'B';
+  plan.height = 1400+height;
+  plan.ceilingYMm = plan.height+400;
+  const doorLimiters = {[upper.id+'/'+leaf.panelId]:angle};
+  for (const base of plan.transfer) for (const hand of ['left','right']) doorLimiters[base.id+'/door-'+hand] = 35;
+  plan.transfer.push(upper);
+  plan.kinematics = {nativeAnimation:true,doorMaxAngleDeg:180,doorLimiters,handleProjectionMm:projection};
+  return plan;
+}
+
+test('lift axes and signs survive both reloads for whole and section fronts on all four normals',()=>{
+  const normals = {'+Z':[0,0,1],'-Z':[0,0,-1],'+X':[1,0,0],'-X':[-1,0,0]};
+  for (const [facing,normal] of Object.entries(normals)) {
+    property('lift-reload-'+facing, 2, ({int}) => {
+      const angle = int(650,1160)/10, height = int(350,530);
+      for (const section of [false,true]) {
+        const primary = section ? '-Z' : '+Z';
+        const plan = upperLiftPlan(facing,{primary,section,height,angle,projection:6});
+        const {recipe,kinematics} = compileMeasuredDraftRecipe(plan,{doorVeneer:{frontMm:0.5,backMm:0.5}});
+        assert.equal(kinematics.ok,true);
+        const h = createSyntheticBazisHarness({recipe,clearOnCheck:true});
+        const receipt = h.run();
+        assert.equal(receipt.status,'MeasuredDraftReopened');
+        assert.equal(receipt.anchorRestored,true);
+        assert.ok(h.events.includes('load:candidate.b3d') && h.events.includes('load:'+recipe.projectId+'.b3d'));
+        const upper = receipt.inspection.assemblies.find(a=>a.id==='b/upper');
+        const block = upper.animatedBlocks[0], a = block.animation;
+        assert.equal(block.id,section?'b/upper/door-top-store':'b/upper/door-top');
+        assert.equal(block.salonType,'doorLift');
+        assert.deepEqual(Array.from(upper.panels.find(p=>p.identity===block.id).bands,b=>b.edge),
+          ['left','right','bottom','top']);
+        const world = v => Array.from(v,(n,i)=>n+upper.originMm[i]);
+        const start = world(a.axisStartMm), end = world(a.axisEndMm);
+        const point = u => {
+          const top = 1400+height-2;
+          if (facing.endsWith('Z')) return [u,top,facing==='+Z'?318:260];
+          const s = facing==='+X'?1220-u:620+u;
+          return [facing==='+X'?318:902,top,primary==='+Z'?s:1220-s];
+        };
+        assert.deepEqual(start,point(section?302:2));
+        assert.deepEqual(end,point(598));
+        const velocity = cross(end.map((n,i)=>n-start[i]),[0,-1,0]);
+        assert.deepEqual(velocity.map(n=>Math.sign(n*a.doorAngleDeg)+0),normal);
+        assert.equal(Math.abs(a.doorAngleDeg),angle);
+        assert.equal(a.doorShiftMm,0);
+      }
+    });
+  }
+});
+
+test('lift admission rejects altered top axes, signs, metadata, opening limits and missing four-edge finishes',()=>{
+  const plan = upperLiftPlan('+X',{section:true});
+  const {recipe} = compileMeasuredDraftRecipe(plan);
+  for (const tamper of [
+    (r,p,b,a)=>a.axisEndMm[2]++,
+    (r,p,b,a)=>a.axisStartMm[1]--,
+    (r,p,b,a)=>{delete a.axisStartMm;delete a.axisEndMm;},
+    (r,p,b,a)=>a.doorAngleDeg*=-1,
+    (r,p,b,a)=>a.doorShiftMm=1,
+    (r,p,b,a)=>{p.openingAngleDeg++;a.doorAngleDeg--;},
+    (r,p,b)=>b.salonType='doorFlap',
+    (r,p)=>p.hingeSide='right',
+    (r,p)=>p.sectionId='open',
+    (r,p)=>delete p.role,
+    (r,p)=>{r.totals.bands-=4;r.totals.totalBandLengthMm-=2*(p.faceSizeMm[0]+p.faceSizeMm[1]);p.bands=[];},
+    r=>{delete r.assemblies.at(-1).animatedBlocks;r.totals.animatedBlocks--;},
+    r=>delete r.liftMotion
+  ]) {
+    const copy = structuredClone(recipe);
+    const upper = copy.assemblies.at(-1), block = upper.animatedBlocks[0];
+    tamper(copy,upper.panels.find(p=>p.identity===block.id),block,block.animation);
+    assert.throws(()=>validateMeasuredDraftRecipe(copy),/lift|role|four edges/i);
+  }
+  assert.throws(()=>compileMeasuredDraftRecipe(plan,{frontEdgeBand:false}),/four edges/);
+  for (const [fault,stage] of [['lift-axis','reload-candidate'],['lift-sign','reload-published']]) {
+    const h = createSyntheticBazisHarness({recipe,fault});
+    assert.throws(()=>h.run());
+    const failure = h.reports.get('failure.json');
+    assert.equal(failure.stage,stage);
+    assert.equal(failure.recovery.status,'reopened-anchor-verified');
+    assert.ok(failure.snapshotMismatch.readback.issues.some(i=>i.code==='ANIMATION_ROTATE_MISMATCH'));
+    assert.equal(h.files.has(h.outputPath),false);
+  }
+});
+
+test('lift clearances retain the tighter ceiling and survive disabling animation or overriding compiler options',()=>{
+  const plan = upperLiftPlan('-Z',{angle:90,projection:40});
+  plan.ceilingYMm = plan.height+18;
+  plan.kinematics.nativeAnimation = false;
+  const {recipe,kinematics,verdict} = compileMeasuredDraftRecipe(plan,{kinematics:{ceilingYMm:3000,handleProjectionMm:5}});
+  assert.equal(recipe.assemblies[0].animatedBlocks,undefined);
+  assert.equal(kinematics.liftSweeps[0].ceilingClearanceMm,-20);
+  assert.equal(verdict.status,'blocked');
+  assert.equal(verdict.issues[0].code,'door-vs-ceiling');
+  assert.equal(verdict.issues[0].maxSafeDoorLimiterDeg,30);
+  const h = createSyntheticBazisHarness({recipe});
+  assert.throws(()=>h.run(),/Blocked lift motion/);
+  assert.equal(h.files.has(h.outputPath),false);
+  const forged = structuredClone(recipe);
+  forged.verdict.kinematicsOk = true;
+  assert.throws(()=>validateMeasuredDraftRecipe(forged),/Lift motion verdict/);
+  plan.kinematics.enforce = true;
+  assert.throws(()=>compileMeasuredDraftRecipe(plan,{kinematics:{enforce:false}}),/kinematics conflict/);
+  plan.kinematics.doorLimiters['b/upper/door-top'] = 30;
+  const admitted = compileMeasuredDraftRecipe(plan).recipe;
+  assert.equal(admitted.verdict.kinematicsOk,true);
+  admitted.assemblies[0].panels.at(-1).openingAngleDeg = 31;
+  assert.throws(()=>validateMeasuredDraftRecipe(admitted),/limiter mismatch/);
+  plan.kinematics.ceilingYMm = plan.height+17;
+  assert.throws(()=>compileMeasuredDraftRecipe(plan),/kinematics conflict/);
+});
+
+test('lift overrides cannot erase a surveyed lamp or increase an individual stop',()=>{
+  const plan = upperLiftPlan('+Z',{angle:85});
+  const lamp = {id:'lamp',minMm:[300,1780,-110],maxMm:[320,1840,-80]};
+  plan.kinematics.obstacles = [lamp];
+  const id = 'b/upper/door-top';
+  const run = kinematics => compileMeasuredDraftRecipe(plan,{kinematics});
+  for (const obstacles of [[],[structuredClone(lamp)],[{...lamp,id:'second'}]]) {
+    const result = run({obstacles,doorLimiters:{[id]:150}});
+    assert.equal(result.verdict.status,'blocked');
+    assert.equal(result.kinematics.conflicts[0].obstacleId,'lamp');
+    assert.equal(result.recipe.assemblies[0].panels.at(-1).openingAngleDeg,85);
+  }
+  assert.equal(run({doorLimiters:{[id]:40}}).kinematics.ok,true);
+  assert.throws(()=>run({obstacles:[{...lamp,maxMm:[320,1840,-85]}]}),/inconsistent/);
+  const {recipe} = run({});
+  const a = recipe.assemblies[0];
+  delete a.spec.doors;
+  delete recipe.liftMotion;
+  delete a.animatedBlocks;
+  delete recipe.totals.animatedBlocks;
+  for (const p of a.panels) {
+    delete p.role;
+    delete p.hingeSide;
+    delete p.openingAngleDeg;
+  }
+  assert.throws(()=>validateMeasuredDraftRecipe(recipe),/declared panel roles/);
+});
 
 test('corner leaf pivots, edge indices and panel frames survive both stored copies',()=>{
   for (const turn of ['left','right']) for (const frontFacing of ['+Z','-Z']) {

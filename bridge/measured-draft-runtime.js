@@ -90,6 +90,9 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
       same(path.basename(path.dirname(grant.outputPath)), 'export'),
       'Output path must reside inside runDirectory/export.');
     measuredDraftPlan.validateMeasuredDraftRecipe(grant.recipe);
+    if (grant.recipe.liftMotion) {
+      check(grant.recipe.verdict.kinematicsOk === true, 'Blocked lift motion cannot be built.');
+    }
     if (grant.recipe.fittings) {
       check(Array.isArray(grant.catalog) && grant.catalog.length===new Set(grant.recipe.fittings.map(f=>f.catalogId)).size,
         'Invalid catalog inventory.');
@@ -969,6 +972,11 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
           anim.AxisEnd = vec(ab.animation.axisEndMm);
           anim.Duration = ab.animation.durationSec;
         } else {
+          // A lift always carries its finished top edge. A salon default may
+          // have a different axis, sign or direction on the return wing.
+          if (ab.salonType === 'doorLift') {
+            check(ab.animation.axisStartMm && ab.animation.axisEndMm, 'Missing explicit lift axis.');
+          }
           if (ab.animation.axisStartMm && ab.animation.axisEndMm) {
             anim.AxisStart = vec(ab.animation.axisStartMm);
             anim.AxisEnd = vec(ab.animation.axisEndMm);

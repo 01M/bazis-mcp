@@ -25,6 +25,12 @@ export function compactMeasuredResult(result) {
     catalog: catalog ? {ok:catalog.ok, matchLevel:catalog.matchLevel,
       materialCatalogVerified:catalog.materialCatalogVerified, provisional:catalog.provisionalMatches.length} : null
   };
+  const sweeps=result.kinematics?.liftSweeps;
+  if (sweeps?.length) {
+    const clearance=sweeps.map(s=>s.ceilingClearanceMm);
+    summary.lifts={count:sweeps.length,minCeilingClearanceMm:clearance.every(Number.isFinite)
+      ? Math.min(...clearance) : null};
+  }
   if (diff) summary.diff = Object.fromEntries(['panels','holes','grooves','hardware'].map(kind => [
     kind, Object.fromEntries(['added','removed','changed','unchanged'].map(action => [action, diff[kind][action].length]))
   ]));
@@ -47,7 +53,7 @@ export function compactMeasuredResult(result) {
       return;
     }
     const row = {path, code};
-    for (const k of ['id','identity','targetId','assemblyId','field','axis']) {
+    for (const k of ['id','identity','targetId','assemblyId','field','axis','liftDoorId']) {
       if (typeof item[k] === 'string') row[k] = item[k];
     }
     for (const k of ['ids','reasons','sizeMm','sheetLimitMm','allowedCoreThicknessesMm']) {
@@ -67,6 +73,8 @@ export function compactMeasuredResult(result) {
   }
 
   const byId = new Map(constraints.map(c => [c.id, c]));
+  if (recipe?.liftMotion && recipe.liftMotion.ceilingYMm===undefined)
+    add(openQuestions,'recipe.liftMotion.ceilingYMm','LIFT_CEILING_UNKNOWN');
   issues.forEach((issue, i) => {
     const target = ['assumed','datumUnknown'].includes(issue.code) ? openQuestions : discrepancies;
     add(target, 'verdict.issues[' + i + ']', issue.code, byId.get(issue.id) ?? issue);

@@ -45,6 +45,19 @@ function expectedCutSizeMm(panel, quarterTurn) {
   return [Math.round(cutLen * 1000) / 1000, Math.round(cutWid * 1000) / 1000];
 }
 
+// Specification rows describe stock. Cross-check a lift's local blank
+// against its finished world envelope before matching rows. Hinge motion
+// requires separate evidence. Numbered XML edge slots remain uncalibrated.
+function liftStockMatches(p, quarterTurn) {
+  const span = i => p.worldMaxMm?.[i] - p.worldMinMm?.[i];
+  const width = span(quarterTurn ? 2 : 0), height = span(1), thickness = span(quarterTurn ? 0 : 2);
+  if (p.role !== 'door' || !near(width,p.faceSizeMm[0]) || !near(height,p.faceSizeMm[1]) ||
+      !near(thickness,p.finishedThicknessMm) || p.bands?.length !== 4) return false;
+  return ['left','right','bottom','top'].every(edge => p.bands.some(b =>
+    b.edge === edge && near(b.widthMm,thickness) &&
+    near(b.lengthMm,edge === 'left' || edge === 'right' ? height : width)));
+}
+
 function indexBores(fittings) {
   const byPanel = new Map();
   for (const fitting of fittings ?? []) {
@@ -281,10 +294,13 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     throw new TypeError('Expected parsed BAZIS XML object with panels and hardware arrays');
   }
 
+  const issues = [];
   const expectedPanels = [];
   const bores = indexBores(recipe.fittings);
   for (const asm of recipe.assemblies) {
     for (const p of asm.panels) {
+      if (p.hingeSide === 'top' && !liftStockMatches(p, asm.quarterTurn))
+        issues.push({code:'LIFT_STOCK_PROJECTION', identity:p.identity});
       const [cutLengthMm, cutWidthMm] = expectedCutSizeMm(p, asm.quarterTurn);
       expectedPanels.push({
         identity: p.identity,
@@ -305,7 +321,6 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     }
   }
 
-  const issues = [];
   const receiptArtPos = checkedReceiptPositions(recipe, options.receipt, issues);
 
   // Expand grouped XML panel rows by integer quantity.

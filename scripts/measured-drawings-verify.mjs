@@ -112,6 +112,16 @@ function matchGrooveList(expected, actual) {
   return true;
 }
 
+// Use the unrounded projection. The apex can incur two rounds of 0.005 mm
+// (endpoint and midpoint). Both strokes must share exactly the same apex.
+function liftSymbolMatches(lines, identity, x, y, w, h) {
+  const pair = lines.filter(l => l.doorId === identity).sort((a,b) => a.x1 - b.x1);
+  return pair.length === 2 && pair[0].x2 === pair[1].x2 && pair[0].y2 === pair[1].y2 &&
+    pair.every((l,i) => l.style === 'dashed' && [l.x1,l.x2,l.y1,l.y2].every(Number.isFinite) &&
+      Math.abs(l.x1 - (x + i*w)) <= 0.005001 && Math.abs(l.y1 - (y+h)) <= 0.005001 &&
+      Math.abs(l.x2 - (x+w/2)) <= 0.010001 && Math.abs(l.y2 - y) <= 0.005001);
+}
+
 // Only the page layout comes from the sheet. Derive all three extents and
 // projected panel rectangles from the recipe, independently of the drawing BOM.
 function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
@@ -171,6 +181,9 @@ function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
   const rear = p => (positive ? p.worldMinMm[depth] - lo[depth] : hi[depth] - p.worldMaxMm[depth]) * scale;
   const left = p => originX + (asm.quarterTurn === 1 ? hi[2] - p.worldMaxMm[2] : p.worldMinMm[width] - lo[width]) * scale;
   const extent = (p, i) => (p.worldMaxMm[i] - p.worldMinMm[i]) * scale;
+  const slots = drawerSlots(asm.spec);
+  const lines = (sheet.primitives?.lines ?? []).filter(l => l.layer === 'KINEMATICS');
+  let expectedLines = 0;
   for (const p of asm.panels) {
     const layer = p.panelId === 'back' ? 'HIDDEN' : 'CONTOUR';
     const x = left(p);
@@ -179,12 +192,18 @@ function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
     const [w, h, d] = [width, 1, depth].map(i => extent(p, i));
     if (!take(layer, x, y, w, h) || !take(layer, sideOriginX + z, y, d, h) ||
         !take(layer, x, topViewY + z, w, d)) issue('MODULE_PANEL_PROJECTION', { identity: p.identity });
+    if (panelSemantics(p, slots).hingeSide === 'top') {
+      expectedLines += 2;
+      if (!liftSymbolMatches(lines, p.identity, x, y, w, h)) issue('MODULE_LIFT_SYMBOL', { identity: p.identity });
+    }
     if (p.panelId !== 'countertop') continue;
     for (const g of p.grooves ?? []) {
       if (g.through && !take('CONTOUR', left(g), topViewY + rear(g), extent(g,width), extent(g,depth), g.sign))
         issue('MODULE_WINDOW_PROJECTION', { sign: g.sign });
     }
   }
+  if (lines.length !== expectedLines || sheet.primitives?.arcs?.some(a => a.layer === 'KINEMATICS'))
+    issue('MODULE_DOOR_SYMBOL_COUNT');
   if (rects.length) issue('MODULE_EXTRA_PROJECTION');
 }
 
@@ -265,6 +284,28 @@ function verifyDoorSymbols(recipe, sheets, kinematics, addIssue) {
       const left = hingeSide === 'left', identity = p.identity;
       const lo = p.worldMinMm, hi = p.worldMaxMm;
       const angle = expectedDoorAngle(p, hingeSide, asm, kinematics);
+      if (hingeSide === 'top') {
+        const config = recipe.liftMotion;
+        const maximum = config ? config.doorMaxAngleDeg : 180;
+        const limit = config ? (config.doorLimiters?.[identity] ?? maximum) : angle;
+        const owners = (asm.animatedBlocks ?? []).filter(b => b.panelIdentities.includes(identity));
+        if (!Number.isFinite(maximum) || maximum > 180 || !Number.isFinite(angle) ||
+            angle < 1 || angle > maximum || angle !== limit || owners.length > 1 ||
+            (config && owners.length !== Number(config.animated)) ||
+            owners.some(b => b.salonType !== 'doorLift' || b.animation?.kind !== 'rotate' ||
+              b.animation.doorAngleDeg !== (recipe.frontFacing === '+Z' ? -angle : angle)))
+          addIssue('LIFT_ANGLE_MISMATCH', { identity });
+        // Wing B is seen edge-on here. Its front symbol belongs on the module sheet.
+        if (asm.quarterTurn) continue;
+        expectedLines += 2;
+        const x = originX + lo[0]*scale, y = frontBottomY - hi[1]*scale;
+        const w = (hi[0]-lo[0])*scale, h = (hi[1]-lo[1])*scale;
+        if (!liftSymbolMatches(lines, identity, x, y, w, h) ||
+            !sheet.primitives?.rects?.some(r => r.layer === 'CONTOUR' && r.fill === 'facade' &&
+              close(r.x,x) && close(r.y,y) && close(r.x+r.w,x+w) && close(r.y+r.h,y+h)))
+          addIssue('LIFT_FRONT_PROJECTION', { identity });
+        continue;
+      }
       if (asm.quarterTurn) {
         // A side-on leaf has no front triangle. Determine its rear pivot
         // from the world hinge endpoint and the physical opening direction.
@@ -522,6 +563,10 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     }
     seenBomIds.add(bp.identity);
     const p = exp.panel;
+    if ((bp.hingeSide === 'top' || p.hingeSide === 'top') &&
+        (bp.role !== 'door' || bp.hingeSide !== p.hingeSide || bp.panelId !== p.panelId ||
+         bp.openingAngleDeg !== p.openingAngleDeg || !same(bp.worldMinMm,p.worldMinMm) ||
+         !same(bp.worldMaxMm,p.worldMaxMm))) addIssue('BOM_LIFT_MISMATCH', { identity: p.identity });
     if (bp.assemblyId !== exp.assemblyId || bp.material !== exp.material || bp.frontFace !== p.frontFace ||
         bp.textureOrientation !== exp.texture || bp.coreThicknessMm !== exp.core ||
         bp.finishedLengthMm !== exp.finishedLengthMm || bp.finishedWidthMm !== exp.finishedWidthMm ||

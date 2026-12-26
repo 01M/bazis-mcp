@@ -4,14 +4,17 @@ export function requireEdit(ok,msg) {
   if (!ok) throw Error(msg);
 }
 
-export function modules(project) {
+export function modules(project,original) {
   const result=new Map();
+  const widths=new Map(original?.transfer.map(a=>[a.id,a.spec.widthMm]));
   for (const row of project.corner?[project,project.corner]:[project]) {
     for (const run of row.runs) for (const level of run.levels) {
       for (const unit of level.modules??[level]) {
         if (!unit.cabinet) continue;
         const key=run.id+'/'+level.id+(unit===level?'':'/unit/'+unit.id);
-        result.set(key,{row,run,level,unit,c:unit.cabinet});
+        const c=unit.cabinet;
+        const upper=level.cornerFillerMm!==undefined || level.cornerInsetMm!==undefined;
+        result.set(key,{row,run,level,unit,c,...(upper && widths.has(key)?{spanMm:widths.get(key)+sideSpace(c)}:{})});
       }
     }
   }
@@ -28,6 +31,20 @@ export function closeCornerWalls(project,corner,targets) {
     const face=depth-measuredFrontOffsetUm(peer.c,depth,null,other.anchorId);
     const span=row.runs.reduce((sum,r)=>sum+Math.round(r.width*1000),0);
     row.width=(span+face+project.corner.fillerMm[key]*1000)/1000;
+    for (const tier of corner.tiers??[]) {
+      const end=tier[key];
+      if (!end) continue;
+      const {run,level,unit,c,spanMm}=targets.get(end.anchorId);
+      const mate=targets.get(tier[key==='A'?'B':'A']?.anchorId);
+      const reach=level.cornerInsetMm??(mate.c.depthMm+depthAllowances(mate.c).rear+level.cornerFillerMm);
+      const otherRuns=row.runs.reduce((n,r)=>n+(r===run?0:Math.round(r.width*1000)),0);
+      const otherUnits=(level.modules??[]).reduce((n,u)=>n+(u===unit?0:Math.round(u.width*1000)),0);
+      const width=(Math.round(row.width*1000)-Math.round(reach*1000)-otherRuns-otherUnits)/1000;
+      // A changed perpendicular depth alters only the unit nearest the
+      // return. Preserve explicit openings except for its last section.
+      if (unit!==level) unit.width=width;
+      if (c.sections) c.sections.at(-1).openingWidthMm+=width-spanMm;
+    }
   }
 }
 
@@ -78,17 +95,7 @@ function rebalanceHeights(c,height,targets=c.sections??[c]) {
   }
 }
 
-function resize(project,mod,op,joinery) {
-  const {row=project,run,unit,level,c}=mod;
-  requireEdit(op.width || op.height || op.depth,'Empty resize');
-  requireEdit(!op.scope || op.depth,'Resize scope requires depth');
-  if (op.width) {
-    const delta=op.width-(level===unit?run.width:unit.width);
-    if (unit!==level) unit.width=op.width;
-    run.width+=delta;
-    if (!project.corner) project.width+=delta;
-    if (c.sections) c.sections.at(-1).openingWidthMm+=delta;
-  }
+function resizeHeight(level,op) {
   if (op.height && op.height!==level.height) {
     // All runs must close at the same final height. A batch can resize several runs.
     level.height=op.height;
@@ -100,13 +107,48 @@ function resize(project,mod,op,joinery) {
         rebalanceHeights(body,level.height,explicit);
       }
   }
+}
+
+export function resizeLevel(project,op) {
+  const [runId,id,extra]=op.levelId.split('/');
+  const rows=project.corner?[project,project.corner]:[project];
+  const row=rows.find(r=>r.runs.some(run=>run.id===runId));
+  const level=row?.runs.find(r=>r.id===runId).levels.find(l=>l.id===id);
+  requireEdit(level && extra===undefined && (level.reserve || level.cabinet || level.modules),'Unknown or unresolved level');
+  requireEdit(op.height || op.depth,'Empty level resize');
+  resizeHeight(level,op);
+  if (op.depth) {
+    requireEdit(!level.reserve && op.depth<=row.depth,'Invalid installed tier depth');
+    level.depth=op.depth;
+    for (const unit of level.modules??[level]) if (unit.cabinet) adjustDepth(unit.cabinet,op.depth);
+  }
+}
+
+function resize(project,mod,op,joinery) {
+  const {row=project,run,unit,level,c}=mod;
+  requireEdit(op.width || op.height || op.depth,'Empty resize');
+  requireEdit(!op.scope || op.depth,'Resize scope requires depth');
+  if (op.width) {
+    const delta=op.width-(mod.spanMm??(level===unit?run.width:unit.width));
+    if (unit!==level) unit.width=op.width;
+    if (mod.spanMm!==undefined) {
+      if (level.cornerInsetMm!==undefined)
+        level.cornerInsetMm=(Math.round(level.cornerInsetMm*1000)-delta*1000)/1000;
+      else level.cornerFillerMm-=delta;
+      mod.spanMm=op.width;
+    } else run.width+=delta;
+    if (!project.corner) project.width+=delta;
+    if (c.sections) c.sections.at(-1).openingWidthMm+=delta;
+  }
+  resizeHeight(level,op);
   if (op.depth) {
     if (op.scope==='project' || op.scope==='wing') {
       requireEdit(op.scope===(project.corner?'wing':'project'),
         project.corner?'Use scope wing for corner depth':'Wing depth requires a corner');
       const delta=op.depth-row.depth;
       row.depth=op.depth;
-      for (const {row:owner,c:body} of modules(project).values()) if (owner===row) body.depthMm+=delta;
+      for (const {row:owner,c:body,level:tier} of modules(project).values())
+        if (owner===row && tier.depth===undefined) body.depthMm+=delta;
       return;
     }
     const previous=installedDepth(c);
@@ -118,6 +160,10 @@ function resize(project,mod,op,joinery) {
       requireEdit(!project.fittings?.length && !joinery?.length && !project.kinematics?.obstacles?.length,
         'Cannot implicitly expand depth with existing fitting, joint or obstacle coordinates');
     }
+    if (level.depth!==undefined) {
+      requireEdit(unit===level || level.modules.length===1,'Use resizeLevel for a shared tier depth');
+      level.depth=op.depth;
+    }
     if (op.depth>row.depth || (sole && previous===row.depth)) row.depth=op.depth;
     adjustDepth(c,op.depth);
   }
@@ -125,7 +171,7 @@ function resize(project,mod,op,joinery) {
 
 function changeSections(mod,op) {
   const {c,unit,level,run}=mod, t=c.panelThicknessMm;
-  const width=(unit===level?run.width:unit.width)-sideSpace(c);
+  const width=(mod.spanMm??(unit===level?run.width:unit.width))-sideSpace(c);
   if (op.op==='addSection') {
     if (!c.sections) {
       const first={id:op.existingId??'main',openingWidthMm:width-2*t};

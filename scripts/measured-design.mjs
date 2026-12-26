@@ -38,7 +38,9 @@ const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
     .refine(c=>!(c.sections&&c.clearHeights),'Use per-section clearHeights inside sections').optional()};
 const exclusive=l=>[l.bays,l.reserve,l.cabinet,l.modules].filter(Boolean).length<=1;
 const unit=z.strictObject({id,width:length,...treatment}).refine(exclusive);
-const level=z.strictObject({id,height:length,...treatment,modules:unique(unit).optional()}).refine(exclusive);
+const level=z.strictObject({id,height:length,depth:length.optional(),
+  cornerFillerMm:z.number().int().min(1).max(3000).optional(),cornerInsetMm:mm.optional(),
+  ...treatment,modules:unique(unit).optional()}).refine(exclusive);
 const rowSchema=unique(z.strictObject({id,width:length,levels:unique(level)}));
 const both=s=>z.strictObject({A:s,B:s});
 const cornerSchema=z.strictObject({turn:z.enum(['left','right']),width:length,depth:length,runs:rowSchema,
@@ -49,6 +51,8 @@ const kinObstacle=z.strictObject({id:z.string().trim().min(1).max(64),
 const kinematicsSchema=z.strictObject({
   enforce:z.boolean().optional(),
   nativeAnimation:z.boolean().optional(),
+  ceilingYMm:z.number().finite().positive().max(100000).optional(),
+  handleProjectionMm:z.number().finite().min(0).max(100000).optional(),
   doorMaxAngleDeg:z.number().finite().min(1).max(180).optional(),
   stepDeg:z.number().finite().min(OPENING_STEP_LIMITS.min).max(OPENING_STEP_LIMITS.maxDeg).optional(),
   travelStepMm:z.number().finite().min(OPENING_STEP_LIMITS.min).max(OPENING_STEP_LIMITS.maxMm).optional(),
@@ -113,7 +117,47 @@ function resolveCorner(input,frontFacing,constraints) {
       filler:filler+(key==='A'?peer.panelThicknessMm:0),
       plinth:filler+toeInset+(key==='A'?toeT:0)});
   }
-  return {corner,joints};
+  // Only the inner run changes width. Its opposite end and every other
+  // run stay on the surveyed datum, even on a reversed return.
+  const tiers=new Map(), spans=new Map(), thickness=new Map();
+  for (const [key,row] of [['A',input],['B',c]]) {
+    const {left,side}=anchors[key], run=row.runs.at(left?0:-1);
+    let bottom=0;
+    for (const l of run.levels) {
+      const y=bottom;
+      bottom+=l.height;
+      if (l.cornerFillerMm===undefined && l.cornerInsetMm===undefined) continue;
+      check(y>0 && (l.cornerFillerMm===undefined || l.cornerInsetMm===undefined),
+        'Choose one upper corner treatment');
+      const u=l.modules?.at(left?0:-1)??l, body=u.cabinet;
+      check(body && !body.niche && !body.plinth && !body.countertop &&
+        !body.fillers?.some(f=>f.side===side),'Upper corner requires a free inner side');
+      const anchorId=run.id+'/'+l.id+(u===l?'':'/unit/'+u.id);
+      const depth=l.depth??row.depth;
+      const face=depth-measuredFrontOffsetUm(body,depth,body.front,anchorId,!l.depth);
+      const tier=tiers.get(y)??{bottomMm:y/1000};
+      tier[key]={anchorId,faceMm:face/1000,heightMm:l.height/1000,
+        ...(l.cornerFillerMm?{fillerMm:l.cornerFillerMm}:{startMm:l.cornerInsetMm/1000})};
+      tiers.set(y,tier);
+      thickness.set(anchorId,body.panelThicknessMm);
+      spans.set(l,{key,tier,run,left});
+    }
+  }
+  for (const [level,{key,tier,run,left}] of spans) {
+    const own=tier[key], other=tier[key==='A'?'B':'A'], wall=corner[key];
+    if (own.fillerMm) {
+      check(other?.fillerMm && own.heightMm===other.heightMm,'Upper corner fillers must mate at both elevations');
+      own.startMm=(Math.round(other.faceMm*1000)+own.fillerMm*1000)/1000;
+      joints.set(own.anchorId,{left,filler:own.fillerMm+(key==='A'?thickness.get(other.anchorId):0)});
+    }
+    const delta=Math.round((wall.lengthMm-wall.spanMm-own.startMm)*1000);
+    check(run.width+delta>0,'No space for upper corner');
+    spans.set(level,{x:left?-delta:0,width:run.width+delta});
+    constraints.push({id:own.anchorId+'/return',axis:'width',totalMm:wall.lengthMm,
+      returnMm:own.startMm,runMm:(Math.round(wall.spanMm*1000)+delta)/1000,status:'closed',residualMm:0});
+  }
+  if (tiers.size) corner.tiers=[...tiers.values()];
+  return {corner,joints,spans};
 }
 
 export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
@@ -125,17 +169,19 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
   if(hardwareBindings)validateHardwareBindings(hardwareBindings);
   if(joinery)validateJoinerySpec(joinery);
   const boxes=[],openings=[],unresolved=[],constraints=[],transfer=[],zones=[];
-  const {corner,joints}=parsed.corner?resolveCorner(parsed,frontFacing,constraints):{};
+  const {corner,joints,spans}=parsed.corner?resolveCorner(parsed,frontFacing,constraints):{};
   if(site){
     const gap=site.height-height;
     constraints.push({id:'site',source:site.source,gapMm:site.commonDatum?gap/1000:null,
       minGapMm:site.minGap/1000,maxGapMm:site.maxGap/1000,
       status:!site.commonDatum?'datumUnknown':gap<site.minGap||gap>site.maxGap?'outsideRange':'withinRange'});
   }
-  function place(l,key,x,y,w,h){
+  function place(l,key,x,y,w,h,tierDepth){
+      const available=tierDepth??depth;
+      check(available<=depth,key+' tier exceeds wing depth');
       if (!l.modules) zones.push({id:key,status:l.cabinet?'planned':l.bays?'previewOnly':l.reserve?'reserved':'unresolved'});
       for(const c of l.checks??[]){
-        const total={width:w,height:h,depth}[c.axis];
+        const total={width:w,height:h,depth:available}[c.axis];
         const used=c.terms.reduce((sum,t)=>sum+t.length*t.count,0);
         const residual=total-used;
         constraints.push({id:key+'/check/'+c.id,axis:c.axis,totalMm:total/1000,
@@ -145,13 +191,13 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
       }
       function add(suffix,role,u,v,a,b){
         if(!a||!b)return;
-        const item={id:key+suffix,role,originMm:vec(x+u,y+v,0),sizeMm:vec(a,b,depth)};
+        const item={id:key+suffix,role,originMm:vec(x+u,y+v,0),sizeMm:vec(a,b,available)};
         (role==='opening'?openings:boxes).push(item);
       }
       if(l.modules){
         let start=x;
         for(const m of l.modules){
-          place(m,key+'/unit/'+m.id,start,y,m.width,h);
+          place(m,key+'/unit/'+m.id,start,y,m.width,h,tierDepth);
           start+=m.width;
         }
         check(start===x+w,key+' module width residual mm '+(x+w-start)/1000);
@@ -159,7 +205,8 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
         check(l.cabinet.depthMm*1000<=depth,key+' exceeds available depth');
         const {front,clearHeights,...body}=l.cabinet;
         const joint=joints?.get(key);
-        const offset=measuredFrontOffsetUm(body,depth,front,key,!!corner && !joint);
+        const setback=!tierDepth && ((y>0 && !front) || (!!corner && !joint));
+        const offset=depth-available+measuredFrontOffsetUm(body,available,front,key,setback);
         const allDrawers=[...(body.drawers??[]),...(body.sections??[]).flatMap(s=>s.drawers??[])];
         const overlayDrawer=allDrawers.find(d=>d.front?.mode==='overlay')?.front??null;
         const doors=body.doors??body.sections?.find(s=>s.doors)?.doors;
@@ -210,7 +257,7 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
           }
           check(cursor+clearHeights.at(-1)+t===h,key+' opening height mismatch');
         }
-        const boxFrontZ=(corner||installed||doors||overlayDrawer)?depth-offset:depth;
+        const boxFrontZ=(tierDepth||corner||installed||doors||overlayDrawer)?depth-offset:depth;
         for(const p of plan.panels){
           const o=p.originMm;
           boxes.push({id:key+'/'+p.id,role:'panel',originMm:{x:x/1000+o.x,y:shelfY.get(p.id)??y/1000+o.y,
@@ -263,7 +310,10 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
     for(const run of row.runs){
       let y=0;
       for(const l of run.levels){
-        place(l,run.id+'/'+l.id,x,y,run.width,l.height);
+        const span=spans?.get(l);
+        check(span || (l.cornerFillerMm===undefined && l.cornerInsetMm===undefined),
+          'Upper corner treatment requires an inner run');
+        place(l,run.id+'/'+l.id,x+(span?.x??0),y,span?.width??run.width,l.height,l.depth);
         y+=l.height;
       }
       check(y===height,run.id+' height residual mm '+(height-y)/1000);
@@ -282,7 +332,9 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
     }
   }
   return {source,width:width/1000,height:height/1000,depth:corner?.B.lengthMm??depth/1000,
+    ...(site?.commonDatum?{ceilingYMm:site.height/1000}:{}),
     ...(corner?{corner}:{}),frame:corner?'world mm, Y up, corner.datumMm at wall intersection':
       'mm, lower left rear, +Z toward viewer',frontFacing,zones,boxes,openings,unresolved,
-    constraints,transfer,...(hardwareBindings?.length?{hardwareBindings}:{}),...(fittings?.length?{fittings}:{}),...(joinery?.length?{joinery}:{}),...(mitreCuts?.length?{mitreCuts}:{}),...(panelCurves?.length?{panelCurves}:{}),...(kinematics?{kinematics}:{}),nativeBuildReady:false,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false};
+    constraints,transfer,...(hardwareBindings?.length?{hardwareBindings}:{}),...(fittings?.length?{fittings}:{}),...(joinery?.length?{joinery}:{}),...(mitreCuts?.length?{mitreCuts}:{}),...(panelCurves?.length?{panelCurves}:{}),...(kinematics?{kinematics}:{}),nativeBuildReady:false,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false,
+    manufacturingBlankSizesVerified:false,attachmentVerified:false};
 }

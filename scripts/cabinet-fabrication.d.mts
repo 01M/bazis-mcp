@@ -1,6 +1,6 @@
 export class CabinetGeometryError extends Error {}
 
-type DoorMode = 'overlay-double' | 'overlay-single-left' | 'overlay-single-right';
+type DoorMode = 'overlay-double' | 'overlay-single-left' | 'overlay-single-right' | 'overlay-lift';
 export function resolveCabinetDoors(doors: 'overlay-double16' | {
   mode: DoorMode; thicknessMm: number; gapMm?: number | undefined;
   perimeterGapMm?: number | undefined; centerGapMm?: number | undefined;

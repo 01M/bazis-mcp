@@ -39,7 +39,7 @@ const panelMaterialBindingSchema = z.strictObject({
 
 const baseMeasuredFields = {
   measured: z.record(z.string(), z.unknown()).describe(
-    'mm: source, width, height, depth, runs[{id,width,levels:[{id,height,cabinet:{depthMm,panelThicknessMm,shelfCount or sections}}]}]. Optional corner {turn:left|right,width,depth,runs,fillerMm:{A,B},handleMm:{A,B},clearanceMm}. Widths include the return body plane plus filler. Each depth is the installed depth of its wing.'
+    'mm: source, width, height, depth, runs[{id,width,levels:[{id,height,cabinet:{depthMm,panelThicknessMm,shelfCount or sections}}]}]. Optional corner {turn:left|right,width,depth,runs,fillerMm:{A,B},handleMm:{A,B},clearanceMm}. Widths include the return body plane plus filler. Wing depth bounds all tiers. Use reserve:true for a gap, level.depth for installed tier depth, cornerFillerMm on paired upper levels or cornerInsetMm for an independent return. doors.mode=overlay-lift opens upward. Supply site.height with commonDatum or kinematics.ceilingYMm.'
   ),
   projectId: z.string().regex(/^measured-[a-f0-9]{32}$/).optional(),
   materialName: label.optional(),
@@ -119,7 +119,9 @@ const sourceMessage = 'Use one direct input or a draftHandle without compiler ov
 export const measuredEditInputSchema = z.strictObject({
   ...sourceFields,
   compact,
-  operations: z.array(z.record(z.string(),z.unknown())).min(1).max(128)
+  operations: z.array(z.record(z.string(),z.unknown())).min(1).max(128).describe(
+    'Batch edits include resizeLevel {levelId:run/level, height?, depth?}, setDoors {moduleId, sectionId?, doors}, setDoorLimiter {doorId, angleDeg:number|null}.'
+  )
 }).refine(oneSource, sourceMessage);
 
 export const measuredProjectPlanInputSchema = z.strictObject({ ...baseMeasuredFields, compact });
@@ -648,7 +650,7 @@ export async function generateMeasuredDrawings(input: unknown, store = localDraf
 
     const ok = verification.ok && (verdict?.ok ?? materialCatalogReport?.ok ?? true);
     if (parsed.compact) return await compactResult({
-      ok, verdict, materialCatalogReport, recipe, plan, compliance, verification,
+      ok, verdict, materialCatalogReport, recipe, plan, compliance, verification, kinematics,
       projectId: pack.projectId, paperFormat: pack.paperFormat, cutting: pack.cutting
     });
 

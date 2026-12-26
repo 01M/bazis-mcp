@@ -331,8 +331,8 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
         curve: structuredClone(p.curve ?? null),
         machiningNote: grooveTags.length ? grooveTags.join(', ') : '—',
         bores,
-        worldMinMm: p.worldMinMm,
-        worldMaxMm: p.worldMaxMm,
+        worldMinMm: p.worldMinMm?.slice(),
+        worldMaxMm: p.worldMaxMm?.slice(),
         panelOriginMm: p.panelOriginMm,
         localX: p.localX,
         localY: p.localY,
@@ -1104,6 +1104,18 @@ function buildSpecSheets(bom, paper, titleBlockCfg) {
   return sheets;
 }
 
+// A lift has no horizontal swing arc. Mark the horizontal hinge on the
+// actual front elevation, including the local view of a return module.
+function drawLiftSymbol(sheet, panel, left, right, top, bottom) {
+  const mid = round2((left + right) / 2);
+  for (const x1 of [left, right]) {
+    sheet.primitives.lines.push({ doorId: panel.identity, x1, y1: bottom, x2: mid, y2: top,
+      layer: 'KINEMATICS', style: 'dashed' });
+  }
+}
+
+const hasPlanSweep = p => p.role === 'door' && p.hingeSide !== 'top' && p.openingAngleDeg !== null;
+
 function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
   const s = createSheetBuilder({
     kind: 'overview',
@@ -1118,7 +1130,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
   const frontPlusZ = recipe.frontFacing === '+Z';
 
   // Fit the whole sweep, including travel past the hinge for angles over 90°.
-  const sweeps = bom.panels.filter(p => p.role === 'door' && p.openingAngleDeg !== null);
+  const sweeps = bom.panels.filter(hasPlanSweep);
   let left = 0, right = W, depth = D + 250, back = 0;
   for (const p of sweeps) {
     if (p.quarterTurn) {
@@ -1141,7 +1153,8 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
     else right = Math.max(right, p.worldMaxMm[0] - radius * Math.cos(radians));
   }
   const drawAreaW = s.body.w - 48;
-  const headroom=recipe.assemblies.some(a=>a.spec?.fillers||a.spec?.countertop||a.spec?.niche)?14:0;
+  const headroom=recipe.assemblies.some(a=>a.spec?.fillers||a.spec?.countertop||a.spec?.niche) ||
+    bom.panels.some(p=>p.hingeSide==='top') ? 14 : 0;
   const drawAreaH = s.tb.y - s.body.y - (sweeps.length ? 42 : 38) - headroom;
   const scaleObj = pickStandardScale(right - left, H + depth - back, drawAreaW, drawAreaH);
   const sc = scaleObj.ratio;
@@ -1180,6 +1193,10 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
     });
     // ESKD door opening triangle (apex pointing toward hinge side).
     if (p.role === 'door' && !p.quarterTurn) {
+      if (p.hingeSide === 'top') {
+        drawLiftSymbol(s, p, x1, x2, yTop, yBot);
+        continue;
+      }
       const hingeX = p.hingeSide === 'left' ? x1 : x2;
       const latchX = p.hingeSide === 'left' ? x2 : x1;
       const midY = round2((yTop + yBot) / 2);
@@ -1216,7 +1233,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
     });
     drawWorktopWindows(s,p,originX,planTopY,sc,D,frontPlusZ);
     // Same simplified rear-corner pivot as the opening clearance analysis.
-    if (p.role === 'door' && p.openingAngleDeg !== null) {
+    if (hasPlanSweep(p)) {
       const isLeft = p.hingeSide === 'left';
       if (p.quarterTurn) {
         const positive = p.frontFacing === '+X';
@@ -1498,6 +1515,7 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
     const layer = p.panelId === 'back' ? 'HIDDEN' : 'CONTOUR';
 
     s.primitives.rects.push({ x: lx1, y: ly1, w: round2(lx2 - lx1), h: round2(ly2 - ly1), layer });
+    if (p.role === 'door' && p.hingeSide === 'top') drawLiftSymbol(s, p, lx1, lx2, ly1, ly2);
     s.primitives.rects.push({ x: sx1, y: ly1, w: round2(sx2 - sx1), h: round2(ly2 - ly1), layer });
     drawWorktopWindows(s,p,originX-minX*sc,topViewY,sc,maxZ,frontPlusZ,minZ);
     s.primitives.rects.push({ x: lx1, y: ty1, w: round2(lx2 - lx1), h: round2(ty2 - ty1), layer });

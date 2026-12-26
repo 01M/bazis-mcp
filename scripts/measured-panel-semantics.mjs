@@ -37,7 +37,7 @@ export function decodePanelSlot(panelId, slots) {
   if (/^partition-\d+$/.test(panelId)) return {role:'partition'};
   const shelf = /^(?:section-([a-z][a-z0-9-]{0,15})-)?shelf-(\d+)$/.exec(panelId);
   if (shelf) return {role:'shelf',...(shelf[1] ? {sectionId:shelf[1]} : {})};
-  const door = /^door-(left|right)(?:-([a-z][a-z0-9-]{0,15}))?$/.exec(panelId);
+  const door = /^door-(left|right|top)(?:-([a-z][a-z0-9-]{0,15}))?$/.exec(panelId);
   if (door) return {role:'door',hingeSide:door[1],...(door[2] ? {sectionId:door[2]} : {})};
   for (const [suffix,role] of drawerParts) {
     // A standalone legacy runner may provide only its two mounting panels.
