@@ -1,4 +1,4 @@
-// Pure zero-dependency simultaneous door-swing and drawer-travel clash analyzer.
+// Pure zero-dependency simultaneous swing, lift and drawer clash analyzer.
 // Shared Cartesian mm frame, +Y up. Each front opens along its own signed X or Z.
 // Uses a simplified rigid-pivot planar model; real hinge kinematics remain separate.
 
@@ -63,6 +63,13 @@ function movingEnvelope(item, facing = '-Z') {
 function doorMotion(door) {
   const envelope = movingEnvelope(door, door.frontFacing);
   const {minMm, maxMm, axis, sign} = envelope;
+  if (door.hingeSide === 'top') {
+    check(door.pivotOffsetMm === undefined, 'horizontal pivotOffsetMm is invalid for a lift');
+    // The fixed axis runs along the top OUTER physical edge. The pull
+    // projects beyond that edge, but must never displace the pivot.
+    const front = (sign > 0 ? door.maxMm : door.minMm)[axis];
+    return {...envelope, lift:true, front, s:-sign};
+  }
   const left = door.hingeSide === 'left';
   check(left || door.hingeSide === 'right', `invalid hingeSide on ${door.id}`);
   const offset = door.pivotOffsetMm === undefined ? [0, 0] : door.pivotOffsetMm;
@@ -96,7 +103,10 @@ function swing(door, angleDeg) {
 
 export function doorPolygonXZ(door, angleDeg) {
   check(Number.isFinite(angleDeg) && angleDeg >= 0 && angleDeg <= 180, 'invalid door angle');
-  return swing(doorMotion(door), angleDeg);
+  const motion = doorMotion(door);
+  if (!motion.lift) return swing(motion, angleDeg);
+  const {minMm:[x0,,z0],maxMm:[x1,,z1]} = arcBounds(arc(motion, angleDeg, angleDeg));
+  return [[x0,z0],[x1,z0],[x1,z1],[x0,z1]];
 }
 
 export function drawerPolygonXZ(drawer, pullMm) {
@@ -256,8 +266,172 @@ function firstObstaclePull(dr, o, step) {
   return null;
 }
 
-// Bound all SAT calls before allocating polygons, even if every pair clashes
-// and requires a separate search for a safe integer-degree limiter.
+// A lift changes Y, so a test of the closed heights followed by XZ SAT
+// cannot decide its contacts. Bound each *continuous* arc by projecting
+// all corners onto separating axes. In the rotating plane (i,j) a corner
+// relative to the pivot maps to (u cos + s v sin, v cos - s u sin).
+const WORLD_AXES = [[1,0,0],[0,1,0],[0,0,1]];
+const ARC_RESOLUTION_DEG = 0.001;
+
+function arc(door, lo, hi) {
+  const i = door.lift ? door.axis : 0, j = door.lift ? 1 : 2;
+  const p = door.lift ? door.front : door.px, q = door.lift ? door.maxMm[1] : door.pz;
+  const a = lo * Math.PI/180, b = hi * Math.PI/180;
+  return {door, i, j, k:3-i-j, p, q, lo, hi,
+    ca:Math.cos(a), sa:Math.sin(a), cb:Math.cos(b), sb:Math.sin(b)};
+}
+
+function projection(span, n) {
+  if (!span.door) {
+    let low = 0, high = 0;
+    for (let k = 0; k < 3; k++) {
+      low += n[k] * (n[k] < 0 ? span.maxMm : span.minMm)[k];
+      high += n[k] * (n[k] < 0 ? span.minMm : span.maxMm)[k];
+    }
+    return [low, high];
+  }
+  const {door:{minMm, maxMm, s}, i,j,k,p,q,ca,sa,cb,sb} = span;
+  const pivot = p*n[i] + q*n[j];
+  let low = Infinity, high = -Infinity;
+  for (const u of [minMm[i]-p, maxMm[i]-p]) for (const v of [minMm[j]-q, maxMm[j]-q]) {
+    const x = u*n[i] + v*n[j], y = s*(v*n[i] - u*n[j]);
+    const start = x*ca + y*sa, end = x*cb + y*sb;
+    low = Math.min(low, start, end);
+    high = Math.max(high, start, end);
+    // On at most half a turn, a derivative sign change identifies the
+    // only interior extremum of x cos + y sin, even between grid points.
+    const before = y*ca - x*sa, after = y*cb - x*sb;
+    if (before > 0 && after < 0) high = Math.max(high, Math.hypot(x,y));
+    if (before < 0 && after > 0) low = Math.min(low, -Math.hypot(x,y));
+  }
+  return [pivot + low + n[k]*(n[k] < 0 ? maxMm : minMm)[k],
+    pivot + high + n[k]*(n[k] < 0 ? minMm : maxMm)[k]];
+}
+
+function arcBounds(span) {
+  const ranges = WORLD_AXES.map(n => projection(span,n));
+  check(ranges.every(([a,b]) => Number.isFinite(a) && Number.isFinite(b)), 'invalid arc bounds');
+  return {minMm:ranges.map(r => r[0]), maxMm:ranges.map(r => r[1])};
+}
+
+function planeAxes(span) {
+  const {i,j,door,lo,hi} = span;
+  const angle = (lo + hi) * Math.PI/360;
+  const cos = Math.cos(angle), sin = door.s * Math.sin(angle);
+  const a = [0,0,0], b = [0,0,0];
+  a[i] = b[j] = cos;
+  a[j] = -sin;
+  b[i] = sin;
+  return [a,b];
+}
+
+// Every separating projection certifies the entire interval. Otherwise
+// split the wider angle first. Ambiguity at the resolution limit blocks
+// clearance, never silently admits a contact between two samples.
+function possibleContact(a, b, reserve) {
+  reserve(1);
+  function separated(n) {
+    const [al,ah] = projection(a,n), [bl,bh] = projection(b,n);
+    return Math.min(ah,bh) - Math.max(al,bl) <= OVERLAP_EPS;
+  }
+  if (WORLD_AXES.some(separated)) return false;
+  const axes = planeAxes(a);
+  if (axes.some(separated)) return false;
+  if (b.door) {
+    const other = planeAxes(b);
+    if (other.some(separated)) return false;
+    if (a.k !== b.k) for (const u of axes) for (const v of other) {
+      const normal = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
+      const len = Math.hypot(...normal);
+      if (len > 0 && separated(normal.map(x => x/len))) return false;
+    }
+  }
+  const da = a.hi - a.lo, db = b.door ? b.hi - b.lo : 0;
+  if (Math.max(da,db) <= ARC_RESOLUTION_DEG) return true;
+  const [split, fixed] = da >= db ? [a,b] : [b,a];
+  const mid = (split.lo + split.hi) / 2;
+  return possibleContact(arc(split.door, split.lo, mid), fixed, reserve) ||
+    possibleContact(arc(split.door, mid, split.hi), fixed, reserve);
+}
+
+// Each probe covers the entire prefix, not just the requested endpoint.
+// Keep an independently cleared whole-degree setting even for a transient
+// collision that disappears before the next degree.
+function firstBlocked(stop, blocked) {
+  if (!blocked(stop)) return null;
+  if (blocked(0)) return {first:0, limit:0};
+  let low = 0, high = stop;
+  while (Math.ceil(high) - low > 1) {
+    const mid = Math.floor((low + Math.ceil(high))/2);
+    if (blocked(mid)) high = mid;
+    else low = mid;
+  }
+  const limit = low;
+  while (high - low > 0.001) {
+    const mid = (low + high)/2;
+    if (blocked(mid)) high = mid;
+    else low = mid;
+  }
+  return {first:high, limit};
+}
+
+function checkLifts(doors, drawers, obstacles, ceiling, budget, independent, simultaneous) {
+  const sweeps = [];
+  for (const lift of doors.filter(d => d.lift)) {
+    const stop = lift.effectiveMaxDeg;
+    const bounds = arcBounds(arc(lift,0,stop));
+    const report = {doorId:lift.id, ...bounds};
+    sweeps.push(report);
+    if (ceiling !== undefined) {
+      report.ceilingClearanceMm = ceiling - bounds.maxMm[1];
+      check(Number.isFinite(report.ceilingClearanceMm), 'invalid ceiling clearance');
+      const hit = firstBlocked(stop, deg => projection(arc(lift,0,deg), WORLD_AXES[1])[1] - ceiling > OVERLAP_EPS);
+      if (hit) independent.push({kind:'door-vs-ceiling', doorId:lift.id,
+        firstConflictAngleDeg:hit.first, maxSafeDoorLimiterDeg:hit.limit});
+    }
+    const hits = (deg,target) => possibleContact(arc(lift,0,deg), target, budget.reserve);
+    for (const o of obstacles) {
+      if (!yOverlaps(bounds,o) || !xzOverlaps(boxSweepBounds(bounds), o.sweep)) continue;
+      budget.fixedPair();
+      const hit = firstBlocked(stop, deg => hits(deg,o));
+      if (hit) independent.push({kind:'door-vs-obstacle',doorId:lift.id,obstacleId:o.id,
+        firstConflictAngleDeg:hit.first, maxSafeDoorLimiterDeg:hit.limit});
+    }
+    for (const other of doors) {
+      if (other.lift && other.index <= lift.index) continue;
+      const end = other.effectiveMaxDeg;
+      const pair = (a,b) => hits(a,arc(other,0,b));
+      const hit = firstBlocked(stop, deg => pair(deg,end));
+      if (!hit) continue;
+      const angle = firstBlocked(end, deg => pair(hit.first,deg)).first;
+      const cap = Math.floor(Math.min(stop,end));
+      const common = firstBlocked(cap, deg => pair(deg,deg));
+      const [firstDoorId,secondDoorId,angleADeg,angleBDeg] = lift.index < other.index
+        ? [lift.id,other.id,hit.first,angle] : [other.id,lift.id,angle,hit.first];
+      simultaneous.push({kind:'door-vs-door',firstDoorId,secondDoorId,angleADeg,angleBDeg,
+        liftDoorId:lift.id,maxSafeDoorLimiterDeg:hit.limit,maxSafeSymmetricLimiterDeg:common?.limit ?? cap});
+    }
+    for (const dr of drawers) {
+      // Cardinal translation of an AABB fills its swept box exactly.
+      const stroke = mm => {
+        const {x0,x1,z0,z1} = boxSweepBounds(dr,mm);
+        return {minMm:[x0,dr.minMm[1],z0], maxMm:[x1,dr.maxMm[1],z1]};
+      };
+      const full = stroke(dr.travelMm);
+      const hit = firstBlocked(stop, deg => hits(deg,full));
+      if (!hit) continue;
+      const pull = firstBlocked(dr.travelMm, mm => hits(hit.first,stroke(mm)));
+      const atMax = firstBlocked(dr.travelMm, mm => possibleContact(arc(lift,stop,stop),stroke(mm),budget.reserve));
+      simultaneous.push({kind:'door-vs-drawer',doorId:lift.id,drawerId:dr.id,
+        firstConflictAngleDeg:hit.first,firstConflictPullMm:pull.first,
+        ...(atMax ? {conflictAtMaxAnglePullMm:atMax.first} : {}),maxSafeDoorLimiterDeg:hit.limit});
+    }
+  }
+  return sweeps;
+}
+
+// Reserve the legacy grids before allocating polygons. Adaptive lift queries
+// charge each interval against the same remaining comparison budget.
 function checkComparisonBudget(doors, drawers, obstacles, activePairs) {
   let total = 0;
   function reserve(count) {
@@ -286,6 +460,10 @@ function checkComparisonBudget(doors, drawers, obstacles, activePairs) {
       if (reachable(a, dr)) reserve((a.count + a.wholeCount + 1) * dr.count);
     }
   }
+  return {reserve, fixedPair() {
+    activePairs++;
+    check(activePairs <= MAX_PAIRS, 'pair budget exceeded');
+  }};
 }
 
 function safeSymmetricLimiter(a, b, stepDeg) {
@@ -313,11 +491,13 @@ export function analyzeOpeningKinematics({
   doors = [],
   drawers = [],
   obstacles = [],
+  ceilingYMm,
   doorLimiters = {},
   stepDeg = 2,
   travelStepMm = 5
 } = {}) {
   check(Array.isArray(doors) && Array.isArray(drawers) && Array.isArray(obstacles), 'expected arrays');
+  check(ceilingYMm === undefined || Number.isFinite(ceilingYMm), 'invalid ceilingYMm');
   const { min, maxDeg, maxMm } = OPENING_STEP_LIMITS;
   check(Number.isFinite(stepDeg) && stepDeg >= min && stepDeg <= maxDeg, 'invalid stepDeg');
   check(Number.isFinite(travelStepMm) && travelStepMm >= min && travelStepMm <= maxMm, 'invalid travelStepMm');
@@ -342,7 +522,7 @@ export function analyzeOpeningKinematics({
   check(movers * obstacles.length <= MAX_PAIRS, 'pair budget exceeded');
 
   const seen = new Set();
-  const normDoors = Array.from(doors, d => {
+  const allDoors = Array.from(doors, (d,index) => {
     validateBox(d, 'door');
     check(!seen.has(d.id), `duplicate id: ${d.id}`);
     seen.add(d.id);
@@ -352,10 +532,12 @@ export function analyzeOpeningKinematics({
     const wholeCount = Math.floor(effectiveMaxDeg) + 1;
     sampleTotal += count + wholeCount;
     check(sampleTotal <= MAX_SAMPLES, 'sample budget exceeded');
+    if (motion.lift) return {id:d.id, index, ...motion, effectiveMaxDeg};
     // Preserve the legacy -Z report and comparison budget when no frame is supplied.
-    return { id:d.id, ...motion, effectiveMaxDeg, count, wholeCount, sweep: doorSweepBounds(motion),
+    return { id:d.id, index, ...motion, effectiveMaxDeg, count, wholeCount, sweep: doorSweepBounds(motion),
       whole: [], limitAgainstFixed: d.frontFacing !== undefined };
   });
+  const normDoors = allDoors.filter(d => !d.lift);
   for (const id of Object.keys(doorLimiters)) check(seen.has(id), `doorLimiters references unknown door: ${id}`);
 
   const normDrawers = [];
@@ -384,16 +566,17 @@ export function analyzeOpeningKinematics({
     const envelope = o.handleProjectionMm === undefined ? o : movingEnvelope(o, o.frontFacing);
     return { id:o.id, minMm:envelope.minMm, maxMm:envelope.maxMm, sweep: boxSweepBounds(envelope) };
   });
-  checkComparisonBudget(normDoors, normDrawers, normObstacles, pairs);
+  const budget = checkComparisonBudget(normDoors, normDrawers, normObstacles, pairs);
+  const independentConflicts = [];
+  const simultaneousConflicts = [];
+  const liftSweeps = checkLifts(allDoors, normDrawers, normObstacles, ceilingYMm, budget,
+    independentConflicts, simultaneousConflicts);
   for (const d of normDoors) {
     d.samples = Array.from({ length: d.count }, (_, i) => {
       const value = sampleAt(i, d.count, d.effectiveMaxDeg, stepDeg);
       return { value, poly: doorObb(d, value) };
     });
   }
-
-  const independentConflicts = [];
-  const simultaneousConflicts = [];
 
   // 1. Independent door swing vs static obstacles (and closed other fronts).
   for (const d of normDoors) {
@@ -514,7 +697,8 @@ export function analyzeOpeningKinematics({
   const conflicts = [...simultaneousConflicts, ...independentConflicts];
   return {
     ok: conflicts.length === 0,
-    checkedDoors: normDoors.length,
+    checkedDoors: allDoors.length,
+    ...(liftSweeps.length ? {liftSweeps} : {}),
     checkedDrawers: drawers.length,
     checkedObstacles: normObstacles.length,
     independentConflicts,

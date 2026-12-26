@@ -14,6 +14,17 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 const mutations=[
+ ["lift-axis-sign","scripts/opening-kinematics.mjs","tests/lift-kinematics.test.mjs","property: all lift frames match independent vertical and outward arc extrema",[["front, s:-sign","front, s:sign"]]],
+ ["lift-axis-datum","scripts/opening-kinematics.mjs","tests/lift-kinematics.test.mjs","property: all lift frames match independent vertical and outward arc extrema",[["(sign > 0 ? door.maxMm : door.minMm)[axis]","(sign > 0 ? maxMm : minMm)[axis]"]]],
+ ["lift-arc-high","scripts/opening-kinematics.mjs","tests/lift-kinematics.test.mjs","ceiling limit includes the pull and its off-grid peak even at 180 degrees",[["if (before > 0 && after < 0)","if (false)"]]],
+ ["lift-arc-low","scripts/opening-kinematics.mjs","tests/lift-kinematics.test.mjs","property: all lift frames match independent vertical and outward arc extrema",[["if (before < 0 && after > 0)","if (false)"]]],
+ ["lift-ceiling-check","scripts/opening-kinematics.mjs","tests/lift-kinematics.test.mjs","ceiling limit includes the pull and its off-grid peak even at 180 degrees",[["if (ceiling !== undefined)","if (false)"]]],
+ ["lift-ceiling-crossing","scripts/opening-kinematics.mjs","tests/lift-kinematics.test.mjs","property: the first ceiling contact agrees with an inverse circular solve",[["- ceiling > OVERLAP_EPS","- ceiling > 0.1"]]],
+ ["lift-limiter-round","scripts/opening-kinematics.mjs","tests/lift-kinematics.test.mjs","ceiling limit includes the pull and its off-grid peak even at 180 degrees",[["const limit = low;","const limit = low + 1;"]]],
+ ["lift-obstacle-height","scripts/opening-kinematics.mjs","tests/lift-kinematics.test.mjs","an off-grid lamp catches only the moving handle and the cornice stays outside the arc",[["!yOverlaps(bounds,o)","!yOverlaps(lift,o)"]]],
+ ["lift-off-grid","scripts/opening-kinematics.mjs","tests/lift-kinematics.test.mjs","an off-grid lamp catches only the moving handle and the cornice stays outside the arc",[["const hits = (deg,target) => possibleContact(arc(lift,0,deg)","const hits = (deg,target) => possibleContact(arc(lift,deg,deg)"]]],
+ ["lift-neighbor-motion","scripts/opening-kinematics.mjs","tests/lift-kinematics.test.mjs","the upper lift, hinged return and extended drawer each constrain the lower lift",[["hits(a,arc(other,0,b))","hits(a,arc(other,0,0))"]]],
+ ["lift-drawer-sweep","scripts/opening-kinematics.mjs","tests/lift-kinematics.test.mjs","the upper lift, hinged return and extended drawer each constrain the lower lift",[["const full = stroke(dr.travelMm);","const full = stroke(0);"]]],
  ["corner-seam-support","scripts/measured-corner.mjs","tests/measured-draft-runtime.test.mjs","corner bearing straddles the full butt seam and both plinth returns close",[["if (support) box('corner-support'","if (false) box('corner-support'"]]],
  ["corner-toe-return","scripts/measured-corner.mjs","tests/measured-draft-runtime.test.mjs","corner bearing straddles the full butt seam and both plinth returns close",[["if (pl) box('corner-plinth'","if (false) box('corner-plinth'"]]],
  ["corner-worktop-gap","scripts/measured-corner.mjs","tests/measured-draft-runtime.test.mjs","corner bearing straddles the full butt seam and both plinth returns close",[["eq(distance(top,k)[0],through?0:seam)","true"]]],
