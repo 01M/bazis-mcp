@@ -50,6 +50,8 @@ See [testing.md](testing.md).
 - [ ] Verify paired cutouts on a licensed scratch model with native mesh, XML, support and actual site evidence.
 - [x] Implement [90° measured corner assemblies](measured-design.md#two-walls-at-90-degrees) offline. Both hands and front signs use the existing planner, worker, hardware bindings, motion limits, editor, XML and drawing checks.
 - [ ] Verify corner assemblies in a separately authorized native batch, including signed pivots and pulls, rotated carrier bores, seam support, openings and both reloads. Retain shop and site approval gates.
+- [x] Compose [wall units and overhead tiers](measured-design.md#wall-units-and-lift-up-fronts) offline. Check local corner returns, upper widths, top-axis animation, ceiling and obstacle limits, chained edits, closed XML and projected symbols.
+- [ ] Verify physical lift playback and persistence on both wings. Independently pin an eligible mechanism before adding its mount, drilling, force and linkage checks. Confirm wall support, anchoring, actual grips and installation separately.
 - [ ] Extend drawer and front systems as required by real orders.
 
 ## C — Engineering and production profile

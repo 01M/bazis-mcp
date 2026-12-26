@@ -1,5 +1,22 @@
 # Testing and evidence integrity
 
+## Wall tiers and lift-up fronts
+
+Build once and replay from the repository root.
+
+```powershell
+npm run build
+node --test tests/lift-*.test.mjs
+node --test --test-name-pattern='^lift ' tests/measured-draft-runtime.test.mjs
+node scripts/MutationIntegrity.mjs --check-targets
+```
+
+The independent elevation and inverse-angle calculations check moving corner extrema and first ceiling contact across ±X and ±Z. Other cases cross a lamp between samples, enter a cornice, exercise a moving return, an overhead door and a drawer, then replay the proposed limits. The stateful double reconstructs a whole leaf and a section leaf, checks the world velocity sign and edge locations after both reloads and injects axis loss on the candidate and sign reversal on the published copy. It cannot certify BAZIS playback.
+
+The source-only gate covers pure motion, tier edits, catalog refusal, stock projection, drawing verification and runtime readback. Compiled integration tests use the built cabinet planner and measured MCP adapters. A separate grouped XML fixture counts 46 panels on two walls, including mixed front types on a shared partition. The renderer and cutting routines are unchanged. See [regressions and seeds](historical-property-coverage.md#wall-tiers-and-lift-up-fronts).
+
+A local stdio run on `8d44906` used `node dist/server.js --profile=measured`. Discovery returned seven tools. Planning, editing and drawing shared one server session. Three runs of 600, 800 and 600 mm shared a 2,540 mm ceiling. The 880 mm base included a 38 mm top. Above a 600 mm gap, two 338 mm deep tiers were 600 and 420 mm high. The six flush lifts at 110° produced three door pairs and three ceiling conflicts. Applying 90° below and 95° above through the revision 1 handle produced revision 2 with a 5.743211 mm minimum ceiling clearance. The verified A3 album had 66 panels, 32 sheets, 18 distinct detail sheets, no label overlaps, out-of-bounds items or nonstandard scales. The general elevation and local front were inspected visually. No actual drilling or installed hardware was involved.
+
 ## Corner assemblies
 
 Build first and run the corner cases from the repository root.

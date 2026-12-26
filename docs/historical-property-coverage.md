@@ -1,5 +1,29 @@
 # Historical defect property coverage
 
+## Wall tiers and lift-up fronts
+
+On `8d44906`, each seed passed 18 tests in the lift suites and four stateful controls with zero skips. Replay after `npm run build`.
+
+```powershell
+foreach ($seed in '0','20261226','4294967295') {
+  $env:BAZIS_PROPERTY_SEED=$seed
+  node --test tests/lift-*.test.mjs
+  node --test --test-name-pattern='^lift ' tests/measured-draft-runtime.test.mjs
+}
+```
+
+| Failure to detect | Independent counterexample |
+| --- | --- |
+| Closed Y overlap misses a rising leaf, a displaced pivot hides a handle, or the peak lies between samples | `lift-arc-extrema` uses separate circular radii and `lift-ceiling` inverts first contact for all four normals. A 400 mm leaf with a 32 mm pull clears 99° and fails at 100° for a 100 mm headroom. |
+| Only closed neighbours or endpoints were considered | A lamp 400.45 mm forward intersects the pull beyond 86° but clears at 90°. A moving overhead, perpendicular swing and drawer constrain the lift separately. |
+| Roof crosses an explicit limit despite a clear door, or no elevation is known | The 1,740 mm roof is rejected under 1,739 mm even when its 1,738 mm pivot clears. A missing ceiling also blocks the draft. |
+| Changing an upper depth charges the base width or leaves stale openings across the corner | `upper return seam` checks two 600 mm bases and two initially 840 mm upper cabinets. Only the opposite last opening changes with depth. A distant tall cupboard cannot claim a separate joint. |
+| Editing the backsplash loses the lower shelf datum or a section passes through a light | `lift tier edits`, `lift tier closure` and `section lamp clearance` vary clear heights, depths and orientations. Recheck the returned stop, then corrupt it independently. |
+| Swing hinges, wrong animation axis, reversed rotation or copied metadata pass admission | Reject a redirected side hinge. Recover the top edge and angular sign from world coordinates in `lift-reload-*`. Fault each saved copy separately. |
+| A second horizontal arc, upside-down triangle, stale stop or wrong blank passes an album audit | `lift projections` varies height and stop and corrupts a primitive or XML field independently. Separate controls alter the BOM angle, a band side and both reported stock dimensions together. |
+
+See [test scope](testing.md#wall-tiers-and-lift-up-fronts). An actual mechanism, anchor strength, installation and native persistence need separate evidence.
+
 ## Corner assemblies
 
 The targeted run below passed 32 checks with zero skips on each seed. It includes the existing stateful harness controls matched by the same pattern.

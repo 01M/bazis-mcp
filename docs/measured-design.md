@@ -1,5 +1,64 @@
 # Measured elevation to review geometry
 
+## Wall units and lift-up fronts
+
+Use the same bottom-up `levels` on each run. A `reserve` contributes height without stock. Each run must still close at the project height. Set `level.depth` to the installed depth of a tier in mm. It must fit the wing, including any overlay back, stand-off and front. All modules in that tier share its rear wall and depth check. A shallower cabinet above a gap can also omit the level depth and retain the unused setback. An explicit front measurement must close. For a niche, retain the installed wing envelope.
+
+This synthetic example has a flush grip. Plan it first at 110° with no stops to see the conflicts, then replay the stops below. Limits depend on the geometry.
+
+```json
+{
+  "source":"Synthetic elevation","width":800,"height":2500,"depth":600,
+  "site":{"source":"Common floor","height":2540,"commonDatum":true,"minGap":0,"maxGap":50},
+  "runs":[{"id":"center","width":800,"levels":[
+    {"id":"base","height":880,"cabinet":{"depthMm":560,"panelThicknessMm":16,
+      "shelfCount":1,"doors":"overlay-double16","countertop":{"thicknessMm":38,"frontMm":40}}},
+    {"id":"gap","height":600,"reserve":true},
+    {"id":"upper","height":600,"depth":338,"cabinet":{"depthMm":320,"panelThicknessMm":16,
+      "shelfCount":1,"doors":{"mode":"overlay-lift","thicknessMm":16}}},
+    {"id":"attic","height":420,"depth":338,"cabinet":{"depthMm":320,"panelThicknessMm":16,
+      "shelfCount":0,"doors":{"mode":"overlay-lift","thicknessMm":16}}}
+  ]}],
+  "kinematics":{"nativeAnimation":true,"doorMaxAngleDeg":110,"handleProjectionMm":0,
+    "doorLimiters":{"center/upper/door-top":90,"center/attic/door-top":95}}
+}
+```
+
+Use `doors.mode = "overlay-lift"` on a cabinet or a particular section. A single leaf covers its actual overlay span, including its share of partition thickness. Keep a perimeter reveal and four finished edges. A centre gap, missing edge finish, overlapping drawer front, extra hinge or uncalibrated mounting on the lift is rejected. The role is `door`, the hinge side is `top`, and the ID is `door-top` or `door-top-<section>`. The dashed triangle points to the top edge on front views, including the local elevation on wing B. There is no horizontal swing arc. The closed XML check uses stock-local lengths, clipped blanks and all four edge bands. Native edge numbering remains uncalibrated.
+
+### Corner tiers
+
+Keep the [base joint](#two-walls-at-90-degrees). Add a gap and upper levels to both inner runs. By default the upper end stays above the base end. Choose at most one special treatment per inner level.
+
+- With `cornerFillerMm` on **both** levels, their bottom and top elevations must match. Each starts at the opposite upper carcass face plus its own exposed strip width. A's strip continues across B's strip thickness. For a single 1,220 mm wall per wing, two 320 mm carcasses with 60 mm strips allow 840 mm on each wall. Their installed depths are 338 mm. Module widths must sum to the resulting span.
+- With `cornerInsetMm` on one level, measure its start directly from the inside wall intersection. For example 95 mm leaves 1,125 mm on a single 1,220 mm run. The opposite level can be reserved. No filler is inserted. Physical overlap and motion checks still apply.
+
+These treatments require an upper inner cabinet with a free meeting side and no plinth, worktop or niche. Other runs retain their outside datums. A wing resize leaves explicitly dimensioned tiers at their own depth. Changing the upper depth moves the perpendicular joint and updates its inner unit and last section. Resizing the width of an upper unit with its own return consumes or releases its strip or inset. Recheck the actual wall lengths and every clearance after editing.
+
+### Motion and limits
+
+For a lift, the pivot is the finished top outer edge before adding the handle. A local +X axis uses a negative angle on the +Z primary frame and a positive angle on −Z. Both endpoints rotate with the return. The signed cross product with the downward direction must point out of the cabinet. With animation enabled the worker writes an explicit axis and angle on a `doorLift` rotation. The [API 9 reference](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html) documents the salon type and animation fields. Physical playback, gas spring force, real travel, brackets, wall fixings and drilling remain open. No lift catalog or mounting points are supplied.
+
+Supply `site.height` with `commonDatum:true` or an absolute `kinematics.ceilingYMm` measured from the project floor. The lower applicable limit wins. Missing ceiling evidence or a closed cabinet above that bound blocks a measured lift. The site gap check remains separate. Set `kinematics.handleProjectionMm` to the full outward projection. Omission gives zero extra envelope. On corners the larger of this value and the respective `corner.handleMm` is used for each front. A full-face projection can constrain opening earlier than a localized grip.
+
+Use `kinematics.obstacles` for lights and cornices. Each item needs a unique `id` and finite `minMm` and `maxMm` XYZ triples. Linear projects use the legacy transfer frame with outward −Z and the rear wall at project depth. Corner obstacles use world coordinates. `kinematics.liftSweeps` reports extrema in that same frame and the signed minimum ceiling clearance. The compact response shows `summary.lifts.minCeilingClearanceMm`.
+
+Any pair involving a lift uses continuous arc bounds, including the entire stroke of a drawer or the independently moving adjacent leaf. The solver projects rotating corners onto separating axes and subdivides uncertain intervals to 0.001°. An unresolved interval blocks clearance. `firstConflictAngleDeg` bounds the first obstruction in this model. `maxSafeDoorLimiterDeg` applies to the identified lift while the other mover retains its range. A common stop is reported separately for a door pair. Zero means no usable whole-degree stop. Recompile the whole project with selected limits. Real multi-link travel may follow another path.
+
+### Editing by handle
+
+Pass the latest `draftHandle` and revision to `bazis_edit_measured_project`. For the example above the following operations leave overall height unchanged. The compiler recalculates the swept area at the new depth and the remaining ceiling clearance.
+
+```json
+[
+  {"op":"resizeLevel","levelId":"center/gap","height":620},
+  {"op":"resizeLevel","levelId":"center/upper","height":580,"depth":358},
+  {"op":"setDoorLimiter","doorId":"center/attic/door-top","angleDeg":94}
+]
+```
+
+Use `setDoors` with `moduleId`, optional `sectionId`, and `doors` to switch a front. Remove a retired stop in the same batch using `setDoorLimiter` with `angleDeg:null`. Bind any new identity when using a complete material map. Resize corresponding levels together for multi-run closure. Keep the returned revision for drawings and closed XML review. Handles are scoped to the current server process.
+
 ## Two walls at 90 degrees
 
 Use the regular measured project for wing A and add `corner` for wing B. Omit the object for a linear project. The input below is synthetic. Dimensions and offsets are millimetres. Run IDs must be unique across the two walls. The same `run/level[/unit/id]/panel` keys drive edits, materials, drilling and readback.
@@ -27,19 +86,19 @@ Each input `width` measures the whole wall from the common inner corner. Each `d
 | `left` | X = 0 | +X | first | last |
 | `right` | X = A width | −X | last | first |
 
-Choose `frontFacing` in the existing options. With `+Z`, wall A is at Z = 0. With `-Z`, wall A is at Z = B width. The wall intersection is `recipe.corner.datumMm`. Rows follow local increasing X before the turn. Each anchor is the adjoining module on the lowest level. Use the same base height, plinth height and worktop thickness on the two anchors. Leave the inner side free of niche gaps, side fillers and manual top extensions. Further levels, units and runs retain their usual identities. Legacy manual XYZ fittings are ambiguous across this joint. Use pinned `hardwareBindings` and `joinery` instead.
+Choose `frontFacing` in the existing options. With `+Z`, wall A is at Z = 0. With `-Z`, wall A is at Z = B width. The wall intersection is `recipe.corner.datumMm`. Rows follow local increasing X before the turn. Each base anchor is the adjoining module on the lowest level. Use the same base height, plinth height and worktop thickness on the two anchors. Leave the inner side free of niche gaps, side fillers and manual top extensions. Further levels, units and runs retain their usual identities. Legacy manual XYZ fittings are ambiguous across this joint. Use pinned `hardwareBindings` and `joinery` instead.
 
-The two `corner-filler` panels meet at the carcass front planes. A runs through by B's strip thickness. A pair of `corner-plinth` returns follows the actual recesses and thicknesses. Each visible filler must cover the opposing front projection including gap, the declared pull projection and the positive clearance. Declare zero explicitly for a flush grip. The check includes upper fronts. The example's 50° limit is specific to those dimensions and the sampled rigid pivots. Remove the two limits to see the conflict. A blocked verdict prevents preparation. With `kinematics.enforce` the compiler throws immediately. For corners use world millimetres for fixed obstacles. Preserve the original linear obstacle convention on straight orders.
+The two `corner-filler` panels meet at the carcass front planes. A runs through by B's strip thickness. A pair of `corner-plinth` returns follows the actual recesses and thicknesses. Each visible filler must cover the opposing front projection including gap, the declared pull projection and the positive clearance. Declare zero explicitly for a flush grip. The check includes upper fronts sharing that return. Separate [upper joints](#corner-tiers) use their own opposing face and projection. The example's 50° limit is specific to those dimensions and the sampled rigid pivots. Remove the two limits to see the conflict. A blocked verdict prevents preparation. With `kinematics.enforce` the compiler throws immediately. For corners use world millimetres for fixed obstacles. Preserve the original linear obstacle convention on straight orders.
 
 For a kitchen, add e.g. `"countertop":{"thicknessMm":38,"frontMm":40}` to **both** base cabinets and set both installed depths to 600. A runs to the return wall, B stops at A's leading edge. Each top must reach its own rear wall. The vertical `corner-support` spans the seam from below and stays clear of the recessed plinth. Enter cutout X from the original top's local left edge before automatic extension. The paired roof cut, opening clearance, band distance, overlap and support checks remain active. Structural capacity, material spans, fixing method, waterproofing and site fit need workshop evidence.
 
-Edit a return with `{"op":"resize","moduleId":"b/base","width":640,"depth":610,"scope":"wing"}`. Width changes the selected module. Wing depth changes the whole row by the depth delta. Use `{"op":"setCornerFiller","wing":"B","widthMm":72}` for the exposed return strip. Both wall lengths are recomputed, so compare revised lengths with the survey before accepting an edit. Recheck limits after any resize. The handles and limits remain explicit.
+Edit a return with `{"op":"resize","moduleId":"b/base","width":640,"depth":610,"scope":"wing"}`. Width changes the selected module. Wing depth changes the row by the depth delta except for explicitly dimensioned tiers. Use `{"op":"setCornerFiller","wing":"B","widthMm":72}` for the exposed return strip. Both wall lengths are recomputed, so compare revised lengths with the survey before accepting an edit. Recheck limits after any resize. The handles and limits remain explicit.
 
 In the recipe, `wing`, `frontFacing` and B's signed `quarterTurn` describe the placement. Panel axes, world bounds, grooves, fitting sites and bore vectors use that placement. B uses `frontAxis: 0` for its world X front plane in the historical `frontPlaneZ` field. Local contours, band indices, box sizes and machining dimensions remain panel-relative. The overview plan checks the two footprints, cuts and door arcs. Module views use cabinet axes. The overall elevation and sections describe A. XML verification projects world holes back into stock coordinates.
 
 ### Orthogonal opening envelopes
 
-The standalone analyzer accepts a world `frontFacing` of `-Z` (legacy default), `+Z`, `-X` or `+X` per mover. A left pivot is at minimum world width (X on Z fronts, Z on X fronts). A nonnegative `handleProjectionMm` reserves the whole front, moving with it about the original pivot. Attached drawer parts share the selected stroke. The XZ broad phase runs after testing Y overlap. Independent drawer strokes use the complete swept rectangles. Door conflicts and door versus pull use the configured grid and exact endpoints. An explicit direction also enables a whole-degree limiter against fixed obstacles. A zero limit has no usable opening. Recheck the entire layout with the proposed limits. A sampled clearance does not certify a physical hinge or a localized handle.
+The standalone analyzer accepts a world `frontFacing` of `-Z` (legacy default), `+Z`, `-X` or `+X` per mover. A left pivot is at minimum world width (X on Z fronts, Z on X fronts). A nonnegative `handleProjectionMm` reserves the whole front, moving with it about the original pivot. Attached drawer parts share the selected stroke. For side-hinged motion the XZ broad phase runs after testing Y overlap. Independent drawer strokes use the complete swept rectangles. Side-hinged pairs and their interactions with pulls use the configured grid and exact endpoints. Pairs involving a lift use the [continuous bounds](#motion-and-limits). An explicit direction also enables a whole-degree limiter against fixed obstacles. A zero limit has no usable opening. Recheck the entire layout with the proposed limits. A sampled clearance does not certify a physical hinge or a localized handle.
 
 ## Large measured orders
 
@@ -55,7 +114,7 @@ The preview uses a rear datum (+Z toward the viewer). New CLI, MCP and compiler 
 
 Read `verdict.zones` (planned, reserved, previewOnly, unresolved) and `verdict.issues` before using a draft. Survey conflicts and motion conflicts block preparation. A partial layout requires `--allow-partial` or MCP `allowPartial: true`, stays partial with `ok: false`, and includes only planned assemblies. An intentionally reserved zone is not a missing module. A successful layout does not approve any manufacturing or installation decision.
 
-Reuse the returned measured input and options for subsequent MCP edits. Depth changes default to the addressed module. Use `scope: "project"` only to apply the depth delta across modules. Explicit lower openings survive height changes, with the remaining height assigned to the upper opening. Use setMaterial on new identities when extending a complete material map.
+Reuse the returned measured input and options for subsequent MCP edits. Depth changes default to the addressed module. Use `scope: "project"` only to apply the depth delta across modules without a separate tier depth. Explicit lower openings survive height changes, with the remaining height assigned to the upper opening. Use setMaterial on new identities when extending a complete material map.
 
 Use `sheetSizeMm` with `trimMm` per edge and explicit grain to check clipped blank fit before cutting. The module drawing dimensions use actual panel bounds and distinguish niche clearance. Blank allowances, stock and orientation still need shop confirmation.
 
@@ -139,7 +198,7 @@ What this enforces:
 
 ## Independent shelf, rear and hinged overlay door dimensions
 
-The measured cabinet accepts optional integer finished `shelfThicknessMm` (defaults to `panelThicknessMm`), `back` as `{mode: "overlay" | "inset", thicknessMm: positive integer}` or legacy `"overlay6"`, and `doors` as `{mode: "overlay-single-left" | "overlay-single-right" | "overlay-double", thicknessMm: positive integer, gapMm?: mm, perimeterGapMm?: mm, centerGapMm?: mm}` or legacy `"overlay-double16"`. All panel thicknesses are limited to 100 mm. Front/door thickness plus standoff gap plus `depthMm` plus overlay rear thickness must equal available depth (and any explicit `front` envelope must match `doors`). Inset backs fill the opening between rails and sides flush at the rear and reduce shelf depth by their exact thickness. No grooves or machining allowances. Backs get neither automatic veneer nor edge bands. Doors receive all four edge bands (`left`, `right`, `bottom`, `top` when banding is enabled), optional separate `doorVeneer` (defaulting to body veneer), and automatic ГОСТ 16371-2014 clause 5.2.2 opening gap checks (`<= 2.0 mm` for perimeter and double-door center gaps). Single doors reject `centerGapMm`. The shop profile checks resulting cores across carcass, shelves, doors and bare backs.
+The measured cabinet accepts optional integer finished `shelfThicknessMm` (defaults to `panelThicknessMm`), `back` as `{mode: "overlay" | "inset", thicknessMm: positive integer}` or legacy `"overlay6"`, and `doors` as `{mode: "overlay-single-left" | "overlay-single-right" | "overlay-double" | "overlay-lift", thicknessMm: positive integer, gapMm?: mm, perimeterGapMm?: mm, centerGapMm?: mm}` or legacy `"overlay-double16"`. All panel thicknesses are limited to 100 mm. Front thickness plus stand-off, `depthMm` and any overlay back close the installed depth for a plain cabinet. A recessed upper tier may use less than the wing depth. An explicit `front` must agree with `doors`. Inset backs fill the opening between rails and sides flush at the rear and reduce shelf depth by their exact thickness. No grooves or machining allowances. Backs get neither automatic veneer nor edge bands. Doors receive all four edge bands (`left`, `right`, `bottom`, `top` when banding is enabled), optional separate `doorVeneer` (defaulting to body veneer), and automatic ГОСТ 16371-2014 clause 5.2.2 opening gap checks (`<= 2.0 mm` for perimeter and double-door center gaps). Single doors reject `centerGapMm`. Lift-up leaves require all four bands. The shop profile checks resulting cores across carcass, shelves, doors and bare backs.
 
 ## Optional rigid and composite (`TFurnAsm`) catalog fittings
 
@@ -164,7 +223,7 @@ The [offline audit](engineering-audit.md) includes fixed panel envelopes in the 
 - Optional top-level `mitreCuts` array specifies per-panel 45° bevel cuts (`{panelId, axis: 0|1, max, high, name?, sign?, mirrorGroup?}`). `compileMeasuredDraftRecipe` rejects rear-panel cuts, duplicate edges, cuts wider than panel stock, and banded bevel edges (automatically omitting the automatic front band when the front edge is mitre-bevelled).
 - Two panels sharing a `mirrorGroup` must share identical finished dimensions with opposite `high` bevel sides; the compiler automatically assigns distinct `frontFace` (`0` vs `1`) and distinct cut signs (`M45L` / `M45H`) so `ArrangeObjects` preserves separate `ArtPos` values (`verifyMirroredBevelSeparation`).
 - In `bridge/measured-draft-runtime.js`, `panelOperations.AddCut(panel, panelOperations.cutType.freeForm, name, sign)` executes **after** `AddPlastic` over the full finished Z envelope `[-coreOffsetZMm, finishedThicknessMm - coreOffsetZMm]` with a `1 mm` CNC cutter overrun past stock faces along the exact 45° plane. Readback verifies `Cuts.Count`, `cutDetails` and actual panel local triangle vertices via `verifyMitreBevelMesh` across both native reloads so uncut corners fail closed. Live acceptance `E1c` passed on unveneered `16 mm` MDF at `612fc25` (`ArtPos` `4` vs `3`, zero uncut corners); combining `AddPlastic(0.5 mm) + AddCut(45°)` remains blocked by a confirmed BAZIS 2026.12.3 native tessellator quirk (`UNCUT_BEVEL_CORNER` `t - 0.5 mm` on one sharp-tip veneer end-cap triangle, observed on `E1` and `E1b` without waiver).
-- Pure module `scripts/opening-kinematics.mjs` (`analyzeOpeningKinematics`) evaluates simultaneous door-vs-door swing, door-vs-drawer travel and static obstacle clashes via 2D SAT in the X–Z plane with vertical Y-overlap gating, using sampled poses. The suggested integer-degree limiters apply to this simplified pivot model. A zero recommendation means no positive integer limit was found. A clear sample grid cannot prove continuous clearance or actual hinge travel. Reports keep `simplifiedPivotModel: true` and `nativeKinematicsVerified: false`.
+- Pure module `scripts/opening-kinematics.mjs` (`analyzeOpeningKinematics`) evaluates simultaneous side-hinged door-vs-door swing, door-vs-drawer travel and static obstacle clashes via 2D SAT in the X–Z plane with vertical Y-overlap gating, using sampled poses. The suggested integer-degree limiters apply to this simplified pivot model. A zero recommendation means no positive integer limit was found. A clear sample grid cannot prove continuous clearance or actual hinge travel. Reports keep `simplifiedPivotModel: true` and `nativeKinematicsVerified: false`.
 - Both planning and analysis accept `stepDeg` from 0.001 to 15° (default 2°) and `travelStepMm` from 0.001 to 50 mm (default 5 mm). The exact endpoint is evaluated. A request exceeding the budget of 50,000 sampled states, 100,000 potential pairs or 5,000,000 SAT comparisons including limiter searches is rejected before generating the polygon grids. The analyzer never increases step sizes to force a result.
 - Each `doorLimiters` key must match a door identity. The maximum is 1° to 180° and a limiter must be at least 1° and no greater than the maximum. The recipe stores its effective `openingAngleDeg` regardless of animation. Without a limiter the door uses `doorMaxAngleDeg` or 110°. `enforce: true` raises at compilation on conflict. Otherwise planning exposes the negative verdict for diagnosis. Preparation refuses colliding drafts in either case. Prepared designs include `kinematics-report.json` and `manifest.kinematicsOk`.
 
