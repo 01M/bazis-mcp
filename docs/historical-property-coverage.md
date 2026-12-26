@@ -2,6 +2,13 @@
 
 ## Kitchen scale
 
+At `f6d035a`, the 29 focused checks below passed with zero skips on each of the seeds `0`, `20261226` and `4294967295`. The seeds affect the generated cases. Replay from a built checkout in PowerShell.
+
+```powershell
+$env:BAZIS_PROPERTY_SEED = '20261226'
+node --test tests/kitchen-scale.test.mjs tests/mesh-scale.test.mjs tests/opening-scale.test.mjs tests/order-scale.test.mjs tests/xml-scale.test.mjs tests/mcp-profile.test.mjs tests/measured-bundle-cache.test.mjs tests/measured-drafts.test.mjs tests/mutation-queues.test.mjs tests/reference-equivalent.test.mjs
+```
+
 | Regression | Fixed cases and seeded checks | New mutations |
 | --- | --- | ---: |
 | Distant doors exhaust SAT, or an offset corner or first pull is missed | [Motion](../tests/opening-scale.test.mjs) compares sampled results and limiters with exhaustive polygon SAT, checks dense denial and counts moving parts. | 4 |

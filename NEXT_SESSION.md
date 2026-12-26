@@ -2,11 +2,17 @@
 
 ## Verified code
 
-Roadmap D order review is integrated at `89d9d39b67522390c81baac54e72953be7b5edbc`. The passport and drawing provenance follow at `2f339faf7e6bc47807238a4b94f46a066465b698`. The latter has 29 MCP tools, 768 passing tests with zero skips and 674 named mutation kills on both Windows versions. See [exact run evidence](docs/status.md#verified-offline-revisions) and [focused tests](docs/testing.md#order-review-and-revision-verification). No BAZIS session ran. All four approvals remain false.
+Large kitchen verification is integrated at `a02a4a88398d261d50d0e0a41e9e80c2d2d52d6a`. Session drafts and Windows verification follow at `f6d035a468646ddcdf5049fd1a3b804c8c0b49d9`. The latter revision's validation and main runs passed 800 tests with zero skips and 699 named mutations on Windows Node 22.14.0 and 26.15.1. See [exact runs](docs/status.md#verified-offline-revisions) and [timing evidence](docs/testing.md#windows-timing-comparison). No BAZIS session ran. All four approvals remain false.
+
+Use `node dist/server.js --profile=measured` after `npm run build` for seven measured and order tools. The default remains 29. Keep the latest [session handle](docs/measured-design.md#compact-mcp-results) for chained edits and retain the original private survey and options for recovery. A handle does not transfer to a new server or authorize a write. The changed measured and reference sources require a fresh revision-bound host if a future live batch is authorized.
 
 Start with `node scripts/SessionBrief.mjs`. It reads existing markers only. Preserve the same job ID for unreadable or conflicting evidence, inspect attempts and revocations independently and do not retry. Draft recovery cannot establish host recovery. Keep older packages on their matching worker revision. See the [agent decision cases](docs/historical-property-coverage.md#agent-decision-evals) for accepted R60 evidence.
 
 ## Next offline task
+
+Profile the remaining Windows test cost with `npm run build` followed by `node --test tests/p1-xml-projection.test.mjs tests/hinged-section-plan.test.mjs`. The real CLI and reopened hinged section each took 7–11 s in the [serial trial](docs/testing.md#windows-timing-comparison). Keep independent processes, actual pinned bytes and reload checks. Compare both complete Windows jobs against the parallel baseline before changing scheduling. The 4–6× suite speedup is still open.
+
+## Order review backlog
 
 Review the first eligible existing saved copy with its own baseline. Reuse available private evidence. For an unfamiliar order run `node scripts/Review-Order.mjs COPY.b3d reference.json --compact`. For a verified measured release first run `node scripts/Review-MeasuredBatch.mjs DIR` on the original package, then follow [manual review](docs/order-review.md) and [order revisions](docs/order-revision.md). Keep the intact package separate. Insufficient keys or mesh observations require review. Stop on an unexplained discrepancy. Never match by position number.
 

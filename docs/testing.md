@@ -6,6 +6,31 @@ After `npm run build`, run `node --test tests/*-scale.test.mjs` with the default
 
 Local Windows Node 26.12.1 comparisons with `257164b` used warmed synthetic inputs and checked output equality. Ten mixed modules took 99.30 → 1.40 ms for opening analysis. The 24-module case went from a budget rejection to 2.28 ms. For 48 composite hinges with 1,600 triangles each and 288 panels, fitting evidence took 1,694.67 → 5.94 ms. XML with 318 panels and 728 bores took 82.43 → 3.48 ms with names and 87.54 → 5.89 ms ignoring names. These medians depend on density and hardware. They measure neither native execution nor real-order throughput.
 
+## Windows timing comparison
+
+Durations in seconds from the two job logs of each push. Tests include TypeScript compilation. Timings run from each npm script banner to its final summary. The combined step includes npm startup and ends at the exit-code line. The two commands overlap in the parallel runs. Checkout, dependency installation and queue time are excluded.
+
+| Commit and run | Node | npm test | Mutations | Combined step |
+| --- | --- | ---: | ---: | ---: |
+| [257164b baseline](https://github.com/01M/bazis-mcp/actions/runs/51967745906) | 22.14.0 | 158.40 | 237.30 | 238.45 |
+| Same | 26.15.1 | 104.30 | 156.14 | 157.14 |
+| [a02a4a8 validation](https://github.com/01M/bazis-mcp/actions/runs/51971501833) | 22.14.0 | 154.35 | 237.04 | 238.06 |
+| Same | 26.15.1 | 136.65 | 195.14 | 196.25 |
+| [a02a4a8 main](https://github.com/01M/bazis-mcp/actions/runs/51972087750) | 22.14.0 | 155.63 | 239.48 | 241.11 |
+| Same | 26.15.1 | 102.34 | 150.37 | 151.09 |
+| [f6d035a validation](https://github.com/01M/bazis-mcp/actions/runs/51973006453) | 22.14.0 | 84.46 | 141.89 | 143.09 |
+| Same | 26.15.1 | 88.18 | 143.83 | 144.86 |
+| [f6d035a main](https://github.com/01M/bazis-mcp/actions/runs/51973447210) | 22.14.0 | 122.60 | 198.42 | 200.03 |
+| Same | 26.15.1 | 99.80 | 154.43 | 155.62 |
+| [ccdcb97 serial trial](https://github.com/01M/bazis-mcp/actions/runs/51973834533) | 22.14.0 | 43.07 | 84.54 | 128.98 |
+| Same | 26.15.1 | 50.06 | 93.65 | 145.78 |
+
+The trial on `ccdcb97902e9f662872418d2bfc55665463e9e3b` changed only the workflow. It ran `npm test -- --test-concurrency=4` before mutations and checked both exit codes. Both Windows jobs passed all 800 tests without skips and killed all 699 named mutants. The slowest combined step took 145.78 s compared with 144.86 s for parallel validation at `f6d035a`. The trial shortened the time to the full test summary but did not establish a gain across the matrix. Main keeps parallel execution.
+
+The same SHA varied substantially between hosted runners. The 4–6× end-to-end goal remains open. On the same local Windows Node 26.12.1 installation, running `npm test` without concurrent mutations took 42.61 s at `257164b` and 20.19 s at `f6d035a` (2.11×). The three targeted PowerShell suites used three host processes instead of 59. A five-panel standalone package verification took 52.43 → 5.05 ms locally with a warmed template. These timings do not predict native or shop performance.
+
+For the [MCP profile test](../tests/mcp-profile.test.mjs) on `f6d035a`, the serialized tool list went from 50,769 to 17,603 UTF-8 bytes. A local `o200k_base` count of the same JSON arrays gave 12,812 → 4,271 tokens for complete tools and 9,899 → 3,263 for input schemas alone. For the synthetic 16-unit survey, full and compact plan bodies took 32,928 and 458 tokens. A direct add-shelf request took 718 tokens and a handle request took 42. Counts vary with generated IDs, encoding and client wrapping. A batch of 128 unknown operations produced 1,528 bytes of formatted validation text from a 119,700-byte Zod message.
+
 ## Automated gates
 
 ```powershell
