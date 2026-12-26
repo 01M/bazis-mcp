@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
-import {before,after} from './xml-export-intake.mjs';
+import {before,after} from '../scripts/p1-resident/xml-export-intake.mjs';
 const root=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'bazis-p1-xml-fixtures-'));
 test.after(()=>fs.rmSync(root,{recursive:true,force:true}));
 const digest=x=>createHash('sha256').update(x).digest('hex');

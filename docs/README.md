@@ -42,7 +42,8 @@ Start with [NEXT_SESSION.md](../NEXT_SESSION.md) for the active handoff and [sta
 
 | Document | Purpose |
 | --- | --- |
-| [native-results.md](archive/native-results.md) | Early bridge and laboratory probe results |
+| [status-history-2026-12.md](archive/status-history-2026-12.md) | Archived chronological status checkpoints, audits and Stages 1–6 logs (2026-12-15 — 2026-12-22) |
+| [native-results.md](archive/native-results.md) | Early bridge, laboratory probe and measured-draft native acceptance results |
 | [cabinet-native-transfer.md](archive/cabinet-native-transfer.md) | Chronological MOVENTO and hinged native transfer history |
 | [resident-acceptance-2026-12-15.md](archive/resident-acceptance-2026-12-15.md) | Resident host and calibrated mixed/shared-carcass acceptance records |
 | [active-mesh-investigation.md](archive/active-mesh-investigation.md) | Historical `ModelAccuracy` tessellation investigation and calibrated resolution |

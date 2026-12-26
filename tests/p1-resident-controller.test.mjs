@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
-import {createResidentController,encode} from './resident-controller.mjs';
+import {createResidentController,encode} from '../scripts/p1-resident/resident-controller.mjs';
 const w=path.win32,sha=b=>createHash('sha256').update(b).digest('hex'),fp=b=>({sha256:sha(b),bytes:b.length});
 const setup=(kind='p1-build',fault)=>{
  const lab='C:\\Lab',anchor=w.join(lab,'anchor.B3D'),runId='a'.repeat(32),dir=w.join(lab,'movento-product-p1-'+runId);

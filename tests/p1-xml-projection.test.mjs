@@ -1,8 +1,8 @@
-import {reconcileVerifiedP1Faces,P1_FACE_XML_SCOPE} from './p1-xml-face-evidence.mjs';
+import {reconcileVerifiedP1Faces,P1_FACE_XML_SCOPE} from '../scripts/p1-resident/p1-xml-face-evidence.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {projectVerifiedP1,reconcileVerifiedP1} from './p1-xml-projection.mjs';
-import {reconcileSectionXmlRows} from '../section-xml-match.mjs';
+import {projectVerifiedP1,reconcileVerifiedP1} from '../scripts/p1-resident/p1-xml-projection.mjs';
+import {reconcileSectionXmlRows} from '../scripts/section-xml-match.mjs';
 
 function fixture(){
  const sha='a'.repeat(64),candidate={sha256:sha,bytes:19}; const ids=['partition-1','side-right',...Array.from({length:7},(_,i)=>'body'+i),...Array.from({length:5},(_,i)=>'p1-wall:'+i)];
@@ -158,7 +158,7 @@ import os from 'node:os';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {before} from './xml-export-intake.mjs';
+import {before} from '../scripts/p1-resident/xml-export-intake.mjs';
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const fingerprint=bytes=>({sha256:sha(bytes),bytes:bytes.length});
 const tag=(name,value)=>value==null?'':'<'+name+'>'+String(value)+'</'+name+'>';
@@ -190,7 +190,7 @@ test('real CLI parses pinned UTF-8 bytes and rejects repinned invalid/changed do
  const reportBytes=Buffer.from(JSON.stringify(r));fs.writeFileSync(report,reportBytes);
  const {admission,admissionSha256}=before(candidate,report,sha(reportBytes),exportDir);
  const adm=path.join(dir,'mock-admission.json');fs.writeFileSync(adm,JSON.stringify(admission)+'\n');
- const xmlFile=path.join(exportDir,'export.xml'), entry=fileURLToPath(new URL('./compare-bound-p1-xml.mjs',import.meta.url));
+ const xmlFile=path.join(exportDir,'export.xml'), entry=fileURLToPath(new URL('../scripts/p1-resident/compare-bound-p1-xml.mjs',import.meta.url));
  function run(doc,trustedXml=sha(Buffer.from(doc))){
   fs.writeFileSync(xmlFile,doc);
   return spawnSync(process.execPath,[entry,adm,admissionSha256,trustedXml],{encoding:'utf8',timeout:20000});

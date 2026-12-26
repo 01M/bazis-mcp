@@ -5,9 +5,7 @@ dist/
 .env*
 .bazis-mcp-token
 fixtures/*
-!fixtures/synthetic.mjs
-!fixtures/measured-fittings.mjs
-!fixtures/measured-snapshot.mjs
+!fixtures/*.mjs
 *.[fF]3[dD]
 artifacts/*
 !artifacts/.gitkeep
