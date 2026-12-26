@@ -15,6 +15,8 @@ The tests compare signed room measurements, angle limits on replay, full drawer 
 
 Use the [property replay](historical-property-coverage.md#corner-assemblies) and [revision table](status.md#verified-offline-revisions) for evidence. A physical acceptance requires a fresh authorized host and independently captured native files.
 
+At `fc8e888` an additional local stdio check exercised the measured profile on four synthetic arrangements. A 1820 × 1670 mm layout used two cabinets on each wing, open outer shelves, 38 mm worktops and a 400 × 350 mm sink opening. Changing B's filler from 60 to 72 mm, its inner module width from 600 to 640 mm and its depth from 600 to 630 mm yielded 1850 × 1722 mm. The revision 2 handle produced a verified A3 album with 37 panels, 29 sheets, two through cuts, zero label overlaps and zero out-of-bounds items in each case. Both mirrored overview sheets were also inspected visually. This check used synthetic materials without mounted hardware. Rotated fittings have separate tests.
+
 ## Synthetic scale checks
 
 After `npm run build`, run `node --test tests/*-scale.test.mjs` with the default seed or set `BAZIS_PROPERTY_SEED` to replay another sequence. The full compiler tests need the built plan. The motion, mesh, XML and order limits suites also run in the source-only mutation gate.
