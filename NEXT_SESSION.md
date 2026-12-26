@@ -2,7 +2,7 @@
 
 ## Verified code
 
-The latest code revision is `1afb6470c878cc8ccbd5a8754b97d3ab28dafd35`. See [validation and main runs](docs/status.md#verified-offline-revisions) for Windows evidence and [the audit replay](docs/engineering-audit.md#воспроизведение-без-базис) for the 24 new controls. Native acceptance of the changed workflow and workshop approval remain open. No BAZIS session ran for these increments.
+Latest integrated code is `963439567b1f9ce83853af6e2b4f9392f69df23f`, based on the isolated mutation queues at `9d41078ed966cfc28fb1d4ebaceede8e9332badb`. See [exact Windows runs](docs/status.md#verified-offline-revisions) and [overlapping job times](docs/status.md#timing-of-concurrent-windows-gates). Both Windows versions detected all 550 mutations with 731 tests passing and no skips on the final code. No native session ran. All four approvals remain false.
 
 Use `node scripts/SessionBrief.mjs` to discover existing markers. It cannot certify liveness or authorize a launch. Review each package on its matching checkout with `node scripts/Review-MeasuredBatch.mjs DIR`. If a record is unreadable, keep the same ID and inspect the other markers. Draft recovery and external host recovery are separate. Never retry a consumed or uncertain package. The [agent decision cases](docs/historical-property-coverage.md#agent-decision-evals) include the already accepted R60 transition and the offline replay commands.
 
@@ -10,11 +10,13 @@ The measured bundle fingerprint changed. New resident work needs a new revision-
 
 ## Next offline task
 
-Read the [engineering counterexamples](docs/engineering-audit.md) before comparing an old receipt. Check core and edge pins, signed mitre declarations and complete identity coverage. The new worker measures global basis offsets and rectangular outlines. Historical snapshots without those fields cannot demonstrate the new checks. Keep historical results bound to their original revision.
+Check the [engineering counterexamples](docs/engineering-audit.md) before comparing an old receipt. Preserve complete identity coverage, edge and core pins and signed mitre declarations.
 
-Reconcile the new strict XML report with any available historical private export, matching recipe and receipt. Preserve original files. Report the first failing path, parent multiplier, slot, face or hardware classification. Do not waive discrepancies. Keep the custom nesting and rendering scope frozen.
+Use the new [binding profiles](docs/measured-design.md#additional-calibrated-bindings) to prepare one offline acceptance set from independently verified **local** mounts. Establish the missing 350 mm pilot offsets and TIP-ON mounting datums against the actual pins. Separate bottom and closing-side evidence. An absent measurement, wrong article or unsupported geometry stops that case. Preserve earlier receipts with the original checkout. Reconcile any available private closed export against its own matching recipe and receipt. Never use historical samples to waive the newer frame or contour checks.
 
-For an offline baseline, build and run `node --test tests/measured-verdict.test.mjs tests/measured-xml-cli.test.mjs tests/measured-hardware-edit.test.mjs`. The [double-door example](docs/measured-design.md#panel-relative-hardware-bindings) should preserve IDs after a 900→920 mm resize. Expect four moved sites, fourteen changed bores, seven matched panels and 28 matching bores for both front directions. The stale pilot must fail. Absolute overrides stay explicit. A 70T3550 group needs its own pinned offsets or `calibrateFromFittingId` from the original project.
+Run the [focused tests](docs/testing.md#calibrated-edits-and-review) after building. In both orientations expect six matched panels and 22 matching holes on the 920 × 960 × 470 magnetic and connector example, four carrier holes per MOVENTO box, and rejection of stale pilots, unverified depths and sprung hinges. The earlier [double-door example](docs/measured-design.md#panel-relative-hardware-bindings) still checks 28 bores. Keep the full edit when chaining inputs. Use `compact: true` for a verdict only.
+
+For an already completed eligible batch, `node scripts/Review-MeasuredBatch.mjs DIR --require-xml --strict-zero-width` retains the [full XML verdict](docs/measured-design.md#private-xml-reports) in a new local sibling directory. Inspect the first discrepancy in that file, including parent multiplier, slot, face and article classification. Failure or uncertain evidence means stop. Preserve the original data and markers. Keep the custom nesting and rendering scope frozen.
 
 ## Pending native batch
 

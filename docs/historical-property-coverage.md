@@ -2,6 +2,19 @@
 
 The [mutation queue regressions](../tests/mutation-queues.test.mjs) check reduced capacity, exclusive worker copies, the clean-control barrier, a failed filtered baseline, early stop, active sibling completion and cleanup. Seeded cases vary queue lengths, order and available resources. Named source-only mutations undo the cap, isolation, phase barrier, preflight-only mode and failure draining. The existing filtered sibling regression exercises the asynchronous baseline path.
 
+## Calibrated edits and private review
+
+| Fixed counterexample | Seeded or independent replay | Targeted source-only faults |
+| --- | --- | --- |
+| A 2 mm stand-off must clip 76 mm to 74 mm. A striker missing the leaf, a sprung hinge, a reversed front/rear override or a second SKU for the same file must fail | [Face and seam tests](../tests/measured-magnetic-bindings.test.mjs) vary survey translation, size, hand, orientation and extracted calibration. [Edit and XML](../tests/measured-magnetic-edit.test.mjs) use independent dimensions for 22 bores and wrong depths | 26 including the ambiguous manual runner guard. Alter gap, bore, contact, pin, order, PAD depth, J10 offset and transfer |
+| A missing drawer facade or a 22 mm overlay at 404/504 mm passed a depth-only check. A second carrier-only kit could disguise the same moving drawer | [MOVENTO survey](../tests/measured-runner-binding.test.mjs) varies carriers, box, facade and owner. [Edit and XML](../tests/measured-runner-edit.test.mjs) exercise both nominal lengths, a partition and stale pilots. [Bundled worker](../tests/measured-bound-runtime.test.mjs) receives independently dimensioned positive and stale observations for both hardware groups | 22 runner faults covering pinned placement, drawer members, nominal length, host, facade and calibration |
+| Short output could mask a failed drawing, provisional material, unresolved front or omitted discrepancy | [Projection](../tests/measured-compact.test.mjs) varies counts and identifiers. [Tool tests](../tests/measured-compact-mcp.test.mjs) cover signed gaps, graphics and default parity. Stdio tests check the wire format | 8 faults covering the independent verdict, signed residuals, flags, counts and bounded detail |
+| Reports could escape into a package or checkout, combine unrelated parents or survive a changed publication | [Writer](../tests/measured-xml-reports.test.mjs) varies directory layout, order and payload. [Batch](../tests/measured-batch.test.mjs) checks integrity, full mismatch reports, CLI and NTFS failures | 12 writer and review faults covering destination checks, link handling, final bytes, grouping and opt-in |
+
+Windows Node 22.14.0 passed a Buffer path to the temporary directory cleanup while the publication hook was still installed in [the rejected candidate](https://github.com/01M/bazis-mcp/actions/runs/51961254620). The failed clean control prevented any mutant from starting on that job. The corrected fixture restores mocks before cleanup. A fixed example, seeded paths and a separate `xml-report-hook-buffer-cleanup` mutation exercise the hook directly, including the original Buffer failure.
+
+The worker replay stops before catalog admission on an invalid recipe. It provides no licensed file, save, reopen, shop or order evidence.
+
 ## Adversarial engineering cases
 
 The [counterexample register](engineering-audit.md) maps fixed examples to generated invariants and named mutations. With seed `20261226`, the 24 added controls gave 24 assertion failures on the `5fa5cd1` sources and 24 passes after repair. The 51 added mutations run in the existing source-only sandbox.

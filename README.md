@@ -64,6 +64,8 @@ pwsh -NoProfile -File .\scripts\New-BridgeToken.ps1
 
 The bridge token is stored in the Windows user profile (`~/.bazis-mcp-token`), never in Git or MCP settings. CI runs `npm test` and `npm run test:mutations` on Windows Node `22.14.0` and `26` using synthetic fixtures only (never licensed BAZIS).
 
+For mutation concurrency and the one-worker fallback see [the test guide](docs/testing.md#automated-gates).
+
 ### Universal measured-draft workflow (private scratch outside Git)
 
 Choose the execution route when preparing the package. Standalone uses its own start model and script. `--resident` binds the grant to the host and a clean revision for at most 60 minutes. Never run its copy of `Build-MeasuredDraft.js` manually. Both routes require the pinned synthetic fixture. The host also needs a verified numbered hinged or MOVENTO anchor source, even for an all-measured batch. Check availability with `./scripts/MoventoBatch.ps1 -Action Library`. No customer document can serve as a substitute.
@@ -91,7 +93,11 @@ A draft receipt proves restoration of its start document. Resident review separa
 
 New CLI and MCP plans use `+Z` by default. Choose `--front-minus-z` or `frontFacing: "-Z"` for the older transfer view. Inspect `verdict.zones` for every module. Survey overruns, out-of-range allowances and motion conflicts block preparation. A planned subset with unresolved or preview-only zones needs `--allow-partial` or `allowPartial: true` and still reports `ok: false`.
 
-Use [panel-relative hardware bindings](docs/measured-design.md#panel-relative-hardware-bindings) to resize pinned 71B3550 or locally calibrated 70T3550 overlay hinges and FLIPPER supports without editing XYZ. The linked synthetic 900→920 mm example moves four mounts and fourteen bores in both orientations. Partition hinge selection and door load require engineering evidence.
+Use [panel-relative hardware bindings](docs/measured-design.md#panel-relative-hardware-bindings) to resize pinned 71B3550 or calibrated 70T3550 hinges, FLIPPER supports, TIP-ON 956A1002, MOVENTO 760H3500S / 760H4000S and bottom PAD / top TARGET J10 joints. Edits recalculate sites and drilling from the finished faces in both orientations. Unsupported thicknesses, uncalibrated runner depths and sprung hinges on magnetic doors fail closed. Keep manual placements explicit. The new combinations have offline coverage and still need native and engineering checks.
+
+Set `compact: true` for a [summary](docs/measured-design.md#compact-mcp-results) from `bazis_plan_measured_project`, `bazis_edit_measured_project` or `bazis_generate_measured_drawings`. Read the verdict, outstanding questions, discrepancies and truncation flag. Keep the default full response when continuing an edit or producing drawing files.
+
+The [batch review](docs/measured-design.md#private-xml-reports) above now retains the full XML comparison beside the packages. Use its `xmlReport` reference for diagnosis without running a second comparator. Keep the new report directories private.
 
 The strengthened [XML and catalog checks](docs/measured-design.md#scope-of-the-measured-xml-and-catalog-checks) report unknown edge mapping as `edgeSideStatus: "unmapped"`. A successful provisional lookup leaves `materialCatalogVerified: false`. Only exact names, articles and explicit thicknesses can set that flag. These changes have offline evidence only.
 

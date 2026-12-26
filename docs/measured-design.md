@@ -29,6 +29,14 @@ Clear rectangles in each row share bottom and height. Complementary horizontal s
 
 Source records manual review. Resolve survey datums, spans, joins, hardware, finishes, allowances and approval separately.
 
+## Compact MCP results
+
+Set `compact: true` on `bazis_plan_measured_project`, `bazis_edit_measured_project` or `bazis_generate_measured_drawings`. Omission and `false` preserve the full response. Use the full edit for chaining. A summary stores no project or recipe. Drawings still verify the full pack and reject requests for SVG, DXF or HTML content in compact mode.
+
+Read `ok`, the design `verdict` and, for drawings, `summary.verification.ok` separately. A supplied historical recipe may lack the verdict. It stays null with an open question. A recipe cannot recover the original survey. `summary.diff` counts changed, added, removed and unchanged items. `openQuestions` covers pending zones, assumptions, missing checks and provisional stock. `discrepancies` points to conflicts by source path and available identity or dimension.
+
+Each list returns at most eight records of up to 512 UTF-8 bytes. Check `truncated` and `omitted` before relying on the list. Request the same input in full mode for details. Compact tool errors display up to 512 UTF-16 code units and mark truncation. MCP schema errors stay with the SDK. All four approval flags stay false.
+
 ## Measurement checks
 
 Optional level checks contain an id, axis (width, height or depth) and terms. Each term supplies id, length in mm, count, source and an explicit assumed boolean. Positive residuals are unallocated. Negative residuals exceed the available dimension. Even exact arithmetic with assumed inputs remains provisional. Checks report alternatives independently and never authorize construction.
@@ -143,6 +151,36 @@ For a 70T binding, specify `calibration` with `cupOffsetMm` and `pilotOffsetMm` 
 
 Use `removeHardwareBinding` by group ID and `addHardwareBinding` with a `binding` object to replace a group. To move one site, list the full generated ID in `manualSites` and supply the matching manual `fittings` entry in the original −Z transfer frame. Hinge suffixes are `-bottom`, `-top`, `-middle`. Support suffixes combine hand and edge, such as `-right-front`. A named override preserves the pin and drilling pattern, allowing a translation along the mounting line. Absolute overrides stay fixed and can invalidate a subsequent edit. Remove the binding and use explicit fittings for other patterns. The worker checks the declared template and independent native readback before publishing.
 
+### Additional calibrated bindings
+
+Every group requires `id`, `panelId`, `catalogId`, `sha256` and the exact `article`. Use the identity of the finished panel in the correct assembly. Two groups of the same kind cannot own the same panel. A hinge and a magnetic kit may share a door only when their mechanisms are compatible. A single file digest cannot denote different articles through catalog aliases. The synthetic [magnetic and connector](../fixtures/measured-magnetic.mjs) and [runner](../fixtures/measured-runner-binding.mjs) inputs illustrate field shapes. Never take their dummy pins or unverified offsets as shop settings.
+
+**Magnetic TIP-ON.** Bind `956A1002` to the door and set `bodyPanelId` to the 16 mm bottom, or to the 16 mm closing side opposite the hinge if the door actually covers that location. The composite includes `955.1008`. A 2 mm gap clips the Ø10 × 76 mm definition to a blind 74 mm bore normal to the front. The [Stage 7.3 evidence](archive/native-results.md) covers the bottom. Side placement needs separate local calibration and native acceptance. A sprung or unidentified hinge on a magnetic door fails even when a declaration contradicts the pinned article.
+
+The following `calibration` fields are mandatory in millimetres. The bottom uses the free door edge as its reference along X. The side uses the upper door edge along Y.
+
+| Field | Measurement |
+| --- | --- |
+| `doorInsetMm` | Distance from that edge toward the door interior to the mounting line |
+| `boreFromInnerMm` | Bore centre from the carrier's inner face into its thickness. The bottom requires 9 mm. A side requires the actual measured offset with room for the bore radius |
+| `mountFromInnerMm` | Catalog mounting datum measured into the same carrier |
+| `mountFromDoorRearMm` | Distance from the rear of the door toward the carrier, within the gap |
+
+**Carcass connectors.** Bind article `2 16230 10 BL` to `bottom` or `TARGETJ10/P16/M6` to `top`. Specify both `frontInsetMm` and `rearInsetMm` from opposite ends of the common seam. Each group calls the [joinery compiler](../scripts/measured-joinery.mjs) for the left and right sides, with four stable hand/edge suffixes. The two faces must mate, all members must be 16 mm and the front site must stay ahead of the rear site. PAD drills Ø5 × 11.5 into the side and Ø8 × 30 into the mating end. TARGET J10 drills Ø8 × 13 into the side, Ø10 × 40 into the end and Ø10 × 8 into the inner face 20 mm from the joint. Both use the archived rigid drilling-only profiles. Full blind depth, spacing and groove checks still apply.
+
+**MOVENTO.** Target the declared drawer bottom. Each box requires one `760H3500S` or `760H4000S` and two `T51.7601` locks. The five 16 mm box parts and both 16 mm carriers must agree with the drawer and section identities. The opening may be bounded by a partition. Inside width is clear width minus 42 mm and length is nominal minus 10 mm. The runner uses the opening width and rotates 180° about Y in the −Z frame. The independent facade checks cover owner, thickness, frame and both corners. The facade stays outside the mating inventory for mesh checks.
+
+| Article | Admitted depth and front configuration | Drilling |
+| --- | --- | --- |
+| `760H3500S` | E2, 380 mm body with an 18 mm overlay, 2 mm gap, 2 mm perimeter, 12 mm bottom recess | Four blind Ø2 × 10 side bores. Supply actual local offsets. The eight-hole synthetic fixture cannot establish them |
+| `760H4000S` | Package 1, 480 mm body with a 16 mm inset front and 1.5 mm perimeter, or an explicitly calibrated 19 mm overlay and gap closing to 500 mm installed | Four blind Ø2 × 10 side bores, 39 mm up and 37 / 293 mm inward from the mounting origin |
+
+Provide all ten `calibration` measurements for this exact file. `bodyDepthMm`, `drawerHeightMm` and `bottomRecessMm` pin the body and drawer. `boxHeightMm` and `boxDepthMm` describe the native mounting box. `offsetYmm` is upward from the drawer side bottom and `offsetInwardMm` inward from its front. `boreYmm`, `frontBoreMm` and `rearBoreMm` locate drilling from the mounting origin. Width changes move the corresponding carrier and bores. Height changes move sites only with their datums. A different body depth requires an independently calibrated replacement in the same edit. The usable depth accounts for the back, groove and reserve. The [archive](archive/native-results.md) does not establish interchangeability at intermediate depths.
+
+**Migration and overrides.** For 956A1002 or MOVENTO, remove the old explicit fitting and use `addHardwareBinding` with `calibrateFromFittingId` in one edit. Leave `binding.calibration` absent. The original mount must reproduce the pinned profile, mounting geometry and drilling. The new kit or runner uses the group ID directly. A named manual TIP-ON may translate along the mounting line and a named connector along the seam. Preserve the pin, orientation and drilling. To place a runner manually, remove the group and supply the complete explicit fitting. An extra carrier-only pair cannot prove ownership of another drawer. Manual placements remain fixed and may invalidate resizing.
+
+These checks establish offline consistency. Neither supplied offsets nor a previous recipe demonstrate the contents of a licensed catalog file. Keep independent native readback, save and reload, publication, final reload, closed XML and engineering review.
+
 ## Scope of the measured XML and catalog checks
 
 Supplied numbering receipts must cover each project panel identity once. XML and drawings both check this constraint. A pinned core or edge article requires a matching code. Free-form mitres require matching sign, name and multiplicity. Their positive length and two zero profile dimensions provide declaration evidence only. XML does not certify the mitre geometry. Drawing stock rows retain article codes and band widths. The edge codes and drilling coordinates on rotated detail sheets follow the drawn axes.
@@ -156,6 +194,20 @@ An unambiguous draft catalog lookup may succeed by name. Only `matchLevel: "exac
 ## Production XML verification (`Verify-MeasuredXml.mjs`, Stage 4 — D1.xml, E2.xml & F1.xml verified)
 
 Run `node scripts/Verify-MeasuredXml.mjs --recipe RECIPE.json --xml EXPORT.xml [--receipt RECEIPT.json] [--strict-zero-width]` to cross-check a genuine BAZIS specification XML export against a compiled measured-draft recipe (and optional live receipt `ArtPos`). Pure zero-dependency `scripts/measured-xml-verify.mjs` enforces an exact 1-to-1 panel bijection (expanding grouped `Количество > 1` rows), verifies finished and clipped unbanded cut dimensions, thicknesses, base materials, edge bands (`СписокКромок1..4`), veneers, exact local bore coordinates/directions/diameters/depths/types (`Глухое`/`Сквозное`), hardware article totals, unpinned rigid quantities and foreign rows, and fails closed on `auditSpecificationXml` double-counting (`POSSIBLE_DOUBLE_COUNTING`) while surfacing zero-width catalog profiles (`zeroWidthProfiles`) transparently. When `recipe.numbering.comparePanelNames === false` (`--group-by-geometry`), identical cut panels match by complete geometry/finish/bore profile without requiring identical representative names while preserving every geometric and machining check. The earlier verifier was checked against genuine BAZIS 2026.12.3 exports `D1.xml` (`8/8` panels, `13/13` bands, `24/24` bores), `E2.xml` (`11/11` panels, `8/8` bands, `4/4` bores, `1` vendor sync shaft flagged) and `F1.xml` (`26/26` panels, `26/26` bands, `36/36` bores, `2` vendor sync shafts flagged, `0` issues). All four approval flags remain `false`.
+
+### Private XML reports
+
+For a prepared batch with one witnessed closed XML per reopened B3D, use the matching checkout and run
+
+```powershell
+node scripts/Review-MeasuredBatch.mjs "<package-1>" "<package-2>" --require-xml --strict-zero-width
+```
+
+The CLI verifies the candidate and published bytes, receipt, independent evidence and applicable resident record. After comparison and stable package checks it retains the full comparator report, including negative verdicts, hardware inventory, numbered edge slots and zero-width findings. No second `Verify-MeasuredXml.mjs` invocation is needed.
+
+Each distinct package parent gets a new sibling `xml-review-<UUID>` directory. Resolve `xmlReport.directory` beside the one-based input `xmlReport.besidePackage` and open `xmlReport.file`, for example `xml-02.json` for input two. For one common destination, pass `--xml-reports "<new-absolute-directory>"`. This implies required XML and returns `xmlReport.explicit: true`. Choose an existing private local parent supporting hard links outside Git and package trees. Links, junctions, existing destinations and overwrites are rejected. Staged and published bytes, file link count and directory identity are checked. Packages remain read-only.
+
+Exit 1 blocks success. A published mismatch is evidence of failure. Missing, ambiguous, unsupported or unparseable XML, failed readback and unstable inputs yield no report. A publication error gives `stage: "xml-report"`. Treat partial files and unconfirmed outputs as incomplete. Do not retry the native job. The strict flag alone preserves the earlier read-only CLI behaviour. The programmatic API writes only with `xmlReports: true` or an explicit destination. Use the standalone verifier for separately supplied data.
 
 ## Native BAZIS interactive opening animation, `+Z` face-forward orientation, geometry grouping & 8-hour TTL (Stage 6)
 

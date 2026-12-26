@@ -20,6 +20,7 @@ All four approval flags (`engineeringApproved`, `productionApproved`, `manufactu
 ## Immediate cross-cutting gate — test and native evidence integrity
 
 - [x] Detect targeted mutations in CI, enforce strict result and durable job evidence, provenance, independent bounded geometry and XML local drilling checks (expanded from `19/19` at CI #99 to `224/224` at `602292e`).
+- [x] Run two isolated source-only queues with a clean-control barrier and bounded fallback. Retain exact failed-test attribution and inspect [overlapping Windows job times](status.md#timing-of-concurrent-windows-gates).
 - [x] Implement candidate reload/publication/recovery gates, conservative mesh/groove/bevel verification and independent `Review-MeasuredBatch.mjs` / `Verify-MeasuredXml.mjs` acceptance (live-accepted across Stages 1–7.4 and Packages 1–2).
 - [x] Consolidate shared preparation, native scratch-job lifecycle and publication including completion reports; wire `MeasuredDraft` into Resident Host with TypeScript AST formatting verification (`de4fe79`).
 - [x] Resolve native MOVENTO mesh mismatch for the explicit calibrated two-section policy (`74d2b60` / CI #136) and verify universal composite `MOVENTO` runner mounting directly in `MeasuredDraft` (`E2`, `F1c`, `F2b`, Stage 7.3 desk, Package 1 credenza, Stage 7.2 dresser).
@@ -41,6 +42,7 @@ See [testing.md](testing.md).
 - [x] Implement multi-module layouts, shared-carcass partitions (`sections`), plinths (`between-sides`/`under-sides`), `overlay`/`inset`/`grooved` (`AddCut`) backs, hinged doors, parametric `MOVENTO` drawers, rigid & composite fittings (`BLUM` hinges/MOVENTO/TIP-ON, `FLIPPER`, `PAD`, `TARGET J10`, D5) and `TAnimBlock3D` opening animation.
 - [x] Combine hinged fronts, shelving, partitions, drawers, plinths, grooved backs and carcass joinery inside one universal `MeasuredDraft` pipeline with live BAZIS 2026.12.3 + closed XML acceptance (`F1c`, `F2b`, Stage 7.3/7.4, Package 1 `a8080b1`, Stage 7.2 `de4fe79`).
 - [x] Recompute pinned external 71B3550, calibrated 70T3550 and FLIPPER sites from final panel faces across edits and both orientations. Retain manual overrides and reject automatic half-overlay mounting.
+- [x] Resolve [calibrated TIP-ON, MOVENTO, PAD and TARGET J10](measured-design.md#additional-calibrated-bindings) offline from the final panel datums. Check the two front orientations with an independent survey, worker replay and XML.
 - [ ] Collect native post-resize evidence for the declared bindings, including pin-specific calibration, independent bore readback, both reloads and the closed specification.
 - [x] Plan per-section doors offline (`sections[*].doors`) under shared top/bottom/partitions.
 - [ ] Live-verify `parallelFaces` inter-module tie mounting and closed XML with a real local `.f3d` tie on adjacent modules.
@@ -62,6 +64,7 @@ See [testing.md](testing.md).
 
 - [x] Create new multi-panel, multi-module and curved (`panelCurves` bend/round) products from measurements and requirements — not only historical seed resizes.
 - [x] Compare supplied XML and recipe data with `Verify-MeasuredXml.mjs` and MCP `bazis_verify_measured_xml`. Use `Review-MeasuredBatch.mjs --require-xml` to check the package, receipt and exact B3D bytes alongside that comparison. XML provenance still requires a witnessed closed export.
+- [x] Keep the full private XML report after package and stability checks. Offer compact read-only plan, edit and drawing summaries without changing default results or verification.
 - [x] Enable multi-draft native execution on one manually launched Resident Host (`Stage 7.2`, `de4fe79`).
 - [x] Add deterministic 2D ESKD (`ГОСТ 2.302-68` / `ГОСТ 2.104`) A3/A4 assembly albums, vertical cross-sections, module sheets with isometric callouts, deduplicated collision-free panel drilling cards, BOM/material/edge-band estimation, SVG/HTML(PDF) & layered DXF R12 export (`Generate-MeasuredDrawings.mjs`, MCP `bazis_generate_measured_drawings`, `bdff856`).
 - [x] Generate separate material schedules, three projected views, grouped bore cards and verified guillotine Best Short Side Fit layouts with per-sheet summaries.

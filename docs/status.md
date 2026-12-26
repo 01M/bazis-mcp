@@ -4,6 +4,8 @@ This file is the canonical acceptance matrix and open-blocker tracker. See [NEXT
 
 ## Admission and evidence scope
 
+The current [offline changes](measured-design.md#additional-calibrated-bindings) resolve moving hardware from finished faces. Compact MCP responses keep full checks, and package review saves private XML diagnostics. The measured worker fingerprint changed. Previous live observations remain bound to their original catalog pins and worker versions.
+
 The [adversarial engineering audit](engineering-audit.md) covers independent transform and rectangular contour readback, front finish, fixed obstacles and drawer strokes, XML pins and operations, receipt identities and actual drawing tables and primitives. Local offline gates passed with 688 tests, zero skips and 474 named mutation kills. The changed worker needs a fresh host for any separately authorized run. No new native or shop acceptance was performed.
 
 The [agent decision evals](historical-property-coverage.md#agent-decision-evals) exercise interrupted evidence, a conflicting resident result, contradictory hardware descriptions and mutation controls. The new guards have offline coverage only. No new BAZIS session ran. The earlier four-panel lab remains accepted on its original revision.
@@ -26,6 +28,10 @@ The new resident grant, dual restoration records, external package verification 
 | Cabinet detail, measured part ownership, sampled motion and drawing publication | `b44c684133eb7183ae8538cb8970600bb6ddef77` | [validation 51944210885](https://github.com/01M/bazis-mcp/actions/runs/51944210885) · [main 51944505420](https://github.com/01M/bazis-mcp/actions/runs/51944505420) | 658/658 | 415/415 |
 | Agent decision evals, interrupted records, resident conflicts, article compatibility and mutation controls | `49dfbeedf10a008a150e8ccaf85d25f4dde92028` | [validation 51947289341](https://github.com/01M/bazis-mcp/actions/runs/51947289341) · [main 51947755931](https://github.com/01M/bazis-mcp/actions/runs/51947755931) | 664/664 | 423/423 |
 | [Adversarial engineering audit](engineering-audit.md), panel evidence, motion, XML, inventory and machining cards | `1afb6470c878cc8ccbd5a8754b97d3ab28dafd35` | [validation 51953258122](https://github.com/01M/bazis-mcp/actions/runs/51953258122) · [main 51953864354](https://github.com/01M/bazis-mcp/actions/runs/51953864354) | 688/688 | 474/474 |
+| Two isolated mutation queues | `9d41078ed966cfc28fb1d4ebaceede8e9332badb` | [validation 51959479136](https://github.com/01M/bazis-mcp/actions/runs/51959479136) · [main 51960296069](https://github.com/01M/bazis-mcp/actions/runs/51960296069) | 691/691 | 481/481 |
+| Calibrated hardware, compact MCP and full private XML reports | `963439567b1f9ce83853af6e2b4f9392f69df23f` | [validation 51961965835](https://github.com/01M/bazis-mcp/actions/runs/51961965835) · [main 51962471706](https://github.com/01M/bazis-mcp/actions/runs/51962471706) | 731/731 | 550/550 |
+
+Both integrated revisions passed both local gates and both Windows jobs per listed run. The npm exit codes were 0 and 0, with no skipped tests. Each log contained the same unique mutation IDs as its local run. The clean controls covered 70 suites and 247 named cases at `9d41078`, then 74 suites and 269 named cases at `9634395`. The [earlier rejected candidate](historical-property-coverage.md#calibrated-edits-and-private-review) never reached main. All four approvals remain false.
 
 At `1afb647`, the source-only gate ran 69 full suites and 244 distinct named controls. The 51 new mutations each failed the intended control. Local full tests and mutations both exited 0 with zero skips after using a link-capable Windows test environment. A separate selection of 68 tests passed with seeds `0`, `20261226` and `4294967295`. The [counterexamples](engineering-audit.md) distinguish incorrect generated data, verifier-only false matches and simulations. Native and workshop gates remain open.
 
@@ -38,6 +44,22 @@ Counts refer to the exact validation SHA. Both Windows validation jobs (Node `22
 - The regenerated A3 albums contain 21 pages (40 bores, four grooves) and 17 pages (68 bores). Both report zero verification issues. Selected PDF pages were visually reviewed, including narrow 11 and 20.5 mm labels, material schedules, cut sheets and stamps. Under the illustrative solid-stock profile (2800 × 2070 mm, kerf 4, trim 10), all 15 MDF 16 mm parts of the first project fit one sheet at 58.3% utilisation. Its 4 mm back uses a separate sheet. Unoccupied area across all materials is 64.18% and 77.59%, respectively.
 - Built-in modules have synthetic evidence for filler and worktop envelopes, explicit niche gaps, GOST dimensions, appliance clearance, two aligned AddCut openings, stateful reloads, wall triangles and XML rejection. The stateful test double describes the required native result. Actual through-cut persistence, export encoding, site fit, strength, support, allowances and hardware suitability remain open. No BAZIS session ran.
 - The in-memory editor recompiles measured intent and reports four diff categories. Manual native edits, calibration, bend allowances, shop sign-off and manufacturing release remain open.
+
+### Timing of concurrent Windows gates
+
+Times in seconds use the job log timestamps. Each cell gives **tests including build / mutations / complete job**. The two npm commands overlap. Job time includes setup and cleanup. Compare the same runner family and account for machine variability.
+
+| Revision and run | Node 22.14.0 | Node 26 |
+| --- | ---: | ---: |
+| `0aecd04` [main 51954367365](https://github.com/01M/bazis-mcp/actions/runs/51954367365) · 474 mutations | 91.08 / 211.79 / 237.91 | 77.51 / 165.00 / 193.02 |
+| `9d41078` [validation 51959479136](https://github.com/01M/bazis-mcp/actions/runs/51959479136) · 481 mutations | 149.67 / 198.88 / 232.79 | 126.81 / 159.06 / 184.29 |
+| `9d41078` [main 51960296069](https://github.com/01M/bazis-mcp/actions/runs/51960296069) · 481 mutations | 109.78 / 147.26 / 185.72 | 95.92 / 119.70 / 151.34 |
+| `9634395` [validation 51961965835](https://github.com/01M/bazis-mcp/actions/runs/51961965835) · 550 mutations | 151.63 / 206.87 / 237.28 | 129.76 / 179.78 / 211.26 |
+| `9634395` [main 51962471706](https://github.com/01M/bazis-mcp/actions/runs/51962471706) · 550 mutations | 118.83 / 167.04 / 193.04 | 127.57 / 164.08 / 192.47 |
+
+On the same local Windows Node 26.12.1 checkout at `9634395`, the two simultaneous npm commands took 173.93 s with one mutation worker and 94.62 s with two. Each configuration ran once. Both returned 731 passes, zero skips and all 550 unique named kills. The test runner alone took 35.84 s and 39.47 s respectively. Concurrent execution cut the combined elapsed time by 45.6% in this pair. Use the [worker cap](testing.md#automated-gates) on constrained machines.
+
+The complete Windows jobs varied even on the same SHA. Relative to `0aecd04`, the final validation took about the same time on Node 22 and longer on Node 26. The main repeat was shorter on Node 22 and about the same on Node 26, with 76 additional mutations. These logs establish coverage and observed durations. A representative end-to-end order remains unmeasured.
 
 ## ESKD 2D drawing albums, collision-free panel drilling cards & DXF (`bdff856`) — 2026-12-26
 
@@ -132,7 +154,7 @@ Preserved as compatibility layer; full historical records live in [status-histor
 | Stage 9 timed unseen real order | End-to-end pipeline (`.FDB` + joinery + plinth + grooved back + Resident Host + closed XML) live-accepted on reconstructed/synthetic cases | Execute one unseen real customer order (measurements → `.b3d` → closed `.xml` → `Verify-MeasuredXml`) while measuring commands, launches, elapsed time and rework |
 | Live `parallelFaces` inter-module tie | `measured-joinery.mjs` (`jointType: "parallel"`) & `datumMode.parallelFaces === 5` verified offline / enum-confirmed live | Select a real local inter-module tie `.f3d` and verify live mounting, bores and closed XML on adjacent modules |
 | Current measured grant, role metadata and host recovery | The earlier host restored its anchor at `de4fe79`. The updated chain has synthetic evidence only. | Include the new identities, motion groups, independent receipts and both restoration steps in the next authorized batch. Do not retry failed or uncertain jobs. |
-| Native evidence for resized mounts and export | Offline checks cover external overlays and FLIPPER. Automatic half-overlay mounting is refused. | Verify pin-specific 70T offsets, post-resize drilling, numbered edge orientation and strict XML inventory on one authorized scratch batch |
+| Native evidence for resized mounts and export | Offline coverage includes overlay hinges, FLIPPER, TIP-ON, MOVENTO, PAD and TARGET J10. Half-overlay hinges remain unsupported. | Verify local offsets, especially the side magnetic mount and 350 mm runner, then post-resize drilling, independent catalog readback, both reloads, numbered edges, anchor recovery and strict closed XML in a separately authorized batch |
 | Veneered 45° mitre kernel artifact | Solid `16 mm` 45° mitres accepted (`E1c`); `AddPlastic` + `AddCut` sharp-tip triangle artifact (`E1/E1b`) remains unwaived | Keep unwaived unless BAZIS kernel or verified production workaround eliminates `UNCUT_BEVEL_CORNER` |
 | Unattended BAZIS startup & cross-revision host | Single manual anchor launch works (`de4fe79`); direct CLI launch opens script editor without handshake | Keep explicit manual anchor launch; never force-kill or automate existing BAZIS processes |
 

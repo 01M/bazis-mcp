@@ -7,13 +7,37 @@ npm test
 npm run test:mutations
 ```
 
-`npm test` compiles strict TypeScript (`tsc -p tsconfig.json`) and executes all suites under `tests/` via `node --test`. `npm run test:mutations` runs [MutationIntegrity.mjs](../scripts/MutationIntegrity.mjs) inside an isolated temporary source-only copy (`bridge/`, `scripts/`, `tests/`, `fixtures/` — no `dist/` or `node_modules/`).
+`npm test` compiles strict TypeScript (`tsc -p tsconfig.json`) and executes all suites under `tests/` via `node --test`. `npm run test:mutations` runs [MutationIntegrity.mjs](../scripts/MutationIntegrity.mjs) in isolated temporary source-only copies (`bridge/`, `scripts/`, `tests/`, `fixtures/` — no `dist/` or `node_modules/`).
 
 Both commands are mandatory in [.github/workflows/ci.yml](../.github/workflows/ci.yml) on **Windows Node `22.14.0` and `26`**. CI never launches licensed BAZIS: it uses isolated synthetic fixtures, temporary directories, OS-assigned ports and mock tokens only.
 
 The mutation gate schedules at most two children at a time in separate source-only copies. Each suite and each exact filtered control must pass before the first mutant starts. A failure stops assignment and drains the other copy before cleanup. Use `BAZIS_MUTATION_WORKERS=1` to cap concurrency on a busy machine. The default and `2` fall back to one worker below two available CPUs or 1536 MiB of available memory at startup. This is a scheduling guard, not a peak-memory guarantee. Other values fail closed. `node scripts/MutationIntegrity.mjs --check-targets` only validates catalog edits in a single copy.
 
 Each Windows CI job runs both commands in parallel and fails if either exits non-zero. The mutation runner checks every edit against clean source first. Before changing files it runs each complete target suite and each distinct file/name pair with the exact filter the mutant will use. A named regression must pass uniquely in both clean contexts. The mutant must exit 1 with only that top-level failure. A missing, ambiguous or skipped result fails the gate.
+
+## Calibrated edits and review
+
+Run the following focused checks on a link-capable Windows volume. Use the full gates above for integration.
+
+```powershell
+npm run build
+node --test tests/measured-magnetic-bindings.test.mjs tests/measured-magnetic-edit.test.mjs tests/measured-runner-binding.test.mjs tests/measured-runner-edit.test.mjs tests/measured-bound-runtime.test.mjs
+node --test tests/measured-batch.test.mjs tests/measured-xml-reports.test.mjs tests/measured-compact.test.mjs tests/measured-compact-mcp.test.mjs tests/measured-mcp-tools.test.mjs
+```
+
+The [failure inventory](historical-property-coverage.md#calibrated-edits-and-private-review) covers the pure tests, independent survey dimensions, compiled XML and worker observations. The CLI report tests require real hard links and junctions. Preserve `--check-targets`, both clean control phases and all named kills. A failed baseline blocks the entire mutant phase.
+
+On a synthetic two-module project with 17 panels and 24 sheets, Node 26.12.1 and `gpt-tokenizer` 3.4.0 (`o200k_base`) gave these counts for JSON response text only. The 920 → 940 mm resize retained six changed panels, fourteen changed holes and four changed mounts. All three responses kept the unresolved front datum.
+
+| Tool | Full bytes | Compact bytes | Full tokens | Compact tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Plan | 30,565 | 806 | 10,675 | 227 |
+| Edit | 39,238 | 1,051 | 13,311 | 307 |
+| Drawings without graphics | 48,103 | 1,083 | 16,653 | 316 |
+
+Input tokens, MCP framing, native runtime and order throughput are outside this measurement.
+
+An additional in-memory replay at `9634395` passed all six combinations of the three resized fixtures and both orientations. For each, the full edit fed a fresh plan and drawing pack. The plan matched the edit's fitting inventory and each compact result agreed with its full verdict. The TIP-ON and carcass fixture produced 11 sheets with 22 expected bores. The 350 and 400 mm runner fixtures produced 14 sheets with four expected bores each. These were synthetic albums.
 
 ## Replaying engineering counterexamples
 
