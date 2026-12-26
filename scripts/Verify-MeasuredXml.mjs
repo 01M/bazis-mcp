@@ -105,8 +105,8 @@ export function parseMeasuredBazisXml(xmlText) {
           sign: curGroove['Обозначение'] ?? '',
           quantity: parseNum(curGroove['Количество'] || '1'),
           lengthMm: parseNum(curGroove['Длина']),
-          widthMm: parseNum(curGroove['Ширина']),
-          depthMm: parseNum(curGroove['Глубина'])
+          widthMm: curGroove['Ширина']?.trim() ? parseNum(curGroove['Ширина']) : NaN,
+          depthMm: curGroove['Глубина']?.trim() ? parseNum(curGroove['Глубина']) : NaN
         });
         curGroove = null;
       } else {

@@ -22,6 +22,7 @@ const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
   checks:unique(chain).optional(),
   cabinet:z.strictObject({shelfThicknessMm:cabinetSpecSchema.shape.shelfThicknessMm,
     plinth:cabinetSpecSchema.shape.plinth,
+    fillers:cabinetSpecSchema.shape.fillers,countertop:cabinetSpecSchema.shape.countertop,niche:cabinetSpecSchema.shape.niche,
     back:cabinetSpecSchema.shape.back,doors:cabinetSpecSchema.shape.doors,
     drawers:cabinetSpecSchema.shape.drawers,
     sections:cabinetSpecSchema.shape.sections,
@@ -101,8 +102,27 @@ export function planMeasured(input){
         constraints.push({id:key+'/front',offsetMm:offset/1000,
           ...(front?{source:front.source,thicknessMm:front.thickness/1000,gapMm:front.gap/1000}:doorMeta??{}),
           status:front?'frontEnvelope':doorMeta?'doorsEnvelope':'frontUnknown'});
-        const spec={...body,widthMm:w/1000,heightMm:h/1000};
+        const n=body.niche, top=body.countertop;
+        const margin=side=>Math.max(top?.[side+'Mm']??0,body.fillers?.find(f=>f.side===side)?.widthMm??0)
+          +(n?.[side+'GapMm']??0);
+        const left=margin('left'),right=margin('right');
+        const installed=!!(n||top||body.fillers);
+        if(n) check(n.widthMm===w/1000 && n.depthMm===depth/1000,key+' niche width/depth mismatch');
+        if(installed && front && !doorMeta) throw Error('Built-in front requires physical panels');
+        const spec={...body,widthMm:w/1000-left-right,heightMm:h/1000-(top?.thicknessMm??0)};
+        x+=left*1000;
+        h=spec.heightMm*1000;
         const nominal=cabinetProbeLayout(spec),plan=nominal.plan;
+        if(n) {
+          const wallPanels={};
+          for(const [wall,axis,high] of [['left','x',false],['right','x',true],['front','z',false],['rear','z',true]]) {
+            const edge=p=>Math.round((p.originMm[axis]+(high?p.sizeMm[axis]:0))*1000);
+            const extreme=(high?Math.max:Math.min)(...plan.panels.map(edge));
+            wallPanels[wall]=plan.panels.filter(p=>edge(p)===extreme).map(p=>p.id);
+          }
+          constraints.push({id:key+'/niche',status:'closed',widthMm:n.widthMm,depthMm:n.depthMm,wallPanels,
+            leftGapMm:n.leftGapMm??0,rightGapMm:n.rightGapMm??0,frontGapMm:n.frontGapMm??0,rearGapMm:n.rearGapMm??0});
+        }
         const first=boxes.length;
         // Only reposition plain review shelves. Existing native plans and drilling stay untouched.
         const shelfY=new Map();
@@ -118,7 +138,7 @@ export function planMeasured(input){
           }
           check(cursor+clearHeights.at(-1)+t===h,key+' opening height mismatch');
         }
-        const boxFrontZ=(doors||overlayDrawer)?depth-offset:depth;
+        const boxFrontZ=(installed||doors||overlayDrawer)?depth-offset:depth;
         for(const p of plan.panels){
           const o=p.originMm;
           boxes.push({id:key+'/'+p.id,role:'panel',originMm:{x:x/1000+o.x,y:shelfY.get(p.id)??y/1000+o.y,

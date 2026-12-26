@@ -148,6 +148,55 @@ export function verifyMitreBevelMesh(vertices, {
   return { ok: issues.length === 0, checks, issues };
 }
 
+// A through pocket has no floor. Require the four complete local reveal
+// faces and reject any triangle crossing the open rectangle, including caps
+// whose three vertices all lie outside it.
+function verifyThroughWalls(pts,g,t,eps) {
+  const box=[[g.startMm,g.endMm],[g.centerMm-g.widthMm/2,g.centerMm+g.widthMm/2],[0,t]];
+  const walls=[0,1].flatMap(axis=>box[axis].map(value=>({axis,value,area:0,triangles:[]})));
+  for (let i=0;i<pts.length;i+=3) {
+    const tri=pts.slice(i,i+3);
+    const axes=[[1,0],[0,1]];
+    for (let j=0;j<3;j++) {
+      const a=tri[j], b=tri[(j+1)%3];
+      const dx=b[0]-a[0], dy=b[1]-a[1], n=Math.hypot(dx,dy);
+      if (n>1e-8) axes.push([-dy/n,dx/n]);
+    }
+    const separated=axes.some(([x,y])=>{
+      const v=tri.map(p=>x*p[0]+y*p[1]);
+      const low=x*box[0][x<0?1:0]+y*box[1][y<0?1:0];
+      const high=x*box[0][x<0?0:1]+y*box[1][y<0?0:1];
+      return Math.max(...v)<=low+eps || Math.min(...v)>=high-eps;
+    });
+    if (!separated) return 'BLOCKED_CUTOUT';
+    for (const wall of walls) {
+      const k=1-wall.axis;
+      if (!tri.every(p=>Math.abs(p[wall.axis]-wall.value)<=eps &&
+        p[k]>=box[k][0]-eps && p[k]<=box[k][1]+eps && p[2]>=-eps && p[2]<=t+eps)) continue;
+      const [a,b,c]=tri;
+      const area=Math.abs((b[k]-a[k])*(c[2]-a[2])-(c[k]-a[k])*(b[2]-a[2]))/2;
+      if (area<1e-9) continue;
+      const face=tri.map(p=>[p[k],p[2]]);
+      for (const prev of wall.triangles) {
+        const apart=[prev,face].some(poly=>poly.some(([u,v],j)=>{
+          const [x,y]=poly[(j+1)%3];
+          const project=([a,b])=>a*(y-v)-b*(x-u);
+          const A=prev.map(project), B=face.map(project);
+          return Math.min(Math.max(...A),Math.max(...B))-Math.max(Math.min(...A),Math.min(...B))<=1e-7;
+        }));
+        if (!apart) return 'DUPLICATE_CUTOUT_WALL';
+      }
+      wall.triangles.push(face);
+      wall.area+=area;
+    }
+  }
+  for (const {area,axis} of walls) {
+    const span=box[1-axis][1]-box[1-axis][0];
+    if (Math.abs(area-span*t)>eps*(span+t)) return 'INCOMPLETE_CUTOUT_WALL';
+  }
+  return null;
+}
+
 // Verify straight rectangular face grooves (such as rear HDF back grooves) on a
 // panel's local triangle mesh: confirms floor plane coverage and rejects any
 // solid mesh vertex intruding strictly inside the open groove cavity.
@@ -184,6 +233,13 @@ export function verifyGrooveMesh(vertices, {
         !Number.isFinite(g.widthMm) || !Number.isFinite(g.depthMm) ||
         g.widthMm <= 0 || g.depthMm <= 0 || g.endMm <= g.startMm) {
       throw new TypeError('Invalid groove specification');
+    }
+    if (g.through===true) {
+      if (g.axis!==0 || g.depthMm!==t || coreOffsetZMm!==0) throw Error('Invalid cutout depth or axis');
+      const code=verifyThroughWalls(pts,g,t,toleranceMm);
+      if (code) issues.push({code,grooveIndex});
+      checks.push({grooveIndex,through:true});
+      continue;
     }
     const lenAxis = g.axis;
     const crossAxis = 1 - g.axis;

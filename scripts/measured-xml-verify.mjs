@@ -145,6 +145,12 @@ function matchGrooves(expectedGrooves, expectedMitreCuts, actualGrooves) {
     const expLen = Math.round((exp.endMm - exp.startMm) * 1000) / 1000;
     const idx = remaining.findIndex((act, i) => {
       if (used[i]) return false;
+      if (exp.through===true) {
+        const width=act.widthMm, depth=act.depthMm;
+        return String(act.type).trim()==='0' && act.sign===exp.sign && act.name===exp.name &&
+          Number.isFinite(act.lengthMm) && Math.abs(act.lengthMm-expLen)<=0.001 &&
+          ((width===0 && depth===0) || (near(width,exp.widthMm) && near(depth,exp.depthMm)));
+      }
       const signOrNameOk =
         (exp.sign && String(act.sign ?? '').trim() === exp.sign) ||
         (exp.name && String(act.name ?? '').trim() === exp.name);

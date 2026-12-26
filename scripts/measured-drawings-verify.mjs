@@ -93,7 +93,8 @@ function matchGrooveList(expected, actual) {
   for (const e of expected) {
     const idx = actual.findIndex((a, i) =>
       !used[i] &&
-      a.axis === e.axis &&
+      a.axis === e.axis && a.through===e.through &&
+      (!e.through || (a.sign===e.sign && a.startMm===e.startMm && a.endMm===e.endMm)) &&
       Math.abs(a.centerMm - e.centerMm) <= EPS &&
       Math.abs(a.widthMm - e.widthMm) <= EPS &&
       Math.abs(a.depthMm - e.depthMm) <= EPS
@@ -385,6 +386,17 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
             expectedCount: exp.bores.length,
             actualCount: cov.bores?.length ?? 0
           });
+        }
+        const windows=exp.grooves.filter(g=>g.through);
+        const contours=sheet.primitives.rects.filter(r=>r.cutoutSign);
+        if (contours.length!==windows.length) addIssue('CUTOUT_CARD_COUNT');
+        for (const g of windows) {
+          const r=contours.find(r=>r.cutoutSign===g.sign);
+          const x=g.startMm,y=g.centerMm-g.widthMm/2,w=g.endMm-x,h=g.widthMm;
+          const sc=sheet.scaleRatio;
+          const [u,v,a,b]=cov.rotated?[y,exp.finishedLengthMm-x-w,h,w]:[x,y,w,h];
+          if (!r || ![r.x-cov.originX-u*sc,r.y-cov.botY+(v+b)*sc,r.w-a*sc,r.h-b*sc]
+            .every(delta=>Math.abs(delta)<0.012)) addIssue('CUTOUT_CARD_GEOMETRY');
         }
         if (!matchGrooveList(exp.grooves, cov.grooves)) {
           addIssue('PANEL_SHEET_GROOVES_MISMATCH', {

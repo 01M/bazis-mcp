@@ -14,11 +14,16 @@ export function modules(project) {
   return result;
 }
 
+function sideSpace(c) {
+  return ['left','right'].reduce((sum,side)=>sum+(c.niche?.[side+'GapMm']??0)+
+    Math.max(c.fillers?.find(f=>f.side===side)?.widthMm??0,c.countertop?.[side+'Mm']??0),0);
+}
+
 function rebalanceHeights(c,height,targets=c.sections??[c]) {
   const t=c.panelThicknessMm;
   for (const target of targets) {
     const n=target.shelfCount+1;
-    const total=(height-(c.plinth?.heightMm??0)-2*t-(n-1)*(c.shelfThicknessMm??t))*1000;
+    const total=(height-(c.countertop?.thicknessMm??0)-(c.plinth?.heightMm??0)-2*t-(n-1)*(c.shelfThicknessMm??t))*1000;
     requireEdit(n>=1 && n<=33 && total>=1000*n,'Insufficient clear height or invalid shelf count');
     const base=Math.floor(total/n);
     target.clearHeights=Array.from({length:n},(_,i)=>(base+Number(i<total%n))/1000);
@@ -51,7 +56,7 @@ function resize(project,mod,op) {
 
 function changeSections(mod,op) {
   const {c,unit,level,run}=mod, t=c.panelThicknessMm;
-  const width=unit===level?run.width:unit.width;
+  const width=(unit===level?run.width:unit.width)-sideSpace(c);
   if (op.op==='addSection') {
     if (!c.sections) {
       const first={id:op.existingId??'main',openingWidthMm:width-2*t};
@@ -83,7 +88,10 @@ export function adjustDepth(c,depth) {
   const offset=front==='overlay-double16'?18:front?front.thicknessMm+(front.gapMm??2):
     c.front?c.front.thickness+c.front.gap:0;
   const rear=c.back==='overlay6'?6:c.back?.mode==='overlay'?c.back.thicknessMm:0;
-  c.depthMm=depth-offset-rear;
+  if (c.niche || c.countertop) {
+    c.depthMm=depth-Math.max(offset,c.countertop?.frontMm??0)-Math.max(rear,c.countertop?.rearMm??0)
+      -(c.niche?.frontGapMm??0)-(c.niche?.rearGapMm??0);
+  } else c.depthMm=depth-offset-rear;
 }
 
 export function applyModuleEdit(project,mod,op) {
@@ -91,6 +99,14 @@ export function applyModuleEdit(project,mod,op) {
   const {c,level}=mod;
   if (op.op==='resize') return resize(project,mod,op);
   if (op.op==='addSection'||op.op==='removeSection') return changeSections(mod,op);
+  if (['setCountertop','setFillers','setNiche'].includes(op.op)) {
+    const field={setCountertop:'countertop',setFillers:'fillers',setNiche:'niche'}[op.op];
+    const oldSpace=sideSpace(c), oldHeight=c.countertop?.thicknessMm??0;
+    if (op[field]) c[field]=op[field]; else delete c[field];
+    if (c.sections) c.sections.at(-1).openingWidthMm+=oldSpace-sideSpace(c);
+    if ((c.countertop?.thicknessMm??0)!==oldHeight) rebalanceHeights(c,level.height);
+    return adjustDepth(c,project.depth);
+  }
   if (op.op==='setPlinth') {
     if (op.plinth) c.plinth=op.plinth; else delete c.plinth;
     return rebalanceHeights(c,level.height);

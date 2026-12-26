@@ -526,3 +526,23 @@ test('XML verification accepts freeForm type=0 zero width/depth only with exact 
     })).ok, false);
   });
 });
+
+test('through cut XML requires exact signed location, depth and explicit dimensions',()=>{
+  property('through XML',24,({int})=>{
+    const x=int(60,140),w=int(240,360),sign='RECT-sink-'+x+'-90-'+w+'-320-30',name='Cutout sink';
+    const panel={identity:'a/countertop',panelId:'countertop',name:'countertop',material:'solid',faceSizeMm:[700,550,30],
+      localZ:[0,1,0],panelOriginMm:[0,0,550],
+      finishedThicknessMm:30,bands:[],plastics:[],grooves:[{name,sign,through:true,axis:0,
+        startMm:x,endMm:x+w,centerMm:300,widthMm:320,depthMm:30}]};
+    const recipe={assemblies:[{id:'a',blockOriginMm:[0,0,0],panels:[panel]}]};
+    const verify=patch=>verifyMeasuredXmlAgainstRecipe(recipe,{panels:[{name:'countertop',material:'solid',
+      position:'1',quantity:1,finishedLengthMm:700,finishedWidthMm:550,cutLengthMm:700,cutWidthMm:550,
+      thicknessMm:30,bands:[],holes:[],plastics:[],grooves:[{name,sign,type:'0',quantity:1,
+        lengthMm:w,widthMm:0,depthMm:0,...patch}]}],hardware:[],audit:{zeroWidth:[],possibleDuplicates:[]}}).ok;
+    assert.equal(verify({}),true);
+    assert.equal(verify({widthMm:320,depthMm:30}),true);
+    for(const bad of [{sign:sign+'x'},{name:'other'},{lengthMm:w+0.01},{widthMm:undefined},
+      {depthMm:undefined},{type:'1',widthMm:320,depthMm:30},{depthMm:29,widthMm:320}])
+      assert.equal(verify(bad),false);
+  });
+});

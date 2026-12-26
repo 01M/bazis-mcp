@@ -281,7 +281,7 @@ export function computeDrawingBom(recipe, receipt = null) {
       const artPos = receiptArtPos.get(p.identity) ?? String(seqPos);
       seqPos++;
       const grooveTags = [
-        ...(p.grooves ?? []).map(g => g.sign || g.name || 'Паз'),
+        ...(p.grooves ?? []).map(g => g.through ? 'Вырез '+fmtMm(g.endMm-g.startMm)+'×'+fmtMm(g.widthMm) : g.sign || g.name || 'Паз'),
         ...(p.mitreCuts ?? []).map(m => m.sign || 'СП45'),
         ...(p.curve ? [`${p.curve.kind === 'bend' ? 'Гиб' : 'Рад.'} R${fmtMm(p.curve.radiusMm)}`] : [])
       ];
@@ -897,6 +897,16 @@ function panelDepthInterval(panel, depthMm, frontPlusZ) {
   return [round3(depthMm - panel.worldMaxMm[2]), round3(depthMm - panel.worldMinMm[2])];
 }
 
+function drawWorktopWindows(builder,p,originX,originY,scale,depth,plusZ) {
+  if (p.panelId!=='countertop') return;
+  for (const g of p.grooves.filter(slot=>slot.through)) {
+    const [back,front]=panelDepthInterval(g,depth,plusZ);
+    builder.primitives.rects.push({x:round2(originX+g.worldMinMm[0]*scale),
+      y:round2(originY+back*scale),w:round2((g.worldMaxMm[0]-g.worldMinMm[0])*scale),
+      h:round2((front-back)*scale),layer:'CONTOUR',cutoutSign:g.sign});
+  }
+}
+
 // ---------- Sheet Builders ----------
 
 function buildTitleSheet(recipe, bom, paper, titleBlockCfg) {
@@ -1090,7 +1100,8 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kine
 
   // Reserve room for front view on top, aligned top plan below, and margins for dimensions + title block.
   const drawAreaW = s.body.w - 48;
-  const drawAreaH = s.tb.y - s.body.y - 38;
+  const headroom=recipe.assemblies.some(a=>a.spec?.fillers||a.spec?.countertop||a.spec?.niche)?14:0;
+  const drawAreaH = s.tb.y - s.body.y - 38 - headroom;
   const scaleObj = pickStandardScale(W, H + D + 250, drawAreaW, drawAreaH);
   const sc = scaleObj.ratio;
 
@@ -1099,7 +1110,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kine
   const planH = round2(D * sc);
 
   const originX = round2(s.body.x + 26);
-  const frontTopY = round2(s.body.y + 16);
+  const frontTopY = round2(s.body.y + 16 + headroom);
   const frontBottomY = round2(frontTopY + frontH);
   const planTopY = round2(frontBottomY + 24);
 
@@ -1161,6 +1172,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kine
       x: x1, y: y1, w: round2(x2 - x1), h: round2(y2 - y1),
       layer: p.panelId === 'back' ? 'HIDDEN' : 'CONTOUR'
     });
+    drawWorktopWindows(s,p,originX,planTopY,sc,D,frontPlusZ);
     // Door opening sweep arc on Top Plan (check actual arc quadrant bounds, not full circle).
     if (/^door-(left|right)(-|$)/.test(p.panelId)) {
       const doorW = p.worldMaxMm[0] - p.worldMinMm[0];
@@ -1207,6 +1219,11 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kine
   const legendX = round2(Math.max(originX + frontW + 18, s.tb.x));
   if (legendX + 40 < s.frame.x + s.frame.w) {
     const legendRows = [
+      ...recipe.assemblies.filter(a=>a.spec?.niche).flatMap(a=>{
+        const n=a.spec.niche;
+        return [['Ниша '+a.id,n.widthMm+'×'+n.depthMm+' мм'],
+          ['Зазоры Л / П / З / Ф',[n.leftGapMm,n.rightGapMm,n.rearGapMm,n.frontGapMm].map(v=>v??0).join(' / ')+' мм']];
+      }),
       ...bom.materials.slice(0, 6).map(m => [`Плита ${fmtMm(m.coreThicknessMm)} мм`, m.material]),
       ...bom.edgeBands.slice(0, 4).map(b => [`Кромка ${fmtMm(b.thicknessMm)} мм`, b.material]),
       ...bom.hardware.slice(0, 6).map(h => [`${h.qty} шт.`, `${h.name} (${h.article})`])
@@ -1418,6 +1435,7 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
 
     s.primitives.rects.push({ x: lx1, y: ly1, w: round2(lx2 - lx1), h: round2(ly2 - ly1), layer });
     s.primitives.rects.push({ x: sx1, y: ly1, w: round2(sx2 - sx1), h: round2(ly2 - ly1), layer });
+    drawWorktopWindows(s,p,originX-minX*sc,topViewY,sc,D,frontPlusZ);
     s.primitives.rects.push({ x: lx1, y: ty1, w: round2(lx2 - lx1), h: round2(ty2 - ty1), layer });
   }
 
@@ -1693,19 +1711,26 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg) {
       gx2 = round2(originX + g.endMm * sc);
       gy1 = round2(botY - (g.centerMm + g.widthMm / 2) * sc);
       gy2 = round2(botY - (g.centerMm - g.widthMm / 2) * sc);
-      grooveYCoords.push(g.centerMm);
+      if (!g.through) grooveYCoords.push(g.centerMm);
     } else {
       // Runs along local Y, width across local X centered at centerMm.
       gx1 = round2(originX + (g.centerMm - g.widthMm / 2) * sc);
       gx2 = round2(originX + (g.centerMm + g.widthMm / 2) * sc);
       gy1 = round2(botY - g.endMm * sc);
       gy2 = round2(botY - g.startMm * sc);
-      grooveXCoords.push(g.centerMm);
+      if (!g.through) grooveXCoords.push(g.centerMm);
+    }
+    if (g.through) {
+      const across=g.axis===0?grooveYCoords:grooveXCoords;
+      const along=g.axis===0?grooveXCoords:grooveYCoords;
+      across.push(g.centerMm-g.widthMm/2,g.centerMm+g.widthMm/2);
+      along.push(g.startMm,g.endMm);
     }
     s.primitives.rects.push({
-      x: gx1, y: gy1, w: Math.max(0.6, round2(gx2 - gx1)), h: Math.max(0.6, round2(gy2 - gy1)),
-      layer: 'GROOVE',
-      fill: 'groove'
+      ...(g.through?{cutoutSign:g.sign}:{}),
+      x: gx1, y: gy1, w: round2(gx2 - gx1), h: round2(gy2 - gy1),
+      layer: g.through?'CONTOUR':'GROOVE',
+      fill: g.through?'none':'groove'
     });
   }
 
@@ -1941,13 +1966,13 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg) {
         qty: profile.qty,
         panelIdentities: profile.identities,
         positions: profile.positions,
-        rotated: p!==raw,
+        rotated: p!==raw,originX,botY,
         finishedSizeMm: [raw.finishedLengthMm, raw.finishedWidthMm, p.finishedThicknessMm],
         cutSizeMm: [raw.cutLengthMm, raw.cutWidthMm],
         boreCount: p.bores.length,
         bores: raw.bores.map(b => ({ index: b.index, x: b.x, y: b.y, z: b.z, d: b.d, t: b.t, kindLabel: b.kindLabel })),
         grooveCount: p.grooves.length,
-        grooves: raw.grooves.map(g => ({ sign: g.sign || g.name, axis: g.axis, centerMm: g.centerMm, widthMm: g.widthMm, depthMm: g.depthMm })),
+        grooves: raw.grooves.map(g => ({ sign: g.sign || g.name,through:g.through,startMm:g.startMm,endMm:g.endMm, axis: g.axis, centerMm: g.centerMm, widthMm: g.widthMm, depthMm: g.depthMm })),
         mitreCutCount: p.mitreCuts.length,
         bandSummary: p.bandSummary
       }

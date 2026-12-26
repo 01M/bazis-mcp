@@ -901,8 +901,8 @@ function runMeasuredDraftBuild(grant, ioOverride, residentAuthorized) {
             const hw = g.widthMm / 2;
             const gt = p.finishedThicknessMm;
             const gZOff = p.coreOffsetZMm;
-            const v0 = g.highFace ? (gt - g.depthMm - gZOff) : (-gZOff - gOverrun);
-            const v1 = g.highFace ? (gt - gZOff + gOverrun) : (g.depthMm - gZOff);
+            const v0 = g.through ? -gOverrun : g.highFace ? (gt - g.depthMm - gZOff) : (-gZOff - gOverrun);
+            const v1 = g.through ? gt+gOverrun : g.highFace ? (gt - gZOff + gOverrun) : (g.depthMm - gZOff);
             const rect = [
               [-hw, v0],
               [hw, v0],

@@ -160,7 +160,7 @@ export function createServer(callBridge = createBridgeClient()) {
     }
   });
   server.registerTool('bazis_edit_measured_project', {
-    description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addFitting or removeFitting. Returns revised project, compliance, kinematics and semantic diff.',
+    description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setFillers, setCountertop, setNiche, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addFitting or removeFitting. Returns revised project, compliance, kinematics and semantic diff.',
     inputSchema: measuredEditInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, async (args): Promise<CallToolResult> => {

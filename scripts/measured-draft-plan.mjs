@@ -35,7 +35,7 @@ function isGroovedBackOverlap(a, b) {
     if (!Array.isArray(hostBox.grooves) || hostBox.grooves.length === 0) return false;
     const interMin = [0, 1, 2].map(k => Math.max(backBox.min[k], hostBox.min[k]));
     const interMax = [0, 1, 2].map(k => Math.min(backBox.max[k], hostBox.max[k]));
-    return hostBox.grooves.some(g =>
+    return hostBox.grooves.some(g => !g.through &&
       [0, 1, 2].every(k =>
         interMin[k] >= g.worldMinMm[k] - COORD_EPS &&
         interMax[k] <= g.worldMaxMm[k] + COORD_EPS
@@ -81,6 +81,14 @@ function compilePanelGroove(rawGroove, {
   const depthMm = Math.round((lMax[2] - lMin[2]) * 1000) / 1000;
   const fromLow = near(lMin[2], zLow);
   const fromHigh = near(lMax[2], zHigh);
+  if (rawGroove.through===true) {
+    check(fromLow && fromHigh && near(rawGroove.depthMm,finishedMm) &&
+      near(lMax[1]-lMin[1],rawGroove.widthMm),'Through cut must span full thickness');
+    return {name:rawGroove.name,sign:rawGroove.sign,through:true,axis:0,
+      centerMm:Math.round((lMin[1]+lMax[1])*1000)/2000,
+      startMm:Math.round(lMin[0]*1000)/1000,endMm:Math.round(lMax[0]*1000)/1000,
+      widthMm:rawGroove.widthMm,depthMm:finishedMm,highFace:true,stopped:true,worldMinMm,worldMaxMm};
+  }
   check(fromLow !== fromHigh && near(depthMm, rawGroove.depthMm),
     'Groove must enter exactly one panel face with declared depth');
   check(finishedMm - depthMm >= 4 - COORD_EPS,
@@ -488,6 +496,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const seenIdentities = new Set();
   const seenDesignations = new Set();
   const allWorldBoxes = [];
+  const installedDimensions=[];
   const extraPanelsForShop = [];
   const extraShelvesForShop = [];
   const extraRemovableShelvesForShop = [];
@@ -940,6 +949,14 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       totalAnimatedBlocks += animatedBlocks.length;
     }
 
+    const niche=entry.spec?.niche;
+    if (niche) {
+      for (const [k,axis,first,last] of [[0,'width','leftGapMm','rightGapMm'],[2,'depth','frontGapMm','rearGapMm']]) {
+        const extent=Math.max(...panels.map(p=>p.worldMaxMm[k]))-Math.min(...panels.map(p=>p.worldMinMm[k]));
+        installedDimensions.push({id:entry.id+'/installed-'+axis,
+          nominalMm:niche[axis+'Mm']-(niche[first]??0)-(niche[last]??0),actualMm:extent});
+      }
+    }
     assemblies.push({
       id: entry.id,
       blockName,
@@ -980,6 +997,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       shopProfile,
       extras: {
         ...extra,
+        overallDimensions:[...installedDimensions,...(extra.overallDimensions??[])],
         panels: [...extraPanelsForShop, ...(extra.panels ?? [])],
         shelves: [...extraShelvesForShop, ...(extra.shelves ?? [])],
         removableShelves: [...extraRemovableShelvesForShop, ...(extra.removableShelves ?? [])],
@@ -1123,10 +1141,90 @@ function normalizeDoorSpec(doors) {
   };
 }
 
+// Reconstruct installed bounds independently from the measured spec, including
+// the two different local coordinate systems of roof and worktop.
+function verifyInstallation(asm,frontPlusZ,bounds) {
+  const s=asm.spec;
+  const {panels,blockOriginMm:[bx,by,bz]}=asm;
+  const through=panels.flatMap(p=>(p.grooves??[]).filter(g=>g.through===true));
+  const tops=panels.filter(p=>p.panelId==='countertop');
+  const strips=panels.filter(p=>p.panelId==='filler-left'||p.panelId==='filler-right');
+  const ct=s?.countertop, fills=s?.fillers??[], n=s?.niche;
+  check(tops.length===Number(!!ct) && strips.length===fills.length &&
+    through.length===2*(ct?.cutouts?.length??0),'Installation inventory mismatch');
+  if (!ct && !fills.length && !n) return;
+  const W=s.widthMm,H=s.heightMm,D=s.depthMm,t=s.panelThicknessMm;
+  const pos=(x,y,z)=>[bx+x,by+y,bz+(frontPlusZ?D-z:z)];
+  const checkBox=(p,x,y,z,w,h,d)=>{
+    check(p && equalVec(p.worldMinMm,pos(x,y,z+(frontPlusZ?d:0))) &&
+      equalVec(p.worldMaxMm,pos(x+w,y+h,z+(frontPlusZ?0:d))),'Installed panel placement mismatch');
+  };
+  const plinth=s.plinth?.heightMm??0;
+  const start=s.plinth?.sideMode==='under-sides'?plinth:0;
+  for (const [id,x] of [['side-left',0],['side-right',W-t]])
+    checkBox(panels.find(p=>p.panelId===id),x,start,0,t,H-start,D);
+  checkBox(panels.find(p=>p.panelId==='bottom'),t,plinth,0,W-2*t,t,D);
+  checkBox(panels.find(p=>p.panelId==='top'),t,H-t,0,W-2*t,t,D);
+  check(new Set(fills.map(f=>f.side)).size===fills.length,'Duplicate filler');
+  for (const f of fills) {
+    const y=s.plinth?.heightMm??0;
+    check(['left','right'].includes(f.side) && Number.isSafeInteger(f.widthMm) && f.widthMm>0 &&
+      Number.isSafeInteger(f.setbackMm??0) && (f.setbackMm??0)>=0,'Invalid filler');
+    const p=strips.find(p=>p.panelId==='filler-'+f.side);
+    checkBox(p,f.side==='left'?-f.widthMm:W,y,f.setbackMm??0,f.widthMm,H-y,f.thicknessMm??t);
+    check(equalVec(p.localZ,[0,0,1]) && (f.setbackMm??0)+(f.thicknessMm??t)<=D,'Invalid filler orientation');
+  }
+  if (ct) {
+    const l=ct.leftMm??0,r=ct.rightMm??0,f=ct.frontMm??0,b=ct.rearMm??0;
+    checkBox(tops[0],-l,H,-f,W+l+r,ct.thicknessMm,D+b+f);
+    check([l,r,f,b].every(v=>Number.isSafeInteger(v)&&v>=0),'Invalid overhang');
+    const used=new Set();
+    for (const hole of ct.cutouts??[]) {
+      const x=hole.xMm-l,z=hole.frontMm-f,w=hole.widthMm,d=hole.depthMm;
+      const below=hole.clearanceBelowMm??0;
+      check(/^[a-z][a-z0-9-]{0,15}$/.test(hole.id) && !used.has(hole.id) && [x,z,w,d,below].every(Number.isSafeInteger) &&
+        w>0 && d>0 && below>=0 && below<=H-2*t-(s.plinth?.heightMm??0) &&
+        x>t && x+w<W-t && z>0 && z+d<D,'Invalid cutout bounds');
+      used.add(hole.id);
+      for (const [id,y,thick] of [['top',H-t,t],['countertop',H,ct.thicknessMm]]) {
+        const p=panels.find(p=>p.panelId===id);
+        const sign=['RECT',hole.id,hole.xMm,hole.frontMm,w,d,thick].join('-');
+        const g=p.grooves?.find(g=>g.through===true && g.sign===sign);
+        const start=x+bx-p.worldMinMm[0];
+        const min=pos(x,y,z+(frontPlusZ?d:0)),max=pos(x+w,y+thick,z+(frontPlusZ?0:d));
+        check(g && equalVec(p.localX,[1,0,0]) && equalVec(p.localY,[0,0,-1]) &&
+          g.name==='Cutout '+hole.id && g.stopped && g.highFace && g.axis===0 &&
+          g.startMm===start && g.endMm===start+w && g.widthMm===d && g.depthMm===thick &&
+          near(g.centerMm,p.worldMaxMm[2]-(min[2]+max[2])/2) &&
+          equalVec(g.worldMinMm,min) && equalVec(g.worldMaxMm,max),'Cutout profile or position mismatch');
+        check(z>Math.max(0,...p.bands.map(b=>b.thicknessMm)),'Cutout touches band');
+        for (const other of p.grooves) if (other!==g)
+          check(!boxesOverlapStrictly(min,max,other.worldMinMm,other.worldMaxMm),'Overlapping cuts');
+        if (id==='top') for (const other of panels) {
+          if (other===p || other===tops[0]) continue;
+          const clearance=other.panelId.startsWith('partition-')?Math.max(below,1):below;
+          check(!boxesOverlapStrictly([min[0],min[1]-clearance,min[2]],max,other.worldMinMm,other.worldMaxMm),
+            'Obstructed cutout');
+        }
+      }
+    }
+  }
+  const lo=[0,1,2].map(k=>Math.min(...panels.map(p=>p.worldMinMm[k])));
+  const hi=[0,1,2].map(k=>Math.max(...panels.map(p=>p.worldMaxMm[k])));
+  check(lo.every(v=>v>=-1e-6) && hi.every((v,k)=>v<=[bounds.width,bounds.height,bounds.depth][k]+1e-6),
+    'Installed assembly outside project');
+  if (n) {
+    const gaps=[n.leftGapMm??0,n.rightGapMm??0,n.frontGapMm??0,n.rearGapMm??0];
+    check(gaps.every(v=>Number.isSafeInteger(v)&&v>=0) &&
+      near(hi[0]-lo[0]+gaps[0]+gaps[1],n.widthMm) && near(hi[2]-lo[2]+gaps[2]+gaps[3],n.depthMm) &&
+      near(n.depthMm,bounds.depth) && near(lo[2],frontPlusZ?gaps[3]:gaps[2]),'Niche closure mismatch');
+  }
+}
+
 function verifyCarcassOptions(asm, frontPlusZ = false) {
   const s = asm.spec;
   if (!s || (s.back === undefined && s.shelfThicknessMm === undefined && s.doors === undefined &&
-      s.plinth === undefined && s.sections === undefined)) return;
+      s.plinth === undefined && s.sections === undefined && !s.countertop && !s.fillers && !s.niche)) return;
   const rear = s.back === 'overlay6' ? { mode: 'overlay', thicknessMm: 6 } : s.back;
   const inset = rear?.mode === 'inset';
   const grooved = rear?.mode === 'grooved';
@@ -1208,7 +1306,7 @@ function verifyCarcassOptions(asm, frontPlusZ = false) {
         equalVec(backs[0].worldMaxMm, expected.map((v, i) => v + size[i])), 'Incorrect grooved rear placement');
       for (const hostId of ['side-left', 'side-right', 'bottom', 'top']) {
         const host = asm.panels.find(p => p.panelId === hostId);
-        check(host && Array.isArray(host.grooves) && host.grooves.length === 1 &&
+        check(host && Array.isArray(host.grooves) && host.grooves.filter(g=>!g.through).length === 1 &&
           near(host.grooves[0].widthMm, grooveW) && near(host.grooves[0].depthMm, grooveD),
           'Missing or mismatched rear groove on ' + hostId);
       }
@@ -1348,6 +1446,7 @@ export function validateMeasuredDraftRecipe(recipe) {
     const blockOriginUm = toVecUm(asm.blockOriginMm);
     check(Array.isArray(asm.panels) && asm.panels.length > 0, `Empty panels in assembly ${asm.id}`);
 
+    verifyInstallation(asm,frontPlusZ,recipe.projectBoundsMm);
     verifyCarcassOptions(asm, frontPlusZ);
     for (const p of asm.panels) {
       check(p && typeof p.identity === 'string' && p.identity.length > 0 && !seenIdentities.has(p.identity),
@@ -1472,7 +1571,7 @@ export function validateMeasuredDraftRecipe(recipe) {
             Number.isFinite(g.centerMm) && Number.isFinite(g.startMm) && Number.isFinite(g.endMm) &&
             g.endMm > g.startMm && Number.isFinite(g.widthMm) && g.widthMm > 0 &&
             Number.isFinite(g.depthMm) && g.depthMm >= 2 - COORD_EPS &&
-            p.finishedThicknessMm - g.depthMm >= 4 - COORD_EPS &&
+            (g.through===true ? g.depthMm===p.finishedThicknessMm : g.through===undefined && p.finishedThicknessMm - g.depthMm >= 4 - COORD_EPS) &&
             Array.isArray(g.worldMinMm) && g.worldMinMm.length === 3 &&
             Array.isArray(g.worldMaxMm) && g.worldMaxMm.length === 3 &&
             [0, 1, 2].every(k => g.worldMaxMm[k] > g.worldMinMm[k] &&

@@ -226,3 +226,5 @@ Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` 
 - Semantic editing — seeded module dimensions and shelf counts close integer micrometre chains. Independent diff fixtures vary bore and groove depths and reordering. Mutations `edit-ignore-holes` and `edit-lose-unchanged`. Multi-run closure and facing hinges retain fixed negative cases.
 
 - Best short side fit, kerf and grain regression, exact micrometre opening edits, partition bores and opposing leaf motion use pure seeded fixtures. Synthetic 15-part nesting and dimension stroke clearance are separate fixed cases.
+
+- Built-in synthetic fixtures vary overhangs, niche gaps, cutout positions and reveal thickness. Stateful AddCut regressions reject a capped opening, missing walls and duplicated triangles. Native geometry and XML persistence remain unverified.

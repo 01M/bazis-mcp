@@ -561,6 +561,18 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
             const floorZ = fromLow ? maxV : minV;
             const ptG = (c, l, z) => (crossAxis === 0 ? vec(c, l, z) : vec(l, c, z));
             const c0 = center - halfW, c1 = center + halfW;
+            if (minV<zLo && maxV>zHi) {
+              const corners=[[c0,l0],[c1,l0],[c1,l1],[c0,l1]];
+              const at=(i,z)=>ptG(...corners[i%4],z);
+              for (let i=0;i<4;i++) {
+                if (fault==='cutout-wall' && i===2) continue;
+                triangles.push({Vertex1:at(i,zLo),Vertex2:at(i+1,zLo),Vertex3:at(i+1,zHi)},
+                  {Vertex1:at(i,zLo),Vertex2:at(i+1,zHi),Vertex3:at(i,zHi)});
+              }
+              if (fault==='cutout-cap') triangles.push({Vertex1:at(0,zHi),Vertex2:at(1,zHi),Vertex3:at(2,zHi)});
+              if (fault==='cutout-duplicate') triangles.push(triangles.at(-1));
+              continue;
+            }
             triangles.push({ Vertex1: ptG(c0, l0, floorZ), Vertex2: ptG(c1, l0, floorZ), Vertex3: ptG(c1, l1, floorZ) });
             triangles.push({ Vertex1: ptG(c0, l0, floorZ), Vertex2: ptG(c1, l1, floorZ), Vertex3: ptG(c0, l1, floorZ) });
             if (fault === 'groove-uncut-cavity') {
@@ -2352,4 +2364,33 @@ test('property: groove AddCut trajectories stay within panel bounds without expa
     assert.equal(receipt.status, 'MeasuredDraftReopened');
     assert.equal(receipt.totals.grooves, 4);
   });
+});
+
+test('countertop AddCut opens the roof and rejects capped or missing reveal faces',()=>{
+  const slab=(panelId,x,y,w,t)=>({
+    panelId,faceSizeMm:[w,500,t],ownerOriginMm:[x,y,500],localX:[1,0,0],localY:[0,0,-1],localZ:[0,1,0],
+    worldMinMm:[x,y,0],worldMaxMm:[x+w,y+t,500],frontPlaneZ:0,
+    ...(y?{grooves:[{name:'Cutout sink',sign:'RECT-sink-80-90-280-300-'+t,through:true,
+      widthMm:300,depthMm:t,stopped:true,worldMinMm:[80,y,90],worldMaxMm:[360,y+t,390]}]}:{})});
+  const side=(panelId,x)=>({panelId,faceSizeMm:[500,700,16],ownerOriginMm:[x+16,0,0],
+    localX:[0,0,1],localY:[0,1,0],localZ:[-1,0,0],
+    worldMinMm:[x,0,0],worldMaxMm:[x+16,700,500],frontPlaneZ:0});
+  const plan={source:'synthetic',width:600,height:730,depth:500,transfer:[{id:'one/base',
+    spec:{panelThicknessMm:16,widthMm:600,heightMm:700,depthMm:500,shelfCount:0,
+      niche:{widthMm:600,depthMm:500},countertop:{thicknessMm:30,cutouts:[
+        {id:'sink',xMm:80,frontMm:90,widthMm:280,depthMm:300}]}},
+    layout:{blockOriginMm:[0,0,0],placements:[side('side-left',0),side('side-right',584),
+      slab('bottom',16,0,568,16),slab('top',16,684,568,16),slab('countertop',0,700,600,30)]}}]};
+  for(const frontFacing of ['-Z','+Z']){
+    const {recipe}=compileMeasuredDraftRecipe(plan,{frontFacing,frontEdgeBand:null});
+    const receipt=createSyntheticBazisHarness({recipe,clearOnCheck:true}).run();
+    assert.equal(receipt.status,'MeasuredDraftReopened');
+    assert.equal(receipt.totals.grooves,2);
+    for(const fault of ['cutout-cap','cutout-wall','cutout-duplicate']){
+      const bad=createSyntheticBazisHarness({recipe,fault});
+      assert.throws(()=>bad.run(),/GROOVE_MESH_INVALID/);
+      assert.equal(bad.files.has(bad.outputPath),false);
+      assert.equal(bad.reports.get('failure.json').recovery.status,'reopened-anchor-verified');
+    }
+  }
 });

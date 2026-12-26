@@ -70,7 +70,30 @@ const doorSchema = z.strictObject({
     perimeterGapMm: doorGapDimension.optional(),
     centerGapMm: doorGapDimension.optional()
   });
+const allowance = z.number().int().min(0).max(3000);
+const stockThickness = legacyCabinetSpecSchema.shape.panelThicknessMm;
+const builtInFields = {
+  fillers: z.array(z.strictObject({
+    side:z.enum(['left','right']), widthMm:exteriorDimension,
+    thicknessMm:stockThickness.optional(), setbackMm:allowance.optional()
+  })).min(1).max(2).optional(),
+  countertop: z.strictObject({
+    thicknessMm:stockThickness, leftMm:allowance.optional(), rightMm:allowance.optional(),
+    frontMm:allowance.optional(), rearMm:allowance.optional(),
+    cutouts:z.array(z.strictObject({
+      id:z.string().regex(/^[a-z][a-z0-9-]{0,15}$/),
+      xMm:allowance, frontMm:allowance, widthMm:exteriorDimension, depthMm:exteriorDimension,
+      clearanceBelowMm:allowance.optional()
+    })).max(16).optional()
+  }).optional(),
+  niche:z.strictObject({
+    widthMm:exteriorDimension, depthMm:exteriorDimension,
+    leftGapMm:allowance.optional(),rightGapMm:allowance.optional(),
+    frontGapMm:allowance.optional(),rearGapMm:allowance.optional()
+  }).optional()
+};
 export const cabinetSpecSchema = legacyCabinetSpecSchema.extend({
+  ...builtInFields,
   shelfThicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm.optional(),
   plinth: plinthSchema.optional(),
   sections: z.array(z.strictObject({
@@ -92,7 +115,7 @@ export const cabinetSpecSchema = legacyCabinetSpecSchema.extend({
 });
 
 type Millimetres = { x: number; y: number; z: number };
-type Role = 'side' | 'top' | 'bottom' | 'partition' | 'shelf' | 'back' | 'door' | 'plinth'
+type Role = 'filler' | 'countertop' | 'side' | 'top' | 'bottom' | 'partition' | 'shelf' | 'back' | 'door' | 'plinth'
   | 'drawer-side' | 'drawer-front' | 'drawer-back' | 'drawer-bottom' | 'drawer-facade';
 type Panel = {
   id: string;
@@ -101,6 +124,7 @@ type Panel = {
   sizeMm: Millimetres;
 };
 type BackGroove = {
+  through?: true;
   panelId: string;
   name: string;
   sign: string;
@@ -167,7 +191,7 @@ function carcassDowelJoints(width: number, height: number, depth: number, t: num
 /** Nominal rectangular parts only; never accesses or mutates a BAZIS model. */
 export function planCabinet(input: unknown) {
   const {
-    widthMm, heightMm, depthMm, panelThicknessMm: t, shelfThicknessMm: shelfT = t, plinth, shelfCount: legacyShelfCount, sections,
+    fillers=[], countertop, niche, widthMm, heightMm, depthMm, panelThicknessMm: t, shelfThicknessMm: shelfT = t, plinth, shelfCount: legacyShelfCount, sections,
     shelfFrontInsetMm: inset = 0, frontEdgeBandThicknessMm: band = 0, carcassJoinery, back, doors, drawers
   } = cabinetSpecSchema.parse(input);
   const invalid = (message: string): never => { throw new CabinetGeometryError(message); };
@@ -564,10 +588,52 @@ export function planCabinet(input: unknown) {
       }
     }
   }
+  const left = Math.max(countertop?.leftMm ?? 0, fillers.find(f=>f.side==='left')?.widthMm ?? 0);
+  const right = Math.max(countertop?.rightMm ?? 0, fillers.find(f=>f.side==='right')?.widthMm ?? 0);
+  if (new Set(fillers.map(f=>f.side)).size!==fillers.length) invalid('Duplicate filler side');
+  for (const f of fillers) {
+    const z=f.setbackMm??0, ft=f.thicknessMm??t;
+    if (z+ft>depthMm) invalid('Filler exceeds carcass depth');
+    panels.push(panel('filler-'+f.side,'filler',f.side==='left'?-f.widthMm:widthMm,
+      carcassBottomY,z,f.widthMm,heightMm-carcassBottomY,ft));
+  }
+  const openings:BackGroove[]=[];
+  if (countertop) {
+    const {leftMm:l=0,rightMm:r=0,frontMm:f=0,rearMm:b=0,thicknessMm:ct}=countertop;
+    panels.push(panel('countertop','countertop',-l,heightMm,-f,widthMm+l+r,ct,depthMm+b+f));
+    const seen=new Set<string>();
+    for (const hole of countertop.cutouts??[]) {
+      const x=hole.xMm-l,z=hole.frontMm-f,x1=x+hole.widthMm,z1=z+hole.depthMm;
+      const clearance=hole.clearanceBelowMm??0;
+      if (seen.has(hole.id) || x<=t || x1>=widthMm-t || z<=band || z1>=usableDepth ||
+          clearance>innerHeight || openings.some(g=>x<=g.worldMaxMm[0] && x1>=g.worldMinMm[0] &&
+            z<=g.worldMaxMm[2] && z1>=g.worldMinMm[2])) invalid('Invalid or overlapping countertop opening');
+      seen.add(hole.id);
+      for (const part of panels) {
+        if (part.id==='top' || part.id==='countertop') continue;
+        const o=part.originMm,d=part.sizeMm;
+        if ((o.y+d.y>=heightMm-t && part.role==='partition') || o.y+d.y>heightMm-t-clearance) {
+          if (x<o.x+d.x && x1>o.x && z<o.z+d.z && z1>o.z)
+            invalid('Countertop opening obstructed by '+part.id);
+        }
+      }
+      for (const [panelId,y,depth] of [['countertop',heightMm,ct],['top',heightMm-t,t]] as const) {
+        openings.push({panelId,through:true,name:'Cutout '+hole.id,
+          sign:['RECT',hole.id,hole.xMm,hole.frontMm,hole.widthMm,hole.depthMm,depth].join('-'),
+          widthMm:hole.depthMm,depthMm:depth,rearOffsetMm:depthMm-z1,stopped:true,
+          worldMinMm:[x,y,z],worldMaxMm:[x1,y+depth,z1]});
+      }
+    }
+  }
   const doorPanels = panels.filter(p => p.role === 'door');
   const drawerFacadePanels = panels.filter(p => p.role === 'drawer-facade');
   const plinthPanel = panels.find(p => p.role === 'plinth') ?? null;
   const cutList = [
+    ...panels.filter(p=>p.role==='countertop'||p.role==='filler').map(p=>({
+      part:p.id,quantity:1,faceLengthMm:p.sizeMm.x,
+      faceDepthMm:p.role==='countertop'?p.sizeMm.z:p.sizeMm.y,
+      thicknessMm:p.role==='countertop'?p.sizeMm.y:p.sizeMm.z
+    })),
     { part: 'side', quantity: 2, faceLengthMm: carcassSideHeight, faceDepthMm: depthMm, thicknessMm: t },
     { part: 'top-bottom', quantity: 2, faceLengthMm: innerWidth, faceDepthMm: depthMm, thicknessMm: t },
     ...(plinthPanel ? [{ part: 'plinth', quantity: 1, faceLengthMm: plinthPanel.sizeMm.x, faceDepthMm: plinthPanel.sizeMm.y, thicknessMm: plinthPanel.sizeMm.z }] : []),
@@ -586,26 +652,33 @@ export function planCabinet(input: unknown) {
       part: p.id, quantity: 1, faceLengthMm: p.sizeMm.y, faceDepthMm: p.sizeMm.x, thicknessMm: p.sizeMm.z
     }))
   ];
-  const carcassPanels = panels.filter(p=>p.role!=='back' && p.role!=='door' && p.role!=='plinth' && !p.role.startsWith('drawer-'));
+  const carcassPanels = panels.filter(p=>p.role!=='filler' && p.role!=='back' && p.role!=='door' && p.role!=='plinth' && !p.role.startsWith('drawer-'));
   const doorBands = band === 0 ? [] : [...doorPanels, ...drawerFacadePanels].flatMap(p=>
     (['left','right','bottom','top'] as const).map(edge=>({
       panelId:p.id,edge,thicknessMm:band,widthMm:p.sizeMm.z,
       lengthMm:edge==='left'||edge==='right' ? p.sizeMm.y : p.sizeMm.x
     })));
   const frontProjUm = Math.max(-overlayDrawerFrontZUm, ...doorPanels.map(p => -Math.round(p.originMm.z * 1000)));
-  const totalDepth = (depthMm * 1000 + extraDepth * 1000 + frontProjUm) / 1000;
+  const frontExtent=Math.max(frontProjUm/1000,countertop?.frontMm??0);
+  const rearExtent=depthMm+Math.max(extraDepth,countertop?.rearMm??0);
+  const totalDepth=roundMm(frontExtent+rearExtent);
+  const totalWidth=widthMm+left+right, totalHeight=heightMm+(countertop?.thicknessMm??0);
+  if (niche && (totalWidth+(niche.leftGapMm??0)+(niche.rightGapMm??0)!==niche.widthMm ||
+      toUm(totalDepth+(niche.frontGapMm??0)+(niche.rearGapMm??0))!==toUm(niche.depthMm)))
+    invalid('Niche width or depth does not close');
   return {
     schemaVersion: 1,
     purpose: 'geometry-draft-only',
     construction,
     units: 'mm',
     axes: { x: 'left-to-right', y: 'bottom-to-top', z: 'front-to-back' },
-    overallMm: { x: widthMm, y: heightMm, z: totalDepth },
+    ...(openings.length ? {countertopOpenings:openings} : {}),
+    overallMm: { x: totalWidth, y: totalHeight, z: totalDepth },
     ...(plinth ? { plinthDraft: { heightMm: plinthH, frontInsetMm: plinth.frontInsetMm, thicknessMm: plinthT, sideMode: plinthSideMode } } : {}),
     ...(backGrooves.length ? { backGrooves } : {}),
-    ...(back || hasDoors || overlayDrawerFrontZUm < 0 ? {carcassMm:{x:widthMm,y:heightMm,z:depthMm},
-      finishedEnvelopeMm:{min:{x:0,y:0,z:frontProjUm ? -frontProjUm / 1000 : 0},
-        max:{x:widthMm,y:heightMm,z:depthMm+extraDepth}},
+    ...(countertop || fillers.length || back || hasDoors || overlayDrawerFrontZUm < 0 ? {carcassMm:{x:widthMm,y:heightMm,z:depthMm},
+      finishedEnvelopeMm:{min:{x:left?-left:0,y:0,z:frontExtent?-frontExtent:0},
+        max:{x:widthMm+right,y:totalHeight,z:rearExtent}},
       overlayDraft:{back:back??null,doors:doors??null,doorGapMm:doorSpec?doorSpec.perimeterGapMm:null,
         doorStandOffMm:doorSpec?doorSpec.gapMm:null,
         ...(doorSpec && !isLegacyDoors && doorSpec.mode === 'overlay-double'
@@ -619,14 +692,14 @@ export function planCabinet(input: unknown) {
     ...(band || carcassJoinery ? { fabricationDraft: {
       partCores: panels.map(p => ({
         panelId: p.id,
-        originMm: p.role==='back' || p.role==='plinth' ? {...p.originMm} : p.role==='door'
+        originMm: p.role==='filler' || p.role==='back' || p.role==='plinth' ? {...p.originMm} : p.role==='door'
           ? {...p.originMm,x:roundMm(p.originMm.x+band),y:roundMm(p.originMm.y+band)}
           : {...p.originMm,z:roundMm(p.originMm.z+band)},
-        sizeMm: p.role==='back' || p.role==='plinth' ? {...p.sizeMm} : p.role==='door'
+        sizeMm: p.role==='filler' || p.role==='back' || p.role==='plinth' ? {...p.sizeMm} : p.role==='door'
           ? {...p.sizeMm,x:roundMm(p.sizeMm.x-2*band),y:roundMm(p.sizeMm.y-2*band)}
           : {...p.sizeMm,z:roundMm(p.sizeMm.z-band)}
       })),
-      coreCutList: cutList.map(p => p.part==='back' || p.part==='plinth' ? {...p} : p.part.startsWith('door-')
+      coreCutList: cutList.map(p => p.part.startsWith('filler-') || p.part==='back' || p.part==='plinth' ? {...p} : p.part.startsWith('door-')
         ? {...p,faceDepthMm:roundMm(p.faceDepthMm-2*band),faceLengthMm:roundMm(p.faceLengthMm-2*band)}
         : {...p,faceDepthMm:roundMm(p.faceDepthMm-band)}),
       ...(hasDoors ? {doorBands} : {}),
