@@ -15,6 +15,8 @@ The goal is an AI-assisted furniture engineering workflow: move from measurement
 | Area | Current status |
 | --- | --- |
 | Read-only native inspection (MCP stdio → loopback bridge) | Native accepted (Protocol v3, single script-owning saved document) |
+| [Existing order audit and manual edit review](docs/order-review.md) | Offline panel and joint findings from an API 9 reference. Compare a verified plan and receipt to a saved copy and optional revised plan. Native capture of the new fields still needs confirmation. |
+| [Private order revisions](docs/order-revision.md) | Freeze an issued package, survey, questions, inputs and document hashes. Explain model, receipt, XML and drawing staleness separately. |
 | Offline planning & GOST/shop checks (`bazis_plan_cabinet`, `bazis_plan_drawer`, `bazis_plan_furniture`, `bazis_check_production_rules`) | CI verified (`ГОСТ 16371-2014`, `ГОСТ 13025.1-85`, `ГОСТ 2.302-68`, shop `ProductionProfile`) |
 | Universal measured-draft generator (`Inspect-Measured.mjs`, `Prepare-MeasuredDraft.mjs`, `bridge/measured-draft-runtime.js`, MCP `bazis_plan_measured_project` / `bazis_prepare_measured_draft`) | Historical native cases in BAZIS 2026.12.3 / API 9 across Stages 1–7.4 and Package 1 (`a8080b1`): `+Z` face-forward orientation, mixed thicknesses, dual veneers, 4-edge PVC banding, `overlay`/`inset`/`grooved` (`AddCut` + `verifyGrooveMesh`) backs, `between-sides`/`under-sides` plinths, shared-carcass partitions (`sections`), 45° mitre bevels, specific `panelCurves` cases (`bend` / `round`), `TAnimBlock3D` door/drawer animation, workshop `.FDB` catalog binding (`workshop-catalog.mjs`), rigid & composite `.f3d`/`.fr3d` catalog fittings (`BLUM` hinges/MOVENTO/TIP-ON, `FLIPPER`, `PAD`, `TARGET J10`, D5) and `UID -> Designation` restoration across `ArrangeObjects` |
 | Resident Host `MeasuredDraft` batch execution (Stage 7.2) | Native evidence at `de4fe79` covers a single manual anchor launch, TypeScript AST verification of BAZIS-reformatted `host.js`, sequential 60-min TTL `--resident` dispatch via `Run-ResidentBatch.mjs`, automatic `anchor.b3d` restore and clean `stop.json` shutdown |
@@ -31,7 +33,7 @@ See [docs/status.md](docs/status.md) for exact commit SHAs, CI runs, tested scop
 ```text
 Engineer / AI (drawings, surveys, ambiguity)
   -> Deterministic planners & verifiers (src/, scripts/)
-  -> TypeScript MCP server (stdio, 27 tools) -> loopback HTTP bridge (127.0.0.1:18765)
+  -> TypeScript MCP server (stdio, 29 tools) -> loopback HTTP bridge (127.0.0.1:18765)
   -> BAZIS Script API 9 native runtime (bridge/)
   -> Authorized private scratch models -> native save, reload, XML & independent checks
 ```
@@ -44,7 +46,7 @@ The ordinary bridge is strictly read-only. Native writes require a locally prepa
 
 | Directory | Responsibility |
 | --- | --- |
-| `src/` | TypeScript MCP server (`mcp-server.ts`, 27 tools), measured MCP adapters (`measured-tools.ts`), loopback bridge client, strict response contracts and offline cabinet/drawer/furniture planners |
+| `src/` | TypeScript MCP server (`mcp-server.ts`, 29 tools), measured MCP adapters (`measured-tools.ts`), loopback bridge client, strict response contracts and offline cabinet/drawer/furniture planners |
 | `bridge/` | Self-contained JS runtimes executed inside BAZIS Script API 9 (`bazis-bridge.js`, `measured-draft-runtime.js`, `resident-host.js`, `catalog-inspect-runtime.js`, `product-worker.js`, `cabinet-runtime.js`, `project-composition.js`, probes) |
 | `scripts/` | Deterministic planners & verifiers (`measured-design.mjs`, `measured-draft-plan.mjs`, `measured-fittings.mjs`, `measured-joinery.mjs`, `measured-xml-verify.mjs`, `workshop-catalog.mjs`, `panel-finish-geometry.mjs`, `opening-kinematics.mjs`, `gost-rules.mjs`, `mesh-collisions.mjs`, `catalog-fitting-check.mjs`), draft/host preparers & runners (`Prepare-MeasuredDraft.mjs`, `Prepare-ResidentHost.mjs`, `Run-ResidentBatch.mjs`, `Verify-MeasuredXml.mjs`, `Review-MeasuredBatch.mjs`), mutation runner (`MutationIntegrity.mjs`) and Windows operator helpers |
 | `tests/` | Automated unit tests, seeded property suites (`fixtures/property.mjs`) and synthetic runtime/transport regressions |
@@ -165,11 +167,18 @@ Call `bazis_edit_measured_project` with the same `measured` and compile options 
 
 See the [verified revisions, both Windows runs and mutation totals](docs/status.md#verified-offline-revisions) for offline evidence.
 
-## MCP tool groups (27 tools)
+## Review a saved order
+
+Run `node scripts/Review-Order.mjs COPY.b3d reference.json --compact` for a third-party order. Add `recipe.json receipt.json` before the flag for a measured order. Add the next compiled recipe as the last file for a three-way comparison. Use the [capture and comparison guide](docs/order-review.md). Missing observations and ambiguous keys require review. Position numbers never select a part.
+
+Use [OrderRevision.mjs](docs/order-revision.md) to issue a private passport into a new directory. After edits, check the same passport against the current inputs and saved copy. Keep the original package intact. Both new MCP tools accept in-memory objects and support `compact: true`. Only the local CLI checks actual file bytes.
+
+## MCP tool groups (29 tools)
 
 | Group | Tools |
 | --- | --- |
 | Offline planning & checks | `bazis_plan_cabinet`, `bazis_plan_drawer`, `bazis_plan_furniture`, `bazis_check_production_rules` |
+| Read-only order review | `bazis_review_order`, `bazis_check_order_revision` |
 | Measured draft, drawings & XML | `bazis_edit_measured_project`, `bazis_plan_measured_project`, `bazis_prepare_measured_draft`, `bazis_verify_measured_xml`, `bazis_generate_measured_drawings` |
 | Read-only inspection | `bazis_ping`, `bazis_get_environment`, `bazis_get_model_info`, `bazis_get_model_tree`, `bazis_get_object`, `bazis_list_panels` |
 | Scoped laboratory (legacy) | `bazis_create_panel_in_block`, `bazis_save_lab_model`, `bazis_build_prepared_cabinet`, `bazis_save_prepared_cabinet` |

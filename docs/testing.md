@@ -15,6 +15,20 @@ The mutation gate schedules at most two children at a time in separate source-on
 
 Each Windows CI job runs both commands in parallel and fails if either exits non-zero. The mutation runner checks every edit against clean source first. Before changing files it runs each complete target suite and each distinct file/name pair with the exact filter the mutant will use. A named regression must pass uniquely in both clean contexts. The mutant must exit 1 with only that top-level failure. A missing, ambiguous or skipped result fails the gate.
 
+## Order review and revision verification
+
+Run on a Windows volume supporting hard links and junctions. The first command below checks the mutation catalog. The focused suites supplement the full gates.
+
+```powershell
+node scripts/MutationIntegrity.mjs --check-targets
+npm run build
+node --test tests/inspect-measured-copy.test.mjs tests/order-audit.test.mjs tests/order-reconcile.test.mjs
+node --test tests/order-revision.test.mjs tests/order-observation.test.mjs tests/order-album.test.mjs
+node --test tests/measured-batch.test.mjs tests/measured-mcp-tools.test.mjs tests/measured-drawings-cli.test.mjs
+```
+
+The first six suites run without installed modules or compiled plans. The [property ledger](historical-property-coverage.md#order-review-and-revisions) describes the independent observations and injected faults. The full integration test issues a passport from an actual synthetic package with XML and a generated album. It rejects a different plan, a changed candidate, profile drift and a replaced sheet before issue. After issue the copy invalidates its receipt binding, XML and album while the pristine package still passes. Stdio checks discovery, validation, bounded replies and false approvals. No licensed native process is part of either gate.
+
 ## Calibrated edits and review
 
 Run the following focused checks on a link-capable Windows volume. Use the full gates above for integration.
@@ -85,7 +99,7 @@ The measured runtime VM rejects a wrong execution route, ordinary bridge and pri
 | Stateful API 9 `MeasuredDraft` runtime | Bundled LF/CRLF `bridge/measured-draft-runtime.js` against a stateful synthetic API 9 test double covering fixture removal, `AddButt`, `AddPlastic`, `AddCut(freeForm)` bevel/groove trajectories, `panelCurves`, `TAnimBlock3D` animation, `ArrangeObjects` `UID -> Designation` restore, candidate/published reloads, anchor restoration and fault recovery. |
 | Resident Host, AST & mixed batches | `bridge/resident-host.js`, `scripts/resident-source-evidence.mjs`, `scripts/measured-resident-artifact.mjs`, `scripts/resident-batch.mjs`: TypeScript AST verification of reformatted `host.js` (including embedded `MeasuredDraft` library), `Symbol.for('bazis-mcp.resident-host')` & 60-min TTL guards, grant/fingerprint/output SHA-256 pinning, admission deadlines, post-restore revocation and all-four-`false` approval checks. |
 | Strict closed production XML | Zero-dependency `scripts/measured-xml-verify.mjs` + `saxes` CLI `Verify-MeasuredXml.mjs`: 1-to-1 panel bijection across ancestor quantities, clipped cut sizes, per-side face stacks, numbered edge slots with explicit unresolved orientation, unexpected hardware and local bore positions/directions/types (`Глухое`/`Сквозное`), `<СписокПазов><Паз>` (`freeForm` `<Тип>0</Тип>` exact length/name/sign), hardware article counts, zero-width profile & duplicate detection; plus P1 bound XML intake (`tests/p1-xml-*.test.mjs`). |
-| MCP stdio & loopback HTTP transport | All 27 MCP tools (`src/mcp-server.ts`, `src/measured-tools.ts`, `src/response-contract.ts`) over real stdio & loopback HTTP against a synthetic bridge, enforcing read-only defaults, path/scope containment, pinned synthetic fixture and `authorizeLocalLabWrite: true`. |
+| MCP stdio & loopback HTTP transport | 29 MCP tools (`src/mcp-server.ts`, `src/measured-tools.ts`, `src/response-contract.ts`) with real stdio discovery and calls, plus loopback transport against a synthetic bridge, enforcing read-only defaults, path/scope containment, pinned synthetic fixture and `authorizeLocalLabWrite: true`. |
 | ESKD 2D drawing packs & DXF | Pure `measured-drawings-model.mjs`, separate independent verifier `measured-drawings-verify.mjs` and SVG/HTML/DXF renderer `measured-drawings-render.mjs`: GOST 2.302-68 scales, A3/A4 assembly album, BOM, deduplicated panel drilling cards, anti-collision dimension/label solver (`labelOverlaps: 0`, `outOfBounds: 0`), CLI & MCP `bazis_generate_measured_drawings`. |
 | Legacy compatibility workers | Retained MOVENTO, hinged width/depth, calibrated mixed composition, shared-carcass v3–v5, private `rear16` extension and PowerShell operator regressions (`MoventoBatch.ps1`, `operator-common.ps1`). |
 

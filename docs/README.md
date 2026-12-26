@@ -8,6 +8,8 @@ Start with [NEXT_SESSION.md](../NEXT_SESSION.md) for the active handoff and [sta
 | --- | --- |
 | [native-first-v2.md](native-first-v2.md) | Owner-approved target architecture and 2026-12-18 hybrid execution decision |
 | [order-workflow.md](order-workflow.md) | Four-stage delivery sequence from survey to editable order and reuse |
+| [order-review.md](order-review.md) | Read-only reference audit and three-way review of edits to a separate copy |
+| [order-revision.md](order-revision.md) | Private order passports, drawing provenance and staleness by artifact |
 | [measured-design.md](measured-design.md) | Measured elevation schema, micrometre chains, fractional shelves and transfer layout |
 | [Engineering audit](engineering-audit.md) | Adversarial examples for readback, motion, XML, BOM and machining cards, with reproductions and limits (Russian) |
 | [gost-rules.md](gost-rules.md) | Deterministic `ГОСТ 16371-2014`, `ГОСТ 13025.1-85`, `ГОСТ 2.302-68` and shop `ProductionProfile` checks |

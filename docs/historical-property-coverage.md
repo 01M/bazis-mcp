@@ -2,6 +2,19 @@
 
 The [mutation queue regressions](../tests/mutation-queues.test.mjs) check reduced capacity, exclusive worker copies, the clean-control barrier, a failed filtered baseline, early stop, active sibling completion and cleanup. Seeded cases vary queue lengths, order and available resources. Named source-only mutations undo the cap, isolation, phase barrier, preflight-only mode and failure draining. The existing filtered sibling regression exercises the asynchronous baseline path.
 
+## Order review and revisions
+
+| Failure to prevent | Minimal case and seeded coverage | Source-only mutations |
+| --- | --- | ---: |
+| Treat a copied key or an unreadable body as a verified part | [Capture](../tests/inspect-measured-copy.test.mjs) runs the generated entrypoint against synthetic wrappers. Vary order, UID, numbering, carrier, pose, source bytes, cuts, curved panels and mesh data. | 21 |
+| Report an unpaired definition or absent bend as a proven defect | [Audit](../tests/order-audit.test.mjs) varies layer sums, incomplete bodies, duplicate bores, unknown hardware, bound dimensions and bounded output. A partial inventory cannot prove missing joint members. | 27 |
+| Transfer an edit by position or overlook an ordinal swap | [Reconciliation](../tests/order-reconcile.test.mjs) varies shelf heights, neighboring sections, both front directions, shared positions, material conflicts, deletions, additions, lost keys, cut triangles, frame evidence and local bore depth. | 27 |
+| Conflate code provenance with order identity or invalidate unrelated documents | [Revision](../tests/order-revision.test.mjs) checks every dependency individually and sampled combinations. Vary byte counts, hashes, lineage, missing fields and late array edits. Approval rejection is checked independently of checksum failure. | 26 |
+| Trust unchanged catalog names or unstable files | [Observation](../tests/order-observation.test.mjs) flips fitting bytes, removes a file, duplicates keys and changes the receipt during reread. Verify independent copy selection and ambiguous export rejection. | 8 |
+| Accept an old drawing set with matching project ID or page count | [Album](../tests/order-album.test.mjs) varies exact page bytes, recipe, receipt, profile and approvals. Change a filename while retaining the correct rendered hash to exercise inventory checks independently. | 15 |
+
+At `2f339fa`, 36 focused tests passed on each of seeds `0`, `20261226` and `4294967295` with zero skips. The [native case](../NEXT_SESSION.md#pending-native-batch) remains pending. A synthetic wrapper cannot establish which properties survive a real BAZIS copy.
+
 ## Calibrated edits and private review
 
 | Fixed counterexample | Seeded or independent replay | Targeted source-only faults |

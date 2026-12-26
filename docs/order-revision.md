@@ -32,6 +32,8 @@ Keep all compiler options, including material maps, edges, orientation and hardw
 
 Use the matching checkout and a completed measured package. Use its own recipe and receipt, the actual shop profile JSON and the current generator for the album. Use fresh private output directories. An existing album without the new source and rendered-file hashes remains readable by the legacy workflow. Generate a new one before including it in a passport.
 
+The nested `intent` above is the passport format. To replan with `bazis_plan_measured_project`, pass `measured` and the supported option fields at the top level of the request. For a three-way comparison supply only the full planner response's `recipe` as `nextRecipe`.
+
 ```powershell
 node scripts/Generate-MeasuredDrawings.mjs --recipe PACKAGE/recipe.json --receipt PACKAGE/receipt.json --shop-profile PROFILE.json --out ALBUM
 node scripts/OrderRevision.mjs issue ORDER.json PACKAGE CATALOG.json PROFILE.json ALBUM NEW_DIRECTORY
@@ -48,6 +50,12 @@ node scripts/OrderRevision.mjs observe ORDER.json PACKAGE CATALOG.json PROFILE.j
 * `observe` prints a private current observation for the read-only MCP tool `bazis_check_order_revision`. Pass `{passport, current, compact: true}` as JSON objects. The tool uses supplied observations only. Never substitute the passport's issued section for a fresh observation. Compact omits identifiers and question text. Keep inputs below the 16 MiB passport limit. Linked files, ambiguous inventories and unstable reads fail closed.
 
 ## Deterministic interpretation
+
+For example, changing both the profile and the model produces the following entry for XML in either response format.
+
+```json
+{"status":"stale","reasons":["shopProfile.changed","b3d.changed"]}
+```
 
 | Change | Artifacts affected |
 | --- | --- |

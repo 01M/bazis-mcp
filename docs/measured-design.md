@@ -218,6 +218,8 @@ Exit 1 blocks success. A published mismatch is evidence of failure. Missing, amb
 
 ## Stage 7 reference review
 
+Use the [current diagnostic review](order-review.md) for a short panel and joint inventory, including when some observations are unavailable. For measured packages see [three-way comparison](order-review.md#read-the-changes) and [release freshness](order-revision.md). The earlier explicit UID-pair comparison below remains available.
+
 The private report also checks measured hole groups for 8×30 dowels, KON 7×50, Rastex 9059487, FLIPPER 2574 20, hinge 71B3550 and the magnetic 956A1002 group. Positions and axes are compared in the world frame. An unclassified carrier remains unverified. These patterns describe observed variants only. A shorter bore may reflect clipping or finishing. Investigate the complete joint before changing native machining.
 
 In the per-panel material map an optional `layers` array specifies core-outward order on each face. Each layer has `side` (0 or 1), `thicknessMm`, `material` and `textureOrientation` (0, 1 or 2). The map must declare the residual core thickness. The sum must close on the finished panel dimension. Do not combine with global veneers, rear finishing or bevels on that panel. Ordered same-face stacks require native validation. XML thickness lists alone cannot validate layer sequence or manufacturing method.

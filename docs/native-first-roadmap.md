@@ -12,7 +12,7 @@ See [verified offline revisions](status.md#verified-offline-revisions) for exact
 | **A — Foundation** | **Accepted for universal `MeasuredDraft` + legacy seeds** | Clean MOVENTO & hinged width/depth seeds; universal `MeasuredDraft` generator (`c1e5df2` → `a8080b1`), `25` MCP tools (`9832e03`), Stage 7.2 Resident Host `MeasuredDraft` batch (`de4fe79`) | Optional legacy height-adaptor replacement; keep backward compatibility |
 | **B — Native composition** | **Largely accepted** | Multi-module assemblies (`F1c`, `F2b`), shared-carcass partitions (`sections`), plinths (`between-sides`/`under-sides`), `overlay`/`inset`/`grooved` (`AddCut`) backs, hinged doors, `MOVENTO` drawers, 45° mitres (solid), `panelCurves` (`R1330` bent), carcass joinery (`PAD`/`TARGET J10`), `TAnimBlock3D` `+Z` animation | Native verification of per-section doors (`sections[*].doors`), live `parallelFaces` inter-module tie `.f3d` probe, corner assemblies and live worktop evidence |
 | **C — Engineering & production profile** | **Partial (offline + `.FDB` live)** | Deterministic GOST 16371 / 13025 / 2.302 + `ProductionProfile` checks (`gost-rules.mjs`), real `.FDB` material catalog binding (`workshop-catalog.mjs`), hardware compatibility gates (`TIP-ON`/unsprung hinge/`MOVENTO ≤16 mm`), strict closed XML (`D1`, `E2`, `F1`, `F2b`, Stage 7.3/7.4, Package 1) | Signed-off real workshop `shop-profile.json`, blank/enamel allowances, preferred inter-module tie `.f3d`, procurement/load sign-off |
-| **D — Design / edit / docs workflow** | **In progress** | Universal MCP plan/edit/prepare/XML/drawings tools (`src/measured-tools.ts`, `27` tools), single-launch Resident Host batch dispatch (`Run-ResidentBatch.mjs`), closed XML groove checks and ordered `ОблицовкаПласти1/2` layer comparisons, deterministic ESKD A3/A4 assembly albums, collision-free panel drilling cards, BOM & layered DXF (`bdff856`) | Reconciliation of manual BAZIS edits, optional native `.ldw`/CNC export evidence where licensed |
+| **D — Design / edit / docs workflow** | **In progress** | MCP planning, edits, preparation, XML, drawings, reference audit, manual reconciliation and revision checks (`src/measured-tools.ts`, `29` tools), single-launch Resident Host batch dispatch (`Run-ResidentBatch.mjs`), closed XML groove checks and ordered `ОблицовкаПласти1/2` layer comparisons, deterministic ESKD A3/A4 assembly albums, collision-free panel drilling cards, BOM & layered DXF (`bdff856`) | Native evidence from an edited copy, optional native `.ldw`/CNC export evidence where licensed |
 | **E — Real order & measured benefit** | **Next major gate (Stage 9)** | Three real customer reference models audited & two reconstructed (`Stage 7.3` bath & radius desk) with full hardware & closed XML | One unseen real customer order end-to-end with workshop sign-off and measured commands/launches/elapsed time/rework |
 
 All four approval flags (`engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified`, `attachmentVerified`) remain `false`.
@@ -33,7 +33,7 @@ See [testing.md](testing.md).
 - [x] Define versioned semantic project/measured schemas, explicit `+Z` face-forward frames, micrometre dimensional chains and capability/GOST ranges while keeping legacy width/depth calls compatible (`measured-design.mjs`, `cabinet-plan.ts`).
 - [x] Register clean numbered hinged/MOVENTO seeds and universal local `.f3d`/`.fr3d` catalog pins + `.FDB` workshop catalog binding (`workshop-catalog.mjs`, `Prepare-CatalogInspect.mjs`).
 - [x] Share preparation, scratch lifecycle, candidate/published native reload, anchor recovery and Resident Host dispatch (`Prepare-MeasuredDraft.mjs --resident`, `Prepare-ResidentHost.mjs`, `Run-ResidentBatch.mjs`).
-- [x] Expose universal measured planning, scoped lab preparation and closed XML verification in the typed MCP server (`src/mcp-server.ts`, 27 tools including editing and drawings).
+- [x] Expose universal measured planning, scoped lab preparation and closed XML verification in the typed MCP server (`src/mcp-server.ts`, 29 tools including order review and revision checks).
 - [ ] Legacy full-height seed adaptation (blocked on historical reference straighteners unless replaced via universal `MeasuredDraft` construction).
 
 ## B — Native composition, not more product families
@@ -70,7 +70,9 @@ See [testing.md](testing.md).
 - [x] Generate separate material schedules, three projected views, grouped bore cards and verified guillotine Best Short Side Fit layouts with per-sheet summaries.
 - [x] Edit measured intent in memory and compare compiled recipes. Preserve explicit openings and module depth scope. Share zone verdicts and explicit partial preparation between CLI and MCP.
 - [x] Check actual panel bounds independently of niche dimensions and reject empty module views. Further work on custom cutting and rendering remains frozen.
-- [ ] Reconcile manual BAZIS edits and establish native drawing/CNC export evidence where licensed.
+- [x] [Review manual edits](order-review.md) against verified receipt readback and optionally revised intent offline. Detect ordinal ambiguity and independent or conflicting fields without merging. Audit third-party panel and joint observations without a recipe.
+- [x] [Issue and check a local revision](order-revision.md) with stable lineage, source measurements, versioned shop and catalog pins, fitting files and per-document reasons. Test both read-only MCP tools over stdio.
+- [ ] Validate the new semantic and mesh observations and manual edits on a separately saved copy in a licensed native session. Confirm closed export provenance and any licensed native drawing or CNC output separately.
 
 ## E — Real order and measurable benefit (Stage 9)
 

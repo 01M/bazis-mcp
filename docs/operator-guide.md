@@ -127,7 +127,9 @@ Open the saved disposable model in BAZIS, run the copied script once, wait for `
 .\scripts\Test-NativeBridge.ps1
 ```
 
-Configure the local MCP stdio server (27 tools, no token in config — token is read from `~/.bazis-mcp-token`):
+For a saved reference or a completed measured order, see [read-only review](order-review.md) and [local passports](order-revision.md). Neither MCP tool needs a live bridge. Use the local CLI to check file bytes.
+
+Configure the local MCP stdio server (29 tools, no token in config — token is read from `~/.bazis-mcp-token`):
 
 ```toml
 [mcp_servers.bazis]
