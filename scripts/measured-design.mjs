@@ -94,8 +94,9 @@ export function planMeasured(input){
         const offset=measuredFrontOffsetUm(body,depth,front,key);
         const allDrawers=[...(body.drawers??[]),...(body.sections??[]).flatMap(s=>s.drawers??[])];
         const overlayDrawer=allDrawers.find(d=>d.front?.mode==='overlay')?.front??null;
-        const doorMeta=body.doors==='overlay-double16'?{thicknessMm:16,gapMm:2}:body.doors
-          ?{thicknessMm:body.doors.thicknessMm,gapMm:body.doors.gapMm??2}
+        const doors=body.doors??body.sections?.find(s=>s.doors)?.doors;
+        const doorMeta=doors==='overlay-double16'?{thicknessMm:16,gapMm:2}:doors
+          ?{thicknessMm:doors.thicknessMm,gapMm:doors.gapMm??2}
           :overlayDrawer?{thicknessMm:overlayDrawer.thicknessMm,gapMm:overlayDrawer.gapMm??2}:null;
         constraints.push({id:key+'/front',offsetMm:offset/1000,
           ...(front?{source:front.source,thicknessMm:front.thickness/1000,gapMm:front.gap/1000}:doorMeta??{}),
@@ -117,7 +118,7 @@ export function planMeasured(input){
           }
           check(cursor+clearHeights.at(-1)+t===h,key+' opening height mismatch');
         }
-        const boxFrontZ=(body.doors||overlayDrawer)?depth-offset:depth;
+        const boxFrontZ=(doors||overlayDrawer)?depth-offset:depth;
         for(const p of plan.panels){
           const o=p.originMm;
           boxes.push({id:key+'/'+p.id,role:'panel',originMm:{x:x/1000+o.x,y:shelfY.get(p.id)??y/1000+o.y,

@@ -41,7 +41,15 @@ export function measuredFrontOffsetUm(body, depth, front, key) {
   const doorsFront = doorFrontUm(body.doors);
   const drawerFront = drawerOverlayFrontUm(body);
   if (doorsFront && drawerFront) throw Error(key+' cannot combine doors and overlay drawer fronts');
-  const panelFront = doorsFront ?? drawerFront;
+  let panelFront = doorsFront ?? drawerFront;
+  for (const sec of body.sections ?? []) {
+    if (!sec.doors) continue;
+    if (doorsFront || drawerOverlayFrontUm(sec)) throw Error(key+' overlapping section fronts');
+    const next = doorFrontUm(sec.doors);
+    if (panelFront && (panelFront.thickness !== next.thickness || panelFront.gap !== next.gap))
+      throw Error(key+' conflicting section front envelopes');
+    panelFront = next;
+  }
   if (front && panelFront && (front.thickness !== panelFront.thickness || front.gap !== panelFront.gap))
     throw Error(key+' front and doors depth mismatch');
   const requiredFront = panelFront ?? front;

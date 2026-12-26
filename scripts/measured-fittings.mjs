@@ -164,9 +164,22 @@ function validateHardwareCompatibility(fittings, panels) {
   }
 }
 
-function validateHingePair(f, panels) {
+function validateHingePair(f, panels, assemblies) {
   const [side, door] = f.panelIds.map(id => panels.get(id));
   requireFit(door.panelId.startsWith('door-') && !side.panelId.startsWith('door-'), 'invalid hinge panels');
+  const match = /^door-(left|right)-(.+)$/.exec(door.panelId);
+  if (match) {
+    const asm = assemblies.find(a=>a.panels.includes(door));
+    const sections = asm.spec?.sections ?? [];
+    const index = sections.findIndex(sec=>sec.id===match[2] && sec.doors);
+    const left = match[1]==='left';
+    const boundary = index + (left ? 0 : 1);
+    const carrier = boundary === 0 ? 'side-left' : boundary === sections.length ? 'side-right' : 'partition-'+boundary;
+    requireFit(index >= 0 && asm.panels.includes(side) && side.panelId === carrier, 'incorrect section hinge carrier');
+    requireFit(f.bores.filter(b=>b.panelId===side.identity).every(b=>
+      b.axis[0] === (left ? -1 : 1) && near(b.at[0], left ? side.worldMaxMm[0] : side.worldMinMm[0])),
+      'incorrect section plate face');
+  }
   const doorOnPlusZ = door.worldMinMm[2] >= side.worldMaxMm[2] - eps;
   const standOff = doorOnPlusZ
     ? door.worldMinMm[2] - side.worldMaxMm[2]
@@ -213,7 +226,7 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
   for (const f of fittings) {
     requireFit(f.panelIds.every(id=>panels.has(id)), 'unknown panel');
     if (f.kind === 'shelfSupport') supportGap(f,panels);
-    else if (f.kind === 'hinge') validateHingePair(f,panels);
+    else if (f.kind === 'hinge') validateHingePair(f,panels,assemblies);
     else if (f.kind === 'runner') validateRunnerBox(f,panels,frontPlusZ);
     else if (f.kind === 'ejector') validateEjectorPair(f,panels);
     else {

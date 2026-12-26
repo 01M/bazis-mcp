@@ -812,6 +812,7 @@ function runMeasuredDraftBuild(grant, ioOverride, residentAuthorized) {
       const subBlockByPanelId = new Map();
       const createdSubBlocks = [];
       for (const ab of asm.animatedBlocks ?? []) {
+        check(ab.panelIdentities.every(id => !subBlockByPanelId.has(id)), 'Duplicate opening panel');
         const sub = objects3d.NewBlock(ab.name, block);
         sub.Position = vec([0, 0, 0]);
         objectData.AddObjectUserProperties(sub, new Map([[IDENTITY_KEY, 'subblock:' + ab.id]]));

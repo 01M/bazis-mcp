@@ -853,18 +853,20 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       }
     }
 
-    if (entry.spec?.doors) {
-      const d = entry.spec.doors === 'overlay-double16'
+    for (const sec of [entry.spec, ...(entry.spec?.sections ?? [])]) {
+      if (!sec?.doors) continue;
+      const prefix = sec === entry.spec ? entry.id : entry.id + '/' + sec.id;
+      const d = sec.doors === 'overlay-double16'
         ? { mode: 'overlay-double', perimeterGapMm: 2, centerGapMm: 2 }
-        : entry.spec.doors;
+        : sec.doors;
       extraOpeningGapsForGost.push({
-        id: `${entry.id}/door-perimeter-gap`,
+        id: `${prefix}/door-perimeter-gap`,
         kind: 'door',
         gapMm: d.perimeterGapMm ?? 2
       });
       if (d.mode === 'overlay-double') {
         extraOpeningGapsForGost.push({
-          id: `${entry.id}/door-center-gap`,
+          id: `${prefix}/door-center-gap`,
           kind: 'door',
           gapMm: d.centerGapMm ?? 2
         });
@@ -919,8 +921,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         }
       }
       for (const p of panels) {
-        if (p.panelId !== 'door-left' && p.panelId !== 'door-right') continue;
-        const isLeft = p.panelId === 'door-left';
+        if (!/^door-(left|right)(-|$)/.test(p.panelId)) continue;
+        const isLeft = p.panelId.startsWith('door-left');
         const doorAngleDeg = kCfg?.doorLimiters?.[p.identity] ?? kCfg?.doorMaxAngleDeg ?? 110;
         animatedBlocks.push({
           id: p.identity,
@@ -1045,7 +1047,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     for (const asm of assemblies) {
       for (const p of asm.panels) {
         if (!p.panelId.startsWith('door-')) continue;
-        const hingeSide = p.panelId === 'door-right' ? 'right' : 'left';
+        const hingeSide = p.panelId.startsWith('door-right') ? 'right' : 'left';
         const limiterAngleDeg = kCfg.doorLimiters?.[p.identity] ?? null;
         derivedDoors.push({
           id: p.identity,
@@ -1055,8 +1057,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           limiterAngleDeg
         });
       }
-      if (Array.isArray(asm.spec?.drawers)) {
-        for (const dr of asm.spec.drawers) {
+      if (asm.spec) {
+        for (const dr of [...(asm.spec.drawers ?? []), ...(asm.spec.sections ?? []).flatMap(sec=>sec.drawers ?? [])]) {
           const facade = asm.panels.find(p => p.panelId === `${dr.id}-facade`);
           if (facade) {
             derivedDrawers.push({
@@ -1137,14 +1139,25 @@ function verifyCarcassOptions(asm, frontPlusZ = false) {
   const doors = asm.panels.filter(p => p.panelId.startsWith('door-'));
   const plinths = asm.panels.filter(p => p.panelId === 'plinth');
   const partitions = asm.panels.filter(p => p.panelId.startsWith('partition-'));
-  const doorCfg = normalizeDoorSpec(s.doors);
+  const fronts = [];
+  if (s.doors) fronts.push({cfg:normalizeDoorSpec(s.doors), start:0, end:s.widthMm, suffix:''});
+  let x = s.panelThicknessMm;
+  for (const [i, sec] of (s.sections ?? []).entries()) {
+    const start = i ? x - s.panelThicknessMm/2 : 0;
+    x += sec.openingWidthMm + s.panelThicknessMm;
+    const end = i === s.sections.length-1 ? s.widthMm : x - s.panelThicknessMm/2;
+    if (sec.doors) {
+      check(!s.doors && !sec.drawers?.some(dr=>dr.front?.mode==='overlay'), 'Duplicate front');
+      fronts.push({cfg:normalizeDoorSpec(sec.doors),start,end,suffix:'-'+sec.id});
+    }
+  }
   const expectedShelfCount = Array.isArray(s.sections)
     ? s.sections.reduce((sum, sec) => sum + sec.shelfCount, 0)
     : s.shelfCount;
   check(backs.length === Number(!!rear) && shelves.length === expectedShelfCount, 'Missing or duplicate rear/shelf');
   check(plinths.length === Number(!!plinth), 'Missing or duplicate plinth');
   check(partitions.length === (Array.isArray(s.sections) ? s.sections.length - 1 : 0), 'Missing or duplicate partitions');
-  check(doors.length === (doorCfg ? (doorCfg.mode === 'overlay-double' ? 2 : 1) : 0),
+  check(doors.length === fronts.reduce((n,f)=>n+(f.cfg.mode==='overlay-double'?2:1),0),
     'Missing or duplicate door panels');
   const usableDepth = grooved
     ? Math.round((s.depthMm - rear.rearOffsetMm - (rear.grooveWidthMm ?? rear.thicknessMm)) * 1000) / 1000
@@ -1236,12 +1249,12 @@ function verifyCarcassOptions(asm, frontPlusZ = false) {
       check(near(p.faceSizeMm[1], usableDepth), 'Incorrect shelf depth');
     }
   }
-  if (doorCfg) {
+  for (const {cfg:doorCfg,start,end,suffix} of fronts) {
     const perimUm = toUm(doorCfg.perimeterGapMm, { allowZero: true });
     const centerUm = toUm(doorCfg.centerGapMm, { allowZero: true });
     const standOffUm = toUm(doorCfg.gapMm, { allowZero: true });
     const thicknessUm = toUm(doorCfg.thicknessMm, { allowZero: false });
-    const widthUm = toUm(s.widthMm, { allowZero: false });
+    const widthUm = toUm(end-start, { allowZero: false });
     const heightUm = toUm(s.heightMm, { allowZero: false });
     const plinthUm = toUm(plinthH, { allowZero: true });
     const doorBottomYUm = plinthUm + perimUm;
@@ -1266,6 +1279,8 @@ function verifyCarcassOptions(asm, frontPlusZ = false) {
     }
     const blockUm = toVecUm(asm.blockOriginMm);
     for (const exp of expectedDoors) {
+      exp.id += suffix;
+      exp.min[0] += start*1000;
       const actual = doors.find(p => p.panelId === exp.id);
       check(actual, 'Missing expected door panel: ' + exp.id);
       const expSize = fromVecUm(exp.size);

@@ -1094,9 +1094,9 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kine
       fill: isFront ? 'facade' : isBack ? 'none' : 'panel'
     });
     // ESKD door opening triangle (apex pointing toward hinge side).
-    if (p.panelId === 'door-left' || p.panelId === 'door-right') {
-      const hingeX = p.panelId === 'door-left' ? x1 : x2;
-      const latchX = p.panelId === 'door-left' ? x2 : x1;
+    if (/^door-(left|right)(-|$)/.test(p.panelId)) {
+      const hingeX = p.panelId.startsWith('door-left') ? x1 : x2;
+      const latchX = p.panelId.startsWith('door-left') ? x2 : x1;
       const midY = round2((yTop + yBot) / 2);
       s.primitives.lines.push({ x1: latchX, y1: yTop, x2: hingeX, y2: midY, layer: 'KINEMATICS', style: 'dashed' });
       s.primitives.lines.push({ x1: latchX, y1: yBot, x2: hingeX, y2: midY, layer: 'KINEMATICS', style: 'dashed' });
@@ -1129,10 +1129,10 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kine
       layer: p.panelId === 'back' ? 'HIDDEN' : 'CONTOUR'
     });
     // Door opening sweep arc on Top Plan (check actual arc quadrant bounds, not full circle).
-    if (p.panelId === 'door-left' || p.panelId === 'door-right') {
+    if (/^door-(left|right)(-|$)/.test(p.panelId)) {
       const doorW = p.worldMaxMm[0] - p.worldMinMm[0];
       const rad = round2(doorW * sc);
-      const isLeft = p.panelId === 'door-left';
+      const isLeft = p.panelId.startsWith('door-left');
       const hingeX = isLeft ? x1 : x2;
       const hingeY = y2;
       const angleDeg = Math.min(115, Math.max(45, kinematics?.doors?.find?.(d => d.id === p.identity)?.effectiveAngleDeg ?? 90));
