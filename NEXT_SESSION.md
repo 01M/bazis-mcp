@@ -2,7 +2,7 @@
 
 ## Verified code
 
-The latest code revision is `49dfbeedf10a008a150e8ccaf85d25f4dde92028`. See [validation and main runs](docs/status.md#verified-offline-revisions) for Windows evidence and [focused replay](docs/testing.md#replaying-agent-decisions) for offline regression checks. Native acceptance of the changed workflow and workshop approval remain open. No BAZIS session ran for these increments.
+The latest code revision is `1afb6470c878cc8ccbd5a8754b97d3ab28dafd35`. See [validation and main runs](docs/status.md#verified-offline-revisions) for Windows evidence and [the audit replay](docs/engineering-audit.md#воспроизведение-без-базис) for the 24 new controls. Native acceptance of the changed workflow and workshop approval remain open. No BAZIS session ran for these increments.
 
 Use `node scripts/SessionBrief.mjs` to discover existing markers. It cannot certify liveness or authorize a launch. Review each package on its matching checkout with `node scripts/Review-MeasuredBatch.mjs DIR`. If a record is unreadable, keep the same ID and inspect the other markers. Draft recovery and external host recovery are separate. Never retry a consumed or uncertain package. The [agent decision cases](docs/historical-property-coverage.md#agent-decision-evals) include the already accepted R60 transition and the offline replay commands.
 
@@ -18,7 +18,7 @@ For an offline baseline, build and run `node --test tests/measured-verdict.test.
 
 ## Pending native batch
 
-Only after separate authorization, group the unverified resized mounts, numbered edge calibration and mixed section evidence in one revision-bound resident batch. Check full drilling, independent panel and fitting readback, both reloads, closed XML and anchor restoration. Stop on any mismatch or unknown result. Do not repeat accepted primitives. Half-overlay hardware, load, stock, kerf, trim, support, appliance clearance and actual site fit still need independent evidence. Measure engineering time and rework on an unseen order.
+Only after separate authorization, group the unverified resized mounts, numbered edge calibration and mixed section evidence in one revision-bound resident batch. Check complete drilling, measured frame points and outlines, grain, any pinned roll width, independent fitting readback, both reloads, closed XML and anchor restoration. Stop on any mismatch or unknown result. Do not repeat accepted primitives. Half-overlay hardware, load, stock, kerf, trim, support, appliance clearance and actual site fit still need independent evidence. Measure engineering time and rework on an unseen order.
 
 Retain the built-in acceptance case from the README. Check both 400 × 350 mm openings in the 38 mm worktop and 16 mm roof. Require all four reveal faces per opening, no spanning triangles, correct position and signed free-form XML after both reloads.
 
