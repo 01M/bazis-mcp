@@ -136,7 +136,7 @@ function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf, sourceSh
     let dxfRel = null;
     if (includeDxf) {
       dxfRel = `dxf/${slug}.dxf`;
-      write(dxfRel, renderDrawingSheetDxf(sheet));
+      write(dxfRel, renderDrawingSheetDxf(sheet, {ascii:true}));
     }
     sheetFiles.push({
       sheetNumber: sheet.sheetNumber,

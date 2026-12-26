@@ -7,6 +7,8 @@
 
 ## Primary next steps
 
+**Drawing review is active.** Use the [synthetic replay](docs/testing.md#workshop-drawings) before the real order. Have a designer inspect A3 and A4 at actual size and check the cover control, legend and numbered machining tables with the shop. A missing reference, clipped label, wrong entry side or stock mismatch blocks issue. Keep all four approvals false. No new BAZIS launch is needed for this visual review.
+
 1. **Stage 9 — First unseen real customer order (with workshop profile & timing):**
    - Confirm a real workshop `shop-profile.json` outside Git (sheet limits, min bandable blank, enamel/blank allowances, unsupported spans, preferred carcass & inter-module tie `.f3d`).
    - Run one unseen representative customer order end-to-end on clean `origin/main` using `empty-seed` (`--profile=measured` MCP + `Prepare-ResidentHost.mjs --empty-seed` + `Prepare-MeasuredDraft.mjs --resident --empty-seed` + `Run-ResidentBatch.mjs` + witnessed closed XML + `Review-MeasuredBatch.mjs --require-xml --strict-zero-width` + ESKD drawings), while recording actual commands, native launches, elapsed engineering minutes and rework against manual baseline.

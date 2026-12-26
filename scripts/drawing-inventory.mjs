@@ -2,7 +2,7 @@
 // the reference for the printed tables: a single bad group can corrupt both.
 import { isDeepStrictEqual as same } from 'node:util';
 
-const mm = n => String(Math.round(n * 10) / 10).replace('.', ',');
+const mm = n => String(Math.round(n * 1000) / 1000).replace('.', ',');
 const title = m => m.code ? m.code + ' · ' + m.material : m.material;
 const sum3 = values => values.reduce((sum, n) => sum + Math.round(n * 1000), 0) / 1000;
 
@@ -65,8 +65,9 @@ export function verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentit
 
   const tables = pack.sheets.filter(s => s.kind === 'spec').flatMap(s => s.tables ?? []);
   function checkTable(id, expected) {
-    const matches = tables.filter(t => t.id === id);
-    if (matches.length !== 1 || !same(matches[0].rows, expected)) addIssue('SPEC_INVENTORY', {id});
+    const matches = tables.filter(t => t.id === id || t.id.startsWith(id+'-'));
+    if (!matches.length || matches.some((t,i)=>t.id!==(i?id+'-'+(i+1):id) || !t.rows.length) ||
+        !same(matches.flatMap(t=>t.rows), expected)) addIssue('SPEC_INVENTORY', {id});
   }
   checkTable('spec-materials', materials.map(m => [
     title(m), mm(m.coreThicknessMm)+' мм', String(m.panelCount), m.cutAreaM2.toFixed(3)+' м²'

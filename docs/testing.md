@@ -1,5 +1,18 @@
 # Testing and evidence integrity
 
+## Workshop drawings
+
+```powershell
+node --test tests/measured-workshop-album.test.mjs tests/measured-workshop-cards.test.mjs tests/measured-workshop-views.test.mjs tests/measured-drawings.test.mjs tests/measured-module-drawing.test.mjs
+node scripts/MutationIntegrity.mjs --check-targets
+npm test
+npm run test:mutations
+```
+
+The first line runs without compiled plans, fonts or installed packages. The full tests retain CLI and stdio MCP, handles, compact output, translated corners and duplicated stock. The 28 additional source-only edits attack actual projection vertices, section stations and hatches, callout visibility, hinge angles, card schedules, grain and machining marks, pagination, cut maps, physical scale and DXF endpoints. The printed inventory mutation now operates on all continuation rows. See [fixed and generated controls](historical-property-coverage.md#workshop-drawings).
+
+For a visual replay use `buildResidentAcceptanceCases(syntheticAcceptancePins())` from the existing synthetic acceptance tests. Select `resize-sections` with a grooved 4 mm back, 12 mm rear offset and 8 mm groove depth, `built-in`, and `corner-right`. Compile each with its own facing, animated openings and a 1 mm test edge. For the example maps only, use 2800 × 2070 mm stock, 4 mm kerf and 10 mm trim. Inspect both paper sizes at 100%. These values are fixtures and confer no shop approval.
+
 ## Measured XML containers and numbered edges
 
 Run the [XML regressions](historical-property-coverage.md#measured-xml-containers-and-numbered-edges) with synthetic data only.

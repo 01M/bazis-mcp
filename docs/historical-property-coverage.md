@@ -1,5 +1,13 @@
 # Historical defect property coverage
 
+## Workshop drawings
+
+- [Album](../tests/measured-workshop-album.test.mjs) retains the 612.345 mm dimension regression, a 75-article overflow and seeded stock/continuation checks. The old hardware slice could omit the last article. At an exact A4 row boundary a floating-point floor could also create an empty band continuation. Check [three tiers on both formats](../tests/lift-projections-measured.test.mjs). Independent corruptions cover panel references, blank positions, trim, offsets, folio, frame, index, ruled length, grids and CAD endpoints.
+- [Sections and views](../tests/measured-workshop-views.test.mjs) move a sink across signed datums, corrupt a visible face, station, stock segment, hatch, pivot, printed angle and leader target. A continuous section through an opening or an empty projection fails even if inventory totals agree.
+- [Detail cards](../tests/measured-workshop-cards.test.mjs) vary local axes, grain, bevel hand, drilling centres, diameter, entry, edge profile, cutout bridges and table continuation. A mirrored endpoint at zero retains the same plotted geometry. Include the true-size section whenever the declared operation and space allow it.
+
+These controls check pure geometry and presentation. Registration in a particular DXF reader, printed legibility and human manufacturing approval remain unverified.
+
 ## Measured XML containers and numbered edges
 
 - [Reader](../tests/specification-xml.test.mjs) and [SAX integration](../tests/specification-xml-saxes.test.mjs) reproduce nested `Блок` and `Сборка` rows around an `Объект`. `XML native container tags at arbitrary list depth` varies nesting and multipliers, then substitutes one unknown tag. Misplaced containers, hidden or duplicate material fields, unsupported edge lists and `DOCTYPE` must fail.

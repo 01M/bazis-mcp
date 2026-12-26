@@ -1,5 +1,23 @@
 # Measured elevation to review geometry
 
+## Workshop drawings
+
+With the local dependencies installed, generate a fresh offline set for the exact recipe. Omit optional files that do not exist. The model branch also supports `--input`, `--animate` and `--no-panel-sheets`. Read the project verdict and the separate sheet verification result before using the set.
+
+```powershell
+node scripts/Generate-MeasuredDrawings.mjs --recipe recipe.json --receipt receipt.json --shop-profile shop-profile.json --title-block title.json --paper A3 --out drawings-r01
+```
+
+Use the numbered index to locate an installed module. Its local front, side, plan, opening schedule and visible positions refer to the same part numbers as the specification. For a long module schedule the specification carries the complete inventory. The last column gives the detail sheet. Without a receipt numbers follow recipe order. Multiple positions can share a machining profile. A supplied date prints verbatim. Missing dates remain blank (dash), so identical releases do not depend on the clock.
+
+- **Projection conventions.** Filled axonometric faces show panel envelopes and worktop windows. The open view omits fronts. These are explanatory views, without actual fitting solids, full solid intersections or curved surface reconstruction. Leaders identify selected visible parts. Up to four distinct X stations on the primary wing show material crossed by the plane. Section hatching stops at through openings. Use the return's own module sheet for its local front and depth.
+- **Detail cards.** Start at the marked datum in the axes printed on the card. A rotated card also rotates its edge codes, bore coordinates and grain indication. Use the entry side and depth in the numbered table. Grain follows the supplied material override, then the stock convention. Read each Z face relative to the part, never the room. A full-size machining section, when space permits, illustrates one operation. The schedule retains the rest. Check all four bridges at a sink, both mating panels, groove face, bevel hand, coating and clipping allowance.
+- **Stock.** A map requires explicit sheet size. Each numbered blank has a row with article position, oriented width and height, upper-left X/Y offsets and rotation. Very narrow parts may only carry a register entry. Trim, kerf and unused area remain visible. This is a proposed guillotine layout. Allowances, yield on real stock, offcut reuse and machine instructions require shop review.
+- **Printing.** Print the self-contained HTML at 100%, matching landscape A3 or A4 with no fit-to-page or browser headers. Measure the 100 mm cover rule. Each technical view has its own scale. Do not take manufacturing dimensions from the measured length of a line. Roboto is embedded once in the installed HTML build. Individual SVG files allow local font substitution. Tables fit the complete cell string within its column. Check unusually long article names at print size.
+- **DXF.** CLI sheets are ASCII AC1009 with one drawing unit per paper millimetre, Y up, semantic layers, explicit dash overrides and fitted TEXT endpoints. They represent the plotted sheet, including table and title block. Faces are closed outline segments. An importer must support Unicode escapes (`\U+XXXX`) and a Cyrillic font. Verify its appearance and scale in the target CAD. The in-memory MCP DXF string keeps Unicode. Neither format authorizes machine cutting.
+
+An independent [verification pass](testing.md#workshop-drawings) checks the recipe against the actual sheet model before rendering. Human visual acceptance, physical print and workshop sign-off remain open. See [native drawing boundaries](capability-audit.md#drawings-and-script-api-9).
+
 ## Wall units and lift-up fronts
 
 Use the same bottom-up `levels` on each run. A `reserve` contributes height without stock. Each run must still close at the project height. Set `level.depth` to the installed depth of a tier in mm. It must fit the wing, including any overlay back, stand-off and front. All modules in that tier share its rear wall and depth check. A shallower cabinet above a gap can also omit the level depth and retain the unused setback. An explicit front measurement must close. For a niche, retain the installed wing envelope.

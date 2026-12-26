@@ -1,5 +1,11 @@
 # Native capability audit — current boundaries
 
+## Drawings and Script API 9
+
+The [vendor API catalogue](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html) documents `TObject3D.MakeAssemblyDrawing` and `MakeExplodedView` as Boolean flags. `bridge/build-reference-movento.js` sets and checks them, `bridge/hinged-product.js` sets them, and the project composition readback inspects the numbering metadata. Model file operations and mesh export cover models and polygonal formats. Panel contours and cuts describe product geometry. None of these contracts establishes a callable assembly-sheet generator, a layout editor or direct `.ldw`/PDF/DXF publication in the audited API.
+
+[BAZIS-Mebelshchik](https://bazis-center.ru/system/mebelschik/) offers automatic working drawings and assembly diagrams. The [user manual](https://cdn.bazissoft.ru/documentation/ru/Bazis.pdf#page=88) describes native 2D drawing documents saved as `.ldw`. Keep native drawing output, configured styles, numbering and manufacturing exports with the licensed installation. Evidence would require a witnessed export tied to the saved model, settings, file and revision. Absence of a documented script entry point here does not establish impossibility in other versions. The independent local album covers design review only.
+
 Updated 2026-12-14 after CI #109. Original audit assessed da1ba8f and Stage 6b/7, vendor API and implementation constraints. The chronology of observed changes is retained in [native transfer history](archive/cabinet-native-transfer.md); [status](status.md) is the current evidence matrix. A current restriction is not proof of technical impossibility. **Observed** means native evidence in our tested scope, **documented** means vendor contract but not necessarily native acceptance, **candidate** means further investigation, **policy** means deliberate safety boundary.
 
 ## Capability matrix
