@@ -13,7 +13,7 @@ Both commands are mandatory in [.github/workflows/ci.yml](../.github/workflows/c
 
 Each Windows CI job runs `npm test` and `npm run test:mutations` in parallel and fails if either exits non-zero. Before editing any mutant, the mutation runner executes each complete target test file once and verifies the named regression passes uniquely in TAP; each mutant then runs in a fresh subprocess with an anchored, escaped test-name filter. A skipped, missing, ambiguous or non-failing mutant fails CI.
 
-- **Current CI baseline (`602292e`, [validation CI #51916577122](https://github.com/01M/bazis-mcp/actions/runs/51916577122), [main CI #51916952712](https://github.com/01M/bazis-mcp/actions/runs/51916952712)):** **521/521 tests passed (`0` skipped)** and **224/224 targeted source-only mutations killed** on both Windows Node `22.14.0` and `26`.
+- **Current CI baseline (`bdff856`, [validation CI #51920430868](https://github.com/01M/bazis-mcp/actions/runs/51920430868)):** **529/529 tests passed (`0` skipped)** and **235/235 targeted source-only mutations killed** on both Windows Node `22.14.0` and `26`.
 - A passing CI run or documentation-only commit never substitutes for live native BAZIS acceptance or engineering/production approval.
 
 ## What the suites establish
@@ -28,10 +28,11 @@ Each Windows CI job runs `npm test` and `npm run test:mutations` in parallel and
 | Stateful API 9 `MeasuredDraft` runtime | Bundled LF/CRLF `bridge/measured-draft-runtime.js` against a stateful synthetic API 9 test double covering fixture removal, `AddButt`, `AddPlastic`, `AddCut(freeForm)` bevel/groove trajectories, `panelCurves`, `TAnimBlock3D` animation, `ArrangeObjects` `UID -> Designation` restore, candidate/published reloads, anchor restoration and fault recovery. |
 | Resident Host, AST & mixed batches | `bridge/resident-host.js`, `scripts/resident-source-evidence.mjs`, `scripts/measured-resident-artifact.mjs`, `scripts/resident-batch.mjs`: TypeScript AST verification of reformatted `host.js` (including embedded `MeasuredDraft` library), `Symbol.for('bazis-mcp.resident-host')` & 60-min TTL guards, grant/fingerprint/output SHA-256 pinning, admission deadlines, post-restore revocation and all-four-`false` approval checks. |
 | Strict closed production XML | Zero-dependency `scripts/measured-xml-verify.mjs` + `saxes` CLI `Verify-MeasuredXml.mjs`: 1-to-1 panel bijection across grouped quantities, clipped cut sizes, edge bands, local bore positions/directions/types (`Глухое`/`Сквозное`), `<СписокПазов><Паз>` (`freeForm` `<Тип>0</Тип>` exact length/name/sign), hardware article counts, zero-width profile & duplicate detection; plus P1 bound XML intake (`tests/p1-xml-*.test.mjs`). |
-| MCP stdio & loopback HTTP transport | All 25 MCP tools (`src/mcp-server.ts`, `src/measured-tools.ts`, `src/response-contract.ts`) over real stdio & loopback HTTP against a synthetic bridge, enforcing read-only defaults, path/scope containment, pinned synthetic fixture and `authorizeLocalLabWrite: true`. |
+| MCP stdio & loopback HTTP transport | All 26 MCP tools (`src/mcp-server.ts`, `src/measured-tools.ts`, `src/response-contract.ts`) over real stdio & loopback HTTP against a synthetic bridge, enforcing read-only defaults, path/scope containment, pinned synthetic fixture and `authorizeLocalLabWrite: true`. |
+| ESKD 2D drawing packs & DXF | Pure `measured-drawings-model.mjs`, separate independent verifier `measured-drawings-verify.mjs` and SVG/HTML/DXF renderer `measured-drawings-render.mjs`: GOST 2.302-68 scales, A3/A4 assembly album, BOM, deduplicated panel drilling cards, anti-collision dimension/label solver (`labelOverlaps: 0`, `outOfBounds: 0`), CLI & MCP `bazis_generate_measured_drawings`. |
 | Legacy compatibility workers | Retained MOVENTO, hinged width/depth, calibrated mixed composition, shared-carcass v3–v5, private `rear16` extension and PowerShell operator regressions (`MoventoBatch.ps1`, `operator-common.ps1`). |
 
-## Targeted source-only mutation catalogue (224/224)
+## Targeted source-only mutation catalogue (235/235)
 
 The full mutation catalogue lives in [scripts/MutationIntegrity.mjs](../scripts/MutationIntegrity.mjs). Every defect fix must retain a minimal fixed regression, a seeded property where modelable offline, and a targeted mutation that dies on its exact named pure test inside the source-only sandbox:
 
@@ -41,9 +42,10 @@ The full mutation catalogue lives in [scripts/MutationIntegrity.mjs](../scripts/
 | Stateful `MeasuredDraft` runtime & mesh/bevel/groove/curve geometry | 45+ | `AddCut` bevel & groove trajectory bounds, `verifyGrooveMesh` cavity/area/corner, `verifyMitreBevelMesh`, `TAnimBlock3D`, `+Z` front orientation, `ArrangeObjects` designation restore, candidate reload, `panelCurves` CW/CCW & round commit topology, `Symbol.for` & 60-min resident TTL |
 | Resident Host, batches & publication | 30+ | Measured/worker fingerprint & grant SHA pinning, first-ACK deadline, active & post-restore revocation, anchor restoration, independent readback & all-four-`false` approvals, exclusive publication |
 | Production XML, GOST compliance & workshop `.FDB` catalog | 30+ | Cut sizes, band lengths, bore coordinates/types, `<СписокПазов>` `<Тип>0</Тип>` length/sign, rigid/composite hardware counts, duplicates, GOST Table 1/5.2.2/depth/scale, shop sheet limits, `.FDB` thickness/article/enamel markers |
+| ESKD 2D drawings, collision-free panel cards & DXF | 11 | GOST 2.302-68 scale gate, AABB label-overlap check, ESKD frame bounds, 1-to-1 panel bore & groove completeness, BOM board area & band-clipped cut size, approval flags, overlap solver, panel deduplication, DXF Y-up flip |
 | Legacy composition, shared carcass & dowel/hinge/depth oracles | 29+ | Source oracle, calibrated restoration, rigid basis/depth bounds, dowel representation, hinged front status, section numbering/drilling, XML model profiles |
 
-`224/224` confirms detection of this finite targeted defect set, not a 100% global mutation score.
+`235/235` confirms detection of this finite targeted defect set, not a 100% global mutation score.
 
 ## Historical defect properties
 
