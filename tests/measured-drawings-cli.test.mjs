@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cliPath = path.join(root, 'scripts', 'Generate-MeasuredDrawings.mjs');
@@ -88,6 +88,39 @@ test('Generate-MeasuredDrawings.mjs CLI generates verified A3 SVG/HTML/DXF album
     assert.ok(fs.existsSync(path.join(outDir, sf.svg)), `Missing SVG ${sf.svg}`);
     assert.ok(fs.existsSync(path.join(outDir, sf.dxf)), `Missing DXF ${sf.dxf}`);
   }
+});
+
+test('one shop snapshot controls design admission and stock while an unanimated door retains its limiter', t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'drawing-shop-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const input = path.join(tmp, 'input.json'), shop = path.join(tmp, 'shop.json');
+  const once = path.join(tmp, 'read-once.mjs'), out = path.join(tmp, 'out');
+  const measured = sampleMeasured();
+  measured.depth = 438;
+  measured.runs[0].levels[0].cabinet = { depthMm: 420, panelThicknessMm: 16,
+    shelfCount: 0, doors: 'overlay-double16' };
+  measured.kinematics = { doorLimiters: { 'm1/cab/door-left': 32.5 } };
+  fs.writeFileSync(input, JSON.stringify(measured));
+  fs.writeFileSync(shop, JSON.stringify({ sheetSizeMm: [2800,2070], allowedCoreThicknessesMm: [18] }));
+  fs.writeFileSync(once, [
+    "import fs from 'node:fs';",
+    "const read = fs.readFileSync; let calls = 0;",
+    "fs.readFileSync = (file, ...args) => {",
+    "  if (file === process.env.DRAWING_PROFILE && ++calls > 1) throw Error('Repeated profile read');",
+    "  return read(file, ...args);",
+    "};"
+  ].join('\n'));
+  const result = spawnSync(process.execPath, ['--import', pathToFileURL(once).href, cliPath,
+    '--input', input, '--shop-profile', shop, '--out', out], {
+    env: { ...process.env, DRAWING_PROFILE: shop }, encoding: 'utf8', timeout: 15000 });
+  assert.equal(result.status, 2, result.stderr || result.stdout);
+  const report = JSON.parse(fs.readFileSync(path.join(out, 'drawings-report.json'), 'utf8'));
+  assert.equal(report.verdict.complianceOk, false);
+  assert.equal(report.verification.ok, true, JSON.stringify(report.verification.issues));
+  assert.equal(report.cutting.lengthMm, 2800);
+  const dxf = fs.readFileSync(path.join(out, report.sheetFiles.find(s => s.kind === 'overview').dxf), 'utf8');
+  assert.match(dxf, /\n50\n327\.5\n51\n0\n/);
+  assert.match(dxf, /\n50\n180\n51\n290\n/);
 });
 
 test('real MCP stdio bazis_generate_measured_drawings produces verified read-only ESKD drawings and optional SVG/DXF', { timeout: 20000 }, async t => {

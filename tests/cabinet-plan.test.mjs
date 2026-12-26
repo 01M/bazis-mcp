@@ -12,6 +12,85 @@ import { CabinetGeometryError, planCabinet } from '../dist/cabinet-plan.js';
 const spec = { widthMm: 800, heightMm: 720, depthMm: 560, panelThicknessMm: 16,
   shelfCount: 2, shelfFrontInsetMm: 20 };
 
+const drawer = {
+  id: 'd1', runner: 'blum-movento-760h', nominalLengthMm: 350, boxBottomYmm: 30, boxHeightMm: 140,
+  sideThicknessMm: 16, frontBackThicknessMm: 16, bottomThicknessMm: 16, bottomRecessMm: 13,
+  front: { mode: 'overlay', bottomYmm: 2, heightMm: 220, thicknessMm: 24 }
+};
+
+test('one MOVENTO cabinet has eleven cuts and a four-edged facade without doors', () => {
+  const input = { widthMm: 600, heightMm: 800, depthMm: 374, panelThicknessMm: 16, shelfCount: 0,
+    back: { mode: 'inset', thicknessMm: 10 }, drawers: [drawer] };
+  const plan = planCabinet({ ...input, frontEdgeBandThicknessMm: 1 });
+  assert.deepEqual(plan.cutList, planCabinet(input).cutList);
+  assert.equal(plan.cutList.reduce((n, r) => n + r.quantity, 0), 11);
+  const draft = plan.fabricationDraft;
+  assert.deepEqual(draft.coreCutList.filter(c => c.part.startsWith('d1-')).map(c =>
+    [c.part, c.quantity, c.faceLengthMm, c.faceDepthMm, c.thicknessMm]), [
+    ['d1-facade', 1, 218, 594, 24],
+    ['d1-side-left', 1, 340, 140, 16], ['d1-side-right', 1, 340, 140, 16],
+    ['d1-front', 1, 526, 111, 16], ['d1-back', 1, 526, 111, 16], ['d1-bottom', 1, 526, 340, 16]
+  ]);
+  assert.equal(draft.doorBands.length, 4);
+  assert.equal(draft.frontBands.length, 4);
+  assert.deepEqual(draft.partCores.find(c => c.panelId === 'd1-facade').originMm, { x: 3, y: 3, z: -26 });
+});
+
+test('cabinet report agrees with actual door gaps and rejects ambiguous physical IDs or empty partition cores', () => {
+  const doors = { mode: 'overlay-single-left', thicknessMm: 18 };
+  const plan = planCabinet({ ...spec, doors });
+  const door = plan.panels.find(p => p.role === 'door');
+  assert.equal(plan.overlayDraft.doorGapMm, door.originMm.x);
+  assert.equal(plan.overlayDraft.doorStandOffMm, -door.originMm.z - door.sizeMm.z);
+  const sections = [{ id: 'front', openingWidthMm: 352, shelfCount: 0 },
+    { id: 'drawers', openingWidthMm: 400, shelfCount: 0 }];
+  const base = { widthMm: 800, heightMm: 720, depthMm: 560, panelThicknessMm: 16, sections };
+  assert.throws(() => planCabinet({ ...base, sections: [
+    { ...sections[0], doors }, { ...sections[1], drawers: [{ ...drawer, id: 'door-left' }] }
+  ] }), /Duplicate physical panel/);
+  assert.throws(() => planCabinet({ ...base, depthMm: 11,
+    back: { mode: 'inset', thicknessMm: 10 }, frontEdgeBandThicknessMm: 1 }), /positive core on partition/);
+});
+
+test('renaming drawer parts and varying section geometry conserves all cuts, core volumes and edge widths', () => {
+  property('cabinet-section-cuts', 96, r => {
+    const t = r.int(14, 24), a = r.int(300, 600), b = r.int(300, 600), band = r.pick([0.5, 1, 2]);
+    const mode = r.pick(['inset', 'overlay', undefined]), thicknessMm = r.int(12, 24);
+    const dr = { ...drawer, runner: r.pick(['blum-movento-760h', 'blum-tandem-560h']),
+      nominalLengthMm: r.pick([350, 400, 450]), sideThicknessMm: r.int(11, 16),
+      bottomThicknessMm: r.int(4, 20), frontBackThicknessMm: r.int(8, 32), boxFrontZmm: 30,
+      front: mode && { ...drawer.front, mode, bottomYmm: 35, thicknessMm } };
+    const left = { id: 's-1', openingWidthMm: a, shelfCount: r.int(0, 3),
+      doors: r.pick([undefined, { mode: 'overlay-double', thicknessMm: 18 }]) };
+    const base = { widthMm: a + b + 3 * t, heightMm: 820, depthMm: 560, panelThicknessMm: t,
+      countertop: { thicknessMm: r.int(25, 50), frontMm: r.int(0, 50) },
+      shelfThicknessMm: r.int(12, 28), frontEdgeBandThicknessMm: band };
+    const build = id => planCabinet({ ...base, sections: [left,
+      { id: 'right', openingWidthMm: b, shelfCount: 0, drawers: [{ ...dr, id }] }] });
+    const p = build(r.pick(['door', 'door-left', 'top', 'filler', 'side', 'shelf']));
+    const draft = p.fabricationDraft;
+    const volume = s => s.x * s.y * s.z;
+    const check = (cuts, parts) => {
+      assert.equal(new Set(cuts.map(c => c.part)).size, cuts.length);
+      assert.equal(cuts.reduce((n, c) => n + c.quantity, 0), p.panels.length);
+      assert.equal(cuts.reduce((v, c) => v + c.quantity * c.faceLengthMm * c.faceDepthMm * c.thicknessMm, 0),
+        parts.reduce((v, part) => v + volume(part.sizeMm), 0));
+    };
+    check(p.cutList, p.panels);
+    check(draft.coreCutList, draft.partCores);
+    assert.deepEqual(draft.partCores.map(c => c.panelId), p.panels.map(part => part.id));
+    const shape = plan => plan.fabricationDraft.partCores.map(({ originMm, sizeMm }) => [originMm, sizeMm]);
+    assert.deepEqual(shape(p), shape(build('other')));
+    const fronts = p.panels.filter(part => ['door', 'drawer-facade'].includes(part.role));
+    assert.equal(draft.doorBands?.length ?? 0, fronts.length * 4);
+    for (const edge of [...draft.frontBands, ...(draft.doorBands ?? [])]) {
+      const { role, sizeMm } = p.panels.find(part => part.id === edge.panelId);
+      const stock = edge.edge !== 'front' ? sizeMm.z : ['side', 'partition'].includes(role) ? sizeMm.x : sizeMm.y;
+      assert.equal(edge.widthMm, stock);
+    }
+  });
+});
+
 test('nominal cut list and cabinet-frame positions for an independently calculated example', () => {
   const result = planCabinet(spec);
   assert.deepEqual(result.openingHeightsMm, [219, 219, 218]);

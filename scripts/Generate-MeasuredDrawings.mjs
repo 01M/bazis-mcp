@@ -6,7 +6,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { planMeasured } from './measured-design.mjs';
 import { compileMeasuredDraftRecipe, validateMeasuredDraftRecipe } from './measured-draft-plan.mjs';
 import { buildMeasuredDrawingPack } from './measured-drawings-model.mjs';
 import { verifyMeasuredDrawingPack } from './measured-drawings-verify.mjs';
@@ -96,23 +95,41 @@ export function generateMeasuredDrawingsDirectory({
     paperFormat,
     includePanelSheets
   });
-  const verification = verifyMeasuredDrawingPack(recipe, pack, { receipt, shopProfile });
+  const verification = verifyMeasuredDrawingPack(recipe, pack, { receipt, shopProfile, kinematics });
+  const verdict = recipe.verdict ?? null;
+  const ok = verification.ok && (verdict === null || verdict.ok === true);
 
-  fs.mkdirSync(outDir, { recursive: true });
-  const svgDir = path.join(outDir, 'sheets');
-  fs.mkdirSync(svgDir, { recursive: true });
-  const dxfDir = includeDxf ? path.join(outDir, 'dxf') : null;
-  if (dxfDir) fs.mkdirSync(dxfDir, { recursive: true });
+  // A diagnostic album for a blocked design is still useful. Only expose a
+  // complete set of files, never refresh a previous revision in place.
+  const target = path.resolve(outDir);
+  const parent = path.dirname(target);
+  fs.mkdirSync(parent, { recursive: true });
+  if (fs.lstatSync(target, { throwIfNoEntry: false })) throw Error('Drawings require a new output directory.');
+  const staging = fs.mkdtempSync(path.join(parent, '.measured-drawings-'));
+  try {
+    const report = writeAlbum(staging, pack, { ok, verdict, verification, includeDxf });
+    fs.renameSync(staging, target);
+    return report;
+  } catch (error) {
+    fs.rmSync(staging, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf }) {
+  const write = (name, data) => fs.writeFileSync(path.join(dir, name), data, { encoding: 'utf8', flag: 'wx' });
+  fs.mkdirSync(path.join(dir, 'sheets'));
+  if (includeDxf) fs.mkdirSync(path.join(dir, 'dxf'));
 
   const sheetFiles = [];
   for (const sheet of pack.sheets) {
     const slug = safeFileSlug(sheet);
     const svgRel = `sheets/${slug}.svg`;
-    fs.writeFileSync(path.join(outDir, svgRel), renderDrawingSheetSvg(sheet), 'utf8');
+    write(svgRel, renderDrawingSheetSvg(sheet));
     let dxfRel = null;
-    if (dxfDir) {
+    if (includeDxf) {
       dxfRel = `dxf/${slug}.dxf`;
-      fs.writeFileSync(path.join(outDir, dxfRel), renderDrawingSheetDxf(sheet), 'utf8');
+      write(dxfRel, renderDrawingSheetDxf(sheet));
     }
     sheetFiles.push({
       sheetNumber: sheet.sheetNumber,
@@ -124,42 +141,46 @@ export function generateMeasuredDrawingsDirectory({
     });
   }
 
-  fs.writeFileSync(path.join(outDir, 'album.html'), renderDrawingAlbumHtml(pack), 'utf8');
+  write('album.html', renderDrawingAlbumHtml(pack));
 
   const report = {
     schemaVersion: pack.schemaVersion,
     projectId: pack.projectId,
     paperFormat: pack.paperFormat,
-    includePanelSheets,
+    includePanelSheets: pack.includePanelSheets,
     includeDxf,
     albumHtml: 'album.html',
     sheetFiles,
     cutting: pack.cutting,
     bomTotals: pack.bom.totals,
+    ok,
+    verdict,
     verification,
     engineeringApproved: false,
     productionApproved: false,
     manufacturingBlankSizesVerified: false,
     attachmentVerified: false
   };
-  fs.writeFileSync(path.join(outDir, 'drawings-report.json'), JSON.stringify(report, null, 2) + '\n', 'utf8');
+  write('drawings-report.json', JSON.stringify(report, null, 2) + '\n');
   return report;
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   try {
     const args = parseArgs(process.argv.slice(2));
+    const shopProfile = args.shopProfile ? readJson(args.shopProfile) : null;
     let recipe;
     let kinematics = null;
     if (args.recipe) {
       recipe = readJson(args.recipe);
     } else {
+      const { planMeasured } = await import('./measured-design.mjs');
       const measured = readJson(args.input);
       const plan = planMeasured(measured);
       const compiled = compileMeasuredDraftRecipe(plan, {
         ...(args.panelMaterials ? { materialByPanel: readJson(args.panelMaterials) } : {}),
         ...(args.joinery ? { joinery: readJson(args.joinery) } : {}),
-        shopProfile: args.shopProfile ? readJson(args.shopProfile) : null,
+        shopProfile,
         animateOpenings: args.animate
       });
       recipe = compiled.recipe;
@@ -172,15 +193,16 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       receipt,
       titleBlock,
       kinematics,
-      shopProfile: args.shopProfile ? readJson(args.shopProfile) : null,
+      shopProfile,
       outDir: path.resolve(args.out),
       paperFormat: args.paper,
       includePanelSheets: args.includePanelSheets,
       includeDxf: args.includeDxf
     });
     console.log(JSON.stringify({
-      ok: report.verification.ok && (recipe.verdict?.ok ?? true),
-      verdict: recipe.verdict ?? null,
+      ok: report.ok,
+      verdict: report.verdict,
+      verification: report.verification,
       projectId: report.projectId,
       paperFormat: report.paperFormat,
       sheets: report.sheetFiles.length,
@@ -195,9 +217,9 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       manufacturingBlankSizesVerified: false,
       attachmentVerified: false
     }, null, 2));
-    if (!report.verification.ok) process.exit(2);
+    if (!report.ok) process.exitCode = 2;
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
-    process.exit(1);
+    process.exitCode = 1;
   }
 }

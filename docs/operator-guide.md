@@ -95,7 +95,7 @@ node scripts/Review-MeasuredBatch.mjs "<run-dir-1>" "<run-dir-2>" --require-xml 
 
 ### 3.5 ESKD 2D drawing album, panel drilling cards & DXF export (offline)
 
-Generate a complete GOST 2.302-68 / GOST 2.104 A3 or A4 drawing pack (title sheet, material-grouped BOM/cut-list & hardware summary, overall front + top plan with door arcs, vertical cross-sections, per-module assembly sheets with isometric callouts, and deduplicated collision-free panel drilling/machining cards) in vector SVG, printable 1:1 HTML album (`album.html` → PDF), and layered AutoCAD/BAZIS DXF R12:
+Generate a preliminary A3 or A4 drawing pack using the supported GOST 2.302-68 scales and title blocks (title sheet, material-grouped BOM/cut-list & hardware summary, overall front + top plan with door arcs, vertical cross-sections, per-module assembly sheets with isometric callouts, and deduplicated collision-free panel drilling/machining cards) in vector SVG, printable 1:1 HTML album (`album.html` → PDF), and layered AutoCAD/BAZIS DXF R12:
 
 ```powershell
 node scripts/Generate-MeasuredDrawings.mjs `
@@ -105,6 +105,8 @@ node scripts/Generate-MeasuredDrawings.mjs `
   --out "C:\private\drawings-out" `
   --paper A3
 ```
+
+Choose a **new directory** for each album. An existing `--out` is refused even when empty. The CLI writes the complete set in a temporary sibling directory before publishing it. A diagnostic preview can be published with `ok: false`. Exit 0 requires independent drawing verification and a positive design verdict when present. Exit 2 means the album needs review. Exit 1 means generation or publication failed. Inspect `verdict` and `verification` separately in `drawings-report.json`. A historical recipe may have no verdict. Absence of that evidence never proves design approval.
 
 You can also pass `--input "C:\private\order.json"` (with optional `--panel-materials`, `--joinery`, `--shop-profile`, `--animate`) directly before launching BAZIS. Independent verification (`drawings-report.json`) enforces `labelOverlaps: 0`, `outOfBounds: 0`, GOST 2.302-68 scales and 1-to-1 panel/bore/groove/BOM accounting while keeping all four approval flags `false`.
 

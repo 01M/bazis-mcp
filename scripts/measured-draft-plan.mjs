@@ -1,6 +1,7 @@
 // Pure zero-dependency compiler and independent readback validator for
 // universal measured-carcass native BAZIS drafts (suitable for source-only
 // mutation sandboxes). Never approves manufacturing blanks, hardware or site fit.
+import { drawerSlots, decodePanelSlot, panelSemantics } from './measured-panel-semantics.mjs';
 import { compileHardwareBindings } from './measured-hardware-bindings.mjs';
 import { validateFittingLayout, verifyFittingEvidence } from './measured-fittings.mjs';
 import { compileCarcassJoinery } from './measured-joinery.mjs';
@@ -12,7 +13,7 @@ import {
   verifyMitreBevelMesh
 } from './panel-finish-geometry.mjs';
 import { evaluateMeasuredCompliance } from './measured-compliance.mjs';
-import { analyzeOpeningKinematics } from './opening-kinematics.mjs';
+import { analyzeOpeningKinematics, resolveDoorAngleDeg } from './opening-kinematics.mjs';
 import { syntheticCurvedPanels } from './curved-panel.mjs';
 import { verifyCurveEvidence } from '../bridge/curved-panel.js';
 
@@ -30,7 +31,11 @@ const MAX_ASSEMBLIES = 64;
 const MAX_TOTAL_PANELS = 512;
 const SLIDE_SALON_TYPES = new Set(['box', 'doorSlideLeft', 'doorSlideRight']);
 const ROTATE_SALON_TYPES = new Set(['doorLeft', 'doorRight', 'doorFlap', 'doorLift']);
-const isShelfPanelId = id => id.startsWith('shelf-') || /^section-[a-z][a-z0-9-]{0,15}-shelf-\d+$/.test(id);
+
+// Keep historical drawer block IDs unless one would alias a physical panel.
+function drawerMotionId(assemblyId, panels, id) {
+  return assemblyId + '/' + (panels.some(p => p.panelId === id) ? 'drawer/' : '') + id;
+}
 
 function isGroovedBackOverlap(a, b) {
   const checkOrder = (backBox, hostBox) => {
@@ -571,6 +576,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     const blockName = `Measured ${entry.id}`;
 
     const panels = [];
+    const slots = drawerSlots(entry.spec);
     const seenPanelIds = new Set();
 
     for (const raw of layout.placements) {
@@ -589,7 +595,13 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       let worldMaxUm = toVecUm(raw.worldMaxMm);
       let frontPlaneUm = toUm(raw.frontPlaneZ, { allowZero: true, allowNegative: true });
 
-      const isRemovableShelf = isShelfPanelId(raw.panelId);
+      const part = decodePanelSlot(raw.panelId, slots);
+      if (raw.role !== undefined) {
+        check(['role','drawerId','sectionId','hingeSide'].every(key => raw[key] === part[key]) &&
+          (!raw.role.startsWith('drawer-') || slots.has(raw.panelId)),
+          'Inconsistent transfer role or owner on ' + raw.panelId);
+      }
+      const isRemovableShelf = part.role === 'shelf';
       let appliedSideGapMm = 0;
       if (isRemovableShelf && shelfGapUm > 0) {
         check(raw.localX[0] === 1 && raw.localX[1] === 0 && raw.localX[2] === 0,
@@ -616,13 +628,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       }
 
       const finishedUm = faceSizeUm[2];
-      const isDoor = raw.panelId.startsWith('door-');
-      const isDrawerFacade = raw.panelId.endsWith('-facade');
-      const isDrawerBottom = raw.panelId.endsWith('-bottom') && raw.panelId !== 'bottom';
-      const isDrawerBox = isDrawerBottom ||
-        ((raw.panelId.endsWith('-side-left') || raw.panelId.endsWith('-side-right') ||
-          raw.panelId.endsWith('-front') || raw.panelId.endsWith('-back')) &&
-          !['side-left', 'side-right', 'front', 'back'].includes(raw.panelId));
+      const isDoor = part.role === 'door';
+      const isDrawerFacade = part.role === 'drawer-facade';
+      const isDrawerBottom = part.role === 'drawer-bottom';
+      const isDrawerBox = part.role.startsWith('drawer-') && !isDrawerFacade;
       const baseVeneer = raw.panelId === 'back' ? null : bodyVeneer;
       const veneerCfg = (isDoor || isDrawerFacade) ? doorVeneer
         : isDrawerBottom ? null
@@ -840,6 +849,9 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
       const panelSpec = {
         panelId: raw.panelId,
+        ...part,
+        ...(isDoor ? {openingAngleDeg:resolveDoorAngleDeg(
+          {id:identity, maxAngleDeg:kCfg.doorMaxAngleDeg}, kCfg.doorLimiters)} : {}),
         identity,
         name: raw.panelId,
         designation,
@@ -947,11 +959,11 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       if (entryDrawers.length > 0) {
         for (const dr of entryDrawers) {
           const panelIdentities = panels
-            .filter(p => p.panelId.startsWith(`${dr.id}-`))
+            .filter(p => p.drawerId === dr.id)
             .map(p => p.identity);
           if (panelIdentities.length > 0) {
             animatedBlocks.push({
-              id: `${entry.id}/${dr.id}`,
+              id: drawerMotionId(entry.id, panels, dr.id),
               name: `Ящик ${dr.id}`,
               salonType: 'box',
               panelIdentities,
@@ -966,9 +978,9 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         }
       }
       for (const p of panels) {
-        if (!/^door-(left|right)(-|$)/.test(p.panelId)) continue;
-        const isLeft = p.panelId.startsWith('door-left');
-        const doorAngleDeg = kCfg?.doorLimiters?.[p.identity] ?? kCfg?.doorMaxAngleDeg ?? 110;
+        if (p.role !== 'door') continue;
+        const isLeft = p.hingeSide === 'left';
+        const doorAngleDeg = p.openingAngleDeg;
         animatedBlocks.push({
           id: p.identity,
           name: isLeft ? 'Дверь левая' : 'Дверь правая',
@@ -1106,20 +1118,17 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     const derivedDrawers = [];
     for (const asm of assemblies) {
       for (const p of asm.panels) {
-        if (!p.panelId.startsWith('door-')) continue;
-        const hingeSide = p.panelId.startsWith('door-right') ? 'right' : 'left';
-        const limiterAngleDeg = kCfg.doorLimiters?.[p.identity] ?? null;
+        if (p.role !== 'door') continue;
         derivedDoors.push({
           id: p.identity,
           ...toKinBounds(p.worldMinMm, p.worldMaxMm),
-          hingeSide,
-          maxAngleDeg: kCfg.doorMaxAngleDeg ?? 110,
-          limiterAngleDeg
+          hingeSide: p.hingeSide,
+          maxAngleDeg: kCfg.doorMaxAngleDeg
         });
       }
       if (asm.spec) {
         for (const dr of [...(asm.spec.drawers ?? []), ...(asm.spec.sections ?? []).flatMap(sec=>sec.drawers ?? [])]) {
-          const facade = asm.panels.find(p => p.panelId === `${dr.id}-facade`);
+          const facade = asm.panels.find(p => p.drawerId === dr.id && p.role === 'drawer-facade');
           if (facade) {
             derivedDrawers.push({
               id: facade.identity,
@@ -1127,12 +1136,12 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
               travelMm: dr.nominalLengthMm
             });
           } else {
-            const boxParts = asm.panels.filter(p => p.panelId.startsWith(`${dr.id}-`));
+            const boxParts = asm.panels.filter(p => p.drawerId === dr.id);
             if (boxParts.length) {
               const rawMin = [0, 1, 2].map(i => Math.min(...boxParts.map(p => p.worldMinMm[i])));
               const rawMax = [0, 1, 2].map(i => Math.max(...boxParts.map(p => p.worldMaxMm[i])));
               derivedDrawers.push({
-                id: `${asm.id}/${dr.id}`,
+                id: drawerMotionId(asm.id, asm.panels, dr.id),
                 ...toKinBounds(rawMin, rawMax),
                 travelMm: dr.nominalLengthMm
               });
@@ -1143,6 +1152,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     }
     kinematics = analyzeOpeningKinematics({
       doors: [...derivedDoors, ...(kCfg.extraDoors ?? [])],
+      doorLimiters: kCfg.doorLimiters,
       drawers: [...derivedDrawers, ...(kCfg.drawers ?? [])],
       obstacles: kCfg.obstacles ?? [],
       ...(kCfg.stepDeg !== undefined ? { stepDeg: kCfg.stepDeg } : {}),
@@ -1246,7 +1256,7 @@ function verifyInstallation(asm,frontPlusZ,bounds) {
           check(!boxesOverlapStrictly(min,max,other.worldMinMm,other.worldMaxMm),'Overlapping cuts');
         if (id==='top') for (const other of panels) {
           if (other===p || other===tops[0]) continue;
-          const clearance=other.panelId.startsWith('partition-')?Math.max(below,1):below;
+          const clearance=panelSemantics(other).role === 'partition'?Math.max(below,1):below;
           check(!boxesOverlapStrictly([min[0],min[1]-clearance,min[2]],max,other.worldMinMm,other.worldMaxMm),
             'Obstructed cutout');
         }
@@ -1265,7 +1275,7 @@ function verifyInstallation(asm,frontPlusZ,bounds) {
   }
 }
 
-function verifyCarcassOptions(asm, frontPlusZ = false) {
+function verifyCarcassOptions(asm, frontPlusZ, slots) {
   const s = asm.spec;
   if (!s || (s.back === undefined && s.shelfThicknessMm === undefined && s.doors === undefined &&
       s.plinth === undefined && s.sections === undefined && !s.countertop && !s.fillers && !s.niche)) return;
@@ -1276,11 +1286,11 @@ function verifyCarcassOptions(asm, frontPlusZ = false) {
   const plinthH = plinth?.heightMm ?? 0;
   const plinthT = plinth ? (plinth.thicknessMm ?? s.panelThicknessMm) : 0;
   const plinthSideMode = plinth?.sideMode ?? 'between-sides';
-  const shelves = asm.panels.filter(p => isShelfPanelId(p.panelId));
+  const shelves = asm.panels.filter(p => panelSemantics(p).role === 'shelf');
   const backs = asm.panels.filter(p => p.panelId === 'back');
-  const doors = asm.panels.filter(p => p.panelId.startsWith('door-'));
+  const doors = asm.panels.filter(p => panelSemantics(p, slots).role === 'door');
   const plinths = asm.panels.filter(p => p.panelId === 'plinth');
-  const partitions = asm.panels.filter(p => p.panelId.startsWith('partition-'));
+  const partitions = asm.panels.filter(p => panelSemantics(p).role === 'partition');
   const fronts = [];
   if (s.doors) fronts.push({cfg:normalizeDoorSpec(s.doors), start:0, end:s.widthMm, suffix:''});
   let x = s.panelThicknessMm;
@@ -1380,7 +1390,7 @@ function verifyCarcassOptions(asm, frontPlusZ = false) {
     }
     for (const sec of s.sections) {
       const secDepth = Math.round((usableDepth - (sec.shelfFrontInsetMm ?? 0)) * 1000) / 1000;
-      const secShelves = shelves.filter(p => p.panelId.startsWith(`section-${sec.id}-shelf-`));
+      const secShelves = shelves.filter(p => panelSemantics(p).sectionId === sec.id);
       check(secShelves.length === sec.shelfCount, 'Missing or duplicate section shelf');
       for (const p of secShelves) {
         check(near(p.faceSizeMm[1], secDepth), 'Incorrect shelf depth');
@@ -1518,8 +1528,34 @@ export function validateMeasuredDraftRecipe(recipe) {
     const blockOriginUm = toVecUm(asm.blockOriginMm);
     check(Array.isArray(asm.panels) && asm.panels.length > 0, `Empty panels in assembly ${asm.id}`);
 
+    const slots = drawerSlots(asm.spec);
+    const typed = asm.panels.some(p => p.role !== undefined);
+    const partIds = new Set();
+    for (const p of asm.panels) {
+      check(typeof p.panelId === 'string' && p.panelId.length && !partIds.has(p.panelId), 'Duplicate or missing panelId');
+      partIds.add(p.panelId);
+      const expected = decodePanelSlot(p.panelId, slots);
+      if (typed) {
+        check(p.identity === asm.id + '/' + p.panelId &&
+          ['role','drawerId','sectionId','hingeSide'].every(key => p[key] === expected[key]),
+          'Panel role or owner differs on ' + p.panelId);
+        if (p.role === 'door') {
+          check(Number.isFinite(p.openingAngleDeg) && p.openingAngleDeg >= 1 && p.openingAngleDeg <= 180,
+            'Invalid opening angle on ' + p.panelId);
+        } else check(p.openingAngleDeg === undefined, 'Non-door opening angle');
+      } else {
+        check(p.drawerId === undefined && p.hingeSide === undefined && p.sectionId === undefined &&
+          p.openingAngleDeg === undefined, 'Missing role on annotated panel');
+      }
+    }
     verifyInstallation(asm,frontPlusZ,recipe.projectBoundsMm);
-    verifyCarcassOptions(asm, frontPlusZ);
+    verifyCarcassOptions(asm, frontPlusZ, slots);
+    for (const dr of [...(asm.spec?.drawers ?? []), ...(asm.spec?.sections ?? []).flatMap(s => s.drawers ?? [])]) {
+      if (dr.boxBottomYmm === undefined) continue;
+      const owned = asm.panels.filter(p => panelSemantics(p, slots).drawerId === dr.id);
+      check(owned.length === (dr.front ? 6 : 5) && owned.every(p => slots.has(p.panelId)),
+        'Incomplete or unexpected drawer parts on ' + dr.id);
+    }
     for (const p of asm.panels) {
       check(p && typeof p.identity === 'string' && p.identity.length > 0 && !seenIdentities.has(p.identity),
         'Invalid or duplicate panel identity');
@@ -1586,7 +1622,7 @@ export function validateMeasuredDraftRecipe(recipe) {
         `Recipe bounds inconsistent on ${p.identity}`
       );
 
-      const isFourEdgeFront = p.panelId.startsWith('door-') || p.panelId.endsWith('-facade');
+      const isFourEdgeFront = ['door','drawer-facade'].includes(panelSemantics(p, slots).role);
       const seenBandEdges = new Set();
       if (isFourEdgeFront && p.bands.length > 0) {
         check(p.bands.length === 4, 'Door edge banding must cover all four edges');
@@ -1680,6 +1716,20 @@ export function validateMeasuredDraftRecipe(recipe) {
           assignedPanels.add(pid);
         }
         const a = ab.animation;
+        if (typed) {
+          const members = asm.panels.filter(p => ab.panelIdentities.includes(p.identity));
+          const first = members[0];
+          if (a?.kind === 'slide') {
+            check(first.drawerId && ab.salonType === 'box' &&
+              ab.id === drawerMotionId(asm.id, asm.panels, first.drawerId) &&
+              asm.panels.every(p => members.includes(p) === (p.drawerId === first.drawerId)),
+              'Inconsistent animated drawer membership');
+          } else if (a?.kind === 'rotate') {
+            check(members.length === 1 && first.role === 'door' && ab.id === first.identity &&
+              ab.salonType === (first.hingeSide === 'left' ? 'doorLeft' : 'doorRight') &&
+              a.doorAngleDeg === first.openingAngleDeg, 'Inconsistent animated door');
+          }
+        }
         check(a && typeof a === 'object' && typeof a.durationSec === 'number' &&
           Number.isFinite(a.durationSec) && a.durationSec > 0 && a.durationSec <= 60,
           'Invalid animation duration on ' + ab.id);

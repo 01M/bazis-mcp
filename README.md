@@ -16,11 +16,13 @@ The goal is an AI-assisted furniture engineering workflow: move from measurement
 | --- | --- |
 | Read-only native inspection (MCP stdio → loopback bridge) | Native accepted (Protocol v3, single script-owning saved document) |
 | Offline planning & GOST/shop checks (`bazis_plan_cabinet`, `bazis_plan_drawer`, `bazis_plan_furniture`, `bazis_check_production_rules`) | CI verified (`ГОСТ 16371-2014`, `ГОСТ 13025.1-85`, `ГОСТ 2.302-68`, shop `ProductionProfile`) |
-| Universal measured-draft generator (`Inspect-Measured.mjs`, `Prepare-MeasuredDraft.mjs`, `bridge/measured-draft-runtime.js`, MCP `bazis_plan_measured_project` / `bazis_prepare_measured_draft`) | Native accepted in BAZIS 2026.12.3 / API 9 across Stages 1–7.4 and Package 1 (`a8080b1`): `+Z` face-forward orientation, mixed thicknesses, dual veneers, 4-edge PVC banding, `overlay`/`inset`/`grooved` (`AddCut` + `verifyGrooveMesh`) backs, `between-sides`/`under-sides` plinths, shared-carcass partitions (`sections`), 45° mitre bevels, general `panelCurves` (`bend` / `round`), `TAnimBlock3D` door/drawer animation, workshop `.FDB` catalog binding (`workshop-catalog.mjs`), rigid & composite `.f3d`/`.fr3d` catalog fittings (`BLUM` hinges/MOVENTO/TIP-ON, `FLIPPER`, `PAD`, `TARGET J10`, D5) and `UID -> Designation` restoration across `ArrangeObjects` |
-| Resident Host `MeasuredDraft` batch execution (Stage 7.2) | Native accepted (`de4fe79`): single manual anchor launch, TypeScript AST verification of BAZIS-reformatted `host.js`, sequential 60-min TTL `--resident` dispatch via `Run-ResidentBatch.mjs`, automatic `anchor.b3d` restore and clean `stop.json` shutdown |
+| Universal measured-draft generator (`Inspect-Measured.mjs`, `Prepare-MeasuredDraft.mjs`, `bridge/measured-draft-runtime.js`, MCP `bazis_plan_measured_project` / `bazis_prepare_measured_draft`) | Historical native cases in BAZIS 2026.12.3 / API 9 across Stages 1–7.4 and Package 1 (`a8080b1`): `+Z` face-forward orientation, mixed thicknesses, dual veneers, 4-edge PVC banding, `overlay`/`inset`/`grooved` (`AddCut` + `verifyGrooveMesh`) backs, `between-sides`/`under-sides` plinths, shared-carcass partitions (`sections`), 45° mitre bevels, specific `panelCurves` cases (`bend` / `round`), `TAnimBlock3D` door/drawer animation, workshop `.FDB` catalog binding (`workshop-catalog.mjs`), rigid & composite `.f3d`/`.fr3d` catalog fittings (`BLUM` hinges/MOVENTO/TIP-ON, `FLIPPER`, `PAD`, `TARGET J10`, D5) and `UID -> Designation` restoration across `ArrangeObjects` |
+| Resident Host `MeasuredDraft` batch execution (Stage 7.2) | Native evidence at `de4fe79` covers a single manual anchor launch, TypeScript AST verification of BAZIS-reformatted `host.js`, sequential 60-min TTL `--resident` dispatch via `Run-ResidentBatch.mjs`, automatic `anchor.b3d` restore and clean `stop.json` shutdown |
 | Strict closed production XML verification (`Verify-MeasuredXml.mjs`, `Review-MeasuredBatch.mjs`, MCP `bazis_verify_measured_xml`) | The earlier verifier was accepted on genuine BAZIS 2026.12.3 exports (`D1`, `E2`, `F1`, `F2b`, Stage 7.3 bath/desk, Stage 7.4 joined bath, Package 1 grooved credenza `a8080b1`): 1-to-1 panel/band/bore/groove (`<СписокПазов>`) and hardware article checks, zero-width profile and duplicate detection |
 | ESKD 2D assembly albums, collision-free panel drilling cards & BOM (`Generate-MeasuredDrawings.mjs`, MCP `bazis_generate_measured_drawings`) | Implemented / CI verified: GOST 2.302-68 scales, GOST 2.104 A3/A4 vector SVG, 1:1 printable HTML album (PDF), layered AutoCAD/BAZIS DXF R12, material/hardware BOM, deduplicated panel drilling cards with anti-collision dimension solver, independent zero-overlap verifier (`labelOverlaps: 0`, `outOfBounds: 0`) |
 | Legacy single-family & shared-carcass workers (MOVENTO, hinged, calibrated mixed, v3–v5 shared carcass) | Historical native acceptance preserved as compatibility layer (see [docs/status.md](docs/status.md)) |
+
+The current admission protocol, role-aware recipes, sampled motion limits and new drawing checks have offline coverage. Earlier native runs apply to their recorded revisions. A resident batch still requires a verified numbered hinged or MOVENTO anchor, including when every requested job uses MeasuredDraft.
 
 See [docs/status.md](docs/status.md) for exact commit SHAs, CI runs, tested scopes and open native/shop blockers.
 
@@ -85,8 +87,6 @@ node scripts/Review-MeasuredBatch.mjs "<measured-dir-1>" "<measured-dir-2>" --re
 
 A draft receipt proves restoration of its start document. Resident review separately requires the host completion and independent acceptance records. Failed or uncertain sessions stay consumed. `Verify-MeasuredXml.mjs` compares supplied data only. See the [operator guide](docs/operator-guide.md) for admission, shutdown and review.
 
-Full operator commands and safety rules: [docs/operator-guide.md](docs/operator-guide.md).
-
 ## Offline measured workflow
 
 New CLI and MCP plans use `+Z` by default. Choose `--front-minus-z` or `frontFacing: "-Z"` for the older transfer view. Inspect `verdict.zones` for every module. Survey overruns, out-of-range allowances and motion conflicts block preparation. A planned subset with unresolved or preview-only zones needs `--allow-partial` or `allowPartial: true` and still reports `ok: false`.
@@ -96,6 +96,8 @@ Use [panel-relative hardware bindings](docs/measured-design.md#panel-relative-ha
 The strengthened [XML and catalog checks](docs/measured-design.md#scope-of-the-measured-xml-and-catalog-checks) report unknown edge mapping as `edgeSideStatus: "unmapped"`. A successful provisional lookup leaves `materialCatalogVerified: false`. Only exact names, articles and explicit thicknesses can set that flag. These changes have offline evidence only.
 
 `sections[*].doors` accepts the structured `overlay-single-left`, `overlay-single-right` and `overlay-double` specifications. Give each section a stable ID. A single leaf in section `a` with its left edge hinged has panel ID `door-left-a`. Outer edges use the carcass boundary. Interior edges use the partition centreline with each leaf's perimeter gap deducted. Overlay fronts share thickness and stand-off. Inset drawers remain inside the opening. Enable `animateOpenings`, supply `frontEdgeBand` for four clipped edges, and inspect motion conflicts in the verdict. For nonstandard mounts supply pinned composite fittings with explicit carrier, mounting position, article patterns and world bores. Plate direction, bore overlap and groove clearance are checked. Half-overlay hardware suitability still needs catalog and native evidence.
+
+Use a fresh output directory for each [drawing album](docs/operator-guide.md#35-eskd-2d-drawing-album-panel-drilling-cards--dxf-export-offline). The CLI publishes one revision at a time. A blocked or partial drawing pack is diagnostic and returns exit code 2 even if every sheet passed its layout checks.
 
 For `bazis_generate_measured_drawings` or CLI `--shop-profile`, an example stock profile is
 ```json
@@ -155,16 +157,7 @@ Call `bazis_edit_measured_project` with the same `measured` and compile options 
 - Use `addHardwareBinding` with `binding` or `removeHardwareBinding` with `id`. A named `manualSites` override preserves the pin and bore pattern. A fully manual fitting can replace a removed group.
 - Reuse the returned `measured` and `options` for subsequent edits. Inspect `ok`, `constraints`, `compliance`, `kinematics` and `diff`. The diff groups panels, holes, grooves and hardware by added, removed, changed and unchanged. Hole and groove identities include the local operation index. The editor never writes files or updates an open model.
 
-| Offline scope | Exact validation revision | Windows CI | Tests | Mutations |
-| --- | --- | --- | ---: | ---: |
-| Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
-| Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
-| Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
-| Guillotine best short side fit and ESKD corrections | `358faa5d2b034bd23fa0ba790b108b785c378f6e` | [51925887457](https://github.com/01M/bazis-mcp/actions/runs/51925887457) | 545/545 | 255/255 |
-| Built-in modules and through cuts | `c9179b818e3740ca7a11ba36cc4cdd382b2d9962` | [51927045267](https://github.com/01M/bazis-mcp/actions/runs/51927045267) | 553/553 | 265/265 |
-| Zone verdicts, repeat edits, trimmed stock and physical dimensions | `8132428fd47c3941c3b12a68da4c47c3f08d62b6` | [validation 51931984131](https://github.com/01M/bazis-mcp/actions/runs/51931984131) · [main 51932272698](https://github.com/01M/bazis-mcp/actions/runs/51932272698) | 574/574 | 286/286 |
-| Hierarchical XML, hardware inventory and catalog confidence | `f6e9890fa3a6c31bbbaf216ab643585f0c608dad` | [validation 51933049764](https://github.com/01M/bazis-mcp/actions/runs/51933049764) · [main 51933399530](https://github.com/01M/bazis-mcp/actions/runs/51933399530) | 586/586 | 306/306 |
-| Panel-relative hinge and shelf support recalculation | `efea5a1732e98781aad6626c494adb32b2f71f6e` | [validation 51934409603](https://github.com/01M/bazis-mcp/actions/runs/51934409603) · [main 51934711658](https://github.com/01M/bazis-mcp/actions/runs/51934711658) | 604/604 | 325/325 |
+See the [verified revisions, both Windows runs and mutation totals](docs/status.md#verified-offline-revisions) for offline evidence.
 
 ## MCP tool groups (27 tools)
 

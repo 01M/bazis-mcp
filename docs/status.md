@@ -4,9 +4,9 @@ This file is the canonical acceptance matrix and open-blocker tracker. See [NEXT
 
 ## Admission and evidence scope
 
-The new resident grant, dual restoration records, external package verification and legacy seed quarantine have synthetic coverage. No new native session or shop approval is claimed. Stage 7.2 below records the earlier protocol. Resident Host still needs a verified numbered hinged or MOVENTO anchor even for all-measured work. Keep older packages and markers with their original checkout. Never reopen a consumed package for dispatch.
+The new resident grant, dual restoration records, external package verification and legacy seed quarantine have synthetic coverage. The updated cabinet cut lists, explicit part ownership, motion budgets and drawing publication checks also have offline coverage. The opening model samples rigid pivots. A drawing arc represents its requested angle, without asserting physical hardware clearance. No new native session or shop approval is claimed. Stage 7.2 below records the earlier protocol. Resident Host still needs a verified numbered hinged or MOVENTO anchor even for all-measured work. Keep older packages and markers with their original checkout. Never reopen a consumed package for dispatch.
 
-## Offline increments · 2026-12-26
+## Verified offline revisions
 
 | Offline scope | Exact validation revision | Windows CI | Tests | Mutations |
 | --- | --- | --- | ---: | ---: |
@@ -18,10 +18,11 @@ The new resident grant, dual restoration records, external package verification 
 | Zone verdicts, repeat edits, trimmed stock and physical dimensions | `8132428fd47c3941c3b12a68da4c47c3f08d62b6` | [validation 51931984131](https://github.com/01M/bazis-mcp/actions/runs/51931984131) · [main 51932272698](https://github.com/01M/bazis-mcp/actions/runs/51932272698) | 574/574 | 286/286 |
 | Hierarchical XML, hardware inventory and catalog confidence | `f6e9890fa3a6c31bbbaf216ab643585f0c608dad` | [validation 51933049764](https://github.com/01M/bazis-mcp/actions/runs/51933049764) · [main 51933399530](https://github.com/01M/bazis-mcp/actions/runs/51933399530) | 586/586 | 306/306 |
 | Panel-relative hinge and shelf support recalculation | `efea5a1732e98781aad6626c494adb32b2f71f6e` | [validation 51934409603](https://github.com/01M/bazis-mcp/actions/runs/51934409603) · [main 51934711658](https://github.com/01M/bazis-mcp/actions/runs/51934711658) | 604/604 | 325/325 |
+| Resident and standalone admission, host recovery, legacy seeds and fixture intake | `a1e03d27c2b68e88d5aa48d7ce3f5bff0cc48322` | [validation 51942700087](https://github.com/01M/bazis-mcp/actions/runs/51942700087) · [main 51943028927](https://github.com/01M/bazis-mcp/actions/runs/51943028927) | 623/623 | 367/367 |
 
 Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
 
-- The three audit fixes above are offline increments. No new BAZIS run, shop sign-off or measured time saving is claimed. CLI and MCP share a zone verdict and front orientation. Stock checks include trim. Module sheets distinguish a 610 mm product from its 620 mm niche and reject absent panel projections.
+- The revisions above were tested offline. No new BAZIS run, shop sign-off or measured time saving is claimed. CLI and MCP share a zone verdict and front orientation. Stock checks include trim. Module sheets distinguish a 610 mm product from its 620 mm niche and reject absent panel projections.
 - Closed XML uses ancestor counts, ordered face layers and a classified hardware inventory. Missing coordinates and unexpected hardware block the comparison. Edge slots remain `unmapped` until calibrated. Inferred or missing gauges and name-only catalog matches remain provisional.
 - Two double-door cases cover the 900→920 mm resize in both front directions. Synthetic reload uses 400 mm depth and 18 mm doors. The separate XML fixture uses 450 mm depth and 16 mm doors. Each checks 7 panels and 28 bores. The stale pilot at X 868 instead of 888 blocks publication in the simulated worker. See [binding limits and manual overrides](measured-design.md#panel-relative-hardware-bindings).
 - Shared carcasses support section doors, explicit partition plate faces, opposing bore rejection, motion analysis and native animation recipes. Synthetic 71B3550 and 70T3550 patterns do not establish half-overlay compatibility. No new BAZIS session ran.
@@ -129,6 +130,6 @@ Preserved as compatibility layer; full historical records live in [status-histor
 
 `engineeringApproved = false`, `productionApproved = false`, `manufacturingBlankSizesVerified = false`, `attachmentVerified = false`.
 
-Automated Windows CI (`Node 22.14.0` & `26`) currently enforces **604/604 tests (0 skipped)** and **325/325 targeted source-only mutations** on synthetic fixtures (CI does not run licensed BAZIS). Material database sign-off, blank allowances, procurement, motion/load sign-off, production drawings and human factory review remain mandatory before any model is released to manufacturing. A verified `.b3d` is an independently checked draft, not a certified production release.
+Automated Windows CI (`Node 22.14.0` & `26`) runs the full test suite and targeted source-only mutations on synthetic fixtures (CI does not run licensed BAZIS). Material database sign-off, blank allowances, procurement, motion/load sign-off, production drawings and human factory review remain mandatory before any model is released to manufacturing. A verified `.b3d` is an independently checked draft, not a certified production release.
 
 See [testing](testing.md) for exact CI/mutation gates, [native acceptance](archive/native-acceptance.md) for required fresh evidence, and [roadmap](native-first-roadmap.md) for remaining scope.

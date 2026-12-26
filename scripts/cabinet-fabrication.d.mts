@@ -1,0 +1,26 @@
+export class CabinetGeometryError extends Error {}
+
+type DoorMode = 'overlay-double' | 'overlay-single-left' | 'overlay-single-right';
+export function resolveCabinetDoors(doors: 'overlay-double16' | {
+  mode: DoorMode; thicknessMm: number; gapMm?: number | undefined;
+  perimeterGapMm?: number | undefined; centerGapMm?: number | undefined;
+}): { mode: DoorMode; thicknessMm: number; gapMm: number; perimeterGapMm: number; centerGapMm: number };
+
+export type Millimetres = { x: number; y: number; z: number };
+export type Panel = {
+  id: string;
+  role: 'filler' | 'countertop' | 'side' | 'top' | 'bottom' | 'partition' | 'shelf' | 'back' | 'door' | 'plinth'
+    | 'drawer-side' | 'drawer-front' | 'drawer-back' | 'drawer-bottom' | 'drawer-facade';
+  originMm: Millimetres;
+  sizeMm: Millimetres;
+};
+type Cut = { part: string; quantity: number; faceLengthMm: number; faceDepthMm: number; thicknessMm: number };
+type Band = { panelId: string; thicknessMm: number; widthMm: number; lengthMm: number };
+
+export function cabinetFabrication(panels: readonly Panel[], band: number): {
+  cutList: Cut[];
+  partCores: { panelId: string; originMm: Millimetres; sizeMm: Millimetres }[];
+  coreCutList: Cut[];
+  doorBands?: (Band & { edge: 'left' | 'right' | 'bottom' | 'top' })[];
+  frontBands: (Band & { edge: 'front' })[];
+};

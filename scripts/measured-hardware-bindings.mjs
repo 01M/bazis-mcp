@@ -1,3 +1,4 @@
+import { panelSemantics } from './measured-panel-semantics.mjs';
 // Offsets are measured in the finished panel frame. This source is also
 // bundled into the worker for validation of the resolved, pinned recipe.
 const mm = value => Math.round(value * 1000) / 1000;
@@ -71,16 +72,16 @@ function site(b,suffix,kind,side,panel,position,bores) {
 }
 
 function hinges(asm,b,door,f) {
-  const match = /^door-(left|right)(?:-(.+))?$/.exec(door.panelId);
-  check(match,'expected an overlay door');
-  const left = match[1] === 'left', s = left ? 1 : -1;
-  if (match[2]) {
+  const {role, hingeSide, sectionId} = panelSemantics(door);
+  check(role === 'door' && ['left','right'].includes(hingeSide),'expected an overlay door');
+  const left = hingeSide === 'left', s = left ? 1 : -1;
+  if (sectionId) {
     const sections = asm.spec?.sections ?? [];
-    const index = sections.findIndex(sec => sec.id === match[2] && sec.doors);
+    const index = sections.findIndex(sec => sec.id === sectionId && sec.doors);
     check(index >= 0 && index === (left ? 0 : sections.length-1),
       'half-overlay hinge on partition is not calibrated for '+door.identity);
   }
-  const side = asm.panels.find(p=>p.panelId === 'side-'+match[1]);
+  const side = asm.panels.find(p=>p.panelId === 'side-'+hingeSide);
   check(side,'missing outer hinge carrier');
   flat(side,0);
   flat(door,2);
@@ -115,7 +116,7 @@ function hinges(asm,b,door,f) {
 }
 
 function supports(asm,b,shelf,f) {
-  check(/^(?:section-[a-z][a-z0-9-]*-)?shelf-\d+$/.test(shelf.panelId),'expected a shelf');
+  check(panelSemantics(shelf).role === 'shelf','expected a shelf');
   flat(shelf,1);
   check(size(shelf,1) === 16,'FLIPPER requires a 16 mm shelf');
   const y = shelf.worldMinMm[1];
@@ -126,7 +127,7 @@ function supports(asm,b,shelf,f) {
   return ['left','right'].flatMap(hand=>{
     const left = hand === 'left', s = left ? 1 : -1;
     const x = left ? shelf.worldMinMm[0] : shelf.worldMaxMm[0];
-    const carriers = asm.panels.filter(p=>/^(?:side-(?:left|right)|partition-\d+)$/.test(p.panelId) &&
+    const carriers = asm.panels.filter(p=>['side','partition'].includes(panelSemantics(p).role) &&
       equal(left ? p.worldMaxMm[0] : p.worldMinMm[0],x) &&
       p.worldMinMm[1] <= y && p.worldMaxMm[1] >= y+16);
     check(carriers.length === 1,'FLIPPER requires one adjacent carrier per side and zero shelf gap');

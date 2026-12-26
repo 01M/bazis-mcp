@@ -4,22 +4,13 @@
 
 Use `node scripts/SessionBrief.mjs` for read-only marker discovery. Inspect packages with `node scripts/Review-MeasuredBatch.mjs DIR` on the matching checkout. A failed or uncertain resident status blocks reuse even if the draft reopened. The updated route and evidence contract still needs a separately authorized grouped native run. Use the existing verified private component library for the host anchor. Keep the earlier measured runs as scoped evidence.
 
-## Offline increments · 2026-12-26
+## Offline checks
 
-| Offline scope | Exact validation revision | Windows CI | Tests | Mutations |
-| --- | --- | --- | ---: | ---: |
-| Shared section fronts | `5b9610951e4cd9349465358b0f4768ad84546721` | [51922037566](https://github.com/01M/bazis-mcp/actions/runs/51922037566) | 533/533 | 237/237 |
-| Drawing views and sheet cuts | `ecd8d2671df97aa9b503f3a082b05ab539d34eab` | [51922831903](https://github.com/01M/bazis-mcp/actions/runs/51922831903) | 535/535 | 239/239 |
-| Semantic editing, MCP tool 27 | `9cfb42f1b7a57d75e4e4c772bc5dd300debe3b97` | [51923389426](https://github.com/01M/bazis-mcp/actions/runs/51923389426) | 540/540 | 241/241 |
-| Guillotine best short side fit and ESKD corrections | `358faa5d2b034bd23fa0ba790b108b785c378f6e` | [51925887457](https://github.com/01M/bazis-mcp/actions/runs/51925887457) | 545/545 | 255/255 |
-| Built-in modules and through cuts | `c9179b818e3740ca7a11ba36cc4cdd382b2d9962` | [51927045267](https://github.com/01M/bazis-mcp/actions/runs/51927045267) | 553/553 | 265/265 |
-| Zone verdicts, repeat edits, trimmed stock and physical dimensions | `8132428fd47c3941c3b12a68da4c47c3f08d62b6` | [validation 51931984131](https://github.com/01M/bazis-mcp/actions/runs/51931984131) · [main 51932272698](https://github.com/01M/bazis-mcp/actions/runs/51932272698) | 574/574 | 286/286 |
-| Hierarchical XML, hardware inventory and catalog confidence | `f6e9890fa3a6c31bbbaf216ab643585f0c608dad` | [validation 51933049764](https://github.com/01M/bazis-mcp/actions/runs/51933049764) · [main 51933399530](https://github.com/01M/bazis-mcp/actions/runs/51933399530) | 586/586 | 306/306 |
-| Panel-relative hinge and shelf support recalculation | `efea5a1732e98781aad6626c494adb32b2f71f6e` | [validation 51934409603](https://github.com/01M/bazis-mcp/actions/runs/51934409603) · [main 51934711658](https://github.com/01M/bazis-mcp/actions/runs/51934711658) | 604/604 | 325/325 |
+See the [verified revisions, both Windows runs and mutation totals](docs/status.md#verified-offline-revisions) for offline evidence.
 
 Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
 
-**Previous verified hardware baseline** · [efea5a1732e98781aad6626c494adb32b2f71f6e](https://github.com/01M/bazis-mcp/actions/runs/51934409603) · 604/604 tests · 0 skipped · 325/325 source-only mutations · 27 MCP tools
+The 27 MCP tools retain their names. Rebuild before working with new recipes. The measured bundle fingerprint has changed. Check old packages on their original revisions and generate each drawing album into a new private directory. Never use an existing host or a consumed grant to try the new code.
 
 **Next task** · Reconcile the new strict XML report with any available historical private export, matching recipe and receipt. Preserve original files. Report the first failing path, parent multiplier, slot, face or hardware classification. Do not waive discrepancies. Keep the custom nesting and rendering scope frozen.
 

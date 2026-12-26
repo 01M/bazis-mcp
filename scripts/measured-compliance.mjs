@@ -1,3 +1,4 @@
+import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
 // Pure bridge from a measured elevation plan to deterministic GOST and shop
 // ProductionProfile compliance checks (zero external dependencies).
 import { evaluateProductionCompliance } from './gost-rules.mjs';
@@ -27,6 +28,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
         !Array.isArray(assembly.layout?.placements)) {
       throw new TypeError('Invalid measured transfer assembly layout');
     }
+    const slots = drawerSlots(assembly.spec);
     for (const p of assembly.layout.placements) {
       if (!p || typeof p.panelId !== 'string' || !p.panelId ||
           !Array.isArray(p.faceSizeMm) || p.faceSizeMm.length !== 3) {
@@ -37,7 +39,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
       const coreMm = positive(p.faceSizeMm[2], 'panel coreMm');
       const id = assembly.id + '/' + p.panelId;
       panels.push({ id, lengthMm, widthMm, coreMm, edgeBanded: false });
-      if (p.panelId.startsWith('shelf-') || /^section-[a-z][a-z0-9-]{0,15}-shelf-\d+$/.test(p.panelId)) {
+      if (panelSemantics(p, slots).role === 'shelf') {
         shelves.push({ id, coreMm, spanMm: lengthMm });
       }
     }

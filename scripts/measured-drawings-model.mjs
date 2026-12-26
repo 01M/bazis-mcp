@@ -8,6 +8,7 @@ import {planSheetCuts} from './measured-cutting.mjs';
 // Never certifies engineering, blank sizes, attachment or production approval.
 
 import { isStandardDrawingScale } from './gost-rules.mjs';
+import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
 
 export const DRAWINGS_SCHEMA_VERSION = 1;
 
@@ -251,7 +252,31 @@ function extractReceiptArtPos(receipt) {
   return map;
 }
 
-export function computeDrawingBom(recipe, receipt = null) {
+const isFacade = panel => panel.role === 'door' || panel.role === 'drawer-facade';
+
+// Historical recipes can lack an angle. Only a simple rotation of this leaf
+// or an explicit per-door result supplies it. Aggregate counts cannot.
+function drawingAngle(panel, side, assembly, kinematics) {
+  const valid = value => Number.isFinite(value) && value >= 1 && value <= 180;
+  if (panel.openingAngleDeg !== undefined) {
+    if (!valid(panel.openingAngleDeg)) throw Error('Invalid opening angle on ' + panel.identity);
+    return panel.openingAngleDeg;
+  }
+  const owners = (assembly.animatedBlocks ?? []).filter(b => b.panelIdentities.includes(panel.identity));
+  const doors = Array.isArray(kinematics?.doors) ? kinematics.doors.filter(d => d.id === panel.identity) : [];
+  if (owners.length > 1 || doors.length > 1) return null;
+  const block = owners[0], door = doors[0];
+  if (block && (block.panelIdentities.length !== 1 || block.animation.kind !== 'rotate' ||
+      block.salonType !== (side === 'left' ? 'doorLeft' : 'doorRight') ||
+      block.animation.axisStartMm || block.animation.axisEndMm || (block.animation.doorShiftMm ?? 0) !== 0)) return null;
+  if (door && door.hingeSide !== undefined && door.hingeSide !== side) return null;
+  if (door?.pivotOffsetMm !== undefined &&
+      !(door.pivotOffsetMm?.length === 2 && door.pivotOffsetMm[0] === 0 && door.pivotOffsetMm[1] === 0)) return null;
+  const angle = block?.animation.doorAngleDeg ?? door?.effectiveAngleDeg;
+  return valid(angle) && (!door || door.effectiveAngleDeg === angle) ? angle : null;
+}
+
+export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
   if (!recipe || !Array.isArray(recipe.assemblies) || recipe.assemblies.length === 0) {
     throw new TypeError('Expected compiled measured-draft recipe with non-empty assemblies');
   }
@@ -260,7 +285,9 @@ export function computeDrawingBom(recipe, receipt = null) {
   let seqPos = 1;
 
   for (const asm of recipe.assemblies) {
+    const slots = drawerSlots(asm.spec);
     for (const p of asm.panels ?? []) {
+      const { role, hingeSide } = panelSemantics(p, slots);
       const [cutLengthMm, cutWidthMm] = computePanelCutSizeMm(p);
       const bandSides = resolvePanelBandSides(p, asm.blockOriginMm);
       const bores = projectPanelLocalBores(p, asm.blockOriginMm, recipe.fittings);
@@ -276,6 +303,8 @@ export function computeDrawingBom(recipe, receipt = null) {
         assemblyId: asm.id,
         assemblyName: asm.blockName || asm.id,
         panelId: p.panelId,
+        role,
+        ...(role === 'door' ? { hingeSide, openingAngleDeg: drawingAngle(p, hingeSide, asm, kinematics) } : {}),
         name: p.name || p.panelId,
         designation: p.designation || p.identity,
         articlePosition: artPos,
@@ -930,7 +959,7 @@ function buildTitleSheet(recipe, bom, paper, titleBlockCfg) {
   return { builder: s, meta: { scale: null, scaleRatio: null, sourceCoverage: { kind: 'title' } } };
 }
 
-function buildSpecSheets(recipe, bom, paper, titleBlockCfg) {
+function buildSpecSheets(bom, paper, titleBlockCfg) {
   const sheets = [];
   const startX = 24;
   const maxW = paper.widthMm - 32;
@@ -1071,7 +1100,7 @@ function buildSpecSheets(recipe, bom, paper, titleBlockCfg) {
   return sheets;
 }
 
-function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kinematics) {
+function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
   const s = createSheetBuilder({
     kind: 'overview',
     title: 'Общий вид (СБ)',
@@ -1084,18 +1113,28 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kine
   const D = recipe.projectBoundsMm.depth;
   const frontPlusZ = recipe.frontFacing === '+Z';
 
-  // Reserve room for front view on top, aligned top plan below, and margins for dimensions + title block.
+  // Fit the whole sweep, including travel past the hinge for angles over 90°.
+  const sweeps = bom.panels.filter(p => p.role === 'door' && p.openingAngleDeg !== null);
+  let left = 0, right = W, depth = D + 250;
+  for (const p of sweeps) {
+    const radius = p.worldMaxMm[0] - p.worldMinMm[0];
+    const radians = p.openingAngleDeg * Math.PI / 180;
+    const rear = panelDepthInterval(p, D, frontPlusZ)[0];
+    depth = Math.max(depth, rear + radius * Math.sin(Math.min(radians, Math.PI / 2)));
+    if (p.hingeSide === 'left') left = Math.min(left, p.worldMinMm[0] + radius * Math.cos(radians));
+    else right = Math.max(right, p.worldMaxMm[0] - radius * Math.cos(radians));
+  }
   const drawAreaW = s.body.w - 48;
   const headroom=recipe.assemblies.some(a=>a.spec?.fillers||a.spec?.countertop||a.spec?.niche)?14:0;
-  const drawAreaH = s.tb.y - s.body.y - 38 - headroom;
-  const scaleObj = pickStandardScale(W, H + D + 250, drawAreaW, drawAreaH);
+  const drawAreaH = s.tb.y - s.body.y - (sweeps.length ? 42 : 38) - headroom;
+  const scaleObj = pickStandardScale(right - left, H + depth, drawAreaW, drawAreaH);
   const sc = scaleObj.ratio;
 
   const frontW = round2(W * sc);
   const frontH = round2(H * sc);
   const planH = round2(D * sc);
 
-  const originX = round2(s.body.x + 26);
+  const originX = round2(s.body.x + 26 - left * sc);
   const frontTopY = round2(s.body.y + 16 + headroom);
   const frontBottomY = round2(frontTopY + frontH);
   const planTopY = round2(frontBottomY + 24);
@@ -1107,7 +1146,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kine
 
   // Draw panels in Front View (back panels first, then carcass, then doors/drawer facades on top).
   const ordered = bom.panels.slice().sort((a, b) => {
-    const rank = p => p.panelId === 'back' ? 0 : (p.panelId.startsWith('door-') || p.panelId.endsWith('-facade')) ? 2 : 1;
+    const rank = p => p.role === 'back' ? 0 : isFacade(p) ? 2 : 1;
     return rank(a) - rank(b);
   });
 
@@ -1116,20 +1155,21 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kine
     const x2 = round2(originX + p.worldMaxMm[0] * sc);
     const yTop = round2(frontBottomY - p.worldMaxMm[1] * sc);
     const yBot = round2(frontBottomY - p.worldMinMm[1] * sc);
-    const isFront = p.panelId.startsWith('door-') || p.panelId.endsWith('-facade');
-    const isBack = p.panelId === 'back';
+    const isFront = isFacade(p);
+    const isBack = p.role === 'back';
     s.primitives.rects.push({
       x: x1, y: yTop, w: round2(x2 - x1), h: round2(yBot - yTop),
       layer: isBack ? 'HIDDEN' : 'CONTOUR',
       fill: isFront ? 'facade' : isBack ? 'none' : 'panel'
     });
     // ESKD door opening triangle (apex pointing toward hinge side).
-    if (/^door-(left|right)(-|$)/.test(p.panelId)) {
-      const hingeX = p.panelId.startsWith('door-left') ? x1 : x2;
-      const latchX = p.panelId.startsWith('door-left') ? x2 : x1;
+    if (p.role === 'door') {
+      const hingeX = p.hingeSide === 'left' ? x1 : x2;
+      const latchX = p.hingeSide === 'left' ? x2 : x1;
       const midY = round2((yTop + yBot) / 2);
-      s.primitives.lines.push({ x1: latchX, y1: yTop, x2: hingeX, y2: midY, layer: 'KINEMATICS', style: 'dashed' });
-      s.primitives.lines.push({ x1: latchX, y1: yBot, x2: hingeX, y2: midY, layer: 'KINEMATICS', style: 'dashed' });
+      for (const y1 of [yTop, yBot]) {
+        s.primitives.lines.push({ doorId: p.identity, x1: latchX, y1, x2: hingeX, y2: midY, layer: 'KINEMATICS', style: 'dashed' });
+      }
     }
   }
 
@@ -1159,21 +1199,16 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kine
       layer: p.panelId === 'back' ? 'HIDDEN' : 'CONTOUR'
     });
     drawWorktopWindows(s,p,originX,planTopY,sc,D,frontPlusZ);
-    // Door opening sweep arc on Top Plan (check actual arc quadrant bounds, not full circle).
-    if (/^door-(left|right)(-|$)/.test(p.panelId)) {
-      const doorW = p.worldMaxMm[0] - p.worldMinMm[0];
-      const rad = round2(doorW * sc);
-      const isLeft = p.panelId.startsWith('door-left');
-      const hingeX = isLeft ? x1 : x2;
-      const hingeY = y2;
-      const angleDeg = Math.min(115, Math.max(45, kinematics?.doors?.find?.(d => d.id === p.identity)?.effectiveAngleDeg ?? 90));
-      const startDeg = isLeft ? 0 : 180 - Math.round(angleDeg);
-      const endDeg = isLeft ? Math.round(angleDeg) : 180;
-      const arcMinX = isLeft ? hingeX : hingeX - rad;
-      const arcMaxX = isLeft ? hingeX + rad : hingeX;
-      if (hingeY + rad <= s.body.y + s.body.h - 2 && arcMinX >= s.body.x + 1 && arcMaxX <= s.body.x + s.body.w - 1) {
-        s.primitives.arcs.push({ cx: hingeX, cy: hingeY, r: rad, startDeg, endDeg, layer: 'KINEMATICS' });
-      }
+    // Same simplified rear-corner pivot as the opening clearance analysis.
+    if (p.role === 'door' && p.openingAngleDeg !== null) {
+      const isLeft = p.hingeSide === 'left';
+      s.primitives.arcs.push({
+        doorId: p.identity, cx: isLeft ? x1 : x2, cy: y1,
+        r: round2((p.worldMaxMm[0] - p.worldMinMm[0]) * sc),
+        startDeg: isLeft ? 0 : 180 - p.openingAngleDeg,
+        endDeg: isLeft ? p.openingAngleDeg : 180,
+        layer: 'KINEMATICS'
+      });
     }
   }
 
@@ -1202,7 +1237,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kine
   s.addVerticalChain({ coordsMm: [0, D], scaleRatio: sc, originYBottom: round2(planTopY + planH), refX: originX, side: 'left', tier: 1, chainId: 'ov-depth', avoidBoxes: viewBoxes });
 
   // Legend / technical notes block on the right side (above title block).
-  const legendX = round2(Math.max(originX + frontW + 18, s.tb.x));
+  const legendX = round2(Math.max(originX + right * sc + 18, s.tb.x));
   if (legendX + 40 < s.frame.x + s.frame.w) {
     const legendRows = [
       ...recipe.assemblies.filter(a=>a.spec?.niche).flatMap(a=>{
@@ -1238,6 +1273,7 @@ function buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, kine
       scaleRatio: sc,
       sourceCoverage: {
         kind: 'overview',
+        originX, frontBottomY, planTopY,
         assemblyIds: recipe.assemblies.map(a => a.id),
         sectionCuts: sectionCuts.map(c => c.letter)
       }
@@ -1338,7 +1374,7 @@ function buildSectionsSheet(recipe, bom, paper, titleBlockCfg, sectionCuts) {
         layer: 'CONTOUR',
         fill: 'section'
       });
-      if (!p.panelId.startsWith('door-') && !p.panelId.endsWith('-facade') && p.panelId !== 'back') {
+      if (!isFacade(p) && p.role !== 'back') {
         yStops.push(p.worldMinMm[1], p.worldMaxMm[1]);
       }
       if (p.panelId === 'plinth' || p.panelId === 'back') {
@@ -1614,7 +1650,7 @@ function buildViews(recipe,bom,paper,titleBlockCfg) {
       return [cx+(x+d-(W+D)/2)*u*sc,top+(H-y+(W-x+d)/2)*sc];
     };
     for (const p of bom.panels) {
-      const facade=p.panelId.startsWith('door-')||p.panelId.endsWith('-facade');
+      const facade=isFacade(p);
       if (facade && i===1) continue;
       const z=panelDepthInterval(p,D,recipe.frontFacing==='+Z');
       const pts=Array.from({length:8},(_,n)=>project((n&1?p.worldMaxMm:p.worldMinMm)[0],
@@ -1985,7 +2021,7 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
     throw new RangeError(`Unsupported paperFormat "${paperKey}"; expected A3 or A4`);
   }
   const includePanelSheets = options.includePanelSheets !== false;
-  const bom = computeDrawingBom(recipe, options.receipt ?? null);
+  const bom = computeDrawingBom(recipe, options.receipt ?? null, options.kinematics);
   const tbIn = options.titleBlock ?? {};
   const titleBlockCfg = {
     company: String(tbIn.company ?? 'КОНСТРУКТОРСКИЙ АЛЬБОМ').trim() || 'КОНСТРУКТОРСКИЙ АЛЬБОМ',
@@ -2001,9 +2037,9 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
   const sectionCuts = deriveSectionCuts(recipe);
   const drafts = [
     buildTitleSheet(recipe, bom, paper, titleBlockCfg),
-    ...buildSpecSheets(recipe, bom, paper, titleBlockCfg),
+    ...buildSpecSheets(bom, paper, titleBlockCfg),
     buildViews(recipe,bom,paper,titleBlockCfg),
-    buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts, options.kinematics ?? null),
+    buildOverviewSheet(recipe, bom, paper, titleBlockCfg, sectionCuts),
     buildSectionsSheet(recipe, bom, paper, titleBlockCfg, sectionCuts),
     ...recipe.assemblies.map(asm => buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg))
   ];

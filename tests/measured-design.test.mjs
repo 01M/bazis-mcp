@@ -385,3 +385,41 @@ test('measured design compiles plinth, grooved back, multi-section partitions an
   assert.equal(verdict.totals.expectedGrooves, 4);
   assert.equal(verdict.totals.xmlGrooves, 4);
 });
+
+test('unique drawer IDs cannot change plan geometry, finishes, compliance or motion ownership',()=>{
+  function project(ids,secondFront=true){
+    const drawers=ids.map((id,i)=>({
+      id,runner:'blum-movento-760h',nominalLengthMm:350,boxBottomYmm:30+250*i,
+      boxHeightMm:140,sideThicknessMm:16,frontBackThicknessMm:16,bottomThicknessMm:16,bottomRecessMm:13,
+      front:{mode:'overlay',bottomYmm:2+250*i,heightMm:220,thicknessMm:24,gapMm:2,perimeterGapMm:2}
+    }));
+    if(!secondFront)delete drawers[1].front;
+    const cabinet={panelThicknessMm:16,shelfCount:0,depthMm:374,back:{mode:'inset',thicknessMm:10},drawers};
+    const plan=planMeasured({source:'two drawers',width:600,height:800,depth:400,
+      runs:[{id:'r',width:600,levels:[{id:'body',height:800,cabinet}]}]});
+    const {recipe,compliance,kinematics}=compileMeasuredDraftRecipe(plan,{
+      removableShelfSideGapMm:1,kinematics:{nativeAnimation:true},doorVeneer:{frontMm:0.5,backMm:0.5}});
+    assert.equal(compliance.derivedShelves,0);
+    assert.deepEqual(kinematics.conflicts,[]);
+    const {panels,animatedBlocks}=recipe.assemblies[0];
+    assert.equal(panels.length,secondFront?17:16);
+    assert.equal(animatedBlocks.length,2);
+    for(const [index,id] of ids.entries()){
+      const own=panels.filter(p=>p.drawerId===id);
+      assert.equal(own.length,drawers[index].front?6:5);
+      assert.deepEqual(animatedBlocks[index].panelIdentities,own.map(p=>p.identity));
+      if(drawers[index].front)assert.equal(own.find(p=>p.role==='drawer-facade').plastics.length,2);
+    }
+    return panels.map(p=>[p.role,p.worldMinMm,p.worldMaxMm,p.coreThicknessMm,p.plastics.length,p.bands.length]);
+  }
+  const expected=project(['a','b']);
+  assert.deepEqual(project(['d','d-facade'],false),project(['a','b'],false));
+  for(const first of ['d','shelf','door','partition','door-left','side']){
+    assert.deepEqual(project([first,first+'-two']),expected);
+  }
+  property('measured-drawer-rename',16,r=>{
+    const first=r.pick(['door-left','section-a','shelf','d']);
+    assert.deepEqual(project([first,first+'-'+r.int(1,99)]),expected);
+    assert.deepEqual(project([first,first+'-facade'],false),project(['a','b'],false));
+  });
+});

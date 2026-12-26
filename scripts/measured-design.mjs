@@ -1,7 +1,9 @@
+import {drawerSlots,decodePanelSlot} from './measured-panel-semantics.mjs';
 import {DEFAULT_FRONT_FACING} from './measured-draft-plan.mjs';
 import {validateHardwareBindings} from './measured-hardware-bindings.mjs';
 import {validateFittingIntent} from './measured-fittings.mjs';
 import {validateJoinerySpec} from './measured-joinery.mjs';
+import {OPENING_STEP_LIMITS} from './opening-kinematics.mjs';
 import {z} from 'zod';
 import {cabinetSpecSchema} from '../dist/cabinet-plan.js';
 import {cabinetProbeLayout} from './cabinet-probe-layout.mjs';
@@ -43,9 +45,11 @@ const kinematicsSchema=z.strictObject({
   enforce:z.boolean().optional(),
   nativeAnimation:z.boolean().optional(),
   doorMaxAngleDeg:z.number().finite().min(1).max(180).optional(),
-  stepDeg:z.number().finite().positive().max(30).optional(),
-  travelStepMm:z.number().finite().positive().max(200).optional(),
-  doorLimiters:z.record(z.string().min(1),z.number().finite().min(1).max(180)).optional(),
+  stepDeg:z.number().finite().min(OPENING_STEP_LIMITS.min).max(OPENING_STEP_LIMITS.maxDeg).optional(),
+  travelStepMm:z.number().finite().min(OPENING_STEP_LIMITS.min).max(OPENING_STEP_LIMITS.maxMm).optional(),
+  // z.record silently drops this JSON key before the door identity check.
+  doorLimiters:z.unknown().refine(v=>v!=null&&!Object.hasOwn(v,'__proto__'),'Invalid doorLimiters key')
+    .pipe(z.record(z.string().min(1),z.number().finite().min(1).max(180))).optional(),
   obstacles:z.array(kinObstacle).max(64).optional()
 });
 const schema=z.strictObject({fittings:z.array(z.unknown()).max(256).optional(),
@@ -153,6 +157,15 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
         const layout=placeMeasuredCarcass(nominal,[x/1000,y/1000,offset/1000],clearHeights);
         const compare=target=>comparePanelLayout(key,boxes.slice(first),vec(x,y,boxFrontZ),target);
         check(compare(layout).nominalBoundsMatch,key+' measured placement mismatch');
+        // Keep the accepted probe placement format intact. Transfer the planner's
+        // physical roles only after comparing the independently placed boxes.
+        const roles = new Map(plan.panels.map(p => [p.id,p.role]));
+        const slots = drawerSlots(spec);
+        for (const p of layout.placements) {
+          const part = decodePanelSlot(p.panelId, slots);
+          check(part.role === roles.get(p.panelId), 'Planner and measured role differ on ' + p.panelId);
+          Object.assign(p, part);
+        }
         transfer.push({id:key,spec,...compare(nominal),layout});
       }else if(l.bays){
         // Horizontal members span the run. Uprights terminate at the adjacent rails.

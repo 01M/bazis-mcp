@@ -16,6 +16,7 @@ import {
   renderDrawingSheetSvg
 } from '../scripts/measured-drawings-render.mjs';
 import { property } from '../fixtures/property.mjs';
+import { doorPolygonXZ } from '../scripts/opening-kinematics.mjs';
 
 function makeRichRecipe(opts = {}) {
   const W = opts.widthMm ?? 1000;
@@ -297,6 +298,103 @@ function makeRichRecipe(opts = {}) {
     nativeVerified: false
   };
 }
+
+function swingExample(hingeSide, angle, frontFacing, paperFormat = 'A3') {
+  const recipe = makeRichRecipe({ withDoor: true, frontFacing });
+  const panel = recipe.assemblies[0].panels.at(-1);
+  const panelId = 'door-' + hingeSide + '-kitchen';
+  Object.assign(panel, { panelId, identity: 'm1/' + panelId, role: 'door', hingeSide, openingAngleDeg: angle });
+  const pack = buildMeasuredDrawingPack(recipe, { includePanelSheets: false, paperFormat });
+  const sheet = pack.sheets.find(s => s.kind === 'overview');
+  return { recipe, panel, pack, sheet, arc: sheet.primitives.arcs[0] };
+}
+
+test('overview SVG and DXF follow the true angle and rear hinge on both sides and front planes', () => {
+  function check(side, angle, facing, paper) {
+    const { recipe, panel, pack, sheet, arc } = swingExample(side, angle, facing, paper);
+    assert.deepEqual(verifyMeasuredDrawingPack(recipe, pack).issues, []);
+    assert.equal(sheet.primitives.arcs.length, 1);
+    const { originX, planTopY } = sheet.sourceCoverage;
+    const sc = sheet.scaleRatio, D = recipe.projectBoundsMm.depth;
+    const left = side === 'left';
+    const lo = panel.worldMinMm.slice(), hi = panel.worldMaxMm.slice();
+    if (facing === '+Z') [lo[2], hi[2]] = [D - hi[2], D - lo[2]];
+    const at = deg => {
+      const points = doorPolygonXZ({ minMm: lo, maxMm: hi, hingeSide: side }, deg);
+      const [x, z] = points[left ? 2 : 3];
+      return [originX + x * sc, planTopY + (D - z) * sc];
+    };
+    const end = at(angle), closed = at(0);
+    const expected = left ? [...closed, ...end] : [...end, ...closed];
+    const svg = renderDrawingSheetSvg(sheet);
+    const path = /<path d="M ([\d.-]+) ([\d.-]+) A ([\d.]+) ([\d.]+) 0 0 1 ([\d.-]+) ([\d.-]+)"/.exec(svg);
+    assert.ok(path);
+    const [x1, y1, rx, ry, x2, y2] = path.slice(1).map(Number);
+    assert.equal(rx, arc.r);
+    assert.equal(ry, arc.r);
+    for (const [i, actual] of [x1, y1, x2, y2].entries()) assert.ok(Math.abs(actual - expected[i]) < 0.011);
+    const dxf = renderDrawingSheetDxf(sheet);
+    const record = dxf.split('\n0\nARC\n')[1].split('\n').slice(0, 14);
+    const field = code => Number(record[record.findIndex((s,i) => !(i % 2) && s === code) + 1]);
+    assert.equal(record[1], 'KINEMATICS');
+    assert.equal(field('10'), arc.cx);
+    assert.ok(Math.abs(field('20') - (sheet.paperMm[1] - arc.cy)) < 0.001);
+    assert.equal(field('40'), arc.r);
+    assert.equal(field('50'), left ? 360 - angle : 180);
+    assert.equal(field('51'), left ? 0 : (180 + angle) % 360);
+  }
+  for (const side of ['left', 'right']) for (const front of ['+Z', '-Z']) {
+    for (const angle of [1, 38.25, 110, 150, 180]) check(side, angle, front, 'A4');
+  }
+  property('drawing-door-angles', 24, ({ pick, int }) =>
+    check(pick(['left', 'right']), int(4,720) / 4, pick(['+Z', '-Z']), pick(['A3', 'A4'])));
+});
+
+test('an old drawing needs unambiguous per-door evidence and a drawer never gets a sweep', () => {
+  const recipe = makeRichRecipe({ withDoor: true });
+  const asm = recipe.assemblies[0], door = asm.panels.at(-1), id = door.identity;
+  const read = kinematics => {
+    const pack = buildMeasuredDrawingPack(recipe, { includePanelSheets: false, kinematics });
+    assert.deepEqual(verifyMeasuredDrawingPack(recipe, pack, { kinematics }).issues, []);
+    return pack.sheets.find(s => s.kind === 'overview').primitives;
+  };
+  assert.deepEqual(read().arcs, []);
+  assert.deepEqual(read({ doors: 1 }).arcs, []);
+  const kin = { doors: [{ id, effectiveAngleDeg: 31 }] };
+  assert.equal(read(kin).arcs[0].endDeg, 31);
+  assert.deepEqual(read({ doors: [{ ...kin.doors[0], pivotOffsetMm: [7,0] }] }).arcs, []);
+  asm.animatedBlocks = [{ id, salonType: 'doorLeft', panelIdentities: [id],
+    animation: { kind: 'rotate', doorAngleDeg: 163.5, doorShiftMm: 0 } }];
+  assert.equal(read().arcs[0].endDeg, 163.5);
+  assert.deepEqual(read(kin).arcs, []);
+  asm.animatedBlocks[0].salonType = 'doorRight';
+  assert.deepEqual(read().arcs, []);
+  door.panelId = 'door-left-facade';
+  asm.spec.drawers = [{ id: 'door-left' }];
+  const drawer = read(kin);
+  assert.deepEqual(drawer.arcs, []);
+  assert.ok(!drawer.lines.some(l => l.layer === 'KINEMATICS'));
+});
+
+test('independent verifier detects forged door symbols even if BOM agrees', () => {
+  function corrupt(side, angle, key) {
+    const { recipe, pack, sheet, arc } = swingExample(side, angle, '+Z');
+    const original = JSON.stringify(recipe);
+    if (key === 'missing') sheet.primitives.arcs.length = 0;
+    else if (key === 'extra') sheet.primitives.arcs.push({ ...arc });
+    else if (key === 'triangle') sheet.primitives.lines.find(l => l.doorId).x2 += 1;
+    else if (key === 'doorId') arc.doorId = 'other';
+    else arc[key] += 1;
+    pack.bom.panels.at(-1).openingAngleDeg = arc.endDeg - arc.startDeg;
+    const result = verifyMeasuredDrawingPack(recipe, pack);
+    assert.ok(result.issues.some(i => i.code.startsWith('DOOR_')), key);
+    assert.equal(JSON.stringify(recipe), original);
+  }
+  const keys = ['missing','extra','doorId','triangle','cx','cy','r','startDeg','endDeg'];
+  for (const key of keys) corrupt('right', 120, key);
+  property('drawing-door-tamper', 18, ({ int, pick }) =>
+    corrupt(pick(['left', 'right']), int(1,180), pick(keys)));
+});
 
 test('builds complete A3 ESKD album + deduplicated panel drilling sheets and passes independent verification with zero overlaps', () => {
   const recipe = makeRichRecipe({ withDoor: true, withVeneer: true, withMitre: true });

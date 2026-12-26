@@ -1,0 +1,51 @@
+// The generated part names form a wire format at the legacy boundary.
+// Inside a measured recipe, consumers use roles and exact owners.
+const drawerParts = [
+  ['side-left','drawer-side'], ['side-right','drawer-side'], ['front','drawer-front'],
+  ['back','drawer-back'], ['bottom','drawer-bottom'], ['facade','drawer-facade']
+];
+
+export function drawerSlots(spec) {
+  const slots = new Map();
+  function add(drawers, sectionId) {
+    for (const {id,front,boxBottomYmm} of drawers ?? []) {
+      for (const [part,role] of drawerParts) {
+        // Historical partial transfers lack box dimensions. A parametric
+        // drawer without a front doesn't reserve a section door's ID.
+        if (part === 'facade' && boxBottomYmm !== undefined && !front) continue;
+        const key = id + '-' + part;
+        if (slots.has(key)) throw Error('Duplicate drawer owner: ' + id);
+        slots.set(key, {role,drawerId:id,...(sectionId ? {sectionId} : {})});
+      }
+    }
+  }
+  add(spec?.drawers);
+  for (const section of spec?.sections ?? []) add(section.drawers,section.id);
+  return slots;
+}
+
+// Only raw placements and role-less historical inputs need decoding. A declared
+// drawer owns its exact slots even if its ID is "door-left" or "shelf".
+export function decodePanelSlot(panelId, slots) {
+  if (typeof panelId !== 'string') return {role:'panel'};
+  const drawer = slots?.get(panelId);
+  if (drawer) return drawer;
+  if (['top','bottom','plinth','back','countertop'].includes(panelId)) return {role:panelId};
+  if (/^side-(left|right)$/.test(panelId)) return {role:'side'};
+  if (/^filler-(left|right)$/.test(panelId)) return {role:'filler'};
+  if (/^partition-\d+$/.test(panelId)) return {role:'partition'};
+  const shelf = /^(?:section-([a-z][a-z0-9-]{0,15})-)?shelf-(\d+)$/.exec(panelId);
+  if (shelf) return {role:'shelf',...(shelf[1] ? {sectionId:shelf[1]} : {})};
+  const door = /^door-(left|right)(?:-([a-z][a-z0-9-]{0,15}))?$/.exec(panelId);
+  if (door) return {role:'door',hingeSide:door[1],...(door[2] ? {sectionId:door[2]} : {})};
+  for (const [suffix,role] of drawerParts) {
+    // A standalone legacy runner may provide only its two mounting panels.
+    // These have a physical role but no declared moving drawer.
+    if (panelId.endsWith('-'+suffix)) return {role};
+  }
+  return {role:'panel'};
+}
+
+export function panelSemantics(panel, slots) {
+  return panel.role === undefined ? decodePanelSlot(panel.panelId, slots) : panel;
+}

@@ -4,6 +4,7 @@
 // out-of-frame geometry, or colliding dimension labels.
 
 import { isStandardDrawingScale } from './gost-rules.mjs';
+import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
 
 const EPS = 0.05;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -177,6 +178,76 @@ function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
   if (rects.length) issue('MODULE_EXTRA_PROJECTION');
 }
 
+// Decode legacy evidence separately from the drawing BOM. A custom pivot or
+// several competing records cannot establish a simple corner sweep.
+function expectedDoorAngle(p, hingeSide, asm, kinematics) {
+  if (p.openingAngleDeg !== undefined) return p.openingAngleDeg;
+  const angles = new Set();
+  let animated = false, reported = false;
+  for (const b of asm.animatedBlocks ?? []) {
+    if (!b.panelIdentities.includes(p.identity)) continue;
+    const motion = b.animation;
+    if (animated || b.panelIdentities.length !== 1 || motion.kind !== 'rotate' ||
+        motion.axisStartMm || motion.axisEndMm || (motion.doorShiftMm ?? 0) !== 0 ||
+        b.salonType !== (hingeSide === 'right' ? 'doorRight' : 'doorLeft')) return null;
+    animated = true;
+    angles.add(motion.doorAngleDeg);
+  }
+  for (const d of Array.isArray(kinematics?.doors) ? kinematics.doors : []) {
+    if (d.id !== p.identity) continue;
+    if (reported || (d.hingeSide !== undefined && d.hingeSide !== hingeSide)) return null;
+    if (d.pivotOffsetMm !== undefined && (!Array.isArray(d.pivotOffsetMm) ||
+        d.pivotOffsetMm.length !== 2 || d.pivotOffsetMm.some(v => v !== 0))) return null;
+    reported = true;
+    angles.add(d.effectiveAngleDeg);
+  }
+  const [angle] = angles;
+  return angles.size === 1 && Number.isFinite(angle) && angle >= 1 && angle <= 180 ? angle : null;
+}
+
+function verifyDoorSymbols(recipe, sheets, kinematics, addIssue) {
+  const overviews = sheets.filter(s => s.kind === 'overview');
+  if (overviews.length !== 1) return addIssue('OVERVIEW_COUNT');
+  const sheet = overviews[0], scale = sheet.scaleRatio;
+  const { originX, frontBottomY, planTopY } = sheet.sourceCoverage ?? {};
+  if (![originX, frontBottomY, planTopY, scale].every(Number.isFinite) || scale <= 0 ||
+      typeof sheet.scale !== 'string' || scale !== 1 / Number(sheet.scale.split(':')[1])) return addIssue('OVERVIEW_LAYOUT');
+  const lines = (sheet.primitives?.lines ?? []).filter(l => l.layer === 'KINEMATICS');
+  const arcs = sheet.primitives?.arcs ?? [];
+  const close = (a, b) => Number.isFinite(a) && Math.abs(a - b) <= 0.005001;
+  let expectedLines = 0, expectedArcs = 0;
+  for (const asm of recipe.assemblies) {
+    const slots = drawerSlots(asm.spec);
+    for (const p of asm.panels) {
+      const { role, hingeSide } = panelSemantics(p, slots);
+      if (role !== 'door') continue;
+      const left = hingeSide === 'left', identity = p.identity;
+      const lo = p.worldMinMm, hi = p.worldMaxMm;
+      const hinge = originX + (left ? lo : hi)[0] * scale;
+      const latch = originX + (left ? hi : lo)[0] * scale;
+      const edges = lines.filter(l => l.doorId === identity).sort((a,b) => a.y1 - b.y1);
+      const middle = frontBottomY - (lo[1] + hi[1]) * scale / 2;
+      expectedLines += 2;
+      if (edges.length !== 2 || edges.some((l, i) => !close(l.x1, latch) || !close(l.x2, hinge) ||
+          !close(l.y1, frontBottomY - (i ? lo : hi)[1] * scale) ||
+          !Number.isFinite(l.y2) || Math.abs(l.y2 - middle) > 0.010001)) {
+        addIssue('DOOR_HINGE_SYMBOL', { identity });
+      }
+      const angle = expectedDoorAngle(p, hingeSide, asm, kinematics);
+      if (angle === null) continue;
+      expectedArcs++;
+      const rear = recipe.frontFacing === '+Z' ? lo[2] : recipe.projectBoundsMm.depth - hi[2];
+      const arc = arcs.find(a => a.doorId === identity);
+      if (!arc || arc.layer !== 'KINEMATICS' || !close(arc.cx, hinge) ||
+          !close(arc.cy, planTopY + rear * scale) || !close(arc.r, (hi[0] - lo[0]) * scale) ||
+          arc.startDeg !== (left ? 0 : 180 - angle) || arc.endDeg !== (left ? angle : 180)) {
+        addIssue('DOOR_SWEEP_MISMATCH', { identity });
+      }
+    }
+  }
+  if (arcs.length !== expectedArcs || lines.length !== expectedLines) addIssue('DOOR_SYMBOL_COUNT');
+}
+
 export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   const issues = [];
   const addIssue = (code, detail) => issues.push({ code, ...detail });
@@ -291,6 +362,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     addIssue('BOM_HARDWARE_COUNT_MISMATCH', { expected: expectedFittings, actual: hwQtySum });
   }
 
+  verifyDoorSymbols(recipe, pack.sheets, options.kinematics, addIssue);
   const views=pack.sheets.filter(s=>s.kind==='views');
   if (views.length!==1 || !views[0].primitives.lines.length ||
       views[0].primitives.lines.some(l=>Math.max(l.y1,l.y2)>views[0].titleBlockMm.y && l.layer!=='TITLEBLOCK' && ['KINEMATICS','CONTOUR'].includes(l.layer)))
@@ -388,9 +460,19 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       checkPt(c.cx + c.r, c.cy + c.r, 'circle');
     }
     for (const a of sheet.primitives?.arcs ?? []) {
-      if (!Number.isFinite(a.cx) || !Number.isFinite(a.cy) || !Number.isFinite(a.r) || a.r <= 0) {
+      if (![a.cx, a.cy, a.r, a.startDeg, a.endDeg].every(Number.isFinite) ||
+          a.r <= 0 || a.startDeg < 0 || a.endDeg > 360 || a.startDeg >= a.endDeg) {
         outOfBounds++;
         addIssue('ARC_INVALID', { sheetNumber: sheet.sheetNumber, arc: a });
+        continue;
+      }
+      for (const deg of [a.startDeg, 90, 180, 270, a.endDeg]) {
+        if (deg < a.startDeg || deg > a.endDeg) continue;
+        const x = a.cx + a.r * Math.cos(deg * Math.PI / 180);
+        const y = a.cy + a.r * Math.sin(deg * Math.PI / 180);
+        checkPt(x, y, 'arc');
+        if (a.layer === 'KINEMATICS' && (x < frame.x || x > frame.x + frame.w ||
+            y < frame.y || y > sheet.titleBlockMm.y)) addIssue('DOOR_SWEEP_FRAME');
       }
     }
 

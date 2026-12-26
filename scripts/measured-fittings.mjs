@@ -1,3 +1,4 @@
+import { panelSemantics } from './measured-panel-semantics.mjs';
 // Recipe and readback use world millimetres, independent of catalog-local origins.
 import { verifyCatalogFittingPlacement } from './catalog-fitting-check.mjs';
 import { meshPanelCollisions } from './mesh-collisions.mjs';
@@ -103,7 +104,7 @@ function supportGap(f, panels) {
   const yOk = f.assembly === 'composite'
     ? b.at[1] >= shelf.worldMinMm[1] - 20 - eps && b.at[1] <= shelf.worldMaxMm[1] + eps
     : b.at[1] <= shelf.worldMinMm[1];
-  const isShelf = shelf.panelId.startsWith('shelf-') || /^section-[a-z][a-z0-9-]{0,15}-shelf-\d+$/.test(shelf.panelId);
+  const isShelf = panelSemantics(shelf).role === 'shelf';
   requireFit(isShelf && Math.abs(b.axis[0]) === 1 && gap >= -eps && yOk &&
     b.at[2] >= shelf.worldMinMm[2] - eps && b.at[2] <= shelf.worldMaxMm[2] + eps, 'invalid shelf support');
   return Math.max(0, gap);
@@ -111,7 +112,7 @@ function supportGap(f, panels) {
 
 function validateEjectorPair(f, panels) {
   const [body, door] = f.panelIds.map(id => panels.get(id));
-  requireFit(door.panelId.startsWith('door-') && !body.panelId.startsWith('door-'), 'invalid ejector panels');
+  requireFit(panelSemantics(door).role === 'door' && panelSemantics(body).role !== 'door', 'invalid ejector panels');
   const doorOnPlusZ = door.worldMinMm[2] >= body.worldMaxMm[2] - eps;
   const standOff = doorOnPlusZ
     ? door.worldMinMm[2] - body.worldMaxMm[2]
@@ -155,7 +156,7 @@ function validateHardwareCompatibility(fittings, panels) {
       if (isMovento) {
         for (const pid of f.panelIds) {
           const p = panels.get(pid);
-          if (!p || !(p.panelId.endsWith('-side-left') || p.panelId.endsWith('-side-right'))) continue;
+          if (!p || panelSemantics(p).role !== 'drawer-side') continue;
           const sideT = p.worldMaxMm[0] - p.worldMinMm[0];
           requireFit(sideT <= 16 + eps, 'MOVENTO drawer finished side exceeds 16 mm maximum: ' + pid);
         }
@@ -166,13 +167,13 @@ function validateHardwareCompatibility(fittings, panels) {
 
 function validateHingePair(f, panels, assemblies) {
   const [side, door] = f.panelIds.map(id => panels.get(id));
-  requireFit(door.panelId.startsWith('door-') && !side.panelId.startsWith('door-'), 'invalid hinge panels');
-  const match = /^door-(left|right)-(.+)$/.exec(door.panelId);
-  if (match) {
+  const {role, hingeSide, sectionId} = panelSemantics(door);
+  requireFit(role === 'door' && panelSemantics(side).role !== 'door', 'invalid hinge panels');
+  if (sectionId) {
     const asm = assemblies.find(a=>a.panels.includes(door));
     const sections = asm.spec?.sections ?? [];
-    const index = sections.findIndex(sec=>sec.id===match[2] && sec.doors);
-    const left = match[1]==='left';
+    const index = sections.findIndex(sec=>sec.id===sectionId && sec.doors);
+    const left = hingeSide === 'left';
     const boundary = index + (left ? 0 : 1);
     const carrier = boundary === 0 ? 'side-left' : boundary === sections.length ? 'side-right' : 'partition-'+boundary;
     requireFit(index >= 0 && asm.panels.includes(side) && side.panelId === carrier, 'incorrect section hinge carrier');

@@ -905,3 +905,92 @@ test('resolved bindings detect geometrically valid but stale pilot, pin and site
     }
   });
 });
+
+test('drawer slot ownership survives reserved names, common prefixes and changed animated membership', () => {
+  function compile(ids) {
+    const asm = makeAssemblyTransfer({id:'r/body',clearHeights:[768]});
+    asm.spec.drawers = ids.map(id=>({id,runner:'blum-movento-760h',nominalLengthMm:300}));
+    for (const [i,id] of ids.entries()) {
+      const y = 30 + 250*i;
+      asm.layout.placements.push({
+        panelId:id+'-side-left',faceSizeMm:[290,140,16], ownerOriginMm:[54,y,20],
+        localX:[0,0,1],localY:[0,1,0],localZ:[-1,0,0],
+        worldMinMm:[38,y,20],worldMaxMm:[54,y+140,310],frontPlaneZ:20
+      });
+    }
+    const plan = {source:'moving panels',width:600,height:800,depth:360,transfer:[asm],
+      kinematics:{nativeAnimation:true,obstacles:[{id:'between',minMm:[39,190,20],maxMm:[48,225,25]}]}};
+    const detached = structuredClone(plan);
+    delete detached.transfer[0].spec.drawers;
+    Object.assign(detached.transfer[0].layout.placements.at(-1), {role:'drawer-side',drawerId:ids[1]});
+    assert.throws(()=>compileMeasuredDraftRecipe(detached),/transfer role or owner/);
+    const {recipe,compliance,kinematics} = compileMeasuredDraftRecipe(plan,{removableShelfSideGapMm:1});
+    const orphan = structuredClone(recipe);
+    delete orphan.assemblies[0].spec.drawers;
+    assert.throws(()=>validateMeasuredDraftRecipe(orphan),/role or owner/);
+    assert.equal(compliance.derivedShelves,0);
+    assert.deepEqual(kinematics.conflicts,[]);
+    const assembly = recipe.assemblies[0];
+    assert.equal(assembly.animatedBlocks.length,2);
+    for (const [i,id] of ids.entries()) {
+      const part = assembly.panels.find(p=>p.panelId===id+'-side-left');
+      assert.equal(part.role,'drawer-side');
+      assert.equal(part.drawerId,id);
+      assert.equal(part.appliedSideGapMm,0);
+      assert.deepEqual(assembly.animatedBlocks[i].panelIdentities,[part.identity]);
+    }
+    return recipe;
+  }
+  for(const id of ['d','shelf','door','door-left','partition','side']){
+    const recipe=compile([id,id+'-two']);
+    const asm=recipe.assemblies[0];
+    const [a,b]=asm.animatedBlocks;
+    [a.panelIdentities,b.panelIdentities]=[b.panelIdentities,a.panelIdentities];
+    assert.throws(()=>validateMeasuredDraftRecipe(recipe),/animated drawer/);
+    [a.panelIdentities,b.panelIdentities]=[b.panelIdentities,a.panelIdentities];
+    const panel=asm.panels.find(p=>p.drawerId===id);
+    panel.drawerId=id+'-two';
+    assert.throws(()=>validateMeasuredDraftRecipe(recipe),/role or owner/);
+  }
+  property('drawer-slot-membership',24,({pick,int})=>{
+    const prefix=pick(['door-right','partition','shelf','section-x','d']);
+    compile([prefix,prefix+'-'+int(1,99)]);
+  });
+});
+
+test('a drawer sharing the door block name has a distinct motion and an independently checked angle', () => {
+  const asm=makeAssemblyTransfer({id:'m',originMm:[0,0,20],clearHeights:[768],
+    doors:{mode:'overlay-single-left',thicknessMm:18,gapMm:2}});
+  asm.spec.drawers=[{id:'door-left',runner:'blum-movento-760h',nominalLengthMm:300}];
+  asm.layout.placements.push({panelId:'door-left-side-left',faceSizeMm:[290,140,16],ownerOriginMm:[54,30,20],
+    localX:[0,0,1],localY:[0,1,0],localZ:[-1,0,0],worldMinMm:[38,30,40],worldMaxMm:[54,170,330],frontPlaneZ:40});
+  const plan={source:'overlapping namespaces',width:600,height:800,depth:380,transfer:[asm],
+    kinematics:{doorLimiters:{'m/door-left':86}}};
+  const build=animateOpenings=>compileMeasuredDraftRecipe(plan,{animateOpenings}).recipe;
+  const door=r=>r.assemblies[0].panels.find(p=>p.role==='door');
+  assert.equal(door(build(false)).openingAngleDeg,86);
+  const recipe=build(true);
+  assert.deepEqual(recipe.assemblies[0].animatedBlocks.map(b=>b.id),['m/drawer/door-left','m/door-left']);
+  door(recipe).openingAngleDeg=110;
+  assert.throws(()=>validateMeasuredDraftRecipe(recipe),/animated door/);
+  const incomplete=structuredClone(recipe);
+  door(incomplete).openingAngleDeg=86;
+  incomplete.assemblies[0].spec.drawers[0].boxBottomYmm=30;
+  assert.throws(()=>validateMeasuredDraftRecipe(incomplete),/drawer parts/);
+});
+
+test('unfronted drawer motion never aliases another drawer facade',()=>{
+  const asm=makeAssemblyTransfer({id:'m',originMm:[0,0,20],clearHeights:[768]});
+  asm.spec.drawers=['d','d-facade'].map(id=>({id,runner:'blum-movento-760h',nominalLengthMm:300}));
+  asm.layout.placements.push(
+    {panelId:'d-facade',faceSizeMm:[596,220,18],ownerOriginMm:[2,2,-20],
+      localX:[1,0,0],localY:[0,1,0],localZ:[0,0,1],worldMinMm:[2,2,0],worldMaxMm:[598,222,18],frontPlaneZ:0},
+    {panelId:'d-facade-side-left',faceSizeMm:[290,140,16],ownerOriginMm:[54,280,20],
+      localX:[0,0,1],localY:[0,1,0],localZ:[-1,0,0],worldMinMm:[38,280,40],worldMaxMm:[54,420,330],frontPlaneZ:40});
+  const plan={source:'two drawers',width:600,height:800,depth:380,transfer:[asm]};
+  for(const animateOpenings of [true,false]){
+    const {recipe,kinematics}=compileMeasuredDraftRecipe(plan,{animateOpenings});
+    assert.equal(kinematics.ok,true);
+    if(animateOpenings)assert.equal(recipe.assemblies[0].animatedBlocks[1].id,'m/drawer/d-facade');
+  }
+});

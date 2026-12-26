@@ -32,6 +32,7 @@ function stripEsmSyntax(source) {
 export function loadMeasuredDraftSources() {
   const read = rel => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
   return {
+    semanticsSource: read('./measured-panel-semantics.mjs'),
     curveSource: read('../bridge/curved-panel.js'),
     curveSpecSource: read('./curved-panel.mjs'),
     meshSource: read('./mesh-collisions.mjs'),
@@ -49,7 +50,7 @@ export function loadMeasuredDraftSources() {
 }
 
 function buildMeasuredDraftCore({
-  curveSource, curveSpecSource, bindingSource,
+  semanticsSource, curveSource, curveSpecSource, bindingSource,
   meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
   gostSource,
   finishSource,
@@ -63,6 +64,7 @@ function buildMeasuredDraftCore({
   }
 
   const implementationSha256 = sha256(JSON.stringify([
+    ['semantics',toLf(semanticsSource)],
     ['curves',toLf(curveSource)], ['curveSpec',toLf(curveSpecSource)],
     ['mesh',toLf(meshSource)], ['placement',toLf(placementSource)], ['fittings',toLf(fittingSource)],
     ['bindings',toLf(bindingSource)], ['joinery',toLf(joinerySource)],
@@ -76,6 +78,7 @@ function buildMeasuredDraftCore({
 
   const planBundle = [
     'const measuredDraftPlan = (() => {',
+    stripEsmSyntax(semanticsSource),
     stripEsmSyntax(curveSource), stripEsmSyntax(curveSpecSource),
     '  const meshPanelCollisions = (() => {',stripEsmSyntax(meshSource),'return meshPanelCollisions; })();',
     '  const verifyCatalogFittingPlacement = (() => {',stripEsmSyntax(placementSource),'return verifyCatalogFittingPlacement; })();',
@@ -84,8 +87,8 @@ function buildMeasuredDraftCore({
     '  const compileHardwareBindings = (() => {',stripEsmSyntax(bindingSource),'return compileHardwareBindings; })();',
     '  const {validateJoinerySpec,compileCarcassJoinery} = (() => {',
     stripEsmSyntax(joinerySource),'return {validateJoinerySpec,compileCarcassJoinery}; })();',
-    '  const {analyzeOpeningKinematics} = (() => {',
-    stripEsmSyntax(kinematicsSource),'return {analyzeOpeningKinematics}; })();',
+    '  const {analyzeOpeningKinematics,resolveDoorAngleDeg} = (() => {',
+    stripEsmSyntax(kinematicsSource),'return {analyzeOpeningKinematics,resolveDoorAngleDeg}; })();',
     '  const __finish = (() => {',
     stripEsmSyntax(finishSource),
     '    return { computePanelCutSizeMm, resolveVeneeredThickness, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation };',
@@ -122,7 +125,7 @@ export function bundleMeasuredDraftLibrary(sources) {
 }
 
 export function bundleMeasuredDraftScript({
-  curveSource, curveSpecSource, bindingSource,
+  semanticsSource, curveSource, curveSpecSource, bindingSource,
   meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
   gostSource,
   finishSource,
@@ -132,7 +135,7 @@ export function bundleMeasuredDraftScript({
   grant
 }) {
   const { normalizedRuntime, planBundle, implementationSha256 } = buildMeasuredDraftCore({
-    curveSource, curveSpecSource, bindingSource,
+    semanticsSource, curveSource, curveSpecSource, bindingSource,
     meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
     gostSource, finishSource, complianceSource, planSource, runtimeSource
   });
