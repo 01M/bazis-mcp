@@ -882,3 +882,26 @@ test('plinth and grooved back enforce wall thickness, groove containment, bottom
   botP.grooves[0].worldMaxMm[1] -= 10;
   assert.throws(() => validateMeasuredDraftRecipe(droppedBottom), /Bottom panel not elevated above plinth/);
 });
+
+test('resolved bindings detect geometrically valid but stale pilot, pin and site substitutions',()=>{
+  property('resolved hardware evidence',12,({int,pick})=>{
+    const width=int(820,1040),height=int(720,840);
+    const transfer=makeAssemblyTransfer({id:'r/body',originMm:[0,0,18],widthMm:width,heightMm:height,
+      depthMm:382,doors:'overlay-double16'});
+    const hardwareBindings=[{id:'door',panelId:'r/body/door-right',article:'71B3550',
+      catalogId:'hinge',sha256:'a'.repeat(64)}];
+    const {recipe}=compileMeasuredDraftRecipe({source:'synthetic binding',width,height,depth:400,
+      transfer:[transfer],hardwareBindings},{frontFacing:pick(['+Z','-Z'])});
+    assert.doesNotThrow(()=>validateMeasuredDraftRecipe(JSON.parse(JSON.stringify(recipe))));
+    for (const drift of [
+      r=>r.fittings[0].bores[1].at[0]+=0.5,
+      r=>r.hardwareBindings[0].sha256='c'.repeat(64),
+      r=>r.hardwareBindings[0].endOffsetMm=99,
+      r=>r.fittings[1].id='old-id'
+    ]) {
+      const bad=structuredClone(recipe);
+      drift(bad);
+      assert.throws(()=>validateMeasuredDraftRecipe(bad),/differs from binding/);
+    }
+  });
+});

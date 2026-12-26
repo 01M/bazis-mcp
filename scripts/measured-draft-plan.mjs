@@ -1,6 +1,7 @@
 // Pure zero-dependency compiler and independent readback validator for
 // universal measured-carcass native BAZIS drafts (suitable for source-only
 // mutation sandboxes). Never approves manufacturing blanks, hardware or site fit.
+import { compileHardwareBindings } from './measured-hardware-bindings.mjs';
 import { validateFittingLayout, verifyFittingEvidence } from './measured-fittings.mjs';
 import { compileCarcassJoinery } from './measured-joinery.mjs';
 import {
@@ -1049,10 +1050,14 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const mirroredFittings = frontPlusZ ? rawFittings.map(f => mirrorFittingToFrontPlusZ(f, plan.depth)) : rawFittings;
   const joinerySpec = options.joinery ?? plan.joinery ?? null;
   const joineryFittings = joinerySpec ? compileCarcassJoinery(assemblies, joinerySpec, { frontFacing }) : [];
-  const fittings = [...mirroredFittings, ...joineryFittings];
+  // Bind after the final world transform. Only explicit legacy XYZ is mirrored.
+  const bindings = plan.hardwareBindings === undefined ? [] : plan.hardwareBindings;
+  const bound = compileHardwareBindings(assemblies,bindings,{frontFacing,manual:mirroredFittings});
+  const fittings = [...mirroredFittings, ...bound, ...joineryFittings];
   const calculatedHoles = validateFittingLayout(fittings, assemblies, { frontFacing });
   const recipe = {
     ...(fittings.length ? {fittings} : {}),
+    ...(bindings.length ? {hardwareBindings:bindings} : {}),
     ...(mirroredBevelPairs.length ? { mirroredBevelPairs } : {}),
     ...(comparePanelNames === false ? { numbering: { comparePanelNames: false } } : {}),
     frontFacing,
@@ -1430,6 +1435,34 @@ function verifyCarcassOptions(asm, frontPlusZ = false) {
   }
 }
 
+function sameFittingValue(a,b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b))
+    return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(k=>Object.prototype.hasOwnProperty.call(b,k) &&
+    sameFittingValue(a[k],b[k]));
+}
+
+function verifyBoundHardware(recipe) {
+  const fittings = recipe.fittings ?? [];
+  const bindings = recipe.hardwareBindings;
+  check(Array.isArray(bindings) && bindings.length > 0 && bindings.length <= 128,'Invalid hardware bindings');
+  const manualIds = new Set(bindings.flatMap(b=>b?.manualSites ?? []));
+  const expected = compileHardwareBindings(recipe.assemblies,bindings,
+    {frontFacing:recipe.frontFacing,manual:fittings.filter(f=>manualIds.has(f.id))});
+  const byId = new Map(fittings.map(f=>[f.id,f]));
+  for (const mount of expected) {
+    check(sameFittingValue(mount,byId.get(mount.id)),'Resolved hardware differs from binding '+mount.id);
+    byId.delete(mount.id);
+  }
+  for (const fitting of byId.values()) {
+    const target = bindings.find(b=>b.panelId === fitting.panelIds[1] &&
+      fitting.kind === (b.article === 'FLIPPER' ? 'shelfSupport' : 'hinge'));
+    check(!target || target.manualSites?.includes(fitting.id),'Unbound extra hardware on '+fitting.panelIds[1]);
+  }
+}
+
 export function validateMeasuredDraftRecipe(recipe) {
   check(recipe && typeof recipe === 'object', 'Missing measured draft recipe');
   check(recipe.schemaVersion === MEASURED_DRAFT_SCHEMA_VERSION, 'Unsupported measured draft schemaVersion');
@@ -1692,6 +1725,11 @@ export function validateMeasuredDraftRecipe(recipe) {
 
   const fittings = recipe.fittings === undefined ? [] : recipe.fittings;
   const holeCount = validateFittingLayout(fittings, recipe.assemblies, { frontFacing: recipe.frontFacing });
+  if (recipe.hardwareBindings !== undefined) {
+    // Reconcile the declared bindings with the recipe before the worker touches
+    // a catalog. Independent native mesh, member and bore readback still follows.
+    verifyBoundHardware(recipe);
+  }
   check(recipe.totals &&
     (recipe.totals.fittings ?? 0) === fittings.length &&
     (recipe.totals.mitreCuts ?? 0) === mitreCutsCount &&

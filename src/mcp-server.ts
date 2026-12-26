@@ -147,7 +147,7 @@ export function createServer(callBridge = createBridgeClient()) {
     }
   });
   server.registerTool('bazis_plan_measured_project', {
-    description: 'Offline universal measured-project compiler: runs planMeasured, carcass/section/plinth/grooved-back/joinery compilation, GOST and optional shop ProductionProfile compliance, opening kinematics and optional in-memory workshop material catalog validation. Purely read-only: never touches files, never launches BAZIS, and keeps all four approval flags false.',
+    description: 'Offline universal measured-project compiler: runs planMeasured, carcass/section/plinth/grooved-back/joinery compilation, panel-relative measured.hardwareBindings for 71B3550, calibrated 70T3550 and FLIPPER, GOST and optional shop ProductionProfile compliance, opening kinematics and optional in-memory workshop material catalog validation. Purely read-only: never touches files, never launches BAZIS, and keeps all four approval flags false.',
     inputSchema: measuredProjectPlanInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, async (args): Promise<CallToolResult> => {
@@ -160,7 +160,7 @@ export function createServer(callBridge = createBridgeClient()) {
     }
   });
   server.registerTool('bazis_edit_measured_project', {
-    description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth, optional scope project for shared depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setFillers, setCountertop, setNiche, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addFitting or removeFitting. Returns revised project, compliance, kinematics and semantic diff.',
+    description: 'Read-only in-memory measured project batch. Address moduleId run/level[/unit/id] and optional sectionId. Operations use op resize (width,height,depth, optional scope project for shared depth), addShelf, removeShelf, addSection (section), removeSection, addDrawer (drawer), removeDrawer (drawerId), setDoors, setPlinth, setFillers, setCountertop, setNiche, setBack (respective field or null), setMaterial (material, optional panelId), setEdge (edge or null), addHardwareBinding (binding, optional calibrateFromFittingId for 70T3550) or removeHardwareBinding (id), addFitting or removeFitting. measured.hardwareBindings resolves pinned 71B3550, calibrated 70T3550 or FLIPPER from panelId after resize. Returns revised project, compliance, kinematics and semantic diff.',
     inputSchema: measuredEditInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, async (args): Promise<CallToolResult> => {

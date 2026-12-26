@@ -1119,6 +1119,14 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
                   if (fault==='wrong-owner') hits[0].Fastener={UID:1};
                   if (fault==='lost-bore' && nativeDoc.filename===candidatePath) hits.length=0;
                   if (fault==='changed-bore' && nativeDoc.filename===outputPath) hits[0].Depth++;
+                  if (fault === 'stale-binding-pilot' && nativeDoc.filename === candidatePath &&
+                      panelIdentity === 'a/b/door-right') {
+                    // Keep the new carrier definitions intact. Reintroduce just one
+                    // calculated pilot from the 900 mm version into the 920 mm model.
+                    const pilot = hits.find(h => h.Diameter === 2 && h.Position.y === 77.5);
+                    assert.equal(pilot?.Position.x, 888);
+                    pilot.Position.x = 868;
+                  }
                 }
                 if (fault==='null-shelf' && o.Name==='shelf-1') return null;
                 if (fault==='null-side' && o.Name==='side-left') return null;
@@ -1647,6 +1655,78 @@ test('composite catalog hinges and 4-edge veneered overlay doors survive Arrange
   assert.deepEqual(Array.from(door.bands, b => b.edge), ['left', 'right', 'bottom', 'top']);
   assert.equal(door.veneers.length, 2);
   assert.equal(h.events.filter(e => e.startsWith('load:')).length, 3);
+});
+
+test('resized 71B3550 and FLIPPER bindings survive both reloads and reject a stale calculated pilot', () => {
+  const hardwareBindings = ['left', 'right'].map(side => ({
+    id: 'hinge-' + side, article: '71B3550', panelId: 'a/b/door-' + side,
+    catalogId: 'hinge71b', sha256: compositePin
+  }));
+  hardwareBindings.push({
+    id: 'supports', article: 'FLIPPER', panelId: 'a/b/shelf-1', catalogId: 'flipper2574',
+    sha256: crypto.createHash('sha256').update('FR3D FLIPPER 2574 synthetic').digest('hex')
+  });
+  function compile(width, frontFacing) {
+    const body = makeAssemblyTransfer({
+      id: 'a/b', originMm: [0, 0, 20], widthMm: width, heightMm: 800, depthMm: 380,
+      panelThicknessMm: 16, clearHeights: [376, 376],
+      doors: { mode: 'overlay-double', thicknessMm: 18, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2 }
+    });
+    return compileMeasuredDraftRecipe({
+      source: 'synthetic resized fittings', width, height: 800, depth: 400,
+      transfer: [body], hardwareBindings
+    }, { frontFacing, removableShelfSideGapMm: 0 }).recipe;
+  }
+
+  for (const facing of ['-Z', '+Z']) {
+    const old = compile(900, facing);
+    const recipe = compile(920, facing);
+    assert.deepEqual(recipe.fittings.map(f => f.id).sort(), old.fittings.map(f => f.id).sort());
+    const oldPilot = old.fittings.flatMap(f => f.bores).find(b =>
+      b.panelId === 'a/b/door-right' && b.d === 2 && b.at[1] === 77.5);
+    const z = n => facing === '+Z' ? 400 - n : n;
+    assert.deepEqual(oldPilot?.at, [868, 77.5, z(18)]);
+    const h = createSyntheticBazisHarness({ recipe, clearOnCheck: true });
+    const receipt = h.run();
+    assert.equal(receipt.status, 'MeasuredDraftReopened');
+    assert.equal(receipt.anchorRestored, true);
+    assert.deepEqual(Array.from(receipt.numberingEvidence, e => e.phase),
+      ['numbering', 'numbering-check', 'reload-candidate', 'reload-published']);
+    assert.equal(receipt.inspection.placement.length, 8);
+    assert.ok(receipt.inspection.placement.every(p => p.physicalMeshVerified && p.assembly === 'composite'));
+    // Independent dimensions in the resized model. The harness normally derives
+    // synthetic carriers from the recipe, so comparing only to it would be circular.
+    const expected = [];
+    const intoDoor = [0, 0, facing === '+Z' ? 1 : -1];
+    for (const [side, wallX, cupX, pilotX, normal] of [
+      ['left', 16, 22.5, 32, -1], ['right', 904, 897.5, 888, 1]
+    ]) {
+      const door = 'a/b/door-' + side, wall = 'a/b/side-' + side;
+      for (const y of [100, 700]) {
+        expected.push([door, cupX, y, z(18), ...intoDoor, 35, 13, 2]);
+        for (const sign of [-1, 1]) {
+          expected.push([door, pilotX, y + sign * 22.5, z(18), ...intoDoor, 2, 10, 2]);
+          expected.push([wall, wallX, y + sign * 16, z(55), normal, 0, 0, 2, 10, 2]);
+        }
+      }
+      for (const depth of [57, 363]) {
+        expected.push([wall, wallX, 399, z(depth), normal, 0, 0, 5, 9, 2]);
+        expected.push(['a/b/shelf-1', cupX, 392, z(depth), 0, 1, 0, 15, 12, 2]);
+      }
+    }
+    const observed = Array.from(receipt.inspection.bores, b => [b.panelId, ...b.at, ...b.axis, b.d, b.t, b.drillMode]);
+    assert.deepEqual(observed.sort(), expected.sort());
+    const bad = createSyntheticBazisHarness({ recipe, fault: 'stale-binding-pilot' });
+    assert.throws(() => bad.run(), /calculated bore mismatch/);
+    const failure = bad.reports.get('failure.json');
+    assert.equal(failure.stage, 'reload-candidate');
+    assert.equal(failure.recovery.status, 'reopened-anchor-verified');
+    assert.equal(failure.retryAllowed, false);
+    assert.equal(bad.files.has(bad.outputPath), false);
+    const stale = failure.diagnostic.calculatedBores.filter(b => b.at[0] === 868);
+    assert.equal(stale.length, 1);
+    assert.deepEqual(stale[0].at, oldPilot.at);
+  }
 });
 
 test('composite fitting and door banding runtime faults fail closed, recover anchor and record compact diagnostics', () => {

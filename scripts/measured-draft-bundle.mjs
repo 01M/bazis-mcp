@@ -36,6 +36,7 @@ export function loadMeasuredDraftSources() {
     meshSource: read('./mesh-collisions.mjs'),
     placementSource: read('./catalog-fitting-check.mjs'),
     fittingSource: read('./measured-fittings.mjs'),
+    bindingSource: read('./measured-hardware-bindings.mjs'),
     joinerySource: read('./measured-joinery.mjs'),
     kinematicsSource: read('./opening-kinematics.mjs'),
     gostSource: read('./gost-rules.mjs'),
@@ -47,7 +48,7 @@ export function loadMeasuredDraftSources() {
 }
 
 function buildMeasuredDraftCore({
-  curveSource, curveSpecSource,
+  curveSource, curveSpecSource, bindingSource,
   meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
   gostSource,
   finishSource,
@@ -63,7 +64,7 @@ function buildMeasuredDraftCore({
   const implementationSha256 = sha256(JSON.stringify([
     ['curves',toLf(curveSource)], ['curveSpec',toLf(curveSpecSource)],
     ['mesh',toLf(meshSource)], ['placement',toLf(placementSource)], ['fittings',toLf(fittingSource)],
-    ['joinery',toLf(joinerySource)],
+    ['bindings',toLf(bindingSource)], ['joinery',toLf(joinerySource)],
     ['kinematics', toLf(kinematicsSource)],
     ['gost', toLf(gostSource)],
     ['finish', toLf(finishSource)],
@@ -79,6 +80,7 @@ function buildMeasuredDraftCore({
     '  const verifyCatalogFittingPlacement = (() => {',stripEsmSyntax(placementSource),'return verifyCatalogFittingPlacement; })();',
     '  const {validateFittingLayout,resolveFittingMesh,verifyFittingEvidence} = (() => {',
     stripEsmSyntax(fittingSource),'return {validateFittingLayout,resolveFittingMesh,verifyFittingEvidence}; })();',
+    '  const compileHardwareBindings = (() => {',stripEsmSyntax(bindingSource),'return compileHardwareBindings; })();',
     '  const {validateJoinerySpec,compileCarcassJoinery} = (() => {',
     stripEsmSyntax(joinerySource),'return {validateJoinerySpec,compileCarcassJoinery}; })();',
     '  const {analyzeOpeningKinematics} = (() => {',
@@ -119,7 +121,7 @@ export function bundleMeasuredDraftLibrary(sources) {
 }
 
 export function bundleMeasuredDraftScript({
-  curveSource, curveSpecSource,
+  curveSource, curveSpecSource, bindingSource,
   meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
   gostSource,
   finishSource,
@@ -129,7 +131,7 @@ export function bundleMeasuredDraftScript({
   grant
 }) {
   const { normalizedRuntime, planBundle, implementationSha256 } = buildMeasuredDraftCore({
-    curveSource, curveSpecSource,
+    curveSource, curveSpecSource, bindingSource,
     meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
     gostSource, finishSource, complianceSource, planSource, runtimeSource
   });

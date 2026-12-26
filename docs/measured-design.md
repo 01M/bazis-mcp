@@ -101,6 +101,42 @@ meshPanelCollisions uses toleranceMm in the panel argument, finite from 0 to 0.0
 - Overlay drawer fronts close the measured front depth envelope identically to overlay doors (`measuredFrontOffsetUm`), receive 4-edge banding + `doorVeneer`, and enforce ГОСТ 16371-2014 clause 5.2.2 opening gap limits (`<= 2.0 mm` overlay, `<= 1.5 mm` inset). All cabinet drawers are automatically exported into `analyzeOpeningKinematics` for door-vs-drawer clash detection.
 - Composite `box`-mode catalog fittings (`kind: "runner"`, `assembly: "composite"`, `datumMode: "box"`, `panelIds` of 2..6 panels, positive `boxSize`, optional `rotate180Y: true` to orient native `-Z`-depth catalog runners into the `+Z`-inward transfer frame) support `{ pattern, count }` article assertions (e.g. `760H3500S` × 1 and `T51.7601` × 2), up to 128 unique-UID subtree members including up to 4 nested native `ObjectIsLimits` elastic bounding frames, explicit `mounted.Orient` / `mounted.Position` placement after `MountFurniture(info, { boxSize, position, furnOwner })`, and strict blind-bore residual verification (`drillMode === 2` rejects `t >= panelThickness - 0.001 mm` breakthrough) across `ArrangeObjects` and both native reloads. Live acceptance `E2` passed at `1efb190` with a real local `.fr3d` BLUM `MOVENTO L=350 TIP-ON BLUMOTION 40 кг` runner (`toleranceMm: 0`, `physicalMeshVerified: true`).
 
+## Panel-relative hardware bindings
+
+Place `hardwareBindings` on the measured project. Use the same input for planning, editing and preparation. The example uses dummy pins for offline tests only. A real mount requires a locally matched catalog entry and its verified SHA-256. Keep those data private.
+
+```json
+{
+  "source": "synthetic",
+  "width": 900, "height": 800, "depth": 450,
+  "runs": [{"id":"one","width":900,"levels":[{"id":"body","height":800,
+    "cabinet":{"panelThicknessMm":16,"depthMm":432,"shelfCount":1,
+      "doors":{"mode":"overlay-double","thicknessMm":16}}}]}],
+  "hardwareBindings": [
+    {"id":"left","article":"71B3550","panelId":"one/body/door-left","catalogId":"hinge",
+     "sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    {"id":"right","article":"71B3550","panelId":"one/body/door-right","catalogId":"hinge",
+     "sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    {"id":"support","article":"FLIPPER","panelId":"one/body/shelf-1","catalogId":"flipper",
+     "sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+  ]
+}
+```
+
+With `{"op":"resize","moduleId":"one/body","width":920}`, the right plate moves from X 884 to 904, the cup from 877.5 to 897.5 and the pilots from 868 to 888. Two right supports move with the wall. The left group stays put. Resizing height moves the upper hinges and automatically spaced shelves. Explicit lower clear heights retain their datums. All points use finished world bounds in either orientation.
+
+| Pinned profile | Supported draft geometry | Resolution |
+| --- | --- | --- |
+| 71B3550 + 173L6100 | Door height 396–856 mm, thickness 16 or 18 mm | Sprung, two sites |
+| 70T3550 + 173L6100 | Door height 857–1201 mm, thickness 22 mm, explicit local calibration | Unsprung, bottom, top and centre |
+| FLIPPER 2574 20 + 2574 36 | Flat 16 mm shelf with zero side gap, 16 mm adjacent sides or shared partitions | Four supports with front and rear insets of 37 mm by default. Override with `frontInsetMm` and `rearInsetMm` |
+
+Both hinge profiles require an outer 16 mm side, 14 mm overlay, 2 mm standoff and a door at most 600 mm wide. `endOffsetMm` defaults to 98 mm from the door ends. The height bands are conservative project rules for draft placement. They do not determine the rated load or certify door weight. A section leaf hung on a partition fails with a half-overlay diagnostic. See the [native experiments](archive/native-results.md) and [Blum 70T3550.TLMB identification](https://shop-ua.blum.com/catalog/clip-zavisy/70t3550-tlmbv50ni). The archived result lacks the full 70T pilot coordinates.
+
+For a 70T binding, specify `calibration` with `cupOffsetMm` and `pilotOffsetMm` measured inward from the inner wall face, `pilotPitchMm` and `platePitchMm` in the pinned profile. Alternatively pass `calibrateFromFittingId` to `addHardwareBinding` and remove the old manual sites in the same edit batch. The editor extracts offsets from the original recipe, checks all five bores, mounting pair and catalog pin, then stores the relative calibration. Only use independently verified previous mounts. A recipe alone cannot authenticate a catalog file or demonstrate native acceptance.
+
+Use `removeHardwareBinding` by group ID and `addHardwareBinding` with a `binding` object to replace a group. To move one site, list the full generated ID in `manualSites` and supply the matching manual `fittings` entry in the original −Z transfer frame. Hinge suffixes are `-bottom`, `-top`, `-middle`. Support suffixes combine hand and edge, such as `-right-front`. A named override preserves the pin and drilling pattern, allowing a translation along the mounting line. Absolute overrides stay fixed and can invalidate a subsequent edit. Remove the binding and use explicit fittings for other patterns. The worker checks the declared template and independent native readback before publishing.
+
 ## Scope of the measured XML and catalog checks
 
 The parser accepts one product. An omitted product count is reported as `null`. Every object requires a positive integer count. A row retains its zero-based path, own count and the product of ancestor counts. An absent through-bore depth is allowed. Blank or malformed depths and missing zero coordinates fail. Ordered `Пласть` layers in `ОблицовкаПласти1/2` are compared per panel and side, including their material, declared article, gauge and specified texture. The edge inventory retains the numbered slots. `edgeSideStatus: "unmapped"` means that assigning those slots to the actual edges still needs native calibration.

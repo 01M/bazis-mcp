@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {cabinetSpecSchema} from '../dist/cabinet-plan.js';
 import {planMeasured} from './measured-design.mjs';
 import {compileMeasuredDraftRecipe} from './measured-draft-plan.mjs';
+import {calibrationFromMount} from './measured-hardware-bindings.mjs';
 import {diffMeasuredRecipes} from './measured-diff.mjs';
 
 const id=z.string().min(1).max(160);
@@ -28,6 +29,8 @@ const edits=z.array(z.discriminatedUnion('op',[
   operation('setMaterial',{material:z.string().trim().min(1).max(512).regex(/^[^\n\0]+$/),panelId:id.optional()}),
   operation('setEdge',{edge:z.strictObject({thicknessMm:z.number().positive().max(20),
     material:z.string().trim().min(1).max(512).optional()}).nullable()}),
+  operation('addHardwareBinding',{binding:z.record(z.string(),z.unknown()),calibrateFromFittingId:id.optional()}),
+  operation('removeHardwareBinding',{id}),
   operation('removeFitting',{id}),
   operation('addFitting',{fitting:z.record(z.string(),z.unknown())})
 ])).min(1).max(128);
@@ -49,7 +52,18 @@ export function editMeasuredProject(measured,operations,options={}) {
         config.materialName=op.material;
       }
     } else if (op.op==='setEdge') config.frontEdgeBand=op.edge;
-    else if (op.op==='addFitting') (project.fittings??=[]).push(op.fitting);
+    else if (op.op==='addHardwareBinding') {
+      const groups=project.hardwareBindings??=[];
+      requireEdit(!groups.some(group=>group.id===op.binding.id),'Duplicate hardware binding');
+      const binding=structuredClone(op.binding);
+      if (op.calibrateFromFittingId) binding.calibration=calibrationFromMount(before,binding,op.calibrateFromFittingId);
+      groups.push(binding);
+    } else if (op.op==='removeHardwareBinding') {
+      const index=project.hardwareBindings?.findIndex(group=>group.id===op.id);
+      requireEdit(index>=0,'Unknown hardware binding');
+      project.hardwareBindings.splice(index,1);
+      if (!project.hardwareBindings.length) delete project.hardwareBindings;
+    } else if (op.op==='addFitting') (project.fittings??=[]).push(op.fitting);
     else if (op.op==='removeFitting') {
       const index=project.fittings?.findIndex(f=>f.id===op.id);
       requireEdit(index>=0,'Unknown fitting');

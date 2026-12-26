@@ -1,4 +1,5 @@
 import {DEFAULT_FRONT_FACING} from './measured-draft-plan.mjs';
+import {validateHardwareBindings} from './measured-hardware-bindings.mjs';
 import {validateFittingIntent} from './measured-fittings.mjs';
 import {validateJoinerySpec} from './measured-joinery.mjs';
 import {z} from 'zod';
@@ -48,6 +49,7 @@ const kinematicsSchema=z.strictObject({
   obstacles:z.array(kinObstacle).max(64).optional()
 });
 const schema=z.strictObject({fittings:z.array(z.unknown()).max(256).optional(),
+  hardwareBindings:z.array(z.unknown()).max(128).optional(),
   joinery:z.array(z.unknown()).max(64).optional(),
   mitreCuts:z.array(z.unknown()).max(256).optional(),
   panelCurves:z.array(z.unknown()).max(64).optional(),
@@ -59,8 +61,9 @@ const check=(ok,message)=>{if(!ok)throw Error(message)};
 
 export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
   check(['+Z','-Z'].includes(frontFacing),'Invalid front orientation');
-  const {width,height,depth,source,runs,site,fittings,joinery,mitreCuts,panelCurves,kinematics}=schema.parse(input);
+  const {width,height,depth,source,runs,site,fittings,hardwareBindings,joinery,mitreCuts,panelCurves,kinematics}=schema.parse(input);
   if(fittings)validateFittingIntent(fittings);
+  if(hardwareBindings)validateHardwareBindings(hardwareBindings);
   if(joinery)validateJoinerySpec(joinery);
   const boxes=[],openings=[],unresolved=[],constraints=[],transfer=[],zones=[];
   if(site){
@@ -189,5 +192,5 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
   check(x===width,'width residual mm '+(width-x)/1000);
   return {source,width:width/1000,height:height/1000,depth:depth/1000,
     frame:'mm, lower left rear, +Z toward viewer',frontFacing,zones,boxes,openings,unresolved,
-    constraints,transfer,...(fittings?.length?{fittings}:{}),...(joinery?.length?{joinery}:{}),...(mitreCuts?.length?{mitreCuts}:{}),...(panelCurves?.length?{panelCurves}:{}),...(kinematics?{kinematics}:{}),nativeBuildReady:false,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false};
+    constraints,transfer,...(hardwareBindings?.length?{hardwareBindings}:{}),...(fittings?.length?{fittings}:{}),...(joinery?.length?{joinery}:{}),...(mitreCuts?.length?{mitreCuts}:{}),...(panelCurves?.length?{panelCurves}:{}),...(kinematics?{kinematics}:{}),nativeBuildReady:false,siteFitVerified:false,nativeVerified:false,productionApproved:false,engineeringApproved:false};
 }

@@ -76,7 +76,12 @@ function resize(project,mod,op,joinery) {
     // All runs must close at the same final height. A batch can resize several runs.
     level.height=op.height;
     for (const other of level.modules??[level])
-      if (other.cabinet) rebalanceHeights(other.cabinet,level.height);
+      if (other.cabinet) {
+        // An automatic shelf must stay automatic on subsequent height edits.
+        const body=other.cabinet;
+        const explicit=(body.sections??[body]).filter(target=>target.clearHeights !== undefined);
+        rebalanceHeights(body,level.height,explicit);
+      }
   }
   if (op.depth) {
     if (op.scope==='project') {

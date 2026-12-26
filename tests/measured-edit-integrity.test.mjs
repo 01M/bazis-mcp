@@ -21,13 +21,18 @@ test('resize preserves explicit lower openings and rejects a collapsed upper ope
     delete b.shelfCount;
     b.sections=[{id:'l',openingWidthMm:276,shelfCount:1,clearHeights:[200,552]},
       {id:'r',openingWidthMm:276,shelfCount:0}];
+    // A no-op must not even rewrite the same value.
+    const openings=a.clearHeights;
+    a.clearHeights=Object.freeze([...openings]);
     const original=structuredClone([a,b]);
     resize({height:800});
     assert.deepEqual([a,b],original);
+    a.clearHeights=openings;
     const delta=int(-90,140);
     resize({height:800+delta});
     assert.deepEqual(a.clearHeights,[lower/1000,(752000+delta*1000-lower)/1000]);
     assert.deepEqual(b.sections[0].clearHeights,[200,552+delta]);
+    assert.equal(b.sections[1].clearHeights,undefined);
     assert.throws(()=>resize({height:150}),/above the last shelf/);
   });
 });
