@@ -1,0 +1,78 @@
+// Local CLI evidence only. Never open a filename supplied by the report.
+import fs from 'node:fs';
+import path from 'node:path';
+import {canonicalEvidence, readSingleLinkFile, requireLocal} from './local-files.mjs';
+import {check, hash} from './local-preparation.mjs';
+import {draftOnly} from './measured-package-evidence.mjs';
+
+export function drawingSources(recipe, receipt, shopProfile) {
+  return {projectId:recipe.projectId, sourceSha256:hash(JSON.stringify([recipe,receipt,shopProfile]))};
+}
+
+function checkIssue(report, {projectId,sourceSha256}, names, hasDxf) {
+  const {verification, sheetFiles, includeDxf} = report;
+  check(report.schemaVersion === 1 && report.projectId === projectId &&
+    typeof projectId === 'string' && projectId.trim() && report.ok === true &&
+    (report.verdict === null || report.verdict?.ok === true) &&
+    verification?.ok === true && Array.isArray(verification.issues) && !verification.issues.length &&
+    draftOnly(report) && draftOnly(verification), 'Wrong project or unverified drawing report.');
+  check(Array.isArray(sheetFiles) && sheetFiles.length > 0 && verification.sheetCount === sheetFiles.length &&
+    report.albumHtml === 'album.html' && includeDxf === hasDxf, 'Invalid drawing inventory.');
+  const expected = ['album.html', 'drawings-report.json'];
+  for (const [index, sheet] of sheetFiles.entries()) {
+    const prefix = 'sheets/' + String(index + 1).padStart(2, '0') + '-';
+    check(sheet.sheetNumber === index + 1 && typeof sheet.svg === 'string' &&
+      sheet.svg.startsWith(prefix) && /^[A-Za-z0-9_-]+\.svg$/.test(sheet.svg.slice(prefix.length)),
+    'Invalid drawing sheet.');
+    expected.push(sheet.svg);
+    if (includeDxf) {
+      check(sheet.dxf === 'dxf/' + sheet.svg.slice(7, -4) + '.dxf', 'Invalid drawing DXF.');
+      expected.push(sheet.dxf);
+    } else check(!Object.hasOwn(sheet, 'dxf'), 'Unexpected drawing DXF.');
+  }
+  expected.sort();
+  check(names.length === expected.length && expected.every((name, i) => name === names[i]),
+    'Missing or unexpected drawing files.');
+  check(typeof sourceSha256==='string'&&report.sourceSha256===sourceSha256,
+    'Drawing inputs differ from the issued recipe, receipt or workshop profile.');
+}
+
+// A current observation hashes even a replaced report or a partially deleted
+// album. Only the immutable issue baseline requires a valid complete inventory.
+export function readOrderAlbum(directory, sources) {
+  requireLocal(directory);
+  const names = [];
+  let hasDxf = false;
+  function collect(folder, prefix) {
+    canonicalEvidence(folder, 'directory');
+    for (const entry of fs.readdirSync(folder, {withFileTypes:true})) {
+      if (entry.isDirectory() && !prefix && ['sheets','dxf'].includes(entry.name)) {
+        if (entry.name === 'dxf') hasDxf = true;
+        collect(path.join(folder, entry.name), entry.name + '/');
+      } else {
+        check(entry.isFile() && names.length < 4096, 'Invalid or oversized drawing inventory.');
+        names.push(prefix + entry.name);
+      }
+    }
+  }
+  collect(directory, '');
+  check(names.length, 'Empty drawing album.');
+  let bytes = 0, report;
+  const inventory = names.sort().map(name => {
+    const limit = (name === 'drawings-report.json' ? 16 : 64) * 1024 * 1024;
+    const data = readSingleLinkFile(path.join(directory, name), Math.min(limit, 256 * 1024 * 1024 - bytes));
+    bytes += data.length;
+    if (sources !== undefined && name === 'drawings-report.json') {
+      report = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(data));
+    }
+    return [name, data.length, hash(data)];
+  });
+  if (sources !== undefined) {
+    check(report, 'Missing drawing report.');
+    checkIssue(report, sources, names, hasDxf);
+    for (const [name,,digest] of inventory) if (name!=='drawings-report.json') {
+      check(report.rendered?.[name]===digest,'Rendered drawing bytes changed before issue.');
+    }
+  }
+  return {bytes, sha256:hash(JSON.stringify(inventory))};
+}

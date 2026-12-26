@@ -56,6 +56,22 @@ const baseMeasuredFields = {
 const compact = z.boolean().optional().describe('Report bounded counts, questions and discrepancies without raw arrays. Omit for the full result.');
 
 const record = z.record(z.string(), z.unknown());
+export const orderRevisionInputSchema = z.strictObject({
+  passport: record.describe('Immutable private order-revision v1 JSON from local issue.'),
+  current: record.describe('Independent current observations from OrderRevision.mjs observe.'),
+  compact
+});
+
+export async function checkOrderRevision(input: unknown) {
+  const parsed = orderRevisionInputSchema.parse(input);
+  try {
+    const revision = await import(new URL('../scripts/order-revision.mjs', import.meta.url).href);
+    return revision.checkOrderRevision(parsed);
+  } catch (error) {
+    throw new MeasuredToolError('INVALID_ORDER_REVISION', error instanceof Error ? error.message : String(error));
+  }
+}
+
 export const reviewOrderInputSchema = z.strictObject({
   snapshot: record.describe('API 9 read-only-order-reference v1 captured from a saved copy.'),
   base: z.strictObject({ recipe: record, receipt: record }).optional(),

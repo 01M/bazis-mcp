@@ -14,13 +14,14 @@ import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
 import {property} from '../fixtures/property.mjs';
 
 const fixtureBytes=Buffer.from('synthetic pinned fixture'),fixture=fileEvidence(fixtureBytes);
+const batchInput=()=>({source:'synthetic batch',width:650,height:810,depth:390,
+  runs:[{id:'one',width:650,levels:[{id:'cab',height:810,
+    cabinet:{depthMm:390,panelThicknessMm:16,shelfCount:1}}]}]});
 function prepare(t,id){
   const tmp=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'batch-review-')));
   t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
   const dir=path.join(tmp,'case');
-  const plan=planMeasured({source:'synthetic batch',width:650,height:810,depth:390,
-    runs:[{id:'one',width:650,levels:[{id:'cab',height:810,
-      cabinet:{depthMm:390,panelThicknessMm:16,shelfCount:1}}]}]});
+  const plan=planMeasured(batchInput());
   const {recipe,compliance}=compileMeasuredDraftRecipe(plan,{projectId:'measured-'+id.repeat(32)});
   const m=prepareMeasuredDraftDirectory({outDir:dir,plan,recipe,compliance,fixtureBytes,expectedFixture:fixture});
   const write=(name,value)=>fs.writeFileSync(path.join(dir,name),typeof value==='string'?value:JSON.stringify(value));
@@ -203,4 +204,67 @@ test('XML publication requires one parseable export, intact candidate and unchan
     return bytes;
   });
   blocked('xml');
+});
+
+test('order passport binds the reviewed package, recompiled intent, XML and generated album',async t=>{
+  const {generateMeasuredDrawingsDirectory}=await import('../scripts/Generate-MeasuredDrawings.mjs');
+  const {runOrderRevision}=await import('../scripts/OrderRevision.mjs');
+  const a=published(t,'c');
+  a.write('closed.xml',closedXml);
+  const base=path.dirname(a.dir);
+  const file=name=>path.join(base,name);
+  const save=(name,data)=>fs.writeFileSync(file(name),JSON.stringify(data));
+  const meta={orderId:'stage',revisionId:'v1',parentRevisionId:null,codeRevision:'d'.repeat(40),
+    measurements:{height:810,width:650,depth:390},openQuestions:['Check actual wall'],
+    catalogVersion:'1',shopProfileVersion:'2',intent:{measured:batchInput()}};
+  save('order.json',meta);
+  save('shop.json',{});
+  save('catalog.json',{series:3});
+  const album=file('drawings');
+  const report=generateMeasuredDrawingsDirectory({recipe:a.recipe,receipt:a.receipt,shopProfile:{},outDir:album});
+  const common=[file('order.json'),a.dir,file('catalog.json'),file('shop.json'),album];
+  const run=(mode,...args)=>runOrderRevision([mode,...common,...args],{fixture});
+  const out=file('release'),passport=path.join(out,'order-revision.json');
+  const issue=()=>run('issue',out);
+  const get=(...args)=>run('check',passport,...args);
+  save('order.json',{...meta,intent:{...meta.intent,options:{materialName:'Foreign board'}}});
+  await assert.rejects(issue(),/reproduce/);
+  for (const key of ['shopProfile','materialCatalog']) {
+    save('order.json',{...meta,intent:{...meta.intent,options:{[key]:{series:'other'}}}});
+    await assert.rejects(issue(),/differs/);
+  }
+  save('order.json',meta);
+  a.write('candidate.b3d',a.model+'x');
+  await assert.rejects(issue(),/original measured/);
+  assert.equal(fs.existsSync(out),false);
+  a.write('candidate.b3d',a.model);
+  const sheet=path.join(album,report.sheetFiles[0].svg);
+  const original=fs.readFileSync(sheet);
+  fs.appendFileSync(sheet,' ');
+  await assert.rejects(issue(),/drawing bytes/);
+  fs.writeFileSync(sheet,original);
+  save('shop.json',{kerfMm:4});
+  await assert.rejects(issue(),/Drawing inputs/);
+  save('shop.json',{});
+  assert.equal((await issue()).issued,true);
+  const saved=fs.readFileSync(passport,'utf8');
+  assert.doesNotMatch(saved,/order\.json|receipt\.json|batch-review-/);
+  await assert.rejects(issue());
+  assert.equal((await get()).ok,true);
+  assert.equal((await get()).summary.openQuestions,1);
+  assert.deepEqual(await run('observe'),JSON.parse(saved).issued);
+  const copy=file('copy.b3d');
+  fs.writeFileSync(copy,a.model.replace('s','t'));
+  const edited=await get(copy,'--compact');
+  assert.deepEqual(edited.summary.outOfDate,['receipt','b3d','xml','album']);
+  assert.equal(edited.artifacts.b3d.status,'modified');
+  assert.equal(a.inspect().state,'reopened');
+  fs.appendFileSync(path.join(album,report.sheetFiles.at(-1).svg),' ');
+  assert.deepEqual((await get()).summary.outOfDate,['album']);
+  fs.unlinkSync(path.join(a.dir,'closed.xml'));
+  assert.equal((await get()).artifacts.xml.status,'missing');
+  save('shop.json',{changed:true});
+  save('catalog.json',{series:4});
+  assert.deepEqual((await get()).artifacts.b3d.reasons,['catalog.changed','shopProfile.changed']);
+  assert.equal(fs.readFileSync(passport,'utf8'),saved);
 });

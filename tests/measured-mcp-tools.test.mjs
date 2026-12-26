@@ -194,7 +194,23 @@ test('MCP stdio exposes measured planning, XML verification and scoped lab prepa
     // Compact changes only the response on the three read-only project tools.
     const names = ['bazis_plan_measured_project','bazis_edit_measured_project','bazis_generate_measured_drawings'];
     const listed = (await call('tools/list')).result.tools;
-    assert.deepEqual(listed.filter(t=>t.inputSchema.properties?.compact).map(t=>t.name).sort(),[...names,'bazis_review_order'].sort());
+    const revisionTool = 'bazis_check_order_revision';
+    assert.deepEqual(listed.filter(t=>t.inputSchema.properties?.compact).map(t=>t.name).sort(),[...names,'bazis_review_order',revisionTool].sort());
+    assert.equal(listed.find(t=>t.name===revisionTool).annotations.readOnlyHint,true);
+    const {revisionFixture} = await import('../fixtures/order-revision.mjs');
+    const revision = revisionFixture();
+    revision.current.b3d.bytes++;
+    for (const compact of [false,true]) {
+      const reply = await call('tools/call',{name:revisionTool,arguments:{...revision,compact}});
+      const result = JSON.parse(reply.result.content[0].text);
+      assert.equal(result.ok,false);
+      assert.deepEqual(result.artifacts.album.reasons,['b3d.changed']);
+      assert.equal(result.attachmentVerified,false);
+      assert.equal('orderId' in result,!compact);
+    }
+    const badPassport = await call('tools/call',{name:revisionTool,arguments:{...revision,passport:{},compact:true}});
+    assert.equal(badPassport.result.isError,true);
+    assert.equal(JSON.parse(badPassport.result.content[0].text).code,'INVALID_ORDER_REVISION');
     const {sampleOrder} = await import('../fixtures/order-review.mjs');
     const {recipe,receipt,snapshot} = sampleOrder();
     const review = async args => (await call('tools/call',{name:'bazis_review_order',arguments:args})).result;

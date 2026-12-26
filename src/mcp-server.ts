@@ -8,6 +8,8 @@ import { FurnitureIntentError, furnitureIntentSchema, planFurnitureIntent } from
 import { ProductionRulesError, productionRulesInputSchema, checkProductionRules } from './production-rules.js';
 import {
   MeasuredToolError,
+  checkOrderRevision,
+  orderRevisionInputSchema,
   reviewOrderInputSchema,
   reviewOrder,
   measuredEditInputSchema,
@@ -173,6 +175,11 @@ export function createServer(callBridge = createBridgeClient()) {
     inputSchema: measuredProjectPlanInputSchema,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, measuredHandler(planMeasuredProject));
+  server.registerTool('bazis_check_order_revision', {
+    description: 'Read-only freshness check of a private order passport against independently observed current inputs and byte pins. Returns per-artifact reasons and open question count. compact=true omits order identifiers, code revisions and question text. No file access, native execution or approvals.',
+    inputSchema: orderRevisionInputSchema,
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+  }, measuredHandler(checkOrderRevision));
   server.registerTool('bazis_review_order', {
     description: 'Read-only offline review of an existing B3D snapshot. Supply snapshot alone (optional mechanism bindings) to audit panels and joints for defects, ambiguities and missing evidence. Supply base {recipe, receipt} from a verified package to compare manual changes by semantic ID with optional nextRecipe. No automatic merge, file access or native execution. compact=true bounds the findings.',
     inputSchema: reviewOrderInputSchema,

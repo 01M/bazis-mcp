@@ -6,6 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {hash} from './local-preparation.mjs';
+import {drawingSources} from './order-album.mjs';
 import { compileMeasuredDraftRecipe, validateMeasuredDraftRecipe } from './measured-draft-plan.mjs';
 import { buildMeasuredDrawingPack } from './measured-drawings-model.mjs';
 import { verifyMeasuredDrawingPack } from './measured-drawings-verify.mjs';
@@ -107,7 +109,8 @@ export function generateMeasuredDrawingsDirectory({
   if (fs.lstatSync(target, { throwIfNoEntry: false })) throw Error('Drawings require a new output directory.');
   const staging = fs.mkdtempSync(path.join(parent, '.measured-drawings-'));
   try {
-    const report = writeAlbum(staging, pack, { ok, verdict, verification, includeDxf });
+    const report = writeAlbum(staging, pack, { ok, verdict, verification, includeDxf,
+      ...drawingSources(recipe,receipt,shopProfile) });
     fs.renameSync(staging, target);
     return report;
   } catch (error) {
@@ -116,8 +119,12 @@ export function generateMeasuredDrawingsDirectory({
   }
 }
 
-function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf }) {
-  const write = (name, data) => fs.writeFileSync(path.join(dir, name), data, { encoding: 'utf8', flag: 'wx' });
+function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf, sourceSha256 }) {
+  const rendered = {};
+  function write(name, data) {
+    fs.writeFileSync(path.join(dir, name), data, { encoding: 'utf8', flag: 'wx' });
+    if (name !== 'drawings-report.json') rendered[name] = hash(data);
+  }
   fs.mkdirSync(path.join(dir, 'sheets'));
   if (includeDxf) fs.mkdirSync(path.join(dir, 'dxf'));
 
@@ -146,6 +153,8 @@ function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf }) {
   const report = {
     schemaVersion: pack.schemaVersion,
     projectId: pack.projectId,
+    sourceSha256,
+    rendered,
     paperFormat: pack.paperFormat,
     includePanelSheets: pack.includePanelSheets,
     includeDxf,

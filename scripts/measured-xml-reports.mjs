@@ -41,10 +41,18 @@ export function xmlReportWriter(dirs,destination){
     const auto=destination===true;
     const group=auto?path.dirname(path.resolve(dirs[index-1])):destination;
     if(!outputs.has(group))outputs.set(group,createDirectory(dirs,index,group,auto));
-    const output=outputs.get(group);
+    return publish(outputs.get(group),'xml-'+String(index).padStart(2,'0')+'.json',report);
+  };
+}
+
+export function writeOrderPassport(dirs,destination,passport){
+  return publish(createDirectory(dirs,1,destination,false),'order-revision.json',passport);
+}
+
+// Both offline reports reserve a fresh private directory and fixed leaf.
+function publish(output,file,report){
     const {target,location}=output;
     checkDirectory(output);
-    const file='xml-'+String(index).padStart(2,'0')+'.json';
     const final=path.join(target,file),pending=final+'.pending';
     const data=Buffer.from(JSON.stringify(report,null,2)+'\n');
     fs.writeFileSync(pending,data,{flag:'wx',mode:0o600});
@@ -54,5 +62,4 @@ export function xmlReportWriter(dirs,destination){
     if(!readSingleLinkFile(final,data.length,{exactSize:true}).equals(data))throw Error('Published XML report changed.');
     checkDirectory(output);
     return {...location,file};
-  };
 }
