@@ -1,6 +1,6 @@
 # Development handoff
 
-**Stage 9.** Verify one unseen order with the [single-ID resident procedure](docs/operator-guide.md#one-real-order) on clean `origin/main`. The [tall magnetic candidate](docs/status.md#tall-magnetic-bindings) is the direct child of `5274b7453ed99e9ad2897184222108a8e690963e` titled `Bind tall CLIP doors and magnetic TIP-ON at explicit gaps and report spare FLIPPER rows`.
+**Stage 9 — engineering review.** [One live empty-seed job](docs/archive/native-results.md#tall-two-door-cabinet) passed on `ba1e51a` in BAZIS 2026.12.3. The 1106 × 1205 × 220 mm cabinet took 48 s to build and reload twice. Independent readback confirmed 9 panels, 24 fittings and 72 native bores. The host restored the anchor and stopped cleanly. Both leaves opened and closed. The witnessed closed XML passed strict review with zero export warnings. See [CI and scope](docs/status.md#tall-magnetic-bindings).
 
 ```powershell
 node scripts/SessionBrief.mjs
@@ -8,8 +8,10 @@ git rev-parse HEAD origin/main
 gh run list --commit (git rev-parse HEAD) --event push
 ```
 
-Check both Windows logs and main reuse. Match the private material selections and fitting bytes. With separate live authorization, compare the [plate pilots](docs/measured-design.md#173l6100-plate-datum), cup offsets, magnetic strike and clipped bore to actual readback. Confirm load and shelf constraints independently. Spare support levels remain diagnostic.
+Review the existing model evidence, closed XML report and drawings without replaying the job. Keep private records outside Git.
 
-Require both reloads, independent readback, restored anchor, clean shutdown and a witnessed closed export with `Review-MeasuredBatch.mjs --require-xml --strict-zero-width`. On uncertainty stop dispatch and keep the original ID. Record elapsed time, operator actions and rework. Keep all private data outside Git. Do not replay [accepted cases](docs/archive/native-results.md#grouped-empty-seed-resident-host-live-acceptance--xml-calibration-d1b0c3e--xml-e754d19--2026-12-26).
+1. Resolve 955.1008 contact at Z = 199 vs 198 mm and the 0.25 mm lower margin. Check the [173L6100 pilots](docs/measured-design.md#173l6100-plate-datum) at 34 mm from the side front against the 37 mm row at 3 mm air.
+2. Decide whether to calibrate smooth 2574 50 in place of 2574 36 and add spare shelf rows. Verify shelf load, joints, attachment, final site measurements, blanks and drawings.
+3. Record decisions and rework before changing the design. Keep unresolved points open. A timed build alone cannot establish end-to-end savings.
 
 `engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified` and `attachmentVerified` remain `false`.

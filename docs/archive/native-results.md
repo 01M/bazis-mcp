@@ -1,5 +1,25 @@
 # Historical native bridge and laboratory observations
 
+## Tall two-door cabinet
+
+2026-12-27 · BAZIS-Mebelshchik 2026.12.3 · `ba1e51a` · [Windows validation and main reuse](../status.md#tall-magnetic-bindings). One `Resident Host` job used `empty-seed`.
+
+The 1106 × 1205 × 220 mm cabinet has a 16 mm enamelled MDF carcass. Depth comprises an 8 mm applied back, 187 mm carcass, 3 mm air and 22 mm enamelled fronts. Independent readback confirmed 9 panels, 24 fitting assemblies and 72 native bores.
+
+| Assembly | Quantity | Placement |
+| --- | ---: | --- |
+| 70T3550 + 173L6100 | 6 | Three hinges per leaf |
+| TIP-ON 956A1002 + 955.1008 | 2 | Bottom actuators with adhesive strikes |
+| FLIPPER 2574 20 + 2574 36 | 8 | Shelf supports |
+| TARGET J10 | 8 | Top and bottom |
+
+- Build and both native reloads took 48 s. The result was `ResidentMeasuredDraftVerified` with `independentReadbackVerified: true` and `anchorRestored: true`. The host stopped cleanly (`host-stopped.json` reported `stopped`).
+- The operator opened both leaves by animation, returned them to closed and witnessed zero warnings on XML export. The operator did not resave the `.b3d`. A manual top-view measurement gave ΔZ = 3 mm, ΔX = 2 mm and a 3.606 mm diagonal.
+- Closed export review with `Review-MeasuredBatch.mjs --require-xml --strict-zero-width` exited 0. It reported `allReopened: true`, `artifactState: "reopened"`, `residentState: "verified"`, `xmlChecked: true`, `zeroWidthProfiles: 0`, `unexpectedHardwareRows: 0`, `issues: []`, `complianceOk: true` and `kinematicsOk: true`.
+- Both actual 955.1008 meshes showed `overhangMm = 0`, `bottomMargin = 0.25` mm and `air = 3` mm. The bore in the bottom panel measured 73 mm (76 − 3).
+
+**Open engineering decisions.** The strike meshes reach Z = 199 mm against the rear face at 198 mm. Verify contact independently of edge overhang. At 3 mm air the 173L6100 pilots sit 34 mm from the side front against the 37 mm system row. Review the proposed smooth FLIPPER 2574 50 replacement for 2574 36, spare rows and final site measurements. `engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified` and `attachmentVerified` remain `false`.
+
 ## Grouped empty-seed Resident Host live acceptance & XML calibration (`d1b0c3e` / XML `e754d19`) — 2026-12-26
 
 2026-12-26, BAZIS-Mebelshchik 2026.12.3 / Script API 9. One grouped `Resident Host` batch prepared with `Prepare-ResidentAcceptance.mjs --authorize --empty-seed ... --inputs ...` on exact clean revision `d1b0c3e` (empty-seed implementation `381a251`, [validation CI](https://github.com/01M/bazis-mcp/actions/runs/51996519464), [main CI](https://github.com/01M/bazis-mcp/actions/runs/51997295678): **876/876 tests, 0 skipped, 798/798 source-only mutations** on Windows Node `22.14.0` and `26`), using one operator-saved empty `BZ85` `.b3d` (`1,961` bytes, `model.Count === 0`) as both host anchor and draft start document, with `7` locally pinned workshop catalog fittings (`71B3550`, calibrated `70T3550`, `FLIPPER`, calibrated bottom `TIP-ON 956A1002`, calibrated `MOVENTO L=400`, `PAD`, `TARGET J10`; optional `tipSide` and `runner350` omitted explicitly).
