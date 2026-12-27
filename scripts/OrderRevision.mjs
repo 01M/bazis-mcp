@@ -114,7 +114,7 @@ export async function runOrderRevision(argv,{fixture}={}) {
         equal(JSON.parse(JSON.stringify(materials)),json(path.join(paths.dir,'material-catalog-report.json')))),
         'Workshop catalog does not reproduce the material evidence.');
     }
-    const compiled=compileMeasuredDraftRecipe(planMeasured(measured,options),
+    const compiled=compileMeasuredDraftRecipe(planMeasured(measured,{...options,shopProfile}),
       {...options,projectId:recipe.projectId,shopProfile});
     check(equal(JSON.parse(JSON.stringify(compiled.recipe)),recipe),'Intent does not reproduce this recipe.');
     const review=reviewMeasuredBatch([paths.dir],{fixture});

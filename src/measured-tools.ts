@@ -44,6 +44,7 @@ const baseMeasuredFields = {
     'mm: source, width, height, depth, runs[{id,width,levels:[{id,height,cabinet:{depthMm,panelThicknessMm,shelfCount or sections}}]}]. Optional cabinet.kitchenUse=base|wall requests functional checks for domestic kitchen storage with floor at Y=0. Exclude appliance niches. Base options: top.mode=rails with front/rear, gola with top L and/or middle C and minWebMm, applianceStack with bays and explicit shaft/inlet, or dishwasher (450/600, applied facade and pivot) between two under-sides bases. Optional corner {turn:left|right,width,depth,runs,fillerMm:{A,B},handleMm:{A,B},clearanceMm}. Widths include the return body plane plus filler. Wing depth bounds all tiers. Use reserve:true for a gap, level.depth for installed tier depth, cornerFillerMm on paired upper levels or cornerInsetMm for an independent return. doors.mode=overlay-lift opens upward. Supply site.height with commonDatum or kinematics.ceilingYMm.'
   ),
   projectId: z.string().regex(/^measured-[a-f0-9]{32}$/).optional(),
+  preset: z.literal('standard-rf').optional().describe('Fill missing niche and front gaps, edge and grain choices before planning. Returns appliedDefaults.'),
   materialName: label.optional(),
   materialByPanel: z.record(z.string(), panelMaterialBindingSchema).optional(),
   joinery: z.array(z.record(z.string(), z.unknown())).min(1).max(64).optional(),
@@ -161,6 +162,7 @@ export const measuredXmlVerifyInputSchema = z.strictObject({
 }).refine(oneSource, sourceMessage);
 
 const titleBlockSchema = z.strictObject({
+  revision: label.optional(),
   company: label.optional(),
   orderNumber: label.optional(),
   customer: label.optional(),
@@ -178,6 +180,7 @@ export const measuredDrawingsInputSchema = z.strictObject({
   receipt: z.record(z.string(), z.unknown()).optional(),
   titleBlock: titleBlockSchema.optional(),
   paperFormat: z.enum(['A3', 'A4']).optional(),
+  layout: z.enum(['detailed','compact-rd']).optional(),
   includePanelSheets: z.boolean().optional(),
   includeSvg: z.boolean().optional(),
   includeDxf: z.boolean().optional(),
@@ -299,6 +302,7 @@ interface DraftVerdict {
 }
 
 interface CompiledDraft {
+  appliedDefaults?: unknown[];
   verdict: DraftVerdict;
   recipe: { projectId: string; [key: string]: unknown };
   compliance: ComplianceSummary;
@@ -312,7 +316,7 @@ interface LoadedModules {
     canonical(target: string): void;
     findPinnedFixture(lab: string, pin: FixturePin): Buffer;
   };
-  measuredDesign: { planMeasured(input: unknown, options?: {frontFacing?: string | undefined}): {transfer: unknown[]} };
+  measuredDesign: { planMeasured(input: unknown, options?: {frontFacing?: string | undefined}): {transfer: unknown[],appliedDefaults?: unknown[]} };
   measuredPlan: {
     measuredVerdict(plan: unknown, compliance: {ok:boolean}, kinematics: null): DraftVerdict;
     PINNED_SYNTHETIC_FIXTURE: FixturePin;
@@ -469,6 +473,7 @@ function resolvePinnedFixtureBytes(
 function compileOptions(parsed: Omit<DraftInput, 'measured'>, projectId: string): Record<string, unknown> {
   return {
     projectId,
+    ...(parsed.preset ? {preset:parsed.preset} : {}),
     ...(parsed.materialName !== undefined ? { materialName: parsed.materialName } : {}),
     ...(parsed.materialByPanel !== undefined ? { materialByPanel: parsed.materialByPanel } : {}),
     ...(parsed.joinery !== undefined ? { joinery: parsed.joinery } : {}),
@@ -508,6 +513,7 @@ export async function planMeasuredProject(input: unknown, store = localDrafts) {
     if (!plan.transfer.length) {
       const verdict = measuredPlan.measuredVerdict(plan,{ok:false},null);
       const result = {ok:false, verdict, plan, projectId, recipe:null, compliance:null, kinematics:null,
+        ...(plan.appliedDefaults ? {appliedDefaults:plan.appliedDefaults} : {}),
         materialCatalogReport:null, engineeringApproved:false, productionApproved:false,
         manufacturingBlankSizesVerified:false, attachmentVerified:false};
       return await publish(result);
@@ -521,6 +527,7 @@ export async function planMeasuredProject(input: unknown, store = localDrafts) {
       ok: verdict.ok, verdict,
       projectId: compiled.recipe.projectId,
       plan,
+      ...(compiled.appliedDefaults ? {appliedDefaults:compiled.appliedDefaults} : {}),
       recipe: compiled.recipe,
       compliance: compiled.compliance,
       kinematics: compiled.kinematics ?? null,
@@ -603,6 +610,7 @@ export async function prepareMeasuredDraft(
     });
     return {
       ...manifest,
+      ...(compiled.appliedDefaults ? {appliedDefaults:compiled.appliedDefaults} : {}),
       engineeringApproved: false as const,
       productionApproved: false as const,
       manufacturingBlankSizesVerified: false as const,
@@ -655,6 +663,7 @@ export async function generateMeasuredDrawings(input: unknown, store = localDraf
     let kinematics: KinematicsSummary | null = null;
     let plan: {transfer: unknown[]} | undefined;
     let compliance: ComplianceSummary | undefined;
+    let appliedDefaults: unknown[] | undefined;
     if (parsed.recipe !== undefined) {
       measuredPlan.validateMeasuredDraftRecipe(parsed.recipe);
       if (parsed.kinematics !== undefined) throw new Error('A recipe already binds its ceiling inputs.');
@@ -668,6 +677,7 @@ export async function generateMeasuredDrawings(input: unknown, store = localDraf
       );
       recipe = compiled.recipe;
       compliance = compiled.compliance;
+      appliedDefaults = compiled.appliedDefaults;
       kinematics = compiled.kinematics ?? null;
     }
 
@@ -675,6 +685,7 @@ export async function generateMeasuredDrawings(input: unknown, store = localDraf
       ? workshopCatalog.validateRecipeMaterialsAgainstCatalog(recipe, parsed.materialCatalog) : null;
     const verdict = recipe.verdict ? withCatalog(recipe.verdict as DraftVerdict,materialCatalogReport) : null;
     const pack = drawingsModel.buildMeasuredDrawingPack(recipe, {
+      layout: parsed.layout ?? 'detailed',
       shopProfile: parsed.shopProfile,
       receipt: parsed.receipt ?? null,
       titleBlock: parsed.titleBlock ?? null,
@@ -683,6 +694,7 @@ export async function generateMeasuredDrawings(input: unknown, store = localDraf
       includePanelSheets: parsed.includePanelSheets !== false
     });
     const verification = drawingsVerify.verifyMeasuredDrawingPack(recipe, pack, {
+      layout: parsed.layout ?? 'detailed', titleBlock: parsed.titleBlock ?? null,
       shopProfile: parsed.shopProfile,
       kinematics,
       receipt: parsed.receipt ?? null
@@ -690,7 +702,7 @@ export async function generateMeasuredDrawings(input: unknown, store = localDraf
 
     const ok = verification.ok && (verdict?.ok ?? materialCatalogReport?.ok ?? true);
     if (parsed.compact) return await compactResult({
-      ok, verdict, materialCatalogReport, recipe, plan, compliance, verification, kinematics,
+      ok, verdict, materialCatalogReport, recipe, plan, compliance, verification, kinematics, appliedDefaults,
       projectId: pack.projectId, paperFormat: pack.paperFormat, cutting: pack.cutting
     });
 
@@ -708,6 +720,8 @@ export async function generateMeasuredDrawings(input: unknown, store = localDraf
       ok,
       verdict, materialCatalogReport,
       ...(compliance ? {compliance} : {}),
+      ...(appliedDefaults ? {appliedDefaults} : {}),
+      ...(pack.layout ? {layout:pack.layout} : {}),
       schemaVersion: pack.schemaVersion,
       projectId: pack.projectId,
       paperFormat: pack.paperFormat,

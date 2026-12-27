@@ -131,6 +131,7 @@ export function compactMeasuredResult(result) {
       }
     }
     Object.assign(row, numbers(item, ['residualMm','gapMm','minGapMm','maxGapMm','actualMm','limitMm',
+      'overhangMm','faMm','catalogFaMm','deltaMm','recommendedCount','count','minimumMm',
       'coreMm','spanMm','maxSpanMm','recipeThicknessMm','catalogThicknessMm','sheetNumber','expectedCount','actualCount',
       'maxSafeDoorLimiterDeg','maxSafeSymmetricLimiterDeg']));
     // Keep an exact path rather than a potentially ambiguous prefix of a long identity.
@@ -171,6 +172,8 @@ export function compactMeasuredResult(result) {
     ['verification.issues', verification?.issues]
   ]) list?.forEach((issue, i) => add(discrepancies, path + '[' + i + ']', issue.code, issue));
   compliance?.gostWarnings?.forEach((item,i) => add(openQuestions, 'compliance.gostWarnings[' + i + ']', item.code, item));
+  compliance?.craftEngineering?.warnings.forEach((item,i) =>
+    add(openQuestions,'compliance.craftEngineering.warnings['+i+']',item.code,item));
   compliance?.unverified?.forEach((code,i) => add(openQuestions, 'compliance.unverified[' + i + ']', code));
   catalog?.provisionalMatches.forEach((m,i) =>
     add(openQuestions, 'materialCatalogReport.provisionalMatches[' + i + ']', 'PROVISIONAL_MATERIAL', m));
@@ -180,6 +183,7 @@ export function compactMeasuredResult(result) {
 
   return {
     compact:true, ok:result.ok === true, projectId:result.projectId ?? recipe.projectId,
+    ...(result.appliedDefaults?{appliedDefaults:result.appliedDefaults}:{}),
     verdict:verdict ? {ok:verdict.ok, status:verdict.status, partial:flag(verdict.partial),
       complianceOk:flag(verdict.complianceOk), kinematicsOk:flag(verdict.kinematicsOk), ...numbers(verdict,['ceilingYMm']),
       catalogOk:flag(catalog?.ok ?? verdict.catalogOk), issueCount:issues.length} : null,

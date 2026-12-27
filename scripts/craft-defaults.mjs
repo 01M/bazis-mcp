@@ -1,0 +1,250 @@
+// Preferences fill missing design inputs. They never authorize hardware or
+// alter a catalogue, a measured dimension or a physical limit.
+const oneOf = (...values) => x => values.includes(x);
+const mm = x => Number.isFinite(x) && x >= 0 && x <= 10000 && Math.round(x*1000)/1000 === x;
+const positive = x => mm(x) && x > 0;
+const allowance = x => Number.isInteger(x) && x >= 0 && x <= 3000;
+const material = oneOf('mdf','particleboard');
+const finish = oneOf('ldsp','enamel','mdf');
+const grain = oneOf('x','y','none');
+const thicknesses = x => Array.isArray(x) && x.length > 0 && x.length <= 128 && x.every(positive);
+const record = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+const spans = x => record(x) && Object.keys(x).length > 0 &&
+  Object.entries(x).every(([key,v]) => /^\d+(\.\d{1,3})?$/.test(key) && positive(+key) && positive(v));
+function requireValue(ok, field) {
+  if (!ok) throw Error('Invalid craft ' + field);
+}
+function fields(group, value, rules) {
+  requireValue(record(value), group);
+  for (const [k,v] of Object.entries(value)) {
+    requireValue(Object.hasOwn(rules,k) && rules[k](v), group+'.'+k);
+  }
+  return true;
+}
+const group = (name,rules) => v => fields(name,v,rules);
+const profileRules = {
+  preset:oneOf('standard-rf'),
+  sheetSizeMm:v => Array.isArray(v) ? v.length===2 && v.every(positive)
+    : record(v) && Object.keys(v).length===2 && positive(v.lengthMm) && positive(v.widthMm),
+  kerfMm:mm, trimMm:mm, minEdgeBandablePartMm:positive,
+  stockPolicy:group('stockPolicy',{allowedCoreThicknessesMm:thicknesses,bodyMaterial:material,doorMaterial:material,
+    densityKgM3:positive,extraMassKg:mm,bodyFinish:finish,doorFinish:finish}),
+  reveals:group('reveals',{nicheGapMm:allowance,centerGapMm:positive,perimeterGapMm:mm,
+    centerSpecMaxMm:positive,openingSpecMaxMm:group('openingSpecMaxMm',{left:positive,right:positive,top:positive,bottom:positive})}),
+  edgePolicy:group('edgePolicy',{bodyBandMm:positive,doorBandMm:positive,wetZone:oneOf(true,false)}),
+  machiningPolicy:group('machiningPolicy',{minWebMm:positive,driftMm:mm,tipMm:mm,
+    minWallMm:group('minWallMm',{mdf:positive,particleboard:positive})}),
+  shelfPolicy:group('shelfPolicy',{sideGapMm:mm,minRemovableShelfSideGapMm:mm,maxUnsupportedShelfSpanMm:spans}),
+  jointPreferences:group('jointPreferences',{kind:oneOf('concealed','through','demountable')}),
+  hingePreferences:group('hingePreferences',{table:oneOf('clip-110','sensys-110')}),
+  openingPreferences:group('openingPreferences',{kind:oneOf('handle','magnet-adhesive','magnet-screw','buffer'),gapMm:mm}),
+  // Original flat production options stay valid.
+  minWebMm:positive,allowedCoreThicknessesMm:thicknesses,minRemovableShelfSideGapMm:mm,
+  maxUnsupportedShelfSpanMm:spans,maxSheetLengthMm:positive,maxSheetWidthMm:positive,
+  grain,grainByMaterial:x=>record(x) && Object.entries(x).every(([k,g])=>k.trim() && grain(g))
+};
+
+export function craftProfile(input) {
+  fields('shopProfile',input,profileRules);
+  const out={...input};
+  for (const [policy,k] of [['stockPolicy','allowedCoreThicknessesMm'],['machiningPolicy','minWebMm'],
+    ['shelfPolicy','maxUnsupportedShelfSpanMm'],['shelfPolicy','minRemovableShelfSideGapMm']]) {
+    const next=input[policy]?.[k];
+    if (next===undefined) continue;
+    if (out[k]!==undefined && JSON.stringify(out[k])!==JSON.stringify(next)) throw Error('Conflicting shop profile '+k);
+    out[k]=next;
+  }
+  return out;
+}
+
+function decision(log,subject,parameter,value,fromShop,pending) {
+  log.push({subject,parameter,value,basis:fromShop?'shop-profile':'standard-rf',revision:1,pending});
+  return value;
+}
+
+export function defaultNicheGap(body,profile) {
+  if (!profile || !body.niche || body.fillers || body.countertop) return undefined;
+  return profile.reveals?.nicheGapMm??3;
+}
+
+function doorsFor(doors,id,profile,log) {
+  if (!doors || doors==='overlay-double16') return doors;
+  const d={...doors}, r=profile.reveals??{}, air=profile.openingPreferences?.gapMm;
+  const use=(field,shop,base,pending)=>{
+    if (d[field]===undefined) d[field]=decision(log,id,field,shop??base,shop!==undefined,pending);
+  };
+  use('gapMm',air,2,['openingTravel','mountCalibration']);
+  use('perimeterGapMm',r.perimeterGapMm,1,['overlay','swing','finishTolerance']);
+  if (d.mode==='overlay-double') {
+    use('centerGapMm',r.centerGapMm,3,['hingeCalibration','finishTolerance']);
+    const limit=r.centerSpecMaxMm??r.centerGapMm;
+    use('centerSpec',limit===undefined?undefined:{basis:'shop-profile',customSpecMaxMm:limit},
+      {basis:'standard-rf',customSpecMaxMm:3},['drawingTolerance']);
+  }
+  for (const [side,customSpecMaxMm] of Object.entries(r.openingSpecMaxMm??{})) {
+    if (d.openingSpec?.[side]===undefined) {
+      d.openingSpec={...d.openingSpec,[side]:decision(log,id,'openingSpec.'+side,
+        {basis:'shop-profile',customSpecMaxMm},true,['drawingTolerance'])};
+    }
+  }
+  return d;
+}
+
+export function resolveCraftDefaults(input,options={}) {
+  const shop=options.shopProfile;
+  const preset=[input?.preset,options.preset,shop?.preset].filter(v=>v!==undefined);
+  if (!preset.length) return {input};
+  requireValue(preset.every(v=>v==='standard-rf'),'preset');
+  const profile=craftProfile(structuredClone(shop??{})), appliedDefaults=[];
+  const design=structuredClone(input);
+  delete design.preset;
+  const policies={};
+  const {stockPolicy:stock={},edgePolicy:edge={},reveals={}}=profile;
+  function apply(unit,id) {
+    const body=unit.cabinet;
+    if (!body) return;
+    const gap=defaultNicheGap(body,profile);
+    if (gap!==undefined) {
+      for (const key of ['leftGapMm','rightGapMm']) {
+        if (body.niche[key]===undefined) body.niche[key]=decision(appliedDefaults,id,'niche.'+key,
+          gap,reveals.nicheGapMm!==undefined,['finishedSurvey','insertion','tolerances']);
+      }
+    }
+    if (body.doors) body.doors=doorsFor(body.doors,id,profile,appliedDefaults);
+    for (const section of body.sections??[]) if (section.doors)
+      section.doors=doorsFor(section.doors,id+'/section/'+section.id,profile,appliedDefaults);
+    const declared=body.finish===undefined?{}:body.finish;
+    fields('finish',declared,{body:finish,door:finish,wetZone:oneOf(true,false),moistureRated:oneOf(true,false),
+      sealedCuts:oneOf(true,false),steamProtected:oneOf(true,false)});
+    delete body.finish;
+    const policy={...declared};
+    for (const role of ['body','door']) {
+      const core=stock[role+'Material'];
+      const shopFinish=stock[role+'Finish']??(core==='mdf'?'mdf':undefined);
+      if (policy[role]===undefined) policy[role]=decision(appliedDefaults,id,role+'Finish',shopFinish??'ldsp',
+        shopFinish!==undefined,['materialBinding','edgeProtection']);
+      requireValue(!core || core===(policy[role]==='ldsp'?'particleboard':'mdf'),role+' material and finish');
+    }
+    if (edge.wetZone && policy.wetZone===false) throw Error('Conflicting wet zone');
+    if (edge.wetZone && policy.wetZone===undefined)
+      policy.wetZone=decision(appliedDefaults,id,'wetZone',true,true,['moistureRated','sealedCuts','steamProtected']);
+    if (policy.wetZone) decision(appliedDefaults,id,'wetProtection','seal-cuts-and-protect-underside',false,
+      ['serviceAccess','leakTray','finishContinuity']);
+    policies[id]=policy;
+  }
+  for (const wall of [design,design.corner]) for (const run of wall?.runs??[]) for (const level of run.levels) {
+    const id=run.id+'/'+level.id;
+    if (level.modules) for (const unit of level.modules) apply(unit,id+'/unit/'+unit.id);
+    else apply(level,id);
+  }
+  return {input:design,craft:{profile,policies},appliedDefaults};
+}
+
+const finishRole=role=>['door','drawer-facade','dishwasher-facade'].includes(role)?'door':'body';
+
+export function craftPanel(craft,id,part,raw,coreMm,options,log) {
+  const {profile,policies}=craft;
+  const role=finishRole(part.role);
+  const enamel=policies[id][role]==='enamel', identity=id+'/'+raw.panelId;
+  const override=profile.edgePolicy?.[role+'BandMm'];
+  if (enamel && override!==undefined) throw Error('Conflicting enamel and tape on '+identity);
+  let band=options.frontEdgeBand;
+  if (enamel) band=null;
+  else if (policies[id][role]==='mdf' && override===undefined && band===undefined) band=null;
+  else if (band===undefined) band={thicknessMm:override??1,material:'ПВХ '+(override??1)+' мм'};
+  const vertical=['side','partition','door','back','filler','stack-back'].includes(part.role);
+  const axis=vertical?1:0;
+  const local=Math.abs(raw.localX[axis])===1?'x':Math.abs(raw.localY[axis])===1?'y':'none';
+  const defaultMaterial=({enamel:'МДФ под эмаль ',ldsp:'ЛДСП ',mdf:'МДФ '})[policies[id][role]]+coreMm+' мм';
+  const materialName=options.materialByPanel?.[identity]?.material??options.materialName??defaultMaterial;
+  const overrideGrain=Object.hasOwn(profile.grainByMaterial??{},materialName)
+    ? profile.grainByMaterial[materialName] : profile.grain;
+  const orientation=decision(log,identity,'grain',overrideGrain??(enamel?'none':local),overrideGrain!==undefined,
+    ['stockGrain','nativeReadback']);
+  return {defaultMaterial,band,textureOrientation:['y','x','none'].indexOf(orientation)};
+}
+
+export function wetZoneIssues(assemblies,policies,missing=new Set()) {
+  const issues=[];
+  for (const {id} of assemblies) {
+    const policy=policies[id];
+    if (policy.wetZone) for (const key of ['moistureRated','sealedCuts','steamProtected']) {
+      if (policy[key]===false) issues.push({code:'WET_ZONE_PROTECTION_MISSING',id,field:key});
+      if (policy[key]===undefined) missing.add('WET_ZONE_'+key.replace(/[A-Z]/g,'_$&').toUpperCase()+'_UNVERIFIED');
+    }
+  }
+  return issues;
+}
+
+export function craftEvidence(recipe,craft,options,log) {
+  const paintedEdges=[], missing=new Set();
+  const {profile,policies}=craft;
+  const issues=wetZoneIssues(recipe.assemblies,policies,missing);
+  if (!Object.keys(profile).some(key=>key!=='preset')) missing.add('SHOP_PROFILE_NOT_CONFIGURED');
+  for (const {id,panels} of recipe.assemblies) {
+    const policy=policies[id];
+    for (const p of panels) {
+      const role=finishRole(p.role);
+      if (policy[role]==='mdf') missing.add('MDF_FINISH_UNVERIFIED');
+      if (policy[role]==='enamel') {
+        paintedEdges.push({identity:p.identity,edges:['L','R','B','T']});
+        decision(log,p.identity,'paintedEdgeDeductionMm',0,false,['paintAllowance','edgeRadius']);
+      } else if (options.frontEdgeBand===undefined && p.bands.length) {
+        decision(log,p.identity,'edgeBandMm',p.bands[0].thicknessMm,profile.edgePolicy?.[role+'BandMm']!==undefined,
+          ['glue','hiddenEdges']);
+      }
+    }
+  }
+  if (paintedEdges.length) recipe.paintedEdges=paintedEdges;
+  if (recipe.accessories || recipe.doorHardware) missing.add('PURCHASE_LIST_UNVERIFIED');
+  if (recipe.doorHardware) missing.add('DOOR_HARDWARE_NOT_MOUNTED');
+  for (const [key,what] of [['jointPreferences','joint'],['openingPreferences','opening']]) {
+    const kind=profile[key]?.kind;
+    if (kind) decision(log,'project',what+'Preference',kind,true,['article','calibration','compatibility']);
+  }
+  if (options.removableShelfSideGapMm===undefined && recipe.assemblies.some(a=>a.panels.some(p=>p.role==='shelf'))) {
+    const side=profile.shelfPolicy?.sideGapMm;
+    decision(log,'project','removableShelfSideGapMm',side??0,side!==undefined,['supportContact']);
+  }
+  const {densityKgM3,extraMassKg,doorMaterial,bodyMaterial}=profile.stockPolicy??{};
+  const {minWallMm,driftMm,tipMm}=profile.machiningPolicy??{};
+  const hingeTable=profile.hingePreferences?.table;
+  if (recipe.assemblies.some(a=>a.panels.some(p=>p.role==='door')))
+    decision(log,'project','hingeTable',hingeTable??'clip-110',hingeTable!==undefined,['finishedWeight','exactArticle']);
+  const engineering={densityKgM3,extraMassKg,doorMaterial,bodyMaterial,minWallMm,driftMm,tipMm,hingeTable,
+    openingKind:profile.openingPreferences?.kind};
+  return {issues,missing:[...missing],engineering:Object.fromEntries(Object.entries(engineering).filter(([,v])=>v!==undefined))};
+}
+
+export function validateCraftInventory(recipe) {
+  const {assemblies,accessories,paintedEdges}=recipe;
+  if (accessories!==undefined) {
+    requireValue(Array.isArray(accessories) && accessories.length>0 && accessories.length<=512,'accessories');
+    const label=v=>typeof v==='string' && v.trim().length>0 && v.length<=96 && !/[\x00-\x1f]/.test(v);
+    for (const item of accessories) {
+      fields('accessory',item,{assemblyId:label,name:label,article:label,qty:Number.isSafeInteger,scope:oneOf('door','body')});
+      requireValue(assemblies.some(a=>a.id===item.assemblyId) && label(item.name) && label(item.article) &&
+        !/сверл|присадк|отверсти|drill|bore/i.test(item.name+' '+item.article) &&
+        item.scope!==undefined && item.qty>0 && item.qty<=100000,'accessory');
+    }
+  }
+  if (paintedEdges!==undefined) {
+    const panels=new Map(assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
+    requireValue(Array.isArray(paintedEdges) && paintedEdges.length>0,'paintedEdges');
+    for (const e of paintedEdges) {
+      const p=panels.get(e?.identity);
+      requireValue(p && !p.bands.length && JSON.stringify(e.edges)==='["L","R","B","T"]','painted edges');
+      panels.delete(e.identity);
+    }
+  }
+  if (recipe.craft!==undefined) {
+    const expected=assemblies.flatMap(a=>a.panels.filter(p=>{
+      const role=finishRole(p.role);
+      const surface=recipe.craft?.policies?.[a.id]?.[role];
+      requireValue(finish(surface),'panel finish');
+      return surface==='enamel';
+    }).map(p=>p.identity));
+    const actual=new Set(paintedEdges?.map(e=>e.identity));
+    requireValue(expected.length===actual.size && expected.every(id=>actual.has(id)),'incomplete enamel inventory');
+  }
+}

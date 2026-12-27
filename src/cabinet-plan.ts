@@ -103,12 +103,29 @@ const groovedBackSchema = z.strictObject({
   name: z.string().trim().min(1).max(64).optional(),
   sign: z.string().trim().min(1).max(32).optional()
 });
+const gapLimit = z.strictObject({
+  customSpecMaxMm: doorGapDimension.refine(n => n > 0),
+  basis: z.enum(['drawing','shop-profile','standard-rf'])
+});
 const doorSchema = z.strictObject({
     mode: z.enum(['overlay-single-left', 'overlay-single-right', 'overlay-double', 'overlay-lift']),
     thicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm,
     gapMm: doorGapDimension.optional(),
     perimeterGapMm: doorGapDimension.optional(),
-    centerGapMm: doorGapDimension.optional()
+    centerGapMm: doorGapDimension.optional(),
+    insetsMm: z.strictObject({
+      left: doorGapDimension.optional(), right: doorGapDimension.optional(),
+      top: doorGapDimension.optional(), bottom: doorGapDimension.optional()
+    }).optional(),
+    centerSpec: gapLimit.optional(),
+    openingSpec: z.strictObject({
+      left: gapLimit.optional(), right: gapLimit.optional(),
+      top: gapLimit.optional(), bottom: gapLimit.optional()
+    }).optional(),
+    halfOverlay: z.strictObject({
+      series: z.literal('110-C5-R1'),
+      minGapMm: doorGapDimension.refine(n => n >= 1.6).optional()
+    }).optional()
   });
 const allowance = z.number().int().min(0).max(3000);
 const stockThickness = legacyCabinetSpecSchema.shape.panelThicknessMm;
@@ -128,6 +145,7 @@ const builtInFields = {
   }).optional(),
   niche:z.strictObject({
     widthMm:exteriorDimension, depthMm:exteriorDimension,
+    heightMm:exteriorDimension.optional(), topGapMm:allowance.optional(), bottomGapMm:allowance.optional(),
     leftGapMm:allowance.optional(),rightGapMm:allowance.optional(),
     frontGapMm:allowance.optional(),rearGapMm:allowance.optional()
   }).optional()
@@ -580,15 +598,19 @@ export function planCabinet(input: unknown) {
   for (const { doorSpec, start, span, suffix } of fronts) {
     const doorThickness = doorSpec.thicknessMm;
     const doorStandOffUm = toUm(doorSpec.gapMm);
-    const doorPerimUm = toUm(doorSpec.perimeterGapMm);
+    const edge = (side: 'left'|'right'|'top'|'bottom') =>
+      toUm(doorSpec.insetsMm?.[side] ?? doorSpec.perimeterGapMm);
+    if (gola?.top && doorSpec.insetsMm?.top !== undefined)
+      invalid('Gola front drop owns the upper door edge.');
+    const insetLeftUm = edge('left'), insetBottomUm = edge('bottom');
     const doorCenterUm = toUm(doorSpec.centerGapMm);
-    const doorBottomYUm = carcassBottomY * 1000 + doorPerimUm;
-    const topGapUm = gola?.top ? toUm(gola.top.frontDropMm) : doorPerimUm;
-    const doorHeightUm = (heightMm - carcassBottomY) * 1000 - doorPerimUm - topGapUm;
-    const doubleSpanUm = span * 1000 - 2 * doorPerimUm - doorCenterUm;
+    const doorBottomYUm = carcassBottomY * 1000 + insetBottomUm;
+    const topGapUm = gola?.top ? toUm(gola.top.frontDropMm) : edge('top');
+    const doorHeightUm = heightMm * 1000 - doorBottomYUm - topGapUm;
+    const singleDoorWidthUm = span * 1000 - insetLeftUm - edge('right');
+    const doubleSpanUm = singleDoorWidthUm - doorCenterUm;
     const doorLeftUm = isLegacyDoors ? Math.floor(doubleSpanUm / 2000) * 1000 : Math.floor(doubleSpanUm / 2);
     const doorRightUm = doubleSpanUm - doorLeftUm;
-    const singleDoorWidthUm = span * 1000 - 2 * doorPerimUm;
     const minDoorWidthUm = doorSpec.mode === 'overlay-double'
       ? Math.min(doorLeftUm, doorRightUm)
       : singleDoorWidthUm;
@@ -602,14 +624,14 @@ export function planCabinet(input: unknown) {
     }
     const doorFrontZUm = -(doorStandOffUm + doorThickness * 1000);
     if (doorSpec.mode === 'overlay-double') {
-      panels.push(panel('door-left'+suffix, 'door', roundMm(start + doorPerimUm / 1000), doorBottomYUm / 1000, doorFrontZUm / 1000,
+      panels.push(panel('door-left'+suffix, 'door', roundMm(start + insetLeftUm / 1000), doorBottomYUm / 1000, doorFrontZUm / 1000,
         doorLeftUm / 1000, doorHeightUm / 1000, doorThickness));
-      panels.push(panel('door-right'+suffix, 'door', roundMm(start + (doorPerimUm + doorLeftUm + doorCenterUm) / 1000),
+      panels.push(panel('door-right'+suffix, 'door', roundMm(start + (insetLeftUm + doorLeftUm + doorCenterUm) / 1000),
         doorBottomYUm / 1000, doorFrontZUm / 1000, doorRightUm / 1000, doorHeightUm / 1000, doorThickness));
     } else {
       const id = doorSpec.mode === 'overlay-lift' ? 'door-top'
         : doorSpec.mode === 'overlay-single-left' ? 'door-left' : 'door-right';
-      panels.push(panel(id+suffix, 'door', roundMm(start + doorPerimUm / 1000), doorBottomYUm / 1000, doorFrontZUm / 1000,
+      panels.push(panel(id+suffix, 'door', roundMm(start + insetLeftUm / 1000), doorBottomYUm / 1000, doorFrontZUm / 1000,
         singleDoorWidthUm / 1000, doorHeightUm / 1000, doorThickness));
     }
   }
@@ -788,6 +810,9 @@ export function planCabinet(input: unknown) {
   if (niche && (totalWidth+(niche.leftGapMm??0)+(niche.rightGapMm??0)!==niche.widthMm ||
       toUm(totalDepth+(niche.frontGapMm??0)+(niche.rearGapMm??0))!==toUm(niche.depthMm)))
     invalid('Niche width or depth does not close');
+  if (niche && (niche.heightMm !== undefined || niche.topGapMm !== undefined || niche.bottomGapMm !== undefined) &&
+      totalHeight+(niche.topGapMm??0)+(niche.bottomGapMm??0)!==niche.heightMm)
+    invalid('Niche height does not close');
   return {
     schemaVersion: 1,
     purpose: 'geometry-draft-only',
@@ -813,7 +838,8 @@ export function planCabinet(input: unknown) {
     ...(countertop || fillers.length || back || hasDoors || overlayDrawerFrontZUm < 0 ? {carcassMm:{x:widthMm,y:heightMm,z:depthMm},
       finishedEnvelopeMm:{min:{x:left?-left:0,y:0,z:frontExtent?-frontExtent:0},
         max:{x:widthMm+right,y:totalHeight,z:rearExtent}},
-      overlayDraft:{back:back??null,doors:doors??null,doorGapMm:cabinetDoors?.perimeterGapMm??null,
+      overlayDraft:{back:back??null,doors:doors??null,
+        doorGapMm:cabinetDoors?.insetsMm ? null : cabinetDoors?.perimeterGapMm??null,
         doorStandOffMm:cabinetDoors?.gapMm??null,
         ...(!isLegacyDoors && cabinetDoors?.mode === 'overlay-double'
           ? { doorCenterGapMm: cabinetDoors.centerGapMm } : {}),

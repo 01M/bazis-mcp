@@ -31,6 +31,47 @@ function article(f) {
   }).join(' + ');
 }
 
+export function expectedHardware(recipe) {
+  const physical=(recipe.fittings??[]).filter(f=>f.meshPolicy!=='drilling-only');
+  const rows=[];
+  for(const f of physical) {
+    const kinds={pin:'Штифт',hinge:'Петля',connector:'Соединитель',ejector:'Толкатель',
+      shelfSupport:'Полкодержатель',runner:'Направляющие',dowel:'Шкант'};
+    const custom=f.name && ![f.kind,f.catalogId].includes(f.name);
+    rows.push({catalogId:f.catalogId||'',kind:f.kind||'',article:article(f),
+      name:custom?f.name:kinds[f.kind]||'Фурнитура',qty:1,source:f});
+  }
+  for(const {identity,hingeCount,ejector} of recipe.doorHardware??[]) {
+    const kinds=physical.filter(f=>f.panelIds?.includes(identity)).map(f=>f.kind);
+    if(hingeCount && !kinds.includes('hinge')) rows.push({kind:'hinge',catalogId:'',name:'Петля',
+      scope:'door',article:'Расчёт · уточнить артикул',qty:hingeCount});
+    if(ejector && !kinds.includes('ejector')) {
+      const version=ejector.type==='magnet-adhesive'?'магнит, клеевая пластина':
+        ejector.type==='magnet-screw'?'магнит, винтовая пластина':ejector.type;
+      rows.push({kind:'ejector',catalogId:'',name:'Толкатель',scope:'door',article:'Расчёт · '+version,qty:1});
+    }
+  }
+  for(const f of recipe.fittings??[]) {
+    if(f.kind!=='connector'||f.meshPolicy!=='drilling-only') continue;
+    for(const b of recipe.hardwareBindings??[]) {
+      if(b.article!=='TARGETJ10/P16/M6' && b.article!=='2 16230 10 BL') continue;
+      if(!f.panelIds?.includes(b.panelId)||!f.requiredMemberPatterns?.includes(b.article)||
+        f.catalogId!==b.catalogId||f.sha256!==b.sha256) continue;
+      rows.push({catalogId:'',name:'Соединитель',kind:'connector',scope:'body',article:b.article,qty:1});
+      break;
+    }
+  }
+  for(const a of recipe.accessories??[]) rows.push({name:a.name,article:a.article,qty:a.qty,assemblyId:a.assemblyId,
+    catalogId:'',scope:a.scope??'body',kind:'accessory'});
+  const groups=Map.groupBy(rows,r=>JSON.stringify([r.kind,r.catalogId,r.article,r.scope,r.assemblyId,r.source?null:r.name]));
+  return Array.from(groups.values(),group=>{
+    const {source,...part}=group[0];
+    return {...part,qty:group.reduce((q,r)=>q+r.qty,0),
+      fittingIds:source?group.map(({source:f},i)=>f.fittingId||f.id||'fit-'+(i+1)):[],
+      boreCount:group.reduce((n,r)=>n+(r.source?.bores?.length??0),0)};
+  });
+}
+
 export function verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentity) {
   const panels = recipe.assemblies.flatMap(a => a.panels ?? []);
   const boards = Map.groupBy(panels, p => JSON.stringify([p.material, p.coreThicknessMm]));
@@ -54,21 +95,7 @@ export function verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentit
       count:group.length, lengthMm, lengthM:Math.round(lengthMm) / 1000
     };
   });
-  const fittings = Map.groupBy(recipe.fittings ?? [],
-    f => JSON.stringify([f.catalogId || '', f.kind || '', article(f)]));
-  const hardware = Array.from(fittings.values(), group => {
-    const first = group[0];
-    const kinds={pin:'Штифт',hinge:'Петля',connector:'Соединитель',ejector:'Толкатель',
-      shelfSupport:'Полкодержатель',runner:'Направляющие',dowel:'Шкант'};
-    const custom=first.name && ![first.kind,first.catalogId].includes(first.name);
-    return {
-      catalogId:first.catalogId || '', kind:first.kind || '',
-      name:custom ? first.name : kinds[first.kind] || 'Фурнитура',
-      article:article(first), qty:group.length,
-      fittingIds:group.map((f,i) => f.fittingId || f.id || 'fit-' + (i+1)),
-      boreCount:group.reduce((n,f) => n + (f.bores?.length ?? 0), 0)
-    };
-  });
+  const hardware=expectedHardware(recipe);
 
   const bom = pack.bom ?? {};
   const observedMaterials = Array.isArray(bom.materials) && bom.materials.map(m => ({
@@ -85,6 +112,10 @@ export function verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentit
   }
 
   const tables = pack.sheets.filter(s => s.kind === 'spec').flatMap(s => s.tables ?? []);
+  if(pack.layout==='compact-rd') {
+    verifyWorkshop(pack,addIssue,expectedByIdentity,tables,materials,bands,hardware,recipe);
+    return bands;
+  }
   function checkTable(id, expected) {
     const matches = tables.filter(t => t.id === id || t.id.startsWith(id+'-'));
     if (!matches.length || matches.some((t,i)=>t.id!==(i?id+'-'+(i+1):id) || !t.rows.length) ||
@@ -112,7 +143,7 @@ function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe)
     module:r.assemblyName,name:r.caption,material:r.material,coreMm:r.core,
     finishedMm:[r.finishedLengthMm,r.finishedWidthMm,r.finishedThicknessMm],
     blankMm:[r.cutLengthMm,r.cutWidthMm],textureOrientation:r.texture,
-    edges:r.edges.map(([k,b])=>k+'('+mm(b.thicknessMm)+')').join(', ')||'—',operations:r.operations
+    edges:r.enamel?'Кромка Эмаль (0 мм)':r.edges.map(([k,b])=>k+'('+mm(b.thicknessMm)+')').join(', ')||'—',operations:r.operations
   }));
   const layers=records.flatMap(r=>(r.panel.plastics??[]).map((pl,i,all)=>{
     const order=all.slice(0,i+1).filter(v=>v.side===pl.side).length;
@@ -137,13 +168,18 @@ function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe)
     blankAreaM2:m2(blanks),stockAreaM2:m2(stockArea),utilizationPct:expectedPercent(blanks,stockArea)}:null;
   const banding=records.flatMap(r=>r.edges.map(([edge,b])=>({edge,mark:r.mark,material:b.material,
     widthMm:b.widthMm,thicknessMm:b.thicknessMm,lengthMm:b.lengthMm,deduct:!!b.clipPanel})));
-  const members=Map.groupBy((recipe.fittings??[]).flatMap(f=>f.requiredMemberPatterns??[]),v=>v.pattern??v);
+  const members=Map.groupBy((recipe.fittings??[]).flatMap(f=>f.meshPolicy==='drilling-only'?[]:f.requiredMemberPatterns??[]),v=>v.pattern??v);
   const memberPatterns=Array.from(members,([pattern,items])=>({pattern,qty:items.reduce((n,v)=>n+(v.count??1),0)}));
   const schedule={version:1,engineeringApproved:false,productionApproved:false,
     banding,memberPatterns,
     manufacturingBlankSizesVerified:false,attachmentVerified:false,panels,finish,sheets,total,
     boards:boards.map(({panels,finishedAreaM2,...r})=>r),edges:edges.map(({lengthM,...r})=>r),
-    hardware:hardware.map(({catalogId,kind,fittingIds,...r})=>r)};
+    hardware:hardware.map(({article,name,qty,boreCount})=>({article,name,qty,boreCount}))};
+  if(recipe.paintedEdges?.length) schedule.paintedEdges=recipe.paintedEdges.flatMap(({identity,edges})=>{
+    const rec=expected.get(identity);
+    return edges.map(edge=>({identity,mark:rec.mark,edge,material:'Эмаль',thicknessMm:0,deduct:false,
+      lengthMm:rec.panel.faceSizeMm['TB'.includes(edge)?0:1]}));
+  });
   checkKitchen(schedule,recipe,expected,check);
   checkEquipment(schedule,recipe,records,issue);
   for(const key of ['roomEnvelope','deliveryAndErection']) {
@@ -152,6 +188,7 @@ function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe)
   if(!same(schedule,pack.workshop)) issue('WORKSHOP_EXPORT');
 
   function check(prefix,headers,rows) {
+    if(pack.layout==='compact-rd') return;
     const list=tables.filter(t=>t.id.startsWith('work-'+prefix+'-'));
     if(list.some((t,i)=>t.id!=='work-'+prefix+'-'+(i+1) || !same(headers,t.headers) || !t.rows.length) ||
        !same(rows,list.flatMap(t=>t.rows))) issue('WORKSHOP_TABLE',{prefix});

@@ -12,8 +12,9 @@ const overallDimensionSchema = z.strictObject({
 
 const openingGapSchema = z.strictObject({
   id: label.optional(),
-  kind: z.enum(['door', 'inset-drawer']),
+  kind: z.enum(['door', 'inset-drawer', 'free-seam']),
   gapMm: z.number().finite().min(-100).max(1000),
+  basis: z.enum(['drawing','shop-profile','standard-rf']).optional(),
   customSpecMaxMm: posMm.optional()
 });
 
@@ -147,6 +148,7 @@ export class ProductionRulesError extends Error {}
 
 interface GostComplianceResult {
   ok: boolean;
+  openingGapChecks?: unknown[];
   standardsChecked: string[];
   shopRulesChecked: string[];
   gostIssues: unknown[];
@@ -198,6 +200,7 @@ export async function checkProductionRules(input: unknown) {
       shopRulesChecked: compliance.shopRulesChecked,
       gostIssues: compliance.gostIssues,
       gostWarnings: compliance.gostWarnings,
+      ...(compliance.openingGapChecks ? {openingGapChecks:compliance.openingGapChecks} : {}),
       shopIssues: compliance.shopIssues,
       mirroredBevelIssues: mirror.issues,
       unverified: compliance.unverified,

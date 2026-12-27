@@ -120,8 +120,9 @@ export function compileMeasuredEdit(measured,operations,options,original,before)
     delete config.materialName;
   }
   if (config.materialByPanel) reconcilePanelMaterials(plan,config,bindings);
-  const {recipe,compliance,kinematics,verdict}=compileMeasuredDraftRecipe(plan,config);
+  const {recipe,compliance,kinematics,verdict,appliedDefaults}=compileMeasuredDraftRecipe(plan,config);
   return {plan,result:{ok:verdict.ok,verdict,constraints:plan.constraints,measured:project,options:config,recipe,compliance,kinematics,
+    ...(appliedDefaults?{appliedDefaults}:{}),
     diff:diffMeasuredRecipes(before,recipe),engineeringApproved:false,productionApproved:false,
     manufacturingBlankSizesVerified:false,attachmentVerified:false}};
 }

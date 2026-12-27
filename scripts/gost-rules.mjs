@@ -83,19 +83,61 @@ export function checkOverallDimension({ id = 'overall', nominalMm, actualMm }) {
   };
 }
 
-// GOST 16371-2014, clause 5.2.2: per-side opening gaps unless technical documentation
-// explicitly specifies another value.
-export function checkOpeningGap({
-  id = 'opening',
-  kind,
-  gapMm,
-  customSpecMaxMm = null
-}) {
-  if (kind !== 'door' && kind !== 'inset-drawer') {
-    throw new TypeError('Expected opening kind door or inset-drawer');
+function validateGapBasis(kind, {basis, customSpecMaxMm}) {
+  const preset = basis === 'standard-rf' && kind === 'free-seam' && customSpecMaxMm === 3;
+  if (!preset && basis !== 'drawing' && basis !== 'shop-profile')
+    throw new TypeError('Expected explicit gap limit basis for ' + kind);
+  toUm(customSpecMaxMm);
+}
+
+// Keep raw transfer and bundled recipe admission as strict as the typed input.
+export function validateDoorGapSpec(d, golaTop = false) {
+  const edges = ['left','right','bottom','top'];
+  const only = (v, keys) => v && typeof v === 'object' && !Array.isArray(v) &&
+    Object.keys(v).every(key => keys.includes(key));
+  const limit = (kind, spec) => {
+    if (!only(spec, ['basis','customSpecMaxMm']) || spec.customSpecMaxMm > 20)
+      throw new TypeError('Invalid door gap specification');
+    validateGapBasis(kind, spec);
+  };
+  if (d.centerSpec !== undefined) {
+    if (d.mode !== 'overlay-double') throw new TypeError('Only a pair can have a centerSpec');
+    limit('free-seam', d.centerSpec);
+  }
+  for (const map of [d.insetsMm, d.openingSpec]) {
+    if (map !== undefined && (!only(map, edges) || (golaTop && map.top !== undefined)))
+      throw new TypeError('Invalid door edge or reserved Gola opening');
+  }
+  for (const side of edges) {
+    if (d.openingSpec?.[side] !== undefined) limit('door', d.openingSpec[side]);
+    if (d.insetsMm?.[side] !== undefined && toUm(d.insetsMm[side], true) > 20000)
+      throw new RangeError('Invalid door inset');
+  }
+  const h = d.halfOverlay;
+  if (h !== undefined && (!only(h, ['series','minGapMm']) || h.series !== '110-C5-R1' ||
+      d.thicknessMm !== 22 || d.mode === 'overlay-lift' ||
+      (h.minGapMm !== undefined && (toUm(h.minGapMm) < 1600 || h.minGapMm > 20))))
+    throw new RangeError('Unsupported half-overlay clearance or reduced physical minimum');
+}
+
+// Per-side rule for doors and inset drawers. For a free meeting seam the
+// inherited door threshold is only a conservative comparison, never a 2F
+// motion calculation. Retain the scalar legacy API for door/drawer arithmetic.
+// All project inputs and all free seams require a basis for a custom limit.
+export function checkOpeningGap(g) {
+  return compareOpeningGap(g, g.kind === 'free-seam' || g.basis !== undefined);
+}
+
+function compareOpeningGap(g, requireBasis) {
+  const {id = 'opening',kind,gapMm,customSpecMaxMm = null} = g;
+  if (!['door','inset-drawer','free-seam'].includes(kind)) {
+    throw new TypeError('Expected opening kind door, inset-drawer or free-seam');
+  }
+  if (requireBasis) {
+    if (g.basis !== undefined || g.customSpecMaxMm !== undefined) validateGapBasis(g.kind, g);
   }
   if (!Number.isFinite(gapMm)) throw new RangeError('Expected finite gap');
-  const standardLimitMm = kind === 'door' ? 2.0 : 1.5;
+  const standardLimitMm = kind === 'inset-drawer' ? 1.5 : 2;
   const limitMm = customSpecMaxMm === null ? standardLimitMm : positive(customSpecMaxMm, 'custom spec gap limit');
   const clause = 'ГОСТ 16371-2014 п. 5.2.2';
 
@@ -105,6 +147,7 @@ export function checkOpeningGap({
       standardLimitMm,
       appliedLimitMm: limitMm,
       customSpecApplied: customSpecMaxMm !== null,
+      exceedsDefaultGost: false,
       issue: {
         standard: 'ГОСТ 16371-2014',
         clause,
@@ -586,6 +629,7 @@ export function evaluateProductionCompliance(project, shopProfile = null) {
   if (!project || typeof project !== 'object') throw new TypeError('Expected project object');
   const gostIssues = [];
   const gostWarnings = [];
+  const openingGapChecks = [];
   const unverified = [];
   const standardsChecked = [];
 
@@ -602,8 +646,15 @@ export function evaluateProductionCompliance(project, shopProfile = null) {
   if (Array.isArray(project.openingGaps) && project.openingGaps.length) {
     standardsChecked.push('ГОСТ 16371-2014 п. 5.2.2');
     for (const g of project.openingGaps) {
-      const res = checkOpeningGap(g);
-      if (res.issue) gostIssues.push(res.issue);
+      const res = compareOpeningGap(g,true);
+      const {issue, ...comparison} = res;
+      const row = {id:g.id ?? 'opening',kind:g.kind,gapMm:g.gapMm,
+        ...(g.kind === 'free-seam' ? {referenceOnly:true} : {}),
+        ...(res.customSpecApplied ? {basis:g.basis} : {}), ...comparison};
+      openingGapChecks.push(row);
+      if (res.ok && res.exceedsDefaultGost)
+        gostWarnings.push({...row,code:'DEFAULT_GOST_GAP_EXCEEDED',actualMm:g.gapMm,limitMm:res.standardLimitMm});
+      if (issue) gostIssues.push(row.referenceOnly ? {...issue,referenceOnly:row.referenceOnly} : issue);
     }
   }
   if (Array.isArray(project.warpageChecks) && project.warpageChecks.length) {
@@ -677,6 +728,7 @@ export function evaluateProductionCompliance(project, shopProfile = null) {
     ok: gostIssues.length === 0 && shopResult.ok,
     standardsChecked,
     shopRulesChecked: shopResult.checkedRules,
+    ...(openingGapChecks.length ? {openingGapChecks} : {}),
     gostIssues,
     gostWarnings,
     shopIssues: shopResult.issues,

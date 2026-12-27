@@ -49,6 +49,7 @@ function parseArgs(argv) {
       case '--shop-profile': args.shopProfile = next(); break;
       case '--out': args.out = next(); break;
       case '--paper': args.paper = next().toUpperCase(); break;
+      case '--layout': args.layout = next(); break;
       case '--no-panel-sheets': args.includePanelSheets = false; break;
       case '--no-dxf': args.includeDxf = false; break;
       case '--pdf': args.includePdf = true; break;
@@ -60,7 +61,7 @@ function parseArgs(argv) {
   }
   if ((!args.recipe && !args.input) || (args.recipe && args.input) || !args.out) {
     throw new Error(
-      'Usage: node scripts/Generate-MeasuredDrawings.mjs (--recipe <RECIPE_JSON> | --input <MEASURED_JSON>) --out <PRIVATE_DIR> [--receipt <RECEIPT_JSON>] [--title-block <JSON>] [--paper A3|A4] [--no-panel-sheets] [--no-dxf] [--pdf|--no-pdf]'
+      'Usage: node scripts/Generate-MeasuredDrawings.mjs (--recipe <RECIPE_JSON> | --input <MEASURED_JSON>) --out <PRIVATE_DIR> [--receipt <RECEIPT_JSON>] [--title-block <JSON>] [--paper A3|A4] [--layout detailed|compact-rd] [--no-panel-sheets] [--no-dxf] [--pdf|--no-pdf]'
     );
   }
   return args;
@@ -88,6 +89,8 @@ export function generateMeasuredDrawingsDirectory({
   kinematics = null,
   outDir,
   paperFormat = 'A3',
+  layout = 'detailed',
+  appliedDefaults,
   includePanelSheets = true,
   includeDxf = true,
   includePdf = pdfInstalled()
@@ -99,9 +102,10 @@ export function generateMeasuredDrawingsDirectory({
     titleBlock,
     kinematics,
     paperFormat,
+    layout,
     includePanelSheets
   });
-  const verification = verifyMeasuredDrawingPack(recipe, pack, { receipt, shopProfile, kinematics });
+  const verification = verifyMeasuredDrawingPack(recipe, pack, { receipt, shopProfile, kinematics, layout, titleBlock });
   const verdict = recipe.verdict ?? null;
   const ok = verification.ok && (verdict === null || verdict.ok === true);
 
@@ -113,7 +117,7 @@ export function generateMeasuredDrawingsDirectory({
   if (fs.lstatSync(target, { throwIfNoEntry: false })) throw Error('Drawings require a new output directory.');
   const staging = fs.mkdtempSync(path.join(parent, '.measured-drawings-'));
   try {
-    const report = writeAlbum(staging, pack, { ok, verdict, verification, includeDxf, includePdf,
+    const report = writeAlbum(staging, pack, { ok, verdict, verification, includeDxf, includePdf, appliedDefaults,
       ...drawingSources(recipe,receipt,shopProfile) });
     fs.renameSync(staging, target);
     return report;
@@ -123,7 +127,7 @@ export function generateMeasuredDrawingsDirectory({
   }
 }
 
-function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf, includePdf, sourceSha256 }) {
+function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf, includePdf, sourceSha256, appliedDefaults }) {
   const rendered = {};
   function write(name, data) {
     fs.writeFileSync(path.join(dir, name), data, { encoding: 'utf8', flag: 'wx' });
@@ -165,6 +169,8 @@ function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf, includeP
     sourceSha256,
     rendered,
     paperFormat: pack.paperFormat,
+    ...(pack.layout ? {layout:pack.layout} : {}),
+    ...(appliedDefaults ? {appliedDefaults} : {}),
     includePanelSheets: pack.includePanelSheets,
     includeDxf,
     albumHtml: 'album.html',
@@ -189,14 +195,14 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   try {
     const args = parseArgs(process.argv.slice(2));
     const shopProfile = args.shopProfile ? readJson(args.shopProfile) : null;
-    let recipe;
+    let recipe, appliedDefaults;
     let kinematics = null;
     if (args.recipe) {
       recipe = readJson(args.recipe);
     } else {
       const { planMeasured } = await import('./measured-design.mjs');
       const measured = readJson(args.input);
-      const plan = planMeasured(measured);
+      const plan = planMeasured(measured,{shopProfile});
       const compiled = compileMeasuredDraftRecipe(plan, {
         ...(args.panelMaterials ? { materialByPanel: readJson(args.panelMaterials) } : {}),
         ...(args.joinery ? { joinery: readJson(args.joinery) } : {}),
@@ -204,6 +210,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
         animateOpenings: args.animate
       });
       recipe = compiled.recipe;
+      appliedDefaults = compiled.appliedDefaults;
       kinematics = compiled.kinematics ?? null;
     }
     const receipt = args.receipt ? readJson(args.receipt) : null;
@@ -216,6 +223,8 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       shopProfile,
       outDir: path.resolve(args.out),
       paperFormat: args.paper,
+      layout: args.layout,
+      appliedDefaults,
       includePanelSheets: args.includePanelSheets,
       includeDxf: args.includeDxf,
       includePdf: args.includePdf

@@ -33,6 +33,8 @@ function stripEsmSyntax(source) {
 export function loadMeasuredDraftSources() {
   const read = rel => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
   return {
+    craftSource: read('./craft-defaults.mjs'),
+    engineeringSource: read('./craft-engineering.mjs'),
     ledSource: read('./led-channels.mjs'),
     railSource: read('./wardrobe-rails.mjs'),
     roomSource: read('./room-envelope.mjs'),
@@ -64,6 +66,7 @@ export function loadMeasuredDraftSources() {
 let cachedTemplate;
 
 function buildMeasuredDraftCore({
+  craftSource,engineeringSource,
   ledSource,railSource,
   roomSource, deliverySource,
   carcassSource, golaSource, dishwasherSource,
@@ -82,6 +85,7 @@ function buildMeasuredDraftCore({
   }
 
   const implementationSha256 = sha256(JSON.stringify([
+    ['craft',toLf(craftSource)],['engineering',toLf(engineeringSource)],
     ['led',toLf(ledSource)], ['rails',toLf(railSource)],
     ['room',toLf(roomSource)], ['delivery',toLf(deliverySource)],
     ['carcass',toLf(carcassSource)], ['gola',toLf(golaSource)], ['dishwasher',toLf(dishwasherSource)],
@@ -103,6 +107,10 @@ function buildMeasuredDraftCore({
     'const measuredDraftPlan = (() => {',
     stripEsmSyntax(cornerSource),
     stripEsmSyntax(semanticsSource),
+    '  const {craftProfile,craftPanel,craftEvidence,validateCraftInventory,wetZoneIssues} = (() => {',
+    stripEsmSyntax(craftSource),'return {craftProfile,craftPanel,craftEvidence,validateCraftInventory,wetZoneIssues}; })();',
+    '  const evaluateCraftEngineering = (() => {',
+    stripEsmSyntax(engineeringSource),'return evaluateCraftEngineering; })();',
     stripEsmSyntax(curveSource), stripEsmSyntax(curveSpecSource),
     '  const prepareMesh = (() => {',stripEsmSyntax(meshSource),'return prepareMesh; })();',
     '  const verifyCatalogFittingPlacement = (() => {',stripEsmSyntax(placementSource),'return verifyCatalogFittingPlacement; })();',
@@ -123,16 +131,16 @@ function buildMeasuredDraftCore({
     '  const __gost = (() => {',
     '    const { resolveVeneeredThickness } = __finish;',
     stripEsmSyntax(gostSource),
-    '    return { evaluateProductionCompliance, checkStorageCompartment };',
+    '    return { evaluateProductionCompliance, checkStorageCompartment, validateDoorGapSpec };',
     '  })();',
     '  const __compliance = (() => {',
-    '    const { evaluateProductionCompliance } = __gost;',
+    '    const { evaluateProductionCompliance, validateDoorGapSpec } = __gost;',
     stripEsmSyntax(complianceSource),
-    '    return { evaluateMeasuredCompliance };',
+    '    return { evaluateMeasuredCompliance, installedDoorGaps };',
     '  })();',
     '  const { computePanelCutSizeMm, resolveVeneeredThickness, grooveRole, operationSign, usesOperationSigns, verifyGrooveLayout, rearGrooveSign, verifyRectangularFaces, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation } = __finish;',
-    '  const { evaluateMeasuredCompliance } = __compliance;',
-    '  const { checkStorageCompartment } = __gost;',
+    '  const { evaluateMeasuredCompliance, installedDoorGaps } = __compliance;',
+    '  const { checkStorageCompartment, validateDoorGapSpec } = __gost;',
     '  const {verifyKitchenHardware,roofDropMm,verifyKitchenCarcass,kitchenKeepouts,verifyKitchenClearances} = (() => {',
     stripEsmSyntax(carcassSource),'return {verifyKitchenHardware,roofDropMm,verifyKitchenCarcass,kitchenKeepouts,verifyKitchenClearances}; })();',
     '  const {verifyGola,golaObstacles,verifyGolaClearance} = (() => {',
@@ -271,6 +279,7 @@ export function prepareMeasuredDraftDirectory({
     throw new Error('Missing compliance report.');
   }
   const verdict = recipe.verdict;
+  if (recipe.doorHardware) throw Error('Calculated door hardware requires a calibrated binding before native preparation.');
   if (verdict?.issues.length || verdict?.kinematicsOk === false || kinematics?.ok === false) {
     throw Error('Measured design conflicts: ' + JSON.stringify(verdict?.issues ?? kinematics.conflicts));
   }

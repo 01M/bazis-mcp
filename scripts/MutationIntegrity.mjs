@@ -28,6 +28,7 @@ import {ledChannelMutations} from './led-channel-mutations.mjs';
 import {wardrobeRailMutations} from './wardrobe-rail-mutations.mjs';
 import {grooveTopologyMutations} from './groove-topology-mutations.mjs';
 import {wardrobeDrawingMutations} from './wardrobe-drawing-mutations.mjs';
+import {craftMutations} from './craft-mutations.mjs';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
 const aperture='shared stock, pivot and explicit relief are required by the installed opening';
 const equipment='equipment keepout rejects foreign panels and mount datums while construction edits remain visible';
@@ -36,6 +37,7 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...craftMutations,
  ...ledChannelMutations,...wardrobeRailMutations,...grooveTopologyMutations,...wardrobeDrawingMutations,
  ...[
    ['option-cap',elevations,'options:options.kinematics?.ceilingYMm','options:undefined'],
@@ -992,7 +994,7 @@ const mutations=[
  ["mitre-skip-z-veneer-offset","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","veneered panels with 45-degree mitre bevels and mirrored ArtPos separation survive ArrangeObjects and both native reloads",[["[px * dir, py - zOff]","[px * dir, py]"]]],
  ["door-ignore-front-offset","scripts/measured-transfer.mjs","tests/measured-transfer.test.mjs","door front depth closure rejects missing allowance and conflicting front envelopes",[["const requiredFront = panelFront ?? front;","const requiredFront = front;"]]],
  ["door-skip-four-bands","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","overlay doors compile 4-edge banding, door veneer offsets, GOST opening gaps and reject malformed door geometry",[["if (bandCfg && (isDoor || isDrawerFacade)) {","if (false) {"]]],
- ["door-drop-gost-gaps","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","overlay doors compile 4-edge banding, door veneer offsets, GOST opening gaps and reject malformed door geometry",[["if (!sec?.doors) continue;","continue;"]]],
+ ["door-drop-gost-gaps","scripts/measured-compliance.mjs","tests/measured-draft-plan.test.mjs","overlay doors compile 4-edge banding, door veneer offsets, GOST opening gaps and reject malformed door geometry",[["...drawerGaps, ...doorGaps,","...drawerGaps,"]]],
  ["door-waive-thickness-check","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","overlay doors compile 4-edge banding, door veneer offsets, GOST opening gaps and reject malformed door geometry",[["check(actual.finishedThicknessMm === doorCfg.thicknessMm, 'Incorrect door thickness');","check(true, 'Incorrect door thickness');"]]],
  ["composite-waive-article-boundary","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","composite hinge validates overlay pair, article word boundaries, multi-carrier bores and foreign collisions",[["const re = new RegExp('\\\\b' + escaped + '\\\\b');","const re = new RegExp(escaped);"]]],
  ["composite-waive-foreign-collision","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","composite hinge validates overlay pair, article word boundaries, multi-carrier bores and foreign collisions",[["requireFit(collisions({id,min:p.worldMinMm,max:p.worldMaxMm,toleranceMm}).length===0,","requireFit(true,"]]],
@@ -1031,7 +1033,7 @@ const mutations=[
  ['measured-compliance-drop-overall','scripts/measured-compliance.mjs','tests/measured-compliance.test.mjs','checks overall measured dimensions against GOST 16371-2014 and flags unconfigured shop profile',[['overallDimensions: [...overallDimensions, ...(extra.overallDimensions ?? [])],','overallDimensions: [...(extra.overallDimensions ?? [])],']]],
  ['measured-compliance-drop-shelves','scripts/measured-compliance.mjs','tests/measured-compliance.test.mjs','extracts measured panels and shelves for caller-supplied shop ProductionProfile checks',[['if (panelSemantics(p, slots).role === \'shelf\') {','if (false) {']]],
  ['gost-waive-dim-tier','scripts/gost-rules.mjs','tests/gost-rules.test.mjs','enforces GOST 16371-2014 Table 1 overall dimension tolerances and upper range limit',[['if (value <= 2000000) return 4;','if (value <= 2000000) return 5;']]],
- ['gost-waive-door-gap','scripts/gost-rules.mjs','tests/gost-rules.test.mjs','enforces GOST 16371-2014 clause 5.2.2 door and inset-drawer opening gap limits',[['const standardLimitMm = kind === \'door\' ? 2.0 : 1.5;','const standardLimitMm = kind === \'door\' ? 3.0 : 1.5;']]],
+ ['gost-waive-door-gap','scripts/gost-rules.mjs','tests/gost-rules.test.mjs','enforces GOST 16371-2014 clause 5.2.2 door and inset-drawer opening gap limits',[["kind === 'inset-drawer' ? 1.5 : 2;","kind === 'inset-drawer' ? 1.5 : 3;"]]],
  ['gost-waive-glass-thickness','scripts/gost-rules.mjs','tests/gost-rules.test.mjs','enforces GOST 16371-2014 warpage, glass shelf thickness and deflection rules',[['(intermediateSupports ? 5 : 6)','5']]],
  ['gost-waive-wardrobe-depth','scripts/gost-rules.mjs','tests/gost-rules.test.mjs','enforces GOST 13025.1-85 functional dimensions across clothing, linen, books, dishes, drawers and kitchens',[['reqMin(clause, \'depthMm\', spec.depthMm, 560);','reqMin(clause, \'depthMm\', spec.depthMm, 500);']]],
  ['gost-waive-eskd-scale','scripts/gost-rules.mjs','tests/gost-rules.test.mjs','validates ESKD GOST 2.302-68 drawing scales and rejects non-standard ratios',[['return STANDARD_SCALES.has(normalized);','return /^\\d+(?:\\.\\d+)?:\\d+(?:\\.\\d+)?$/.test(normalized);']]],

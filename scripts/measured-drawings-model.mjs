@@ -1,7 +1,7 @@
 import {computePanelCutSizeMm,resolvePanelBandSide} from './panel-finish-geometry.mjs';
 export {computePanelCutSizeMm};
 import {planSheetCuts,areaUm2,boardAreaM2,areaPercent} from './measured-cutting.mjs';
-import {workshopSchedule} from './drawing-workshop.mjs';
+import {workshopSchedule,plannedHardware} from './drawing-workshop.mjs';
 // Deterministic zero-dependency ESKD 2D drawing pack builder (GOST 2.302-68 scales,
 // GOST 2.104 sheet frames/title blocks, A3/A4 assembly album, vertical sections,
 // module sheets with isometric callouts, collision-free panel drilling/machining cards,
@@ -11,6 +11,7 @@ import {workshopSchedule} from './drawing-workshop.mjs';
 import { isStandardDrawingScale } from './gost-rules.mjs';
 import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
 import { linearAssembly } from './measured-corner.mjs';
+import { textWidthMm } from './measured-drawings-fonts.mjs';
 
 export const DRAWINGS_SCHEMA_VERSION = 1;
 
@@ -219,6 +220,7 @@ function panelProfileSignature(item) {
     face: [item.finishedLengthMm, item.finishedWidthMm],
     cut: [item.cutLengthMm, item.cutWidthMm],
     bands,
+    enamel:item.enamel,
     plastics,
     grooves,
     mitres,
@@ -311,6 +313,7 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
     throw new TypeError('Expected compiled measured-draft recipe with non-empty assemblies');
   }
   const receiptArtPos = extractReceiptArtPos(receipt);
+  const painted=new Set(recipe.paintedEdges?.map(p=>p.identity));
   const panelRecords = [];
   let seqPos = 1;
 
@@ -356,7 +359,8 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
         areaM2: boardAreaM2(areaUm2(cutLengthMm,cutWidthMm)),
         finishedAreaM2: boardAreaM2(areaUm2(p.faceSizeMm[0],p.faceSizeMm[1])),
         bandSides,
-        bandSummary: formatBandSummary(bandSides),
+        ...(painted.has(p.identity)?{enamel:true}:{}),
+        bandSummary: painted.has(p.identity)?'Кромка Эмаль (0 мм)':formatBandSummary(bandSides),
         bands: structuredClone(p.bands ?? []),
         plastics: structuredClone(p.plastics ?? []),
         grooves: structuredClone(p.grooves ?? []),
@@ -458,6 +462,7 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
   // Hardware BOM summary grouped by catalogId + kind + member articles.
   const hwMap = new Map();
   for (const f of recipe.fittings ?? []) {
+    if(f.meshPolicy==='drilling-only') continue;
     const patterns = (f.requiredMemberPatterns ?? []).map(p =>
       typeof p === 'string' ? p : `${p.pattern}${p.count > 1 ? ' ×' + p.count : ''}`
     );
@@ -483,6 +488,7 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
     entry.boreCount += (f.bores ?? []).length;
   }
 
+  const hardware=[...hwMap.values(),...plannedHardware(recipe)];
   const totalBoardAreaM2 = boardAreaM2(panelRecords.reduce((s,r)=>s+areaUm2(r.cutLengthMm,r.cutWidthMm),0n));
   const totalBores = panelRecords.reduce((s, r) => s + r.bores.length, 0);
   const totalGrooves = panelRecords.reduce((s, r) => s + r.grooves.length, 0);
@@ -492,7 +498,7 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
     uniquePanelProfiles,
     materials: [...materialMap.values()],
     edgeBands: [...bandMap.values()],
-    hardware: [...hwMap.values()],
+    hardware,
     totals: {
       assemblies: recipe.assemblies.length,
       panels: panelRecords.length,
@@ -500,7 +506,7 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
       totalBoardAreaM2,
       totalBandLengthMm,
       totalBandLengthM: Math.round(totalBandLengthMm) / 1000,
-      fittings: (recipe.fittings ?? []).length,
+      fittings: hardware.reduce((sum,h)=>sum+h.qty,0),
       bores: totalBores,
       grooves: totalGrooves
     }
@@ -869,7 +875,7 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
       const c1 = frame.x + Math.round(frame.w * 0.18);
       const c2 = frame.x + Math.round(frame.w * 0.72);
       const folio = String(sheetNumber).padStart(2,'0')+' / '+totalSheets;
-      const code = {spec:'ВЕДОМОСТЬ',views:'ВИДЫ',overview:'ОБЩИЙ ВИД',sections:'РАЗРЕЗЫ',return:'КРЫЛО Б',windows:'ВЫРЕЗЫ',
+      const code = {'rd-assembly':'СБОРКА','rd-body':'КОРПУС',spec:'ВЕДОМОСТЬ',views:'ВИДЫ',overview:'ОБЩИЙ ВИД',sections:'РАЗРЕЗЫ',return:'КРЫЛО Б',windows:'ВЫРЕЗЫ',
         equipment:'ОСНАЩЕНИЕ',profiles:'СЕЧЕНИЯ',machining:'ПАЗЫ',installation:'МОНТАЖ',module:'СБОРКА',
         panel:'ДЕТАЛЬ',drilling:'ПРИСАДКА',cutting:'РАСКРОЙ','cut-list':'ЗАГОТОВКИ'}[kind];
       cell(folio+'     '+code,c1-frame.x-5,frame.x+2.6,frame.y+2.7,3.4,{layer:'ACCENT',kind:'folio'});
@@ -1048,7 +1054,7 @@ function buildTitleSheet(recipe, bom, paper, titleBlockCfg) {
 }
 
 function fillAlbumIndex(drafts) {
-  const names={spec:'Спецификация',views:'Аксонометрия',overview:'Фасады и план',
+  const names={spec:'Спецификация','rd-assembly':'Сборка и ниша','rd-body':'Открытый корпус',views:'Аксонометрия',overview:'Фасады и план',
     sections:'Разрезы',installation:'Монтаж и пронос',module:'Сборочные чертежи',panel:'Детали и присадка',cutting:'Карты раскроя'};
   const index=drafts[0].builder.tables.find(t=>t.id==='album-index');
   if(drafts.some(d=>d.meta.sourceCoverage.kind==='equipment')) names.module='Сборка и оснащение';
@@ -1328,16 +1334,17 @@ function buildInstallationSheets(workshop, bom, verdict, paper, titleBlockCfg) {
   }
   if(room) {
     group='room';
-    title='Обмер помещения и подрезка доборов';
+    const trim=room.scribes.length>0;
+    title=trim?'Обмер помещения и подрезка доборов':'Обмер помещения';
     const s=room.survey;
     const obstacles=new Set(s.zones.map(z=>'zone/'+z.id));
     const walls=new Map([['wall/left','Левая стена'],['wall/right','Правая стена'],['wall/sections','Недостаточно сечений']]);
     const motion=(verdict.issues??[]).filter(e=>e.code==='door-vs-ceiling' || e.code==='rail-vs-obstacle' ||
       ['drawer-vs-obstacle','door-vs-obstacle'].includes(e.code) && (obstacles.has(e.ids[1]) || walls.has(e.ids[1])));
-    notes=[room.issues.length || motion.length?'СТОП   /   Есть конфликты на объекте':'Проверить на объекте перед подрезкой',
+    notes=[room.issues.length || motion.length?'СТОП   /   Есть конфликты на объекте':trim?'Проверить на объекте перед подрезкой':'Проверить на объекте перед монтажом',
       'Единый ноль. Y вверх. Координаты зон по осям проекта.',
       'Положительный уход расширяет нишу. Сечение на задней стене.',
-      'Подрезать у стены. Глубину считать от задней стены.'];
+      (trim?'Подрезать у стены. ':'')+'Глубину считать от задней стены.'];
     table('survey','Ограничения   /   отметки пола и потолка с учётом допуска',
       ['Допуск ±','Пол, макс.','Перепад пола','Потолок, мин.','Перепад потолка','Глубина','Угол Л / П, °','Уход Л / П'],
       [24,28,31,32,35,22,40,50],[[...[s.toleranceMm,room.floorYMm,room.floorDeltaMm,
@@ -1345,7 +1352,7 @@ function buildInstallationSheets(workshop, bom, verdict, paper, titleBlockCfg) {
         pair(s.leftAngleDeg,s.rightAngleDeg),pair(room.leftDriftMm,room.rightDriftMm)]]);
     table('walls','Ниша   /   контрольные сечения',
       ['Высота Y','Левая стена X','Правая стена X','Ширина в свету'],[52,70,70,70],
-      s.sections.map(p=>[p.yMm,p.leftMm,p.leftMm+p.widthMm,p.widthMm].map(fmtMm)));
+      s.sections.map(p=>[fmtMm(p.yMm)+(p.interpolated?' (интерполяция)':''),...[p.leftMm,p.leftMm+p.widthMm,p.widthMm].map(fmtMm)]));
     const kinds={sill:'Подоконник',radiator:'Радиатор',riser:'Стояк',pipe:'Труба',socket:'Розетка',
       service:'Доступ',rail:'Планка',other:'Препятствие'};
     table('zones','Препятствия и сервисный доступ   /   границы с допуском и выступом вилки',
@@ -1360,10 +1367,10 @@ function buildInstallationSheets(workshop, bom, verdict, paper, titleBlockCfg) {
       room.clearances.map(c=>[ref(c.id),c.limitId==='ceiling'?'Потолок':
         obstacles.has(c.limitId)?'Зона '+c.limitId.slice(5):walls.get(c.limitId)??ref(c.limitId),
         fmtMm(c.availableMm),optional(c.shadowGap),optional(c.liftOffClearanceMm)]));
-    table('scribe','Карта подрезки доборов   /   лицо и тыл   ·   запас от '+fmtMm(s.scribeReserveMm)+' мм',
+    table('scribe','Карта подрезки доборов   /   лицо и тыл   ·   запас от '+fmtMm(s.scribeReserveMm)+' мм   ·   * интерполяция',
       ['Добор','Стена','Y','Ширина','Глубина лиц. / тыл','Оставить лиц. / тыл','Снять лиц. / тыл'],
       [40,23,23,24,48,54,50],room.scribes.flatMap(f=>f.points.map(p=>[
-        ref(f.id),f.side==='left'?'Левая':'Правая',fmtMm(p.yMm),fmtMm(f.stockMm),
+        ref(f.id),f.side==='left'?'Левая':'Правая',fmtMm(p.yMm)+(s.sections.some(v=>v.yMm===p.yMm&&!v.interpolated)?'':' *'),fmtMm(f.stockMm),
         pair(f.frontDepthMm,f.rearDepthMm),pair(p.keepMm,p.rearKeepMm),pair(p.trimMm,p.rearTrimMm)])));
     const causes={ROOM_SECTION_COVERAGE:'Недостаточно сечений',ROOM_FLOOR:'Пол',ROOM_CEILING:'Потолок',
       ROOM_WALL:'Стена',COUNTERTOP_WALL_CONFLICT:'Столешница у стены',CORNER_ANGLE:'Угол стыка',
@@ -1917,6 +1924,36 @@ function planWindows(s,ordered,paper,titleBlockCfg,D,plus) {
   return pages;
 }
 
+// The mounting datum can differ from the actual bore axis. Use the latter
+// when available. A proposed ejector is only an axis, never a catalogue mesh.
+function ejectorAxes(recipe) {
+  const sites=(recipe.fittings??[]).filter(f=>f.kind==='ejector').map(f=>({
+    identity:f.panelIds?.[1],point:f.bores?.find(b=>b.panelId===f.panelIds?.[0])?.at??f.position}));
+  for(const d of recipe.doorHardware??[]) if(d.ejector && !sites.some(s=>s.identity===d.identity))
+    sites.push({identity:d.identity,point:d.ejector.centerMm});
+  return sites.filter(s=>Array.isArray(s.point) && s.point.length===3 && s.point.every(Number.isFinite));
+}
+
+function usefulStations(panels,axes,left,right,centre) {
+  const inside=(p,x)=>x>left && x<right && p.worldMinMm[0]<x && p.worldMaxMm[0]>x;
+  const targets=role=>panels.filter(p=>panelSemantics(p).role===role &&
+    p.worldMinMm[0]<right && p.worldMaxMm[0]>left);
+  const leaves=targets('door'), shelves=targets('shelf');
+  const candidates=axes.filter(a=>leaves.some(p=>p.identity===a.identity && inside(p,a.point[0])))
+    .map(a=>a.point[0]);
+  const spans=leaves.length?leaves:shelves;
+  if(spans.some(p=>inside(p,centre))) candidates.push(centre);
+  for(const p of spans) {
+    const lo=Math.max(left,p.worldMinMm[0]),hi=Math.min(right,p.worldMaxMm[0]);
+    candidates.push(round3((lo+hi)/2));
+  }
+  // Keep the current centre when it actually intersects a leaf and no
+  // ejector was selected. Avoid the seam even for a repeated stack.
+  const meaningful=x=>!spans.length || spans.some(p=>inside(p,x));
+  const fallback=[centre,round3(left+(right-left)*0.83),round3(left+(right-left)*0.17)];
+  return [...new Set([...candidates,...fallback].filter(meaningful))];
+}
+
 function deriveSectionCuts(recipe) {
   const cuts = [];
   let idx = 0;
@@ -1965,7 +2002,7 @@ function deriveSectionCuts(recipe) {
       c.cutXMm=round3((panels[0].worldMinMm[0]+panels[0].worldMaxMm[0])/2);
     // Stacked tiers often give identical sections. Prefer a second plane
     // outside the sink before repeating an identical stack of material.
-    for (const x of [c.cutXMm,...[0.83,0.17].map(t=>round3(c.minXMm+(c.maxXMm-c.minXMm)*t))]) {
+    for (const x of usefulStations(panels,ejectorAxes(recipe),c.minXMm,c.maxXMm,c.cutXMm)) {
       const stack=panelsAll.filter(p=>p.worldMinMm[0]<=x && x<=p.worldMaxMm[0]);
       const key=JSON.stringify(stack.map(p=>[p.identity,...(p.grooves??[]).filter(g=>g.through && g.worldMinMm[0]<x && x<g.worldMaxMm[0]).map(g=>g.sign)]));
       if (!stack.length || seen.has(key) || kept.some(k=>Math.abs(k.cutXMm-x)<0.05)) continue;
@@ -2024,7 +2061,9 @@ function buildReturnSheet(recipe,bom,paper,titleBlockCfg) {
   const anchor=assemblies.find(a=>a.spec.applianceStack)??assemblies.find(a=>a.id===recipe.corner.B?.anchorId)??assemblies[0];
   const centre=opening?(opening.worldMinMm[0]+opening.worldMaxMm[0])/2:anchor.blockOriginMm[0]+anchor.spec.widthMm/2;
   const unfolded={assemblies,frontFacing:recipe.frontFacing,projectBoundsMm:{width:depth,height,depth:width}};
-  return buildSectionsSheet(unfolded,{panels},paper,titleBlockCfg,[{letter:'Д',cutXMm:round3(centre)}],true);
+  const left=anchor.blockOriginMm[0];
+  const station=opening?round3(centre):usefulStations(anchor.panels,[],left,left+anchor.spec.widthMm,round3(centre))[0];
+  return buildSectionsSheet(unfolded,{panels},paper,titleBlockCfg,[{letter:'Д',cutXMm:station}],true);
 }
 
 function buildSectionsSheet(recipe,bom,paper,titleBlockCfg,sectionCuts,withElevation=false) {
@@ -2590,7 +2629,7 @@ function orientPanel(p) {
   return {...p,finishedLengthMm:p.finishedWidthMm,finishedWidthMm:L,
     cutLengthMm:p.cutWidthMm,cutWidthMm:p.cutLengthMm,
     bandSides:{left:b.bottom,right:b.top,top:b.left,bottom:b.right},
-    bandSummary:formatBandSummary({left:b.bottom,right:b.top,top:b.left,bottom:b.right}),
+    bandSummary:p.enamel?p.bandSummary:formatBandSummary({left:b.bottom,right:b.top,top:b.left,bottom:b.right}),
     bores:p.bores.map(h=>({...h,x:h.y,y:round3(L-h.x),dx:h.dy,dy:-h.dx})),
     grooves:p.grooves.map(g=>({...g,axis:1-g.axis,...(g.axis===0
       ?{startMm:L-g.endMm,endMm:L-g.startMm}:{centerMm:L-g.centerMm})})),
@@ -3158,16 +3197,224 @@ function buildPanelDrillingSheet(profile, paper, titleBlockCfg, shop, uses) {
   };
 }
 
+// A3 summaries share the same inventory and scale engine as detailed cards.
+// Split oversized cells into physical rows. The blank first column continues
+// the previous record, even when it falls on the next sheet.
+function compactTables(first,continuation,items,x) {
+  const pages=[first],rowH=7,headerH=8,fontMm=3.1;
+  let y=22;
+  for(const [key,title,headers,colWidths,records] of items) {
+    const rows=[];
+    for(const values of records) {
+      const wrapped=values.map((text,j)=>{
+        const lines=[''];
+        for(const c of String(text)) {
+          if(textWidthMm(lines.at(-1)+c,fontMm,j===0)>colWidths[j]-3.2) lines.push('');
+          lines[lines.length-1]+=c;
+        }
+        return lines;
+      });
+      if(wrapped[0].length>1) throw Error('Oversize position number');
+      for(let i=0;i<Math.max(...wrapped.map(c=>c.length));i++) rows.push(wrapped.map(c=>c[i]??''));
+    }
+    for(let i=0,part=1;i<rows.length;part++) {
+      const space=()=>Math.floor((246-y-4.6-headerH)/rowH);
+      if(space()<Math.min(3,rows.length-i)) {
+        pages.push(continuation(pages.length+1));
+        y=22;
+      }
+      const chunk=rows.slice(i,i+space());
+      const box=pages.at(-1).builder.addTable({id:'rd-'+key+'-'+part,x,y,title,
+        headers,colWidths,rows:chunk,rowH,headerH,fontMm});
+      i+=chunk.length;
+      y=round2(y+box.h+6);
+    }
+  }
+  return pages;
+}
+
+function compactStock(bom,workshop,paper,titleBlockCfg) {
+  function page(part) {
+    const title='Панели и покупные изделия'+(part>1?'   /   продолжение '+part:'');
+    const builder=createSheetBuilder({kind:'spec',title,subtitle:'Комплектация',paper,titleBlockCfg});
+    builder.addLabel('Расчётные позиции   /   проверить артикул и состав до закупки',25,255,3.8,{kind:'view-title',layer:'ACCENT'});
+    builder.addLabel('Комплект указан один раз. Состав комплекта сверить по спецификации.',25,266,3.2);
+    builder.addLabel('Готовые размеры и заготовки в мм. Ось текстуры задана на детали.',25,276,3.2);
+    return {builder,meta:{sourceCoverage:{kind:'spec',part}}};
+  }
+  const panels=bom.materials.flatMap(m=>m.panels.map(p=>{
+    const edges=workshop.paintedEdges?.filter(r=>r.identity===p.identity)??[];
+    const coat=edges.length?'Кромка Эмаль (0 мм) · '+edges.map(e=>e.edge).join('')+' · '+
+      fmtMm(edges.reduce((s,e)=>s+e.lengthMm,0))+' мм':'';
+    return [p.articlePosition,p.name,catalogLabel(p.material),fmtMm(p.coreThicknessMm),
+      [p.finishedLengthMm,p.finishedWidthMm,p.finishedThicknessMm].map(fmtMm).join('×'),
+      [p.cutLengthMm,p.cutWidthMm].map(fmtMm).join('×'),['Y','X','—'][p.textureOrientation]??'?',
+      coat||p.bandSummary];
+  }));
+  const edges=bom.edgeBands.map((b,i)=>[String(i+1),catalogLabel(b.material,b.code),
+    fmtMm(b.thicknessMm)+'×'+fmtMm(b.widthMm),String(b.count),fmtMm(b.lengthMm)]);
+  const stock=bom.hardware.map((h,i)=>[String(i+1),h.name,h.article,String(h.qty),
+    h.scope?(h.kind==='accessory'?'Сопутствующие':'Расчёт'):'По привязке']);
+  return compactTables(page(1),page,[
+    ['panels','01    Панели по материалам   /   одна строка на деталь',
+      ['Поз.','Деталь','Материал','Основа','Готовая деталь','Заготовка','Ось','Торцы и отделка'],
+      [18,60,74,24,54,44,15,96],panels],
+    ['bands','02    Кромочная лента   /   без окрашиваемых торцов',
+      ['№','Материал','Толщина × ширина','Отрезков','Длина, мм'],[18,190,75,44,58],edges],
+    ['hardware','Покупные изделия   /   сверление в закупку не входит',
+      ['№','Наименование','Артикул или состав комплекта','Кол-во','Основание'],[18,97,175,30,65],
+      stock.length?stock:[['—','Не заданы','—','0','—']]]
+  ],25);
+}
+
+function compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts) {
+  const kind='rd-assembly';
+  const s=createSheetBuilder({kind,title:'Сборка и ниша',subtitle:'Размеры в мм',paper,titleBlockCfg});
+  const plus=recipe.frontFacing==='+Z', {width:W,height:H,depth:D}=recipe.projectBoundsMm;
+  const {label:scale,ratio:sc}=pickStandardScale(Math.max(W,2.2*D),H,110,132);
+  const x=99-W*sc/2, bottom=105+H*sc/2, top=bottom-H*sc, plan=214-D*sc/2;
+  const side=190-D*sc/2, cut=256-D*sc/2, horizontal=240-W*sc/2;
+  const axes=ejectorAxes(recipe);
+  const X=(sectionCuts.find(c=>axes.some(a=>a.point[0]===c.cutXMm))??sectionCuts[0]).cutXMm;
+  const Y=round3(H*0.45);
+  const n=recipe.assemblies[0].spec.niche;
+  if(n) s.primitives.rects.push({view:'niche',layer:'HIDDEN',x,y:top,w:W*sc,h:H*sc,style:'dashed'});
+  const title=(text,cx,y)=>s.addLabel(text,cx,y,3.6,{align:'center',kind:'view-title',layer:'ACCENT'});
+  title('01    Фасад',99,21);
+  title('02    Сбоку',190,21);
+  title('А–А    X = '+fmtMm(X),256,21);
+  title('03    План',99,178);
+  title('Б–Б    Y = '+fmtMm(Y),240,178);
+  const iso=drawingIso(s,bom.panels,{x:292,y:33,w:116,h:138},recipe.projectBoundsMm,plus,'front');
+  title('04    Изометрия    /    М '+iso.scale,350,21);
+  const rect=(view,p,l,t,w,h,section=false)=>{
+    const r={view,identity:p.identity,x:round3(l),y:round3(t),w:round3(w),h:round3(h),
+      layer:'CONTOUR',style:'thin',fill:section?'section':isFacade(p)?'facade':'panel'};
+    s.primitives.rects.push(r);
+    if(section) hatchSection(s,r,false);
+  };
+  for(const p of elevationOrder(bom.panels)) {
+    const [a,b]=p.worldMinMm,[A,B]=p.worldMaxMm;
+    const [z,Z]=panelDepthInterval(p,D,plus);
+    rect('front',p,x+a*sc,bottom-B*sc,(A-a)*sc,(B-b)*sc);
+    if(p.role==='door') {
+      const left=p.hingeSide==='left';
+      if(p.hingeSide==='top') drawLiftSymbol(s,p,x+a*sc,x+A*sc,bottom-B*sc,bottom-b*sc);
+      else for(const y of [b,B]) s.primitives.lines.push({layer:'KINEMATICS',style:'dashed',
+        x1:x+(left?A:a)*sc,y1:bottom-y*sc,x2:x+(left?a:A)*sc,y2:bottom-(b+B)*sc/2});
+    }
+    rect('side',p,side+z*sc,bottom-B*sc,(Z-z)*sc,(B-b)*sc);
+    rect('plan',p,x+a*sc,plan+z*sc,(A-a)*sc,(Z-z)*sc);
+    if(a<X && X<A) for(const [lo,hi,low,high] of sectionRuns(p,X,D,plus))
+      rect('vertical',p,cut+lo*sc,bottom-high*sc,(hi-lo)*sc,(high-low)*sc,true);
+    if(b<Y && Y<B) rect('horizontal',p,horizontal+a*sc,plan+z*sc,(A-a)*sc,(Z-z)*sc,true);
+  }
+  const station=x+X*sc, level=bottom-Y*sc;
+  s.primitives.lines.push({layer:'SECTION_LINE',cut:'А',x1:station,x2:station,y1:top-2,y2:bottom+2},
+    {layer:'SECTION_LINE',cut:'Б',y1:level,y2:level,x1:x-2,x2:x+W*sc+2});
+  s.addLabel('А',station,top-8,3,{align:'center',kind:'section-tag'});
+  s.addLabel('Б',x+W*sc+3,level-2,3,{kind:'section-tag'});
+  s.addVerticalChain({coordsMm:[0,H],scaleRatio:sc,originYBottom:bottom,refX:x,chainId:'rd-height'});
+  s.addHorizontalChain({coordsMm:[0,W],scaleRatio:sc,originX:x,refY:plan+D*sc,side:'bottom',chainId:'rd-width'});
+  s.addHorizontalChain({coordsMm:[0,D],scaleRatio:sc,originX:side,refY:bottom,side:'bottom',chainId:'rd-depth'});
+  const target=axes.find(a=>a.point[0]===X);
+  if(target) {
+    const [,y,z]=target.point,cx=cut+(plus?z:D-z)*sc,cy=bottom-y*sc;
+    s.primitives.circles.push({layer:'CALLOUT',view:'vertical',identity:target.identity,cx,cy,r:1.75});
+    s.primitives.lines.push({layer:'CALLOUT',x1:cx-2,y1:cy,x2:cx+2,y2:cy});
+    s.primitives.lines.push({layer:'CALLOUT',view:'ejector',x1:cx,y1:cy,x2:290,y2:176},
+      {layer:'CALLOUT',view:'ejector',x1:290,y1:176,x2:338,y2:176});
+    s.addLabel('Ось толкателя    Y = '+fmtMm(y),292,171.5,2.9,{kind:'ejector',layer:'CALLOUT'});
+  }
+  const dim=vals=>vals.map(v=>Number.isFinite(v)?fmtMm(v):'—');
+  const lines=n?['Ниша    Ш × В × Г    '+dim([n.widthMm,n.heightMm,n.depthMm]).join(' × '),
+    'Запас Л / П / В / Н    '+dim([n.leftGapMm,n.rightGapMm,n.topGapMm,n.bottomGapMm]).join(' / ')]:['Ниша не задана'];
+  const asm=recipe.assemblies[0];
+  const doors=bom.panels.filter(p=>p.assemblyId===asm.id && p.role==='door').sort((a,b)=>a.worldMinMm[0]-b.worldMinMm[0]);
+  if(doors.length===2 && asm.spec.doors?.mode==='overlay-double') {
+    const [l,r]=doors,[ox,oy]=asm.blockOriginMm;
+    const {widthMm:w,heightMm:h}=asm.spec;
+    const leaf=X>r.worldMinMm[0]?r:l;
+    const base=asm.panels.find(p=>p.panelId==='bottom');
+    const air=base && (plus?leaf.worldMinMm[2]-base.worldMaxMm[2]:base.worldMinMm[2]-leaf.worldMaxMm[2]);
+    lines.push('Шов между створками    '+fmtMm(r.worldMinMm[0]-l.worldMaxMm[0]),
+      'Створки Ш × В    '+dim([l.worldMaxMm[0]-l.worldMinMm[0],r.worldMaxMm[0]-r.worldMinMm[0]]).join(' / ')+
+        ' × '+fmtMm(l.worldMaxMm[1]-l.worldMinMm[1]),
+      'Отступ Л / П / В / Н    '+dim([l.worldMinMm[0]-ox,ox+w-r.worldMaxMm[0],oy+h-l.worldMaxMm[1],l.worldMinMm[1]-oy]).join(' / '),
+      'А–А    Воздух за фасадом по Z    '+dim([air])[0]);
+  }
+  const controls=recipe.roomEnvelope?.survey.sections.filter(p=>p.interpolated)??[];
+  if(controls.length) lines.push('Интерполированных сечений    '+controls.length);
+  lines.forEach((v,i)=>s.addLabel(v,302,183+i*9,3.2,{kind:'niche'}));
+  s.addLabel('Проверить опору, крепление и ход при навешивании',25,255,3.8,{kind:'view-title',layer:'ACCENT'});
+  s.addLabel('Отметки X и Y от левого нижнего угла проекта. Глубина от задней стены.',25,267,3.2);
+  if(target) s.addLabel('Положение толкателя показано условно по оси. Уточнить посадку и ход.',25,277,3.2);
+  return {builder:s,meta:{scale,scaleRatio:sc,sourceCoverage:{kind,iso,X,Y,x,bottom,side,plan,cut,horizontal}}};
+}
+
+function compactBody(recipe,bom,paper,titleBlockCfg) {
+  const kind='rd-body', panels=bom.panels.filter(p=>!isFacade(p));
+  const make=(part)=>{
+    const title='Открытый корпус'+(part>1?'   /   продолжение '+part:'');
+    const builder=createSheetBuilder({kind,title,subtitle:'Без фасадов',paper,titleBlockCfg});
+    return {builder,meta:{sourceCoverage:{kind,part}}};
+  };
+  const page=make(1),s=page.builder;
+  const [x0,y0,z0]=[0,1,2].map(i=>Math.min(...panels.map(p=>p.worldMinMm[i])));
+  const [w,h,d]=[x0,y0,z0].map((v,i)=>round3(Math.max(...panels.map(p=>p.worldMaxMm[i]))-v));
+  const {label:scale,ratio:sc}=pickStandardScale(w,h,122,177);
+  const x=136-w*sc/2,bot=129+h*sc/2;
+  const choices=[[],[]];
+  s.addLabel('Корпус    /    '+[w,h,d].map(fmtMm).join(' × ')+' мм',26,22,4,{kind:'view-title',layer:'ACCENT'});
+  for(const p of elevationOrder(panels)) {
+    const [a,b]=p.worldMinMm,[A,B]=p.worldMaxMm;
+    s.primitives.rects.push({view:'body',identity:p.identity,layer:'CONTOUR',fill:p.role==='back'?'blank':'panel',
+      x:x+(a-x0)*sc,y:bot-(B-y0)*sc,w:(A-a)*sc,h:(B-b)*sc});
+  }
+  for(const [i,p] of panels.entries()) {
+    const r=s.primitives.rects.find(v=>v.identity===p.identity);
+    const right=r.w>=0.75*w*sc?i%2:Number(r.x+r.w/2>136);
+    for(const f of [.5,.3,.7,.15,.85]) {
+      const u=r.x+r.w*(r.w>20?(right?.77:.23):.5),v=r.y+f*r.h;
+      if(s.primitives.rects.findLast(t=>t.view==='body' && u>=t.x && u<=t.x+t.w && v>=t.y && v<=t.y+t.h)!==r) continue;
+      const anchor={p,x:u,y:v};
+      choices[right].push(anchor);
+      break;
+    }
+  }
+  const count=positionRail(s,choices[0],'body',61,36,224,-1)+positionRail(s,choices[1],'body',211,36,224,1);
+  s.addHorizontalChain({coordsMm:[0,w],scaleRatio:sc,originX:x,refY:bot,side:'bottom',explicitLineY:235,chainId:'rd-body-width'});
+  s.addVerticalChain({coordsMm:[0,h],scaleRatio:sc,originYBottom:bot,refX:53,explicitLineX:45,chainId:'rd-body-height'});
+  s.addLabel('Привязки от левого нижнего угла корпуса',25,255,3.8,{kind:'view-title',layer:'ACCENT'});
+  s.addLabel('X и Y в таблице задают границы каждой детали и уровни стыков.',25,267,3.2);
+  s.addLabel('Комплектация корпуса входит в общую ведомость. Повторно не суммировать.',25,277,3.2);
+  Object.assign(page.meta,{scale,scaleRatio:sc,sourceCoverage:{kind,part:1,x,bot,count}});
+  const parts=panels.map(p=>[p.articlePosition,p.name,...[0,1].map((j)=>
+    [p.worldMinMm[j],p.worldMaxMm[j]].map(t=>fmtMm(t-[x0,y0][j])).join(' – '))]);
+  const stock=bom.hardware.flatMap((f,i)=>['hinge','ejector'].includes(f.kind)||f.scope==='door'?[]:
+    [[String(i+1),f.name,f.article,String(f.qty)]]);
+  return compactTables(page,make,[
+    ['body','Положение деталей   /   границы от базы, мм',['Поз.','Деталь','X от – до','Y от – до'],[17,73,48,48],parts],
+    ['local','Комплектация корпуса   /   выборка',['№','Изделие','Артикул или состав','Кол-во'],
+      [17,56,89,24],stock.length?stock:[['—','Не задана','—','0']]]
+  ],224);
+}
+
+
 export function buildMeasuredDrawingPack(recipe, options = {}) {
   const paperKey = options.paperFormat ?? 'A3';
   const paper = PAPER_FORMATS_MM[paperKey];
   if (!paper) {
     throw new RangeError(`Unsupported paperFormat "${paperKey}"; expected A3 or A4`);
   }
-  const includePanelSheets = options.includePanelSheets !== false;
+  const layout=options.layout??'detailed', compact=layout==='compact-rd';
+  if(!['detailed','compact-rd'].includes(layout)) throw Error('Unsupported drawing layout');
+  if(compact && (paperKey!=='A3' || recipe.corner)) throw Error('compact-rd requires A3 and a straight installation');
+  const includePanelSheets = !compact && options.includePanelSheets !== false;
   const bom = computeDrawingBom(recipe, options.receipt ?? null, options.kinematics);
   const tbIn = options.titleBlock ?? {};
   const titleBlockCfg = {
+    ...(compact?{revision:String(tbIn.revision??'01').trim()||'01'}:{}),
     company: String(tbIn.company ?? 'Для проверки').trim() || 'Для проверки',
     orderNumber: String(tbIn.orderNumber ?? recipe.projectId?.replace(/^measured-/, '') ?? 'Эскиз').trim(),
     customer: String(tbIn.customer ?? '—').trim(),
@@ -3182,8 +3429,16 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
   const cutting=planSheetCuts(bom.panels,options.shopProfile);
   const workshop=workshopSchedule(bom,cutting,recipe);
   const sectionCuts = deriveSectionCuts(recipe);
-  const drafts = [
-    buildTitleSheet(recipe, bom, paper, titleBlockCfg),
+  const cover=buildTitleSheet(recipe, bom, paper, titleBlockCfg);
+  if(compact) {
+    cover.builder.addLabel('Ревизия    '+titleBlockCfg.revision,29,193,4.2,{kind:'revision',layer:'ACCENT'});
+    cover.builder.addLabel('Приложения    /    drawings-report.json   ·   контроль и замечания',29,209,3.3,{kind:'appendix'});
+    cover.builder.addLabel('workshop.json   ·   ведомости при успешной проверке',29,219,3.3,{kind:'appendix'});
+    cover.builder.addLabel('Карты присадки и раскроя    /    отдельный подробный альбом',29,229,3.3,{kind:'appendix'});
+  }
+  const drafts = compact ? [cover,...compactStock(bom,workshop,paper,titleBlockCfg),
+    compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts),...compactBody(recipe,bom,paper,titleBlockCfg)] : [
+    cover,
     ...buildSpecSheets(bom, paper, titleBlockCfg, usages, workshop),
     buildViews(recipe,bom,paper,titleBlockCfg),
     ...buildOverviewSheets(recipe, bom, paper, titleBlockCfg, sectionCuts),
@@ -3199,7 +3454,7 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
     }
   }
 
-  if (cutting) cutting.sheets.forEach((sheet,i)=>drafts.push(...buildCutSheets(cutting,sheet,i,paper,titleBlockCfg)));
+  if (cutting && !compact) cutting.sheets.forEach((sheet,i)=>drafts.push(...buildCutSheets(cutting,sheet,i,paper,titleBlockCfg)));
   // Continuation sheets shift later references. Resolve only after pagination.
   const pages=new Map();
   drafts.forEach(({meta:{sourceCoverage:c}},i)=>{
@@ -3215,6 +3470,7 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
 
   return {
     schemaVersion: DRAWINGS_SCHEMA_VERSION,
+    ...(compact?{layout}:{}),
     projectId: recipe.projectId,
     paperFormat: paper.name,
     includePanelSheets,

@@ -71,5 +71,12 @@ export function renderDrawingAlbumPdf(pack) {
   for (let chunk = doc.read(); chunk !== null; chunk = doc.read()) chunks.push(chunk);
   const pdf = Buffer.concat(chunks);
   if (!pdf.subarray(-6).equals(Buffer.from('%%EOF\n'))) throw Error('Incomplete drawing PDF.');
+  if(pack.layout==='compact-rd') {
+    // Validate the bytes emitted by the pinned writer, not the SVG viewport.
+    const boxes=[...pdf.toString('latin1').matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)];
+    if(boxes.length!==pack.sheets.length || boxes.some(([,w,h])=>
+      !(Math.abs(Number(w)/ptPerMm-420)<0.001 && Math.abs(Number(h)/ptPerMm-297)<0.001)))
+      throw Error('compact-rd PDF requires A3 landscape on every page.');
+  }
   return pdf;
 }

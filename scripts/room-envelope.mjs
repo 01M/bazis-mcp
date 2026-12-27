@@ -27,7 +27,8 @@ export function validateRoomEnvelope(room) {
   check(list(room.sections,3),'sections need bottom, intermediate and top observations');
   let last=-Infinity;
   for (const s of room.sections) {
-    check(strict(s,['yMm','leftMm','widthMm']) && coordinate(s.yMm) && s.yMm>last &&
+    check(strict(s,['yMm','leftMm','widthMm','interpolated']) &&
+      (s.interpolated===undefined || typeof s.interpolated==='boolean') && coordinate(s.yMm) && s.yMm>last &&
       coordinate(s.leftMm) && distance(s.widthMm) && s.widthMm>2*room.toleranceMm,'sections need ordered yMm, leftMm and widthMm');
     last=s.yMm;
   }

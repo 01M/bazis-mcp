@@ -1,4 +1,5 @@
 import {roofDropMm} from './kitchen-carcass.mjs';
+import {defaultNicheGap} from './craft-defaults.mjs';
 import {measuredFrontOffsetUm} from './measured-transfer.mjs';
 
 export function requireEdit(ok,msg) {
@@ -15,7 +16,7 @@ export function modules(project,original) {
         const key=run.id+'/'+level.id+(unit===level?'':'/unit/'+unit.id);
         const c=unit.cabinet;
         const upper=level.cornerFillerMm!==undefined || level.cornerInsetMm!==undefined;
-        result.set(key,{row,run,level,unit,c,...(upper && widths.has(key)?{spanMm:widths.get(key)+sideSpace(c)}:{})});
+        result.set(key,{row,run,level,unit,c,craft:original?.craft,...(upper && widths.has(key)?{spanMm:widths.get(key)+sideSpace(c)}:{})});
       }
     }
   }
@@ -49,8 +50,9 @@ export function closeCornerWalls(project,corner,targets) {
   }
 }
 
-function sideSpace(c) {
-  return ['left','right'].reduce((sum,side)=>sum+(c.niche?.[side+'GapMm']??0)+
+function sideSpace(c,craft) {
+  const gap=defaultNicheGap(c,craft?.profile)??0;
+  return ['left','right'].reduce((sum,side)=>sum+(c.niche?.[side+'GapMm']??gap)+
     Math.max(c.fillers?.find(f=>f.side===side)?.widthMm??0,c.countertop?.[side+'Mm']??0),0);
 }
 
@@ -78,12 +80,15 @@ export function reconcilePanelMaterials(plan,config,bindings) {
 
 // Height changes preserve automatic spacing. Only edits to the number of
 // shelves/sections explicitly request a new set of opening dimensions.
+function verticalSpace(c) {
+  return (c.countertop?.thicknessMm??0)+(c.niche?.bottomGapMm??0)+(c.niche?.topGapMm??0);
+}
 function rebalanceHeights(c,height,targets=(c.sections??[c]).filter(target=>target.clearHeights !== undefined)) {
   if (c.applianceStack || c.dishwasher) return;
   const t=c.panelThicknessMm;
   for (const target of targets) {
     const n=target.shelfCount+1;
-    const total=(height-(c.countertop?.thicknessMm??0)-(c.plinth?.heightMm??0)-t-roofDropMm(c)-(n-1)*(c.shelfThicknessMm??t))*1000;
+    const total=(height-verticalSpace(c)-(c.plinth?.heightMm??0)-t-roofDropMm(c)-(n-1)*(c.shelfThicknessMm??t))*1000;
     // Explicit openings are bottom-up datums. Leave the shelves in place
     // relative to the floor panel and take the delta at the top opening.
     if (target.clearHeights?.length===n) {
@@ -188,7 +193,7 @@ function rebindShelfIds(c,section,split) {
 
 function changeSections(mod,op) {
   const {c,unit,level,run}=mod, t=c.panelThicknessMm;
-  const width=(mod.spanMm??(unit===level?run.width:unit.width))-sideSpace(c);
+  const width=(mod.spanMm??(unit===level?run.width:unit.width))-sideSpace(c,mod.craft);
   if (op.op==='addSection') {
     if (!c.sections) {
       const first={id:op.existingId??'main',openingWidthMm:width-2*t};
@@ -256,10 +261,10 @@ export function applyModuleEdit(project,mod,op,joinery=project.joinery) {
   }
   if (['setCountertop','setFillers','setNiche'].includes(op.op)) {
     const field={setCountertop:'countertop',setFillers:'fillers',setNiche:'niche'}[op.op];
-    const oldSpace=sideSpace(c), oldHeight=c.countertop?.thicknessMm??0;
+    const oldSpace=sideSpace(c,mod.craft), oldHeight=verticalSpace(c);
     if (op[field]) c[field]=op[field]; else delete c[field];
-    if (c.sections) c.sections.at(-1).openingWidthMm+=oldSpace-sideSpace(c);
-    if ((c.countertop?.thicknessMm??0)!==oldHeight) rebalanceHeights(c,level.height);
+    if (c.sections) c.sections.at(-1).openingWidthMm+=oldSpace-sideSpace(c,mod.craft);
+    if (verticalSpace(c)!==oldHeight) rebalanceHeights(c,level.height);
     return adjustDepth(c,depth);
   }
   const field={setTop:'top',setGola:'gola',setDishwasher:'dishwasher',setApplianceStack:'applianceStack'}[op.op];

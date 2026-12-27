@@ -2,7 +2,7 @@ import { drawerSlots, panelSemantics, MAX_FRONT_GAP_MM } from './measured-panel-
 import { compileWardrobeRails } from './wardrobe-rails.mjs';
 // Pure bridge from a measured elevation plan to deterministic GOST and shop
 // ProductionProfile compliance checks (zero external dependencies).
-import { evaluateProductionCompliance } from './gost-rules.mjs';
+import { evaluateProductionCompliance, validateDoorGapSpec } from './gost-rules.mjs';
 
 function positive(n, label) {
   if (!Number.isFinite(n) || n <= 0) throw new RangeError('Expected positive finite ' + label);
@@ -57,6 +57,70 @@ function insetDrawerGaps({id, spec, layout}, slots, gaps, unverified) {
       add('top', dimension(upper, hi[1]));
     }
   }
+}
+
+// Read actual finished edges in the unturned transfer frame. A section
+// starts/ends at the partition centreline. A free seam is the FULL distance
+// between two closing edges, independent of the two outer hinge reveals.
+export function installedDoorGaps({id,spec,layout}, missing = new Set()) {
+  const gaps = [], hinges = [];
+  const sections = spec?.doors ? [spec] : spec?.sections ?? [];
+  const part = key => layout.placements.find(p => p.panelId === key);
+  const partitionAxis = p => (p.worldMaxMm[0] + p.worldMinMm[0]) / 2;
+  const faces = sections.map((s,i) => {
+    if (!s.doors) return null;
+    const d = s.doors === 'overlay-double16' ? {mode:'overlay-double'} : s.doors;
+    validateDoorGapSpec(d, !!spec.gola?.top);
+    const suffix = s === spec ? '' : '-' + s.id;
+    const prefix = s === spec ? id : id + '/' + s.id;
+    const single = d.mode === 'overlay-lift' ? 'top' : d.mode === 'overlay-single-right' ? 'right' : 'left';
+    const pair = d.mode === 'overlay-double';
+    const a = part('door-' + (pair ? 'left' : single) + suffix);
+    const b = pair ? part('door-right' + suffix) : a;
+    const left = part(i === 0 ? 'side-left' : 'partition-' + i);
+    const right = part(i === sections.length-1 ? 'side-right' : 'partition-' + (i+1));
+    const bottom = part('bottom'), top = part('top') ?? part('rail-front');
+    if (!a || !b || !left || !right || !bottom || !top) {
+      missing.add('DOOR_OPENING_UNVERIFIED');
+      return null;
+    }
+    const add = (edge, gapMm) => {
+      const limit = d.openingSpec?.[edge];
+      gaps.push({id:prefix+'/door-gap-'+edge,kind:'door',gapMm,...limit});
+    };
+    add('left', dimension(a.worldMinMm[0], i ? partitionAxis(left) : left.worldMinMm[0]));
+    add('right', dimension(i+1 < sections.length ? partitionAxis(right) : right.worldMaxMm[0], b.worldMaxMm[0]));
+    for (const leaf of pair ? [a,b] : [a]) {
+      const owner = id + '/' + leaf.panelId;
+      gaps.push({id:owner+'/gap-bottom',kind:'door',
+        gapMm:dimension(leaf.worldMinMm[1], bottom.worldMinMm[1]),...d.openingSpec?.bottom});
+      if (!spec.gola?.top) gaps.push({id:owner+'/gap-top',kind:'door',
+        gapMm:dimension(top.worldMaxMm[1], leaf.worldMaxMm[1]),...d.openingSpec?.top});
+    }
+    if (pair) gaps.push({id:prefix+'/door-center-gap',kind:'free-seam',
+      gapMm:dimension(b.worldMinMm[0], a.worldMaxMm[0]),...d.centerSpec});
+    const hingedLeft = pair || single === 'left', hingedRight = pair || single === 'right';
+    if (d.halfOverlay && !((i && hingedLeft) || (i+1 < sections.length && hingedRight)))
+      throw new TypeError('Half-overlay needs a hinge on a shared partition');
+    return {a,b,hingedLeft,hingedRight,half:d.halfOverlay};
+  });
+  for (let i=1;i<faces.length;i++) {
+    const l=faces[i-1], r=faces[i];
+    if (!l?.hingedRight || !r?.hingedLeft) continue;
+    const gapMm = dimension(r.a.worldMinMm[0], l.b.worldMaxMm[0]);
+    if (!l.half || !r.half) {
+      missing.add('HALF_OVERLAY_CLEARANCE_UNVERIFIED');
+      continue;
+    }
+    // The selected 22 mm, 110°, C5/R1 row needs F=1.6 mm at each hinge.
+    // A documented process allowance may increase either side independently.
+    const minimumMm = (Math.round((l.half.minGapMm ?? 1.6)*1000) +
+      Math.round((r.half.minGapMm ?? 1.6)*1000)) / 1000;
+    hinges.push({id:id+'/partition-'+i,panelIds:[id+'/'+l.b.panelId,id+'/'+r.a.panelId],
+      gapMm,minimumMm,ok:gapMm >= minimumMm});
+  }
+  const issues = hinges.filter(c => !c.ok).map(c => ({...c,code:'HALF_OVERLAY_GAP_TOO_SMALL'}));
+  return {gaps,hinges,issues};
 }
 
 function kitchenDimensions({id, kitchenUse, spec, layout}, slots, shared) {
@@ -116,7 +180,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
     { id: 'overall-depth', nominalMm: depth }
   ];
   const kitchenMeasurements = [];
-  const drawerGaps = [], missingDrawerGaps = new Set();
+  const drawerGaps = [], doorGaps = [], halfOverlayChecks = [], physicalGapIssues = [], missingGaps = new Set();
   const panels = compiledShop?.panels ?? [];
   const shelves = compiledShop?.shelves ?? [];
 
@@ -126,7 +190,11 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
       throw new TypeError('Invalid measured transfer assembly layout');
     }
     const slots = drawerSlots(assembly.spec);
-    insetDrawerGaps(assembly, slots, drawerGaps, missingDrawerGaps);
+    insetDrawerGaps(assembly, slots, drawerGaps, missingGaps);
+    const doors = installedDoorGaps(assembly, missingGaps);
+    doorGaps.push(...doors.gaps);
+    halfOverlayChecks.push(...doors.hinges);
+    physicalGapIssues.push(...doors.issues);
     if (assembly.kitchenUse !== undefined) kitchenMeasurements.push(kitchenDimensions(assembly, slots,
       plan.transfer.filter(other=>other!==assembly).flatMap(other=>other.layout.placements.filter(p=>
         p.sharedAssemblyIds?.includes(assembly.id)))));
@@ -158,7 +226,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
     kitchenMeasurements,
     panels: [...panels, ...(extra.panels ?? [])],
     shelves: [...shelves, ...(extra.shelves ?? [])],
-    openingGaps: [...drawerGaps, ...(extra.openingGaps ?? [])],
+    openingGaps: [...drawerGaps, ...doorGaps, ...(extra.openingGaps ?? [])],
     ...(extra.warpageChecks ? { warpageChecks: extra.warpageChecks } : {}),
     ...(extra.glassShelves ? { glassShelves: extra.glassShelves } : {}),
     ...(extra.shelfDeflections ? { shelfDeflections: extra.shelfDeflections } : {}),
@@ -168,7 +236,12 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
   };
 
   const result = evaluateProductionCompliance(payload, shopProfile);
-  result.unverified.push(...missingDrawerGaps);
+  result.unverified.push(...missingGaps);
+  if (halfOverlayChecks.length) {
+    result.halfOverlayChecks = halfOverlayChecks;
+    result.physicalGapIssues = physicalGapIssues;
+    if (physicalGapIssues.length) result.ok = false;
+  }
   if (wardrobe.length) {
     result.unverified.push('WARDROBE_HARDWARE_NOT_VERIFIED');
     if (!plan.roomEnvelope) result.unverified.push('WARDROBE_FLOOR_NOT_SURVEYED');

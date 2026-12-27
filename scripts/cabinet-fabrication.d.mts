@@ -1,10 +1,13 @@
 export class CabinetGeometryError extends Error {}
 
 type DoorMode = 'overlay-double' | 'overlay-single-left' | 'overlay-single-right' | 'overlay-lift';
+type DoorInsets = Partial<Record<'left'|'right'|'top'|'bottom',number | undefined>>;
 export function resolveCabinetDoors(doors: 'overlay-double16' | {
   mode: DoorMode; thicknessMm: number; gapMm?: number | undefined;
   perimeterGapMm?: number | undefined; centerGapMm?: number | undefined;
-}): { mode: DoorMode; thicknessMm: number; gapMm: number; perimeterGapMm: number; centerGapMm: number };
+  insetsMm?: DoorInsets | undefined; centerSpec?: unknown;
+}): { mode: DoorMode; thicknessMm: number; gapMm: number; perimeterGapMm: number; centerGapMm: number;
+  insetsMm?: DoorInsets };
 
 export type Millimetres = { x: number; y: number; z: number };
 export type Panel = {

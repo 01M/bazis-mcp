@@ -1,5 +1,55 @@
 # Measured elevation to review geometry
 
+## Craft defaults and compact working drawings
+
+Enable `preset: "standard-rf"` on the measured input, the measured MCP request or the shop profile. Existing recipes and the fixed `overlay-double16` option retain their geometry. The preset fills missing inputs. Shop choices override preset values, explicit dimensions remain in force and physical checks always apply. No preference selects an unverified native fitting.
+
+Read `appliedDefaults[]` at planning time and again after compilation, which adds per-panel decisions. Each entry has a `subject`, `parameter`, `value`, `basis`, `revision` and `pending` evidence list. The compact MCP response retains the journal. Review `compliance.openingGapChecks`, `compliance.craftEngineering` and unresolved evidence before relying on any dimensions.
+
+### Cabinet and door dimensions
+
+* Declare a finished `cabinet.niche` to request installation reserves. Without fillers or a countertop, omitted left and right reserves default to 3 mm each. Set `topGapMm` and `bottomGapMm` explicitly after checking support and insertion. The example uses 3 mm on all four sides. A free-standing cabinet gains no fictitious surrounding walls.
+* For `doors.mode: "overlay-double"` the preset uses a 3 mm free seam, a 1 mm contour and 2 mm rear air. Set `doors.insetsMm` with any of `left`, `right`, `bottom`, `top` to override individual contour offsets. `gapMm` controls rear air independently. A magnetic opening can require more air than the preset provides.
+* A drawing can supply `centerSpec: {basis: "drawing", customSpecMaxMm: 3}` or a single `openingSpec.left` with its own limit. The limit never propagates to a different check. Without an explicit basis the conservative 2 mm project limit still applies. For adjacent hinge sides on a common partition, declare `halfOverlay: {series: "110-C5-R1"}` on each applicable door set. Their physical minima add up across the actual clear space. See `docs/workshop-standards.md` for the 22 mm example and engineering tables.
+* Specify `cabinet.finish` by `body` and `door`. The `ldsp` policy uses a 1 mm band on applicable exposed front edges. Vertical panels follow height, shelves follow width, expressed in panel-local axes. `enamel` records four painted edges with zero tape deduction. Raw `mdf` leaves its finish open. For a `wetZone` supply `moistureRated`, `sealedCuts` and `steamProtected`. Missing evidence stays open and denied protection blocks the affected unit.
+
+### Twelve shop profile groups
+
+The synthetic `fixtures/craft.mjs` shows all twelve together. The shop owns its actual values. Keep existing flat limits consistent with any duplicate grouped settings. Material-specific `grainByMaterial` and the flat `grain` remain available.
+
+| Group | Parameters and scope |
+| --- | --- |
+| `sheetSizeMm` | `[length, width]` or `{lengthMm, widthMm}` for stock |
+| `kerfMm` | Saw kerf |
+| `trimMm` | Stock edge trim |
+| `minEdgeBandablePartMm` | Minimum incoming short side |
+| `stockPolicy` | `allowedCoreThicknessesMm`, `bodyMaterial` and `doorMaterial` (`particleboard` or `mdf`), `bodyFinish`, `doorFinish`, `densityKgM3`, `extraMassKg` per door |
+| `reveals` | `nicheGapMm`, `centerGapMm`, `perimeterGapMm`, `centerSpecMaxMm` and per-side `openingSpecMaxMm` |
+| `edgePolicy` | `bodyBandMm`, `doorBandMm`, `wetZone` |
+| `machiningPolicy` | `minWebMm`, `driftMm`, `tipMm` and `minWallMm` keyed by material |
+| `shelfPolicy` | `sideGapMm`, `minRemovableShelfSideGapMm` and `maxUnsupportedShelfSpanMm` keyed by thickness |
+| `jointPreferences` | Candidate `kind` of `concealed`, `through` or `demountable` |
+| `hingePreferences` | Advisory `table` of `clip-110` or `sensys-110` |
+| `openingPreferences` | `kind` of `handle`, `magnet-adhesive`, `magnet-screw` or `buffer` and optional rear `gapMm` |
+
+Use `doorHardware[]` on the measured input for a calculated door schedule. Bind `identity` to a leaf, then give `hingeCount`, `tbMm` and `mdMm`. Optional `ejector` carries `type`, the strike centre `centerMm` in project XYZ on the back of the leaf and its `widthMm` and `heightMm`. The example places the axis in the bottom panel. The mechanism depth and native attachment remain open. A calculated row cannot duplicate a mounted assembly on that leaf. Declare supplementary purchases in `accessories[]` with `assemblyId`, `scope` (`body` or `door`), `article`, `name` and positive integer `qty`. Include screws and covers explicitly. Never enter machining as merchandise.
+
+### Reproduce the A3 review
+
+Run in PowerShell from the repository root with the usual dependencies installed.
+
+```powershell
+npm run build
+$out = Join-Path $env:TEMP ('rd-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $out
+node --input-type=module -e "import {craftExample} from './fixtures/craft.mjs'; import {writeFileSync} from 'node:fs'; for (const [k,v] of Object.entries(craftExample())) writeFileSync(process.argv[1]+'/'+k+'.json',JSON.stringify(v))" "$out"
+node scripts/Generate-MeasuredDrawings.mjs --input "$out/measured.json" --shop-profile "$out/shopProfile.json" --out "$out/compact" --layout compact-rd --paper A3 --pdf
+```
+
+`compact-rd` supports straight installations on landscape A3. The detailed A3/A4 album remains the default. The short album contains the revision and 100 mm print check, stock and purchases, six assembly views including both sections, and body positions with a local hardware selection. Do not add the selection to the order twice. Long tables continue onto additional sheets. Use the detailed album for machining cards and cutting layouts. Both layouts choose a vertical cut through an available actuator and leaf, then favour real panel coverage. The installation drawing distinguishes interpolated sections and omits wall trimming instructions in the absence of fillers.
+
+In the example, verify 906 × 1186 × 303 mm clear space, a 900 × 1180 mm carcass, two 447.5 × 1178 × 22 mm fronts, 3 mm rear air and sections through the intended material. The explicit 740 kg/m³ and 0.25 kg per leaf give approximately 8.83 kg and a recommendation of three hinges per leaf. All dimensions, stock, hardware and quantities are synthetic.
+
 ## C1 lighting and wardrobe equipment
 
 [The combined wardrobe](../fixtures/wardrobe.mjs) and [mechanical profiles](../fixtures/wardrobe-rail.mjs) are executable examples with synthetic articles. The three 800 mm cases share a 2480 × 2450 × 668 mm elevation with two reserved gaps. One top has a rear groove, two lower channels, one upper channel and a through entry. The opposed pair leaves 18 − 7 − 7 = 4 mm locally. Three 200 mm strips draw a calculated 7.2 W on one declared 24 V supply with a 12 W usable limit. The other bays exercise short clothes and a descending rail.

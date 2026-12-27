@@ -1,5 +1,18 @@
 # Historical defect property coverage
 
+## Workshop defaults, door checks and compact drawings
+
+The 30 tests cover synthetic inputs only. After building, run `node --test tests/craft*.test.mjs tests/door-gap*.test.mjs tests/compact-rd*.test.mjs`. Also replayed with `BAZIS_PROPERTY_SEED=493299`. The 141 source-only edits in `scripts/craft-mutations.mjs` use the four pure test files below. The compiled plan, MCP and PDF integration tests run separately under `npm test`.
+
+| Pure suite and edits | Fixed witnesses and generated invariants |
+| --- | --- |
+| `craft-defaults.test.mjs`, 40 | Omit the preset, override one value, change panel frame or material, alter wet-zone evidence and edit shelves or sections. Preserve explicit dimensions and reserve ownership. Reject conflicting limits, unknown policies, missing wet-zone blockers, incomplete paint records and unowned purchases. Check the decision journal with `craft-plan.test.mjs` through measured MCP edits and both response sizes. |
+| `door-gaps.test.mjs`, 25 | Compare full 3 mm seam with and without a basis. Move a single edge while keeping every other limit unchanged. Vary both hinge minima and actual opening across the shared 3.2 mm boundary, including 3.199 mm. Missing series remain open. `door-gap-plan.test.mjs` varies installed contour offsets and retains the incompatible 15 vs 14 mm mounting witness. |
+| `craft-engineering.test.mjs`, 44 | Vary dimensions, density, allowance, chart, air, opening type, strike centre, material and cutter offsets. Retain the 3 to 7 mm seam, zero air, 0.5 mm strike overhang and 16 mm edge with a 10 mm bore. Keep mounted geometry fixed while changing a declaration. `craft-plan.test.mjs` checks blocked verdicts with a permissive seam. |
+| `compact-rd.test.mjs`, 32 | Vary cabinet width, front direction and inventory length. Check the cut against the actuator or a real leaf, continuations, body leaders, enamel deduction, physical purchases and all views. Keep the installation example without fillers and mark interpolation. `compact-rd-pdf.test.mjs` checks the four actual page boxes and rejects an altered page. |
+
+Real mass, arm and plate calibration, drill drift, the physical 100 mm test line and mounting remain separate acceptance checks.
+
 ## Core audit after C1
 
 The findings refer to `7437441`. Reproduce them on the integrated C1 baseline with the [offline replay](../NEXT_SESSION.md#primary-next-steps). Keep the fixed cases alongside the generated properties.

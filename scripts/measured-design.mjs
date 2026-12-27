@@ -1,4 +1,5 @@
 import {drawerSlots,decodePanelSlot} from './measured-panel-semantics.mjs';
+import {resolveCraftDefaults} from './craft-defaults.mjs';
 import {DEFAULT_FRONT_FACING} from './measured-draft-plan.mjs';
 import {validateRoomEnvelope} from './room-envelope.mjs';
 import {validateDelivery} from './delivery-erection.mjs';
@@ -80,6 +81,8 @@ const kinematicsSchema=z.strictObject({
   obstacles:z.array(kinObstacle).max(64).optional()
 });
 const schema=z.strictObject({fittings:z.array(z.unknown()).max(MAX_FITTINGS).optional(),
+  doorHardware:z.array(z.unknown()).min(1).max(1024).optional(),
+  accessories:z.array(z.unknown()).min(1).max(512).optional(),
   hardwareBindings:z.array(z.unknown()).max(MAX_HARDWARE_BINDINGS).optional(),
   joinery:z.array(z.unknown()).max(64).optional(),
   mitreCuts:z.array(z.unknown()).max(256).optional(),
@@ -179,9 +182,13 @@ function resolveCorner(input,frontFacing,constraints) {
   return {corner,joints,spans};
 }
 
-export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
+export function planMeasured(input,options={}){
+  const {frontFacing=DEFAULT_FRONT_FACING}=options;
   check(['+Z','-Z'].includes(frontFacing),'Invalid front orientation');
-  const parsed=schema.parse(input);
+  const resolved=resolveCraftDefaults(input,options);
+  const parsed=schema.parse(resolved.input);
+  const {craft,appliedDefaults}=resolved;
+  check(craft || !(parsed.doorHardware || parsed.accessories),'Calculated equipment requires a craft preset');
   const {roomEnvelope,deliveryAndErection}=parsed;
   if(roomEnvelope!==undefined) validateRoomEnvelope(roomEnvelope);
   if(deliveryAndErection!==undefined) validateDelivery(deliveryAndErection);
@@ -247,6 +254,12 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
         const installed=!!(n||top||body.fillers);
         if(n) check(n.widthMm===w/1000 && n.depthMm===depth/1000,key+' niche width/depth mismatch');
         if((installed || corner) && front && !doorMeta) throw Error('Built-in front requires physical panels');
+        if(n && (n.heightMm!==undefined || n.topGapMm!==undefined || n.bottomGapMm!==undefined)){
+          check(n.heightMm===undefined || n.heightMm===h/1000,key+' niche height mismatch');
+          n.heightMm=h/1000;
+          y+=(n.bottomGapMm??0)*1000;
+          h-=((n.bottomGapMm??0)+(n.topGapMm??0))*1000;
+        }
         const spec={...body,widthMm:w/1000-left-right,heightMm:h/1000-(top?.thicknessMm??0)};
         x+=left*1000;
         h=spec.heightMm*1000;
@@ -267,6 +280,7 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
             wallPanels[wall]=plan.panels.filter(p=>edge(p)===extreme).map(p=>p.id);
           }
           constraints.push({id:key+'/niche',status:'closed',widthMm:n.widthMm,depthMm:n.depthMm,wallPanels,
+            ...(n.heightMm!==undefined?{heightMm:n.heightMm,bottomGapMm:n.bottomGapMm??0,topGapMm:n.topGapMm??0}:{}),
             leftGapMm:n.leftGapMm??0,rightGapMm:n.rightGapMm??0,frontGapMm:n.frontGapMm??0,rearGapMm:n.rearGapMm??0});
         }
         const first=boxes.length;
@@ -363,6 +377,9 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
     }
   }
   return {source,width:width/1000,height:height/1000,depth:corner?.B.lengthMm??depth/1000,
+    ...(craft?{craft,appliedDefaults}:{}),
+    ...(parsed.doorHardware?{doorHardware:parsed.doorHardware}:{}),
+    ...(parsed.accessories?{accessories:parsed.accessories}:{}),
     ...(roomEnvelope?{roomEnvelope}:{}),...(deliveryAndErection?{deliveryAndErection}:{}),
     ...(site?.commonDatum?{ceilingYMm:site.height/1000}:{}),
     ...(corner?{corner}:{}),frame:corner?'world mm, Y up, corner.datumMm at wall intersection':

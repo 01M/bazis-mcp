@@ -2,11 +2,12 @@ export class CabinetGeometryError extends Error {}
 
 export function resolveCabinetDoors(doors) {
   const spec = doors === 'overlay-double16' ? { mode: 'overlay-double', thicknessMm: 16 } : doors;
-  if (spec.mode !== 'overlay-double' && spec.centerGapMm !== undefined)
+  if (spec.mode !== 'overlay-double' && (spec.centerGapMm !== undefined || spec.centerSpec !== undefined))
     throw new CabinetGeometryError('Single door does not accept centerGapMm.');
   return {
     mode: spec.mode, thicknessMm: spec.thicknessMm, gapMm: spec.gapMm ?? 2,
-    perimeterGapMm: spec.perimeterGapMm ?? 2, centerGapMm: spec.centerGapMm ?? 2
+    perimeterGapMm: spec.perimeterGapMm ?? 2, centerGapMm: spec.centerGapMm ?? 2,
+    ...(spec.insetsMm ? {insetsMm:spec.insetsMm} : {})
   };
 }
 

@@ -4,6 +4,43 @@ import {kitchenKeepouts} from './kitchen-carcass.mjs';
 import {areaUm2,areaM2,areaPercent} from './measured-cutting.mjs';
 import {grooveRole} from './panel-finish-geometry.mjs';
 
+// Planned parts have no native ID. A binding for the same leaf takes
+// precedence so a count check cannot double the actual purchasing quantity.
+export function plannedHardware(recipe) {
+  const rows=[];
+  for(const d of recipe.doorHardware??[]) {
+    const installed=kind=>recipe.fittings?.some(f=>f.kind===kind && f.panelIds?.includes(d.identity));
+    if(d.hingeCount && !installed('hinge')) rows.push({kind:'hinge',scope:'door',name:'Петля',
+      qty:d.hingeCount,article:'Расчёт · уточнить артикул'});
+    if(d.ejector && !installed('ejector')) {
+      const version={'magnet-adhesive':'магнит, клеевая пластина','magnet-screw':'магнит, винтовая пластина'};
+      rows.push({kind:'ejector',scope:'door',name:'Толкатель',
+        qty:1,article:'Расчёт · '+(version[d.ejector.type]??d.ejector.type)});
+    }
+  }
+  // A drill definition never goes on the order. The two supported
+  // connector bindings separately name a physical article per joint.
+  for(const f of recipe.fittings??[]) if(f.meshPolicy==='drilling-only' && f.kind==='connector') {
+    const binding=recipe.hardwareBindings?.find(b=>['2 16230 10 BL','TARGETJ10/P16/M6'].includes(b.article) &&
+      b.catalogId===f.catalogId && b.sha256===f.sha256 && f.panelIds?.includes(b.panelId) &&
+      f.requiredMemberPatterns?.includes(b.article));
+    if(binding) rows.push({kind:'connector',scope:'body',name:'Соединитель',article:binding.article,qty:1});
+  }
+  for(const a of recipe.accessories??[]) rows.push({kind:'accessory',scope:a.scope??'body',
+    name:a.name,article:a.article,qty:a.qty,assemblyId:a.assemblyId});
+  const grouped=new Map();
+  for(const {qty,...part} of rows) {
+    if(!Number.isSafeInteger(qty) || qty<1 || !part.name?.trim() || !part.article?.trim() ||
+      !['door','body'].includes(part.scope)) throw Error('Invalid planned hardware');
+    const key=JSON.stringify(part);
+    if(!grouped.has(key)) grouped.set(key,{...part,catalogId:'',fittingIds:[],boreCount:0,qty:0});
+    const group=grouped.get(key);
+    group.qty+=qty;
+    if(!Number.isSafeInteger(group.qty)) throw Error('Invalid planned quantity');
+  }
+  return [...grouped.values()];
+}
+
 export function workshopSchedule(bom,cutting,recipe) {
   const faces=new Map(), panels=[], banding=[];
   for (const p of bom.panels) {
@@ -58,13 +95,26 @@ export function workshopSchedule(bom,cutting,recipe) {
   // A pattern is a lookup key, not a verified purchasing SKU. Count repeated
   // mounting kits and each kit's component multiplicity exactly once.
   const patterns=new Map();
-  for(const f of recipe.fittings??[]) for(const member of f.requiredMemberPatterns??[]) {
+  for(const f of recipe.fittings??[]) if(f.meshPolicy!=='drilling-only') for(const member of f.requiredMemberPatterns??[]) {
     const pattern=typeof member==='string'?member:member.pattern;
     const count=typeof member==='string'?1:member.count??1;
     if(!pattern?.trim() || !Number.isSafeInteger(count) || count<1) throw Error('Invalid hardware member');
     patterns.set(pattern,(patterns.get(pattern)??0)+count);
   }
+  const paintedEdges=[];
+  for(const {identity,edges} of recipe.paintedEdges??[]) {
+    const panel=bom.panels.find(p=>p.identity===identity);
+    if(!panel || !edges.length) throw Error('Missing painted panel or edges');
+    for(const edge of edges) {
+      const side=({L:'left',R:'right',T:'top',B:'bottom'})[edge];
+      if(!Object.hasOwn(panel.bandSides,side) || panel.bandSides[side] ||
+        paintedEdges.some(p=>p.identity===identity && p.edge===edge)) throw Error('Conflicting edge finish');
+      paintedEdges.push({identity,edge,mark:panel.mark,material:'Эмаль',thicknessMm:0,deduct:false,
+        lengthMm:edge==='L'||edge==='R'?panel.finishedWidthMm:panel.finishedLengthMm});
+    }
+  }
   return {version:1,engineeringApproved:false,productionApproved:false,
+    ...(paintedEdges.length?{paintedEdges}:{}),
     manufacturingBlankSizesVerified:false,attachmentVerified:false,
     ...(recipe.roomEnvelope ? {roomEnvelope:structuredClone(recipe.roomEnvelope)} : {}),
     ...(recipe.deliveryAndErection ? {deliveryAndErection:structuredClone(recipe.deliveryAndErection)} : {}),

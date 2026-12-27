@@ -34,6 +34,7 @@ export function compareMeasuredVariants(measured,variants,options={},catalog) {
       if (stock && !stock.materialCatalogVerified) missing.push('CATALOG_UNVERIFIED');
       const ok=verdict.ok && stock?.ok!==false && !metrics.cuttingIssue;
       return {id,ok,status:ok?'complete':verdict.status==='partial'?'partial':'blocked',
+        ...(result.appliedDefaults?{appliedDefaults:result.appliedDefaults}:{}),
         ...diagnostics,motionConflictCount:kinematics.conflicts.length,
         roomConflictCount:recipe.roomEnvelope?.issues.length??null,
         shopWarnings:compliance.gostWarnings,

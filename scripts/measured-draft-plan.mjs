@@ -24,12 +24,15 @@ import {
   verifyMirroredBevelSeparation,
   verifyMitreBevelMesh
 } from './panel-finish-geometry.mjs';
-import { evaluateMeasuredCompliance } from './measured-compliance.mjs';
+import { evaluateMeasuredCompliance, installedDoorGaps } from './measured-compliance.mjs';
+import { validateDoorGapSpec } from './gost-rules.mjs';
 import {compileWardrobeRails,verifyWardrobeRails,wardrobeObstacles,wardrobeMotion} from './wardrobe-rails.mjs';
 import {compileLedChannels,verifyLedChannels,verifyLedClearance} from './led-channels.mjs';
 import { analyzeOpeningKinematics, resolveDoorAngleDeg } from './opening-kinematics.mjs';
 import { syntheticCurvedPanels } from './curved-panel.mjs';
 import { verifyCurveEvidence } from '../bridge/curved-panel.js';
+import {craftProfile,craftPanel,craftEvidence,validateCraftInventory,wetZoneIssues} from './craft-defaults.mjs';
+import {evaluateCraftEngineering} from './craft-engineering.mjs';
 
 export const DEFAULT_FRONT_FACING = '+Z';
 export const MEASURED_DRAFT_SCHEMA_VERSION = 1;
@@ -546,6 +549,10 @@ export function measuredVerdict(plan, compliance, kinematics, recipe) {
     ...(plan.unresolved ?? []).map(id => ({id, status:'unresolved'}))
   ]).map(({id, status}) => ({id, status, issues:[]}));
   const issues = [];
+  for (const issue of compliance.physicalGapIssues ?? []) {
+    issues.push(issue);
+    zones.find(z => issue.id.startsWith(z.id+'/'))?.issues.push(issue);
+  }
   // Retain the existing 2 mm design gate for overlay drawer reveals. Clause
   // 5.2.2 covers inset drawers only and an overlay drawer is not a door.
   for (const {id,spec} of plan.transfer ?? []) {
@@ -585,7 +592,7 @@ export function measuredVerdict(plan, compliance, kinematics, recipe) {
   }
   const installation=installationSummary(recipe);
   const ceilingYMm=(recipe?.liftMotion??recipe?.kitchenMotion??recipe?.roomMotion)?.ceilingYMm;
-  for (const issue of installationIssues(recipe)) {
+  for (const issue of [...installationIssues(recipe),...(compliance.craftEngineering?.issues??[])]) {
     issues.push(issue);
     for (const zone of zones) if (issue.id===zone.id || issue.id?.startsWith(zone.id+'/')) zone.issues.push(issue);
   }
@@ -648,12 +655,18 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   check(typeof designationPrefix === 'string' && /^[A-Z][A-Z0-9_-]{0,15}$/.test(designationPrefix),
     'Invalid designationPrefix');
 
-  const shelfGapUm = toUm(options.removableShelfSideGapMm ?? 0, { allowZero: true });
-  const bandCfg = normalizeBandConfig(options.frontEdgeBand);
+  const craft=plan.craft;
+  const appliedDefaults=craft?[...plan.appliedDefaults]:undefined;
+  if (options.preset!==undefined || options.shopProfile?.preset!==undefined)
+    check(craft && (options.preset===undefined || options.preset==='standard-rf'),'Apply preset in planMeasured before compilation');
+  if (craft && options.shopProfile!=null)
+    check(sameRecordValue(craft.profile,craftProfile(options.shopProfile)),'Craft profile changed after planning');
+  const shelfGapUm = toUm(options.removableShelfSideGapMm ?? craft?.profile.shelfPolicy?.sideGapMm ?? 0, { allowZero: true });
+  const defaultBand = normalizeBandConfig(options.frontEdgeBand);
   const bodyVeneer = normalizeVeneerConfig(options.veneer);
   const doorVeneer = options.doorVeneer === undefined ? bodyVeneer : normalizeVeneerConfig(options.doorVeneer);
   const drawerVeneer = options.drawerVeneer === undefined ? null : normalizeVeneerConfig(options.drawerVeneer);
-  const shopProfile = options.shopProfile ?? null;
+  const shopProfile = craft?.profile ?? options.shopProfile ?? null;
   const allowedCores = Array.isArray(shopProfile?.allowedCoreThicknessesMm)
     ? shopProfile.allowedCoreThicknessesMm : null;
   const kCfg = options.kinematics ?? plan.kinematics ?? {};
@@ -689,7 +702,6 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const extraPanelsForShop = [];
   const extraShelvesForShop = [];
   const extraRemovableShelvesForShop = [];
-  const extraOpeningGapsForGost = [];
 
   const mitreCutsByPanel = normalizeMitreCutsInput(options.mitreCuts ?? plan.mitreCuts);
   const consumedMitrePanels = new Set();
@@ -893,6 +905,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
       const isVerticalFront = raw.localZ[2] !== 0;
       const frontBevelled = panelMitreCuts.some(c => cutHitsFrontEdge(raw, c, frontPlusZ));
+      const finish=craft && craftPanel(craft,entry.id,part,raw,thicknessInfo.coreMm,options,appliedDefaults);
+      const bandCfg=finish?normalizeBandConfig(finish.band):defaultBand;
       const bands = [];
       if (bandCfg && (isDoor || isDrawerFacade)) {
         check(panelMitreCuts.length === 0, `Mitre cut on 4-side banded front requires unbanded edge config: ${identity}`);
@@ -972,7 +986,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       }
       const material = materials ? materials[identity].material :
         typeof options.materialName === 'string' && options.materialName.trim().length > 0
-        ? options.materialName : defaultMaterialName(thicknessInfo.coreMm);
+        ? options.materialName : finish?.defaultMaterial??defaultMaterialName(thicknessInfo.coreMm);
 
       const worldMinMm = fromVecUm(worldMinUm);
       const worldMaxMm = fromVecUm(worldMaxUm);
@@ -1030,7 +1044,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         worldMinMm,
         worldMaxMm,
         frontPlaneZ: frontPlaneUm / 1000,
-        textureOrientation: 0,
+        textureOrientation: finish?.textureOrientation??0,
         frontFace,
         appliedSideGapMm,
         bands,
@@ -1067,25 +1081,6 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       }
     }
 
-    for (const sec of [entry.spec, ...(entry.spec?.sections ?? [])]) {
-      if (!sec?.doors) continue;
-      const prefix = sec === entry.spec ? entry.id : entry.id + '/' + sec.id;
-      const d = sec.doors === 'overlay-double16'
-        ? { mode: 'overlay-double', perimeterGapMm: 2, centerGapMm: 2 }
-        : sec.doors;
-      extraOpeningGapsForGost.push({
-        id: `${prefix}/door-perimeter-gap`,
-        kind: 'door',
-        gapMm: d.perimeterGapMm ?? 2
-      });
-      if (d.mode === 'overlay-double') {
-        extraOpeningGapsForGost.push({
-          id: `${prefix}/door-center-gap`,
-          kind: 'door',
-          gapMm: d.centerGapMm ?? 2
-        });
-      }
-    }
     const entryDrawers = [
       ...(Array.isArray(entry.spec?.drawers) ? entry.spec.drawers : []),
       ...(Array.isArray(entry.spec?.sections) ? entry.spec.sections.flatMap(s => s.drawers ?? []) : [])
@@ -1167,7 +1162,9 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
     const niche=entry.spec?.niche;
     if (niche) {
-      for (const [k,axis,first,last] of [[0,'width','leftGapMm','rightGapMm'],[2,'depth','frontGapMm','rearGapMm']]) {
+      for (const [k,axis,first,last] of [[0,'width','leftGapMm','rightGapMm'],
+        [2,'depth','frontGapMm','rearGapMm'],[1,'height','bottomGapMm','topGapMm']]) {
+        if (k === 1 && niche.heightMm === undefined) continue;
         const extent=Math.max(...panels.map(p=>p.worldMaxMm[k]))-Math.min(...panels.map(p=>p.worldMinMm[k]));
         installedDimensions.push({id:entry.id+'/installed-'+axis,
           nominalMm:niche[axis+'Mm']-(niche[first]??0)-(niche[last]??0),actualMm:extent});
@@ -1229,10 +1226,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       },
       extras: {
         ...extra,
-        overallDimensions:[...installedDimensions,...(extra.overallDimensions??[])],
-        ...(extraOpeningGapsForGost.length || extra.openingGaps?.length
-          ? { openingGaps: [...extraOpeningGapsForGost, ...(extra.openingGaps ?? [])] }
-          : {})
+        overallDimensions:[...installedDimensions,...(extra.overallDimensions??[])]
       }
     }
   );
@@ -1247,6 +1241,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const fittings = [...mirroredFittings, ...bound, ...joineryFittings];
   const calculatedHoles = validateFittingLayout(fittings, assemblies, { frontFacing });
   const recipe = {
+    ...(plan.doorHardware?{doorHardware:plan.doorHardware}:{}),
+    ...(plan.accessories?{accessories:plan.accessories}:{}),
     ...(corner?{corner}:{}),
     ...lighting.schedule,
     ...(wardrobeRails.length?{wardrobeRails}:{}),
@@ -1294,11 +1290,21 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   if (plan.deliveryAndErection!==undefined)
     recipe.deliveryAndErection=evaluateDelivery(plan.deliveryAndErection,recipe,siteCeilingYMm,
       Math.max(motionInputs.handleProjectionMm??0,plan.kinematics?.handleProjectionMm??0));
+  if (craft) {
+    const {engineering,issues,missing}=craftEvidence(recipe,craft,options,appliedDefaults);
+    const report=evaluateCraftEngineering(recipe,engineering);
+    report.issues.push(...issues);
+    report.ok=report.issues.length===0;
+    recipe.craft={engineering,policies:craft.policies};
+    compliance.craftEngineering=report;
+    compliance.unverified=[...new Set([...compliance.unverified,...missing,...report.unverified.map(i=>i.code)])];
+    if (!report.ok) compliance.ok=false;
+  }
   const kinematics = analyzeMeasuredMotion(recipe,motionInputs);
   const verdict = measuredVerdict(plan, compliance, kinematics, recipe);
   recipe.verdict = verdict;
   validateMeasuredDraftRecipe(recipe);
-  return { ok:verdict.ok, verdict, recipe, compliance, kinematics };
+  return { ok:verdict.ok, verdict, recipe, compliance, kinematics,...(craft?{appliedDefaults}: {}) };
 }
 
 // Bay dimensions do not describe the trajectory of an appliance door.
@@ -1427,12 +1433,13 @@ function analyzeMeasuredMotion(recipe,kCfg) {
     return kinematics;
 }
 
-function normalizeDoorSpec(doors) {
+function normalizeDoorSpec(doors, golaTop) {
   if (!doors) return null;
   if (doors === 'overlay-double16') {
     return { mode: 'overlay-double', thicknessMm: 16, gapMm: 2, perimeterGapMm: 2, centerGapMm: 2, legacy: true };
   }
   check(typeof doors === 'object' && !Array.isArray(doors), 'Invalid doors specification');
+  validateDoorGapSpec(doors, golaTop);
   check(['overlay-single-left', 'overlay-single-right', 'overlay-double', 'overlay-lift'].includes(doors.mode),
     'Invalid doors mode');
   check(Number.isSafeInteger(doors.thicknessMm) && doors.thicknessMm > 0 && doors.thicknessMm <= 100,
@@ -1449,6 +1456,7 @@ function normalizeDoorSpec(doors) {
     thicknessMm: doors.thicknessMm,
     gapMm,
     perimeterGapMm,
+    insetsMm: doors.insetsMm,
     centerGapMm: centerGapMm ?? 2,
     legacy: false
   };
@@ -1533,7 +1541,15 @@ function verifyInstallation(asm,frontPlusZ,bounds,cornerAnchor=false) {
     'Installed assembly outside project');
   if (n) {
     const gaps=[n.leftGapMm??0,n.rightGapMm??0,n.frontGapMm??0,n.rearGapMm??0];
+    if (n.heightMm !== undefined || n.topGapMm !== undefined || n.bottomGapMm !== undefined) {
+      const top=n.topGapMm??0,bottom=n.bottomGapMm??0;
+      check([top,bottom,n.heightMm].every(v=>Number.isSafeInteger(v) && v>=0) &&
+        near(hi[1]-lo[1]+top+bottom,n.heightMm,1e-7) &&
+        lo[1]>=bottom-1e-7 && hi[1]+top<=bounds.height+1e-7,
+        'Niche height closure mismatch');
+    }
     check(gaps.every(v=>Number.isSafeInteger(v)&&v>=0) &&
+      lo[0]>=gaps[0]-1e-7 && hi[0]+gaps[1]<=bounds.width+1e-7 &&
       near(hi[0]-lo[0]+gaps[0]+gaps[1],n.widthMm) && near(hi[2]-lo[2]+gaps[2]+gaps[3],n.depthMm) &&
       near(n.depthMm,bounds.depth) && near(lo[2],frontPlusZ?gaps[3]:gaps[2]),'Niche closure mismatch');
   }
@@ -1603,7 +1619,7 @@ function verifyCarcassOptions(asm, frontPlusZ, slots, signedRear) {
   const plinths = asm.panels.filter(p => p.panelId === 'plinth');
   const partitions = asm.panels.filter(p => panelSemantics(p).role === 'partition');
   const fronts = [];
-  if (s.doors) fronts.push({cfg:normalizeDoorSpec(s.doors), start:0, end:s.widthMm, suffix:''});
+  if (s.doors) fronts.push({cfg:normalizeDoorSpec(s.doors,s.gola?.top), start:0, end:s.widthMm, suffix:''});
   let x = s.panelThicknessMm;
   for (const [i, sec] of (s.sections ?? []).entries()) {
     const start = i ? x - s.panelThicknessMm/2 : 0;
@@ -1611,7 +1627,7 @@ function verifyCarcassOptions(asm, frontPlusZ, slots, signedRear) {
     const end = i === s.sections.length-1 ? s.widthMm : x - s.panelThicknessMm/2;
     if (sec.doors) {
       check(!s.doors && !sec.drawers?.some(dr=>dr.front?.mode==='overlay'), 'Duplicate front');
-      fronts.push({cfg:normalizeDoorSpec(sec.doors),start,end,suffix:'-'+sec.id});
+      fronts.push({cfg:normalizeDoorSpec(sec.doors,s.gola?.top),start,end,suffix:'-'+sec.id});
     }
   }
   const expectedShelfCount = s.applianceStack?0:Array.isArray(s.sections)
@@ -1708,32 +1724,33 @@ function verifyCarcassOptions(asm, frontPlusZ, slots, signedRear) {
     }
   }
   for (const {cfg:doorCfg,start,end,suffix} of fronts) {
-    const perimUm = toUm(doorCfg.perimeterGapMm, { allowZero: true });
+    const [leftInset,rightInset,bottomInset,topInset] = ['left','right','bottom','top']
+      .map(side=>toUm(doorCfg.insetsMm?.[side] ?? doorCfg.perimeterGapMm, {allowZero:true}));
     const centerUm = toUm(doorCfg.centerGapMm, { allowZero: true });
     const standOffUm = toUm(doorCfg.gapMm, { allowZero: true });
     const thicknessUm = toUm(doorCfg.thicknessMm, { allowZero: false });
     const widthUm = toUm(end-start, { allowZero: false });
     const heightUm = toUm(s.heightMm, { allowZero: false });
     const plinthUm = toUm(plinthH, { allowZero: true });
-    const doorBottomYUm = plinthUm + perimUm;
-    const doorHeightUm = heightUm - plinthUm - perimUm - (s.gola?.top?toUm(s.gola.top.frontDropMm):perimUm);
+    const doorBottomYUm = plinthUm + bottomInset;
+    const doorHeightUm = heightUm - doorBottomYUm - (s.gola?.top?toUm(s.gola.top.frontDropMm):topInset);
     const frontZUm = frontPlusZ ? toUm(s.depthMm, { allowZero: false }) + standOffUm : -(standOffUm + thicknessUm);
     const expectedDoors = [];
     if (doorCfg.mode === 'overlay-double') {
-      const spanUm = widthUm - 2 * perimUm - centerUm;
+      const spanUm = widthUm - leftInset - rightInset - centerUm;
       const leftUm = doorCfg.legacy ? Math.floor(spanUm / 2000) * 1000 : Math.floor(spanUm / 2);
       const rightUm = spanUm - leftUm;
       expectedDoors.push(
-        { id: 'door-left', min: [perimUm, doorBottomYUm, frontZUm], size: [leftUm, doorHeightUm, thicknessUm] },
-        { id: 'door-right', min: [perimUm + leftUm + centerUm, doorBottomYUm, frontZUm], size: [rightUm, doorHeightUm, thicknessUm] }
+        { id: 'door-left', min: [leftInset, doorBottomYUm, frontZUm], size: [leftUm, doorHeightUm, thicknessUm] },
+        { id: 'door-right', min: [widthUm - rightInset - rightUm, doorBottomYUm, frontZUm], size: [rightUm, doorHeightUm, thicknessUm] }
       );
     } else {
       const id = doorCfg.mode === 'overlay-lift' ? 'door-top'
         : doorCfg.mode === 'overlay-single-left' ? 'door-left' : 'door-right';
       expectedDoors.push({
         id,
-        min: [perimUm, doorBottomYUm, frontZUm],
-        size: [widthUm - 2 * perimUm, doorHeightUm, thicknessUm]
+        min: [leftInset, doorBottomYUm, frontZUm],
+        size: [widthUm - leftInset - rightInset, doorHeightUm, thicknessUm]
       });
     }
     const blockUm = toVecUm(asm.blockOriginMm);
@@ -1746,8 +1763,8 @@ function verifyCarcassOptions(asm, frontPlusZ, slots, signedRear) {
       const expMin = fromVecUm(exp.min.map((v, i) => v + blockUm[i]));
       const expMax = fromVecUm(exp.min.map((v, i) => v + exp.size[i] + blockUm[i]));
       check(actual.finishedThicknessMm === doorCfg.thicknessMm, 'Incorrect door thickness');
-      check(equalVec(actual.faceSizeMm, expSize) && equalVec(actual.worldMinMm, expMin) &&
-        equalVec(actual.worldMaxMm, expMax), 'Incorrect door placement');
+      check(equalVec(actual.faceSizeMm, expSize,1e-7) && equalVec(actual.worldMinMm, expMin,1e-7) &&
+        equalVec(actual.worldMaxMm, expMax,1e-7), 'Incorrect door placement');
       if (doorCfg.mode === 'overlay-lift') {
         check(actual.hingeSide === 'top' && equalVec(actual.localX,[1,0,0]) &&
           equalVec(actual.localY,[0,1,0]) && equalVec(actual.localZ,[0,0,1]) &&
@@ -1976,6 +1993,11 @@ export function validateMeasuredDraftRecipe(recipe) {
       verifyInstallation(local,frontPlusZ,row?{width:row.spanMm,height:recipe.projectBoundsMm.height,
         depth:row.depthMm}:recipe.projectBoundsMm,row?.anchorId===asm.id || upperTier);
       verifyCarcassOptions(local, frontPlusZ, slots,recipe.rearGrooveIdentity==='local-v1');
+      if (local.spec?.sections?.some(s => s.doors?.halfOverlay)) {
+        const {issues} = installedDoorGaps({id:local.id,spec:local.spec,layout:{placements:local.panels}});
+        for (const issue of issues) check(recipe.verdict?.ok===false && recipe.verdict.status==='blocked' &&
+          recipe.verdict.issues.some(i=>sameRecordValue(i,issue)),'Half-overlay conflict missing from verdict');
+      }
     }
     verifyKitchenCarcass(local,frontPlusZ);
     verifyGola(local,frontPlusZ);
@@ -2251,6 +2273,15 @@ export function validateMeasuredDraftRecipe(recipe) {
 
   const fittings = recipe.fittings === undefined ? [] : recipe.fittings;
   const holeCount = validateFittingLayout(fittings, recipe.assemblies, { frontFacing: recipe.frontFacing });
+  validateCraftInventory(recipe);
+  if (recipe.craft!==undefined || recipe.doorHardware!==undefined) {
+    check(recipe.craft?.engineering && recipe.craft.policies,'Missing craft inputs');
+    const report=evaluateCraftEngineering(recipe,recipe.craft.engineering);
+    for (const issue of [...report.issues,...wetZoneIssues(recipe.assemblies,recipe.craft.policies)])
+      check(recipe.verdict?.ok===false && recipe.verdict.status==='blocked' &&
+        recipe.verdict.issues.some(i=>sameRecordValue(i,issue)),
+        'Craft conflict missing from verdict');
+  }
   verifyLedChannels(recipe,sameRecordValue);
   verifyWardrobeRails(recipe,sameRecordValue);
   verifyLedClearance(recipe);
