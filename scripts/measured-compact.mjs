@@ -132,6 +132,7 @@ export function compactMeasuredResult(result) {
     }
     Object.assign(row, numbers(item, ['residualMm','gapMm','minGapMm','maxGapMm','actualMm','limitMm',
       'overhangMm','faMm','catalogFaMm','deltaMm','recommendedCount','count','minimumMm',
+      'criticalSpanMm','deflectionMm','webMm','minWebMm',
       'coreMm','spanMm','maxSpanMm','recipeThicknessMm','catalogThicknessMm','sheetNumber','expectedCount','actualCount',
       'maxSafeDoorLimiterDeg','maxSafeSymmetricLimiterDeg']));
     // Keep an exact path rather than a potentially ambiguous prefix of a long identity.

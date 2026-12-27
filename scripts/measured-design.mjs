@@ -68,6 +68,7 @@ const kinObstacle=z.strictObject({id:z.string().trim().min(1).max(64),
   minMm:z.tuple([z.number().finite(),z.number().finite(),z.number().finite()]),
   maxMm:z.tuple([z.number().finite(),z.number().finite(),z.number().finite()])});
 const kinematicsSchema=z.strictObject({
+  hingeKinematics:z.array(z.unknown()).min(1).max(1024).optional(),
   enforce:z.boolean().optional(),
   nativeAnimation:z.boolean().optional(),
   ceilingYMm:z.number().finite().positive().max(100000).optional(),
@@ -82,6 +83,7 @@ const kinematicsSchema=z.strictObject({
 });
 const schema=z.strictObject({fittings:z.array(z.unknown()).max(MAX_FITTINGS).optional(),
   doorHardware:z.array(z.unknown()).min(1).max(1024).optional(),
+  workshopHardware:z.unknown().refine(v=>v && typeof v==='object' && !Array.isArray(v),'Invalid workshop hardware').optional(),
   accessories:z.array(z.unknown()).min(1).max(512).optional(),
   hardwareBindings:z.array(z.unknown()).max(MAX_HARDWARE_BINDINGS).optional(),
   joinery:z.array(z.unknown()).max(64).optional(),
@@ -188,7 +190,8 @@ export function planMeasured(input,options={}){
   const resolved=resolveCraftDefaults(input,options);
   const parsed=schema.parse(resolved.input);
   const {craft,appliedDefaults}=resolved;
-  check(craft || !(parsed.doorHardware || parsed.accessories),'Calculated equipment requires a craft preset');
+  check(craft || !(parsed.doorHardware || parsed.accessories || parsed.workshopHardware),'Calculated equipment requires a craft preset');
+  check(craft || options.shopProfile?.shelfPolicy?.beam===undefined,'Shelf beam policy requires a craft preset');
   const {roomEnvelope,deliveryAndErection}=parsed;
   if(roomEnvelope!==undefined) validateRoomEnvelope(roomEnvelope);
   if(deliveryAndErection!==undefined) validateDelivery(deliveryAndErection);
@@ -379,6 +382,7 @@ export function planMeasured(input,options={}){
   return {source,width:width/1000,height:height/1000,depth:corner?.B.lengthMm??depth/1000,
     ...(craft?{craft,appliedDefaults}:{}),
     ...(parsed.doorHardware?{doorHardware:parsed.doorHardware}:{}),
+    ...(parsed.workshopHardware?{workshopHardware:parsed.workshopHardware}:{}),
     ...(parsed.accessories?{accessories:parsed.accessories}:{}),
     ...(roomEnvelope?{roomEnvelope}:{}),...(deliveryAndErection?{deliveryAndErection}:{}),
     ...(site?.commonDatum?{ceilingYMm:site.height/1000}:{}),

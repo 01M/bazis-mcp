@@ -9,7 +9,8 @@ import {roofDropMm,verifyKitchenCarcass,kitchenKeepouts,verifyKitchenClearances}
 import { drawerSlots, decodePanelSlot, panelSemantics } from './measured-panel-semantics.mjs';
 import {cornerFrame,linearAssembly,rotateAssembly,rotateVector,verifyCorner} from './measured-corner.mjs';
 import { MAX_HARDWARE_BINDINGS,compileHardwareBindings,bindingOwns } from './measured-hardware-bindings.mjs';
-import { validateFittingLayout, verifyFittingEvidence } from './measured-fittings.mjs';
+import { validateFittingLayout, verifyFittingEvidence, requireNativeCalibration } from './measured-fittings.mjs';
+import {auditPanelMachining} from './machining-web.mjs';
 import { compileCarcassJoinery } from './measured-joinery.mjs';
 import {
   computePanelCutSizeMm,
@@ -518,6 +519,9 @@ function liftMotionInputs(plan, cfg, animated, room, ceilingYMm) {
     doorLimiters: Object.fromEntries(limits),
     enforce: measured?.enforce === true || cfg.enforce === true
   };
+  if (measured?.hingeKinematics!==undefined && cfg.hingeKinematics!==undefined)
+    check(sameRecordValue(measured.hingeKinematics,cfg.hingeKinematics),'Conflicting hingeKinematics');
+  if (settings.hingeKinematics!==undefined) inputs.hingeKinematics=settings.hingeKinematics;
   for (const key of ['stepDeg','travelStepMm']) {
     if (settings[key] !== undefined) inputs[key] = settings[key];
   }
@@ -583,7 +587,8 @@ export function measuredVerdict(plan, compliance, kinematics, recipe) {
       conflict.firstDoorId,conflict.secondDoorId,conflict.obstacleId,...(conflict.additionalObstacleIds??[])].filter(Boolean);
     const issue = {code:conflict.kind, ids};
     if (conflict.liftDoorId) issue.liftDoorId=conflict.liftDoorId;
-    if (plan.corner || plan.transfer?.some(hasLift)) for (const key of ['maxSafeDoorLimiterDeg','maxSafeSymmetricLimiterDeg'])
+    if (plan.corner || plan.transfer?.some(hasLift) || kinematics.hingeClearances)
+      for (const key of ['maxSafeDoorLimiterDeg','maxSafeSymmetricLimiterDeg'])
       if (Number.isFinite(conflict[key])) issue[key]=conflict[key];
     issues.push(issue);
     for (const zone of zones) {
@@ -592,7 +597,8 @@ export function measuredVerdict(plan, compliance, kinematics, recipe) {
   }
   const installation=installationSummary(recipe);
   const ceilingYMm=(recipe?.liftMotion??recipe?.kitchenMotion??recipe?.roomMotion)?.ceilingYMm;
-  for (const issue of [...installationIssues(recipe),...(compliance.craftEngineering?.issues??[])]) {
+  for (const issue of [...installationIssues(recipe),...(compliance.craftEngineering?.issues??[]),
+    ...(compliance.machining?.issues??[])]) {
     issues.push(issue);
     for (const zone of zones) if (issue.id===zone.id || issue.id?.startsWith(zone.id+'/')) zone.issues.push(issue);
   }
@@ -667,6 +673,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const doorVeneer = options.doorVeneer === undefined ? bodyVeneer : normalizeVeneerConfig(options.doorVeneer);
   const drawerVeneer = options.drawerVeneer === undefined ? null : normalizeVeneerConfig(options.drawerVeneer);
   const shopProfile = craft?.profile ?? options.shopProfile ?? null;
+  check(craft || shopProfile?.shelfPolicy?.beam===undefined,'Shelf beam policy requires a craft preset');
+  const machining=shopProfile?.machiningPolicy;
+  if (machining!==undefined) craftProfile({machiningPolicy:machining,
+    ...(shopProfile.minWebMm===undefined?{}:{minWebMm:shopProfile.minWebMm})});
   const allowedCores = Array.isArray(shopProfile?.allowedCoreThicknessesMm)
     ? shopProfile.allowedCoreThicknessesMm : null;
   const kCfg = options.kinematics ?? plan.kinematics ?? {};
@@ -686,7 +696,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       (plan.corner && (plan.kinematics?.handleProjectionMm || kCfg.handleProjectionMm))));
   const animateOpenings = options.animateOpenings === true || kCfg?.nativeAnimation === true ||
     ((lifts || kitchen) && plan.kinematics?.nativeAnimation === true);
-  const motionInputs = lifts || kitchen || plan.roomEnvelope
+  const hinges=plan.kinematics?.hingeKinematics!==undefined || kCfg.hingeKinematics!==undefined;
+  const motionInputs = lifts || kitchen || plan.roomEnvelope || hinges
     ? liftMotionInputs(plan,kCfg,animateOpenings,room,ceilingYMm) : kCfg;
   const frontPlusZ = frontFacing === '+Z';
   const corner=plan.corner;
@@ -763,7 +774,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           (!raw.role.startsWith('drawer-') || slots.has(raw.panelId)),
           'Inconsistent transfer role or owner on ' + raw.panelId);
       }
-      const isRemovableShelf = part.role === 'shelf';
+      const identity = `${entry.id}/${raw.panelId}`;
+      const isRemovableShelf = part.role === 'shelf' && !craft?.profile.shelfPolicy?.beam?.fixedShelfIds?.includes(identity);
       let appliedSideGapMm = 0;
       if (isRemovableShelf && shelfGapUm > 0) {
         check(raw.localX[0] === 1 && raw.localX[1] === 0 && raw.localX[2] === 0,
@@ -799,7 +811,6 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         : isDrawerBottom ? null
         : isDrawerBox ? drawerVeneer
         : baseVeneer;
-      const identity = `${entry.id}/${raw.panelId}`;
       const layerInput = materials?.[identity]?.layers;
       const layers = layerInput === undefined ? null : faceLayers(layerInput);
       check(!layers || (!veneerCfg && raw.panelId !== 'back' && !mitreCutsByPanel.has(identity)),
@@ -1068,10 +1079,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         backVeneerMm: thicknessInfo.backVeneerMm,
         edgeBanded: bands.length > 0
       });
-      if (isRemovableShelf || part.role==='appliance-support') {
+      if (part.role==='shelf' || part.role==='appliance-support') {
         extraShelvesForShop.push({
           id: identity,
-          spanMm: faceSizeUm[0] / 1000,
+          spanMm: (worldMaxUm[0]-worldMinUm[0]) / 1000,
           coreMm: thicknessInfo.coreMm
         });
         if (isRemovableShelf) extraRemovableShelvesForShop.push({
@@ -1211,7 +1222,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   // Evaluate GOST + optional shop ProductionProfile using actual compiled core/veneer/shelf gaps.
   const extra = options.complianceExtras ?? {};
   check(!unusedMaterials.size, 'Unknown panel in material map');
-  const lighting=compileLedChannels(assemblies,frontFacing,shopProfile?.minWebMm);
+  const lighting=compileLedChannels(assemblies,frontFacing,shopProfile?.minWebMm??machining?.minWebMm);
   totalGrooves+=lighting.added;
   const wardrobeRails=compileWardrobeRails(assemblies,frontFacing,plan.roomEnvelope);
   const compliance = evaluateMeasuredCompliance(
@@ -1242,6 +1253,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const calculatedHoles = validateFittingLayout(fittings, assemblies, { frontFacing });
   const recipe = {
     ...(plan.doorHardware?{doorHardware:plan.doorHardware}:{}),
+    ...(plan.workshopHardware?{workshopHardware:plan.workshopHardware}:{}),
     ...(plan.accessories?{accessories:plan.accessories}:{}),
     ...(corner?{corner}:{}),
     ...lighting.schedule,
@@ -1249,7 +1261,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     ...(ceilingYMm===undefined?{}:{ceilingSourcesYMm}),
     ...(assemblies.some(a=>a.spec?.back?.mode==='grooved') ? {rearGrooveIdentity:'local-v1'} : {}),
     ...(lifts ? {liftMotion:motionInputs} : kitchen?{kitchenMotion:motionInputs}:
-      plan.roomEnvelope?{roomMotion:motionInputs}:{}),
+      plan.roomEnvelope?{roomMotion:motionInputs}:hinges?{hingeMotion:motionInputs}:{}),
     ...(fittings.length ? {fittings} : {}),
     ...(bindings.length ? {hardwareBindings:bindings} : {}),
     ...(mirroredBevelPairs.length ? { mirroredBevelPairs } : {}),
@@ -1295,12 +1307,25 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     const report=evaluateCraftEngineering(recipe,engineering);
     report.issues.push(...issues);
     report.ok=report.issues.length===0;
-    recipe.craft={engineering,policies:craft.policies};
+    recipe.craft={engineering,policies:craft.policies,
+      ...(report.layout?{layout:report.layout,machining:report.machining}:{})};
     compliance.craftEngineering=report;
     compliance.unverified=[...new Set([...compliance.unverified,...missing,...report.unverified.map(i=>i.code)])];
     if (!report.ok) compliance.ok=false;
+  } else if (calculatedHoles || totalGrooves) {
+    if (machining?.tipMm!==undefined) recipe.tipMm=machining.tipMm;
+    const audit=auditPanelMachining(recipe,[],{tipMm:recipe.tipMm});
+    compliance.machining=audit;
+    if (audit.issues.length) compliance.ok=false;
+    compliance.unverified=[...new Set([...compliance.unverified,...audit.unverified.map(i=>i.code)])];
   }
   const kinematics = analyzeMeasuredMotion(recipe,motionInputs);
+  if (kinematics.hingeClearances) {
+    recipe.hingeClearances=kinematics.hingeClearances;
+    compliance.unverified.push('HINGE_TRAJECTORY_UNVERIFIED');
+    if (recipe.hingeClearances.some(h=>h.minGapMm===null || h.gapMm===null))
+      compliance.unverified.push('HINGE_GAP_UNVERIFIED');
+  }
   const verdict = measuredVerdict(plan, compliance, kinematics, recipe);
   recipe.verdict = verdict;
   validateMeasuredDraftRecipe(recipe);
@@ -1323,6 +1348,19 @@ function analyzeMeasuredMotion(recipe,kCfg) {
         }
       : { minMm: min, maxMm: max };
     const derivedDoors = [];
+    const hingeInputs=new Map();
+    if (kCfg.hingeKinematics!==undefined) {
+      check(Array.isArray(kCfg.hingeKinematics) && kCfg.hingeKinematics.length>0 &&
+        kCfg.hingeKinematics.length<=1024,'Invalid hingeKinematics');
+      for (const h of kCfg.hingeKinematics) {
+        check(typeof h?.identity==='string' && !hingeInputs.has(h.identity),'Duplicate or invalid hingeKinematics');
+        const intent=recipe.doorHardware?.find(r=>r.identity===h.identity);
+        const family=recipe.craft?.engineering.hingeTable;
+        check((!family || h.table===family) && (!intent || (intent.tbMm===h.tbMm &&
+          (!intent.hingeArticle || h.table==='clip-110'))),'Hinge motion and hardware disagree');
+        hingeInputs.set(h.identity,h);
+      }
+    }
     const derivedDrawers = [];
     const fixedPanels = [];
     for (const {id,minMm,maxMm} of [...wardrobeObstacles(recipe),...(recipe.ledObstacles??[]).filter(b=>
@@ -1361,8 +1399,21 @@ function analyzeMeasuredMotion(recipe,kCfg) {
           }
           continue;
         }
+        const hinge=hingeInputs.get(p.identity);
+        if (hinge) {
+          hingeInputs.delete(p.identity);
+          const w=asm.quarterTurn?2:0;
+          const low=(p.hingeSide==='left')!==(asm.quarterTurn===1);
+          const edge=(low?p.worldMinMm:p.worldMaxMm)[w];
+          for (const f of recipe.fittings??[]) if (f.kind==='hinge' && f.panelIds.includes(p.identity)) {
+            const cups=f.bores.filter(b=>b.panelId===p.identity && b.d===35);
+            check(hinge.table==='clip-110' && cups.length===1 &&
+              near((cups[0].at[w]-edge)*(low?1:-1),17.5+hinge.tbMm,1e-8),'Hinge motion and cup disagree');
+          }
+        }
         derivedDoors.push({
           id: p.identity,
+          ...(hinge?{hingeKinematics:hinge}:{}),
           ...toKinBounds(p.worldMinMm, p.worldMaxMm),
           ...motion,
           hingeSide: p.hingeSide==='top'?'top':asm.quarterTurn===1?(p.hingeSide==='left'?'right':'left'):p.hingeSide,
@@ -1399,11 +1450,13 @@ function analyzeMeasuredMotion(recipe,kCfg) {
         }
       }
     }
-    const sideWalls=recipe.roomEnvelope && roomMotionInputs(recipe.roomEnvelope.survey,plan.depth,
-      recipe.frontFacing,!!corner).sideWalls;
+    check(!hingeInputs.size,'Unknown hingeKinematics door');
+    const room=recipe.roomEnvelope && roomMotionInputs(recipe.roomEnvelope.survey,plan.depth,
+      recipe.frontFacing,!!corner);
+    const {sideWalls,reveals}=room??{};
     const kinematics = analyzeOpeningKinematics({
       doors: [...derivedDoors, ...(kCfg.extraDoors ?? [])],
-      sideWalls,
+      sideWalls,reveals,siteCeilingYMm:recipe.roomEnvelope?.siteCeilingYMm,
       ceilingYMm: kCfg.ceilingYMm,
       doorLimiters: kCfg.doorLimiters,
       drawers: [...derivedDrawers, ...(kCfg.drawers ?? [])],
@@ -1411,13 +1464,22 @@ function analyzeMeasuredMotion(recipe,kCfg) {
       ...(kCfg.stepDeg !== undefined ? { stepDeg: kCfg.stepDeg } : {}),
       ...(kCfg.travelStepMm !== undefined ? { travelStepMm: kCfg.travelStepMm } : {})
     });
-    wardrobeMotion(recipe,kCfg,kinematics,{derivedDoors,derivedDrawers,fixedPanels,sideWalls});
+    wardrobeMotion(recipe,kCfg,kinematics,{derivedDoors,derivedDrawers,fixedPanels,sideWalls,reveals});
     const bays=unverifiedApplianceDoors(assemblies);
     if (bays.length) kinematics.unverifiedApplianceDoors=bays;
     const unknown=kCfg.ceilingYMm===undefined;
     if (recipe.liftMotion || !unknown) {
       for (const asm of assemblies) {
-        const [part,...others]=asm.panels.filter(p=>unknown?p.hingeSide==='top':p.worldMaxMm[1]>kCfg.ceilingYMm);
+        const top=reveals?.find(r=>r.id==='wall/top');
+        const [part,...others]=asm.panels.filter(p=>{
+          if (unknown) return p.hingeSide==='top';
+          if (top) {
+            const box=toKinBounds(p.worldMinMm,p.worldMaxMm);
+            const rear=top.stop.sign>0?box.minMm[2]:-box.maxMm[2];
+            if (rear>=top.stop.zMm) return p.worldMaxMm[1]>recipe.roomEnvelope.siteCeilingYMm;
+          }
+          return p.worldMaxMm[1]>kCfg.ceilingYMm;
+        });
         if (!part) continue;
         const issue=unknown?{kind:'lift-ceiling-unknown',doorId:part.identity}
           :{kind:'cabinet-vs-ceiling',obstacleId:part.identity};
@@ -1818,8 +1880,9 @@ function verifyLiftRotation(asm, leaf, block, facing) {
 }
 
 function verifyLiftClearance(recipe) {
-  const {liftMotion:cfg=recipe.kitchenMotion??recipe.roomMotion,verdict} = recipe;
+  const {liftMotion:cfg=recipe.kitchenMotion??recipe.roomMotion??recipe.hingeMotion,verdict} = recipe;
   const motion = analyzeMeasuredMotion(recipe,cfg);
+  check(sameRecordValue(recipe.hingeClearances,motion.hingeClearances),'Hinge clearance mismatch');
   check(verdict?.kinematicsOk === motion.ok && (motion.ok ||
     (verdict.ok === false && verdict.status === 'blocked')), 'Lift motion verdict mismatch');
   const reported=verdict.issues.filter(i=>Array.isArray(i.ids));
@@ -1835,22 +1898,26 @@ function verifyLiftClearance(recipe) {
     const theta = Math.min(p.openingAngleDeg * Math.PI / 180, Math.PI - Math.atan2(pull,h));
     const peak = p.worldMaxMm[1] + pull*Math.sin(theta) - h*Math.min(0,Math.cos(theta));
     const sweep = sweeps.get(p.identity);
-    check(near(sweep?.maxMm[1],peak,1e-6) && (cfg.ceilingYMm === undefined ||
-      near(sweep.ceilingClearanceMm,cfg.ceilingYMm-peak,1e-6)), 'Lift sweep does not match the finished panel');
+    const ceiling=recipe.roomEnvelope?.survey.revealDepthMm?.top!==undefined
+      ? recipe.roomEnvelope.siteCeilingYMm : cfg.ceilingYMm;
+    check(near(sweep?.maxMm[1],peak,1e-6) && (ceiling===undefined ? sweep.ceilingClearanceMm===undefined :
+      near(sweep.ceilingClearanceMm,ceiling-peak,1e-6)), 'Lift sweep does not match the finished panel');
   }
 }
 
 // An edited album or imported recipe must retain the same physical blockers.
 export function verifyInstallationReports(recipe) {
   const {roomEnvelope:room,deliveryAndErection:delivery,verdict}=recipe;
-  const cfg=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion;
+  const cfg=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion??recipe.hingeMotion;
+  check((recipe.hingeMotion===undefined || (!room && recipe.hingeMotion?.hingeKinematics!==undefined)) &&
+    (cfg?.hingeKinematics!==undefined)===(recipe.hingeClearances!==undefined),'Missing hinge motion inputs or report');
   const sources=recipe.ceilingSourcesYMm;
   check(sources===undefined || (sources && typeof sources==='object' && !Array.isArray(sources) &&
     Object.keys(sources).length && Object.keys(sources).every(k=>['site','measured','options','room'].includes(k))),
     'Invalid ceiling sources');
   const {ceilingYMm,siteCeilingYMm}=ceilingLimits(sources??{});
   check(cfg?.ceilingYMm===ceilingYMm && verdict?.ceilingYMm===ceilingYMm &&
-    [recipe.roomMotion,recipe.liftMotion,recipe.kitchenMotion].filter(c=>c!==undefined).length<=1 &&
+    [recipe.roomMotion,recipe.liftMotion,recipe.kitchenMotion,recipe.hingeMotion].filter(c=>c!==undefined).length<=1 &&
     (room!==undefined || sources?.room===undefined) &&
     [room,delivery].every(r=>r===undefined || (r?.ceilingYMm===ceilingYMm && r.siteCeilingYMm===siteCeilingYMm)),
     'Ceiling source or motion verdict mismatch');
@@ -1863,6 +1930,7 @@ export function verifyInstallationReports(recipe) {
     verifyLiftClearance(recipe);
   } else check(!recipe.roomMotion && !recipe.assemblies.some(a=>a.shadowGap!==undefined ||
     a.liftOffClearanceMm!==undefined || a.kitchenUse==='wall'),'Missing room survey');
+  if (!room && cfg?.hingeKinematics!==undefined) verifyLiftClearance(recipe);
   if (delivery!==undefined) verifyDelivery(recipe,sameRecordValue);
   check(sameRecordValue(verdict?.installation,installationSummary(recipe)),'Installation summary mismatch');
   if (room || delivery) {
@@ -1872,8 +1940,12 @@ export function verifyInstallationReports(recipe) {
   }
 }
 
-export function validateMeasuredDraftRecipe(recipe) {
+export function validateMeasuredDraftRecipe(recipe,{native=false}={}) {
   check(recipe && typeof recipe === 'object', 'Missing measured draft recipe');
+  if (native) {
+    check(!recipe.doorHardware && !recipe.workshopHardware,'Calculated hardware requires a calibrated binding');
+    requireNativeCalibration(recipe.fittings??[]);
+  }
   check(recipe.schemaVersion === MEASURED_DRAFT_SCHEMA_VERSION, 'Unsupported measured draft schemaVersion');
   check(recipe.rearGrooveIdentity===undefined || recipe.rearGrooveIdentity==='local-v1','Invalid rear groove identity');
   check(recipe.purpose === 'measured-carcass-draft', 'Unexpected measured draft purpose');
@@ -2273,14 +2345,30 @@ export function validateMeasuredDraftRecipe(recipe) {
 
   const fittings = recipe.fittings === undefined ? [] : recipe.fittings;
   const holeCount = validateFittingLayout(fittings, recipe.assemblies, { frontFacing: recipe.frontFacing });
+  if (recipe.hardwareBindings !== undefined) {
+    // Reconcile pinned sites before diagnosing interactions with adjacent
+    // machining. The worker must not attribute a stale pin to the workshop.
+    verifyBoundHardware(recipe);
+  }
   validateCraftInventory(recipe);
-  if (recipe.craft!==undefined || recipe.doorHardware!==undefined) {
+  if (recipe.craft!==undefined || recipe.doorHardware!==undefined || recipe.workshopHardware!==undefined) {
     check(recipe.craft?.engineering && recipe.craft.policies,'Missing craft inputs');
     const report=evaluateCraftEngineering(recipe,recipe.craft.engineering);
+    if (native) check(report.ok && !wetZoneIssues(recipe.assemblies,recipe.craft.policies).length,
+      'Blocked machining or shelf design');
+    check(sameRecordValue(report.layout,recipe.craft.layout) &&
+      sameRecordValue(report.layout?report.machining:undefined,recipe.craft.machining),
+      'Craft conflict or stale machining schedule');
     for (const issue of [...report.issues,...wetZoneIssues(recipe.assemblies,recipe.craft.policies)])
       check(recipe.verdict?.ok===false && recipe.verdict.status==='blocked' &&
         recipe.verdict.issues.some(i=>sameRecordValue(i,issue)),
         'Craft conflict missing from verdict');
+  } else if (holeCount || groovesCount) {
+    const audit=auditPanelMachining(recipe,[],{tipMm:recipe.tipMm});
+    if (native) check(!audit.issues.length,'Blocked machining design');
+    for (const issue of audit.issues)
+      check(recipe.verdict?.ok===false && recipe.verdict.status==='blocked' &&
+        recipe.verdict.issues.some(i=>sameRecordValue(i,issue)), 'Machining conflict missing from verdict');
   }
   verifyLedChannels(recipe,sameRecordValue);
   verifyWardrobeRails(recipe,sameRecordValue);
@@ -2288,11 +2376,6 @@ export function validateMeasuredDraftRecipe(recipe) {
   verifyKitchenClearances(recipe);
   verifyDishwasherVolume(recipe);
   verifyGolaClearance(recipe);
-  if (recipe.hardwareBindings !== undefined) {
-    // Reconcile the declared bindings with the recipe before the worker touches
-    // a catalog. Independent native mesh, member and bore readback still follows.
-    verifyBoundHardware(recipe);
-  }
   check(recipe.totals &&
     (recipe.totals.fittings ?? 0) === fittings.length &&
     (recipe.totals.mitreCuts ?? 0) === mitreCutsCount &&
@@ -2308,7 +2391,7 @@ export function validateMeasuredDraftRecipe(recipe) {
     'Recipe totals mismatch');
 
   verifyInstallationReports(recipe);
-  if (!recipe.roomEnvelope && (lifts || kitchen)) verifyLiftClearance(recipe);
+  if (!recipe.roomEnvelope && !recipe.hingeClearances && (lifts || kitchen)) verifyLiftClearance(recipe);
   return true;
 }
 
@@ -2490,6 +2573,9 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
   validateMeasuredDraftRecipe(recipe);
   const issues = [];
   const fail = (code, detail) => issues.push({ code, ...detail });
+  if (recipe.doorHardware || recipe.workshopHardware) fail('CATALOG_CALIBRATION_REQUIRED',{});
+  try { requireNativeCalibration(recipe.fittings??[]); }
+  catch (error) { fail('CATALOG_CALIBRATION_REQUIRED',{message:error.message}); }
 
   if (!snapshot || typeof snapshot !== 'object') {
     fail('MISSING_SNAPSHOT', { message: 'Snapshot is null or invalid' });
@@ -2506,7 +2592,10 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
   if (recipe.fittings?.length) {
     try {
       check(snapshot.calculatedHoles === recipe.totals.calculatedHoles, 'Calculated count mismatch');
-      const evidence = verifyFittingEvidence(recipe.fittings,recipe.assemblies,snapshot.fittings,snapshot.bores);
+      const observedBores=new Map();
+      const evidence = verifyFittingEvidence(recipe.fittings,recipe.assemblies,snapshot.fittings,snapshot.bores,observedBores);
+      const audit=auditPanelMachining(recipe,[],{tipMm:recipe.craft?.engineering.tipMm??recipe.tipMm,observedBores});
+      if (audit.issues.length) fail('MACHINING_READBACK_CONFLICT',{issues:audit.issues});
       verifyKitchenClearances(recipe,snapshot.fittings);
       verifyLedClearance(recipe,snapshot.fittings);
       verifyDishwasherVolume(recipe,snapshot.fittings);

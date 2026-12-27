@@ -10,6 +10,8 @@ import { inflateSync } from 'node:zlib';
 import PDFDocument from 'pdfkit';
 import { makeAssemblyTransfer } from '../fixtures/measured-transfer.mjs';
 import { installationSurvey } from '../fixtures/installation.mjs';
+import { compactRdExample } from '../fixtures/compact-rd.mjs';
+import { partitionRack } from '../fixtures/partition-rack.mjs';
 import { assertInstallationCells } from '../fixtures/installation-cells.mjs';
 import { property } from '../fixtures/property.mjs';
 import { planMeasured } from '../scripts/measured-design.mjs';
@@ -85,6 +87,7 @@ function inspectPdf(pdf, count, w, h) {
     assert.match(content, /<\w{4}> Tj/);
     assert.doesNotMatch(content, /<0000> Tj/); // .notdef
   }
+  return pages;
 }
 
 test('issued PDF retains physical frames on every A3 and A4 page, vector text and revision bytes', t => {
@@ -168,6 +171,67 @@ test('installation PDF glyphs match the verified cells at their printed coordina
       assert.throws(()=>renderDrawingAlbumPdf(copy),/Non-finite drawing coordinate/);
     }
   }
+});
+
+test('compact PDF preserves shelf rows, physical axes and the niche clearance in the printed ink',()=>{
+  function check(pitchMm,below,above) {
+    const {measured,shopProfile}=compactRdExample();
+    measured.workshopHardware.shelves[0].reserve={pitchMm,below,above};
+    const opts={layout:'compact-rd',shopProfile};
+    const {recipe,ok,verdict}=compileMeasuredDraftRecipe(planMeasured(measured,opts),opts);
+    assert.ok(ok,JSON.stringify(verdict.issues));
+    const pack=buildMeasuredDrawingPack(recipe,opts);
+    assert.deepEqual(verifyMeasuredDrawingPack(recipe,pack,opts).issues,[]);
+    const pdf=renderDrawingAlbumPdf(pack);
+    const pages=inspectPdf(pdf,4,420,297);
+    const ink=pdfCells(pdf);
+    const [,,site,body]=pack.sheets;
+    assertInstallationCells(body,ink[3].filter(p=>p.x>=224),'PDF');
+    for(const [i,s] of pack.sheets.entries()) {
+      for(const l of s.labels.filter(l=>['clearance','reserve','planned-bores'].includes(l.kind))) {
+        const printed=ink[i].filter(p=>p.x>=l.x && p.x<=l.x+l.w && p.y>l.y && p.y<l.y+l.h);
+        assert.equal(printed.map(p=>p.text).join(''),l.text.replace(/ +/g,' '));
+      }
+    }
+    assert.ok(site.labels.some(l=>l.text==='299 / 305 / 330 / 275'));
+    assert.ok(site.labels.some(l=>l.text==='Поз. 8    3 / 0,8 / 2,2'));
+    assert.equal(body.scale,'1:10');
+    const axes=body.primitives.lines.filter(l=>l.view==='shelf-level');
+    assert.equal(axes.length,2*(below+above+1+5));
+    for(const l of axes) {
+      const endpoints=[l.x1,l.y1,l.x2,l.y2].map(n=>Math.round(n*1e6)/1e6);
+      const [x,y,u,v]=endpoints;
+      const pattern=l.style==='tick'?'[]':'[2 1.2]';
+      assert.ok(pages[3].includes(pattern+' 0 d\n'+x+' '+y+' m\n'+u+' '+v+' l\n'));
+    }
+  }
+  check(32,1,1);
+  property('compact printed shelf datums',3,({int,pick})=>check(pick([30,32]),int(1,2),int(1,2)));
+});
+
+test('compact partition PDF separates opposed drilling by Z and retains all blocked levels on continuation',()=>{
+  function check(staggerMm,thickness,pitchMm) {
+    const {measured,shopProfile}=partitionRack({staggerMm,thickness,pitchMm});
+    const opts={layout:'compact-rd',shopProfile};
+    const {recipe,ok}=compileMeasuredDraftRecipe(planMeasured(measured,opts),opts);
+    assert.equal(ok,staggerMm>0);
+    const pack=buildMeasuredDrawingPack(recipe,opts);
+    assert.deepEqual(verifyMeasuredDrawingPack(recipe,pack,opts).issues,[]);
+    assert.equal(pack.sheets.length,staggerMm?4:5);
+    const body=pack.sheets[3],rows=body.tables.find(t=>t.id==='rd-reserve-1').rows;
+    const pair=(45+staggerMm)+' / '+(291-staggerMm);
+    assert.deepEqual(rows.map(r=>r[5]),['45 / 291','45 / 291',pair,pair]);
+    assert.deepEqual(rows.map(r=>r[1]),['1 / 5','1 / 5','5 / 2','5 / 2']);
+    const issues=pack.sheets.flatMap(s=>s.tables.filter(t=>t.id.startsWith('rd-conflicts-')).flatMap(t=>t.rows));
+    assert.equal(issues.length,staggerMm?0:12);
+    assert.ok(issues.every(r=>r[0]==='5' && r[1]==='Пересечение' && r[3]==='0 / 4'));
+    const sheets=pack.sheets.slice(3);
+    const ink=pdfCells(renderDrawingAlbumPdf({...pack,sheets}));
+    for(const [i,s] of sheets.entries()) assertInstallationCells(s,ink[i].filter(p=>p.x>=224),'PDF');
+  }
+  check(16,18,32);
+  check(0,18,32);
+  property('compact opposite Z pairs',3,({int,pick})=>check(int(12,48),pick([16,18]),pick([30,32])));
 });
 
 test('Roboto layout advances match the installed PDF font for engineering text and seeded sizes', () => {

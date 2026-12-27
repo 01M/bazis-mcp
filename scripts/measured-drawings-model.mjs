@@ -1028,7 +1028,8 @@ function buildTitleSheet(recipe, bom, paper, titleBlockCfg) {
   rule(inset,split-5,y+94*k);
   const {totals:t}=bom;
   const metrics=[['Модулей',t.assemblies],['Панелей',t.panels],['Профилей',t.uniqueProfiles],
-    ['Фурнитура, шт.',t.fittings],['Отверстий',t.bores],['Кромка, м',t.totalBandLengthM.toFixed(2)]];
+    ['Фурнитура, шт.',t.fittings],[recipe.craft?.layout?'Отверстий по картам':'Отверстий',t.bores],
+    ['Кромка, м',t.totalBandLengthM.toFixed(2)]];
   metrics.forEach(([label,value],i)=>{
     const left=inset+(i%3)*(split-inset-4)/3, top=y+(99+Math.floor(i/3)*22)*k;
     print(String(value),left,top,6.8,'metric');
@@ -3267,6 +3268,30 @@ function compactStock(bom,workshop,paper,titleBlockCfg) {
   ],25);
 }
 
+// The four depths have independent endpoints. Compare them on one Z ruler
+// with the project depth, without extending the plan through its dimensions.
+function compactReveals(s,depths,depth) {
+  const sides=['left','right','top','bottom'];
+  const lengths=sides.map(side=>depths[side]);
+  const longest=Math.max(depth,...lengths.filter(Number.isFinite));
+  const {label,ratio}=pickStandardScale(1,longest,1,48);
+  if(longest*ratio<=48) {
+    const tag={kind:'reveal',align:'center',layer:'ACCENT'};
+    s.addLabel('Z    М '+label,169,178,3,tag);
+    for(const [i,length] of lengths.entries()) {
+      if(length===undefined) continue;
+      const axis=160+i*6;
+      s.addLabel('ЛПВН'[i],axis,185,3,tag);
+      s.primitives.rects.push({view:'reveal',side:sides[i],x:axis-1.6,y:192,w:3.2,
+        h:length*ratio,layer:'BORE_FACE',fill:'facade'});
+    }
+    for(const d of [0,depth]) s.primitives.lines.push({view:'reveal',layer:'HIDDEN',
+      x1:156,x2:182,y1:192+d*ratio,y2:192+d*ratio});
+  }
+  return ['Откосы от тыла    Л / П / В / Н    ·    мм',
+    lengths.map(v=>v===undefined?'—':fmtMm(v)).join(' / ')];
+}
+
 function compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts) {
   const kind='rd-assembly';
   const s=createSheetBuilder({kind,title:'Сборка и ниша',subtitle:'Размеры в мм',paper,titleBlockCfg});
@@ -3345,7 +3370,25 @@ function compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts) {
   }
   const controls=recipe.roomEnvelope?.survey.sections.filter(p=>p.interpolated)??[];
   if(controls.length) lines.push('Интерполированных сечений    '+controls.length);
-  lines.forEach((v,i)=>s.addLabel(v,302,183+i*9,3.2,{kind:'niche'}));
+  const depths=recipe.roomEnvelope?.survey.revealDepthMm;
+  const checks=recipe.hingeClearances??[];
+  const extra=depths?compactReveals(s,depths,D):[];
+  if(checks.length) {
+    const limiting=checks.length>2;
+    const selected=limiting?[checks.reduce((a,b)=>
+      (a.clearanceMm??Infinity)<=(b.clearanceMm??Infinity)?a:b)]:checks;
+    const unknown=checks.filter(q=>q.clearanceMm==null).length;
+    extra.push('F факт / минимум / запас    ·    расчёт, проверить');
+    for(const q of selected) {
+      const pos=bom.panels.find(p=>p.identity===q.doorId).articlePosition;
+      extra.push((limiting?'Худший запас    ':'')+'Поз. '+pos+'    '+
+        dim([q.gapMm,q.minGapMm,q.clearanceMm]).join(' / ')+(q.clearanceMm<0?'    Дефицит':''));
+    }
+    if(limiting) extra.push('Всего створок    '+checks.length+'    Без оценки    '+unknown);
+  }
+  const pitch=Math.min(9,61/Math.max(1,lines.length+extra.length-1));
+  [...lines,...extra].forEach((v,i)=>s.addLabel(v,302,183+i*pitch,3.2,
+    i<lines.length?{kind:'niche'}:{kind:'clearance',layer:v.includes('Дефицит')?'CALLOUT':'ACCENT'}));
   s.addLabel('Проверить опору, крепление и ход при навешивании',25,255,3.8,{kind:'view-title',layer:'ACCENT'});
   s.addLabel('Отметки X и Y от левого нижнего угла проекта. Глубина от задней стены.',25,267,3.2);
   if(target) s.addLabel('Положение толкателя показано условно по оси. Уточнить посадку и ход.',25,277,3.2);
@@ -3386,7 +3429,49 @@ function compactBody(recipe,bom,paper,titleBlockCfg) {
   s.addHorizontalChain({coordsMm:[0,w],scaleRatio:sc,originX:x,refY:bot,side:'bottom',explicitLineY:235,chainId:'rd-body-width'});
   s.addVerticalChain({coordsMm:[0,h],scaleRatio:sc,originYBottom:bot,refX:53,explicitLineX:45,chainId:'rd-body-height'});
   s.addLabel('Привязки от левого нижнего угла корпуса',25,255,3.8,{kind:'view-title',layer:'ACCENT'});
-  s.addLabel('X и Y в таблице задают границы каждой детали и уровни стыков.',25,267,3.2);
+  const byId=new Map(panels.map(p=>[p.identity,p]));
+  const supportSites=Map.groupBy((recipe.craft?.layout?.sites??[]).filter(f=>
+    f.kind==='shelfSupport' || f.kind==='reserve'),f=>f.panelIds[1]);
+  const rows=(recipe.craft?.layout?.rows??[]).map(row=>{
+    const shelf=byId.get(row.identity), carriers=row.carrierIds.map(id=>byId.get(id));
+    const y=level=>fmtMm(level-y0);
+    const sign=row.below && row.above?'±':row.below?'−':'+';
+    const reach=Math.min(9,(shelf.worldMaxMm[0]-shelf.worldMinMm[0])*sc/5);
+    for(const [i,p] of carriers.entries()) for(const level of row.levelsMm) {
+      const px=x+((i?p.worldMinMm:p.worldMaxMm)[0]-x0)*sc, py=bot-(level-y0)*sc;
+      s.primitives.lines.push({view:'shelf-level',identity:shelf.identity,carrier:p.identity,
+        layer:'BORE_FACE',style:level===row.yMm?'tick':'dashed',
+        x1:px,x2:px+(i?-reach:reach),y1:py,y2:py});
+    }
+    const depths=new Set();
+    for(const site of supportSites.get(row.identity)??[]) for(const b of site.bores) {
+      if(!row.carrierIds.includes(b.panelId)) continue;
+      depths.add(round3(recipe.frontFacing==='+Z'?b.at[2]-z0:z0+d-b.at[2]));
+    }
+    return [shelf.articlePosition,carriers.map(p=>p.articlePosition).join(' / '),y(row.yMm),
+      sign+fmtMm(row.pitchMm),row.levelsMm.map(y).join(' / '),[...depths].sort((a,b)=>a-b).map(fmtMm).join(' / ')];
+  });
+  const conflicts=(recipe.verdict?.issues??[]).filter(q=>byId.has(q.id) && q.atMm).map(q=>{
+    const [a,b,z]=q.atMm,cx=x+(a-x0)*sc,cy=bot-(b-y0)*sc;
+    for(const sign of [-1,1]) s.primitives.lines.push({view:'conflict',identity:q.id,layer:'CALLOUT',
+      style:'tick',x1:cx-2,x2:cx+2,y1:cy-sign*2,y2:cy+sign*2});
+    const reason=({
+      MACHINING_INTERSECTION:'Пересечение',MACHINING_WEB_BELOW_MIN:'Тонкая перемычка',
+      MACHINING_BREAKTHROUGH:'Сквозное сверление',SHELF_ROW_OCCUPIED:'Уровень занят',
+      EJECTOR_FLANGE_OVERHANG:'Выступ фланца',SHELF_ROW_EDGE:'Ряд у края',
+      VISIBLE_CONFIRMAT:'Видимый конфирмат',HINGE_RESERVE_CLEARANCE:'Петля и запасной ряд',
+      HINGE_SHELF_CLEARANCE:'Петля и полка',HINGE_PLATE_CLEARANCE:'Помеха планке',
+      WORKSHOP_BORE_OUTSIDE:'Выход сверления'
+    })[q.code]??q.code;
+    return [byId.get(q.id).articlePosition,reason,
+      [a-x0,b-y0,recipe.frontFacing==='+Z'?z-z0:z0+d-z].map(fmtMm).join(' / '),
+      [q.webMm,q.minWebMm].map(v=>Number.isFinite(v)?fmtMm(v):'—').join(' / ')];
+  });
+  if(conflicts.length) s.addLabel('Крестом отмечены конфликты. Сверление запрещено.',25,262,3.2,
+    {kind:'conflict',layer:'CALLOUT'});
+  if(rows.length) s.addLabel('Пунктиром показаны запасные ряды. Дополнительных полок в ведомости нет.',
+    25,269,3.2,{kind:'reserve',layer:'BORE_FACE'});
+  else s.addLabel('X и Y в таблице задают границы каждой детали и уровни стыков.',25,269,3.2);
   s.addLabel('Комплектация корпуса входит в общую ведомость. Повторно не суммировать.',25,277,3.2);
   Object.assign(page.meta,{scale,scaleRatio:sc,sourceCoverage:{kind,part:1,x,bot,count}});
   const parts=panels.map(p=>[p.articlePosition,p.name,...[0,1].map((j)=>
@@ -3395,6 +3480,10 @@ function compactBody(recipe,bom,paper,titleBlockCfg) {
     [[String(i+1),f.name,f.article,String(f.qty)]]);
   return compactTables(page,make,[
     ['body','Положение деталей   /   границы от базы, мм',['Поз.','Деталь','X от – до','Y от – до'],[17,73,48,48],parts],
+    ['reserve','Оси присадки   /   Y от низа, Z от тыла корпуса, мм',
+      ['Полка','Опоры Л / П','Ось Y','Шаг','Все отметки Y','Оси Z'],[18,28,21,16,66,37],rows],
+    ['conflicts','Конфликты   /   Z от тыла корпуса, мм',
+      ['Поз.','Причина','X / Y / Z','Стенка / мин.'],[17,67,68,34],conflicts],
     ['local','Комплектация корпуса   /   выборка',['№','Изделие','Артикул или состав','Кол-во'],
       [17,56,89,24],stock.length?stock:[['—','Не задана','—','0']]]
   ],224);
@@ -3435,6 +3524,13 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
     cover.builder.addLabel('Приложения    /    drawings-report.json   ·   контроль и замечания',29,209,3.3,{kind:'appendix'});
     cover.builder.addLabel('workshop.json   ·   ведомости при успешной проверке',29,219,3.3,{kind:'appendix'});
     cover.builder.addLabel('Карты присадки и раскроя    /    отдельный подробный альбом',29,229,3.3,{kind:'appendix'});
+    const layout=recipe.craft?.layout;
+    if(layout) {
+      const count=layout.sites.reduce((n,site)=>n+site.bores.length,0);
+      cover.builder.addLabel('Расчётных отверстий вне карт    '+count+
+        (layout.catalogCalibrationRequired?'    ·    Нужна калибровка':'    ·    Проверить привязку'),
+        29,239,3.3,{kind:'planned-bores',layer:'CALLOUT'});
+    }
   }
   const drafts = compact ? [cover,...compactStock(bom,workshop,paper,titleBlockCfg),
     compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts),...compactBody(recipe,bom,paper,titleBlockCfg)] : [

@@ -1,3 +1,4 @@
+import {validateBeamPolicy} from './shelf-deflection.mjs';
 // Preferences fill missing design inputs. They never authorize hardware or
 // alter a catalogue, a measured dimension or a physical limit.
 const oneOf = (...values) => x => values.includes(x);
@@ -34,7 +35,8 @@ const profileRules = {
   edgePolicy:group('edgePolicy',{bodyBandMm:positive,doorBandMm:positive,wetZone:oneOf(true,false)}),
   machiningPolicy:group('machiningPolicy',{minWebMm:positive,driftMm:mm,tipMm:mm,
     minWallMm:group('minWallMm',{mdf:positive,particleboard:positive})}),
-  shelfPolicy:group('shelfPolicy',{sideGapMm:mm,minRemovableShelfSideGapMm:mm,maxUnsupportedShelfSpanMm:spans}),
+  shelfPolicy:group('shelfPolicy',{sideGapMm:mm,minRemovableShelfSideGapMm:mm,maxUnsupportedShelfSpanMm:spans,
+    beam:validateBeamPolicy}),
   jointPreferences:group('jointPreferences',{kind:oneOf('concealed','through','demountable')}),
   hingePreferences:group('hingePreferences',{table:oneOf('clip-110','sensys-110')}),
   openingPreferences:group('openingPreferences',{kind:oneOf('handle','magnet-adhesive','magnet-screw','buffer'),gapMm:mm}),
@@ -212,7 +214,7 @@ export function craftEvidence(recipe,craft,options,log) {
   if (recipe.assemblies.some(a=>a.panels.some(p=>p.role==='door')))
     decision(log,'project','hingeTable',hingeTable??'clip-110',hingeTable!==undefined,['finishedWeight','exactArticle']);
   const engineering={densityKgM3,extraMassKg,doorMaterial,bodyMaterial,minWallMm,driftMm,tipMm,hingeTable,
-    openingKind:profile.openingPreferences?.kind};
+    openingKind:profile.openingPreferences?.kind,shelfBeam:profile.shelfPolicy?.beam};
   return {issues,missing:[...missing],engineering:Object.fromEntries(Object.entries(engineering).filter(([,v])=>v!==undefined))};
 }
 

@@ -9,6 +9,7 @@ import {grooveRole} from './panel-finish-geometry.mjs';
 export function plannedHardware(recipe) {
   const rows=[];
   for(const d of recipe.doorHardware??[]) {
+    if (d.hingeArticle) continue;
     const installed=kind=>recipe.fittings?.some(f=>f.kind===kind && f.panelIds?.includes(d.identity));
     if(d.hingeCount && !installed('hinge')) rows.push({kind:'hinge',scope:'door',name:'Петля',
       qty:d.hingeCount,article:'Расчёт · уточнить артикул'});
@@ -17,6 +18,24 @@ export function plannedHardware(recipe) {
       rows.push({kind:'ejector',scope:'door',name:'Толкатель',
         qty:1,article:'Расчёт · '+(version[d.ejector.type]??d.ejector.type)});
     }
+  }
+  // Count actual calculated sites. Spare carrier drills have no hardware.
+  for (const f of recipe.craft?.layout?.sites??[]) {
+    const add=(name,article,kind=f.kind)=>rows.push({kind,name,article,qty:1,
+      scope:f.kind==='hinge'||f.kind==='ejector'?'door':'body'});
+    if (f.kind==='hinge') {
+      add('Петля',f.article);
+      add('Монтажная планка',f.plateArticle,'plate');
+    } else if (f.kind==='ejector') {
+      add('Толкатель',f.article+' '+f.bores[0].t+' · '+(f.mechanism==='buffer'?'буфер':'магнит'));
+      if (f.mechanism!=='buffer')
+        add('Ответная пластина',f.article+' · '+(f.mechanism==='magnet-screw'?'винтовая':'клеевая'),'strike');
+    } else if (f.kind==='shelfSupport') {
+      add('Полкодержатель','2574 20');
+      add(f.article==='2574 50'?'Гладкий штифт':'Стяжной шток',f.article,'stud');
+    } else if (f.kind==='connector') add('Стяжка',f.article);
+    else if (f.kind==='dowel') add('Шкант',f.article);
+    else if (f.kind!=='reserve') throw Error('Unsupported workshop site');
   }
   // A drill definition never goes on the order. The two supported
   // connector bindings separately name a physical article per joint.

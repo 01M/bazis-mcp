@@ -283,8 +283,10 @@ export function verifyLedChannels(recipe,same) {
 
 function verifyExtraction(z,p,a,recipe) {
   const hingeSide=a.quarterTurn===1 && p.hingeSide!=='top'?(p.hingeSide==='left'?'right':'left'):p.hingeSide;
-  const pull=Math.max(recipe.corner?.handleMm[a.wing]??0,(recipe.liftMotion??recipe.kitchenMotion).handleProjectionMm);
-  const door={id:p.identity,...panelBox(p),hingeSide,frontFacing:a.frontFacing??recipe.frontFacing,handleProjectionMm:pull};
+  const cfg=recipe.liftMotion??recipe.kitchenMotion;
+  const pull=Math.max(recipe.corner?.handleMm[a.wing]??0,cfg.handleProjectionMm);
+  const hingeKinematics=cfg.hingeKinematics?.find(h=>h.identity===p.identity);
+  const door={id:p.identity,...panelBox(p),hingeSide,hingeKinematics,frontFacing:a.frontFacing??recipe.frontFacing,handleProjectionMm:pull};
   requireLed(!doorBlocksService(door,p.openingAngleDeg,z),'service path blocked by open door '+p.identity);
 }
 

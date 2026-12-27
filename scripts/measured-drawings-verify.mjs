@@ -2100,6 +2100,135 @@ function verifyContents(pack,recipe,bores,bandMm,profiles,issue,fittings) {
   if(ruler.length!==1 || ruler[0].x2-ruler[0].x1!==100 || ruler[0].y1!==ruler[0].y2) issue('PRINT_CONTROL');
 }
 
+function verifyCompactClearance(recipe,s,expected,issue) {
+  const depths=recipe.roomEnvelope?.survey.revealDepthMm, depth=recipe.projectBoundsMm.depth;
+  const labels=[],extra=[],bars=s.primitives.rects.filter(r=>r.view==='reveal');
+  const guides=s.primitives.lines.filter(l=>l.view==='reveal');
+  const printed=v=>Number.isFinite(v)?mmText(v):'—';
+  if(depths) {
+    const values=[depths.left,depths.right,depths.top,depths.bottom];
+    extra.push('Откосы от тыла    Л / П / В / Н    ·    мм',values.map(printed).join(' / '));
+    const longest=Math.max(depth,...values.map(v=>v??0));
+    const scale=[1,2,2.5,4,5,10,15,20,25,40,50,75,100,200].find(n=>longest<=48*n);
+    if(scale) {
+      labels.push(['Z    М 1:'+scale,169,178]);
+      for(const [index,side] of ['left','right','top','bottom'].entries()) {
+        if(values[index]===undefined) continue;
+        const centre=160+6*index;
+        labels.push(['ЛПВН'[index],centre,185]);
+        const r=bars.shift();
+        if(!r || r.side!==side || r.layer!=='BORE_FACE' || r.w!==3.2 || r.x!==centre-1.6 || r.y!==192 ||
+          !(Math.abs(r.h*scale-values[index])<0.0005)) issue('RD_REVEAL');
+      }
+      for(const y of [192,192+depth/scale]) {
+        const l=guides.shift();
+        if(!l || l.layer!=='HIDDEN' || l.x1!==156 || l.x2!==182 || l.y1!==l.y2 || !(Math.abs(l.y1-y)<0.0005))
+          issue('RD_REVEAL');
+      }
+    }
+  }
+  const tags=s.labels.filter(l=>l.kind==='reveal');
+  if(bars.length || guides.length || labels.length!==tags.length || labels.some(([text,x,y],i)=>
+    tags[i].text!==text || tags[i].align!=='center' || Math.abs(tags[i].x+tags[i].w/2-x)>0.01 || tags[i].y!==y))
+    issue('RD_REVEAL');
+  const hinges=recipe.hingeClearances??[];
+  if(hinges.length) {
+    const many=hinges.length>2;
+    const shown=many?hinges.toSorted((a,b)=>(a.clearanceMm??Infinity)-(b.clearanceMm??Infinity)).slice(0,1):hinges;
+    extra.push('F факт / минимум / запас    ·    расчёт, проверить');
+    for(const door of shown) {
+      const {gapMm:g,minGapMm:m,clearanceMm:c}=door;
+      if(panelSemantics(expected.get(door.doorId).panel).role!=='door' ||
+        (Number.isFinite(g) && Number.isFinite(m)?!(Math.abs(g-m-c)<=0.001 && Number.isFinite(c)):c!=null))
+        issue('RD_CLEARANCE');
+      extra.push((many?'Худший запас    ':'')+'Поз. '+expected.get(door.doorId).artPos+
+        '    '+printed(g)+' / '+printed(m)+' / '+printed(c)+(c<0?'    Дефицит':''));
+    }
+    if(many) extra.push('Всего створок    '+hinges.length+'    Без оценки    '+
+      hinges.reduce((n,h)=>n+Number(h.clearanceMm==null),0));
+  }
+  const ink=s.labels.filter(l=>l.kind==='clearance');
+  if(!same(ink.map(l=>l.text),extra) || ink.some(l=>l.fontMm<3 || l.x!==302 || l.y+l.h>249 ||
+    l.layer!==(l.text.endsWith('Дефицит')?'CALLOUT':'ACCENT'))) issue('RD_CLEARANCE');
+}
+
+function verifyCompactRows(recipe,b,body,min,span,check,issue) {
+  const {x,bot}=b.sourceCoverage,sc=b.scaleRatio;
+  const records=new Map(body.map(row=>[row.panel.identity,row]));
+  const levels=b.primitives.lines.filter(l=>l.view==='shelf-level');
+  const crosses=b.primitives.lines.filter(l=>l.view==='conflict');
+  const near=(a,b)=>Math.abs(a-b)<0.00051;
+  const shelves=new Map((recipe.workshopHardware?.shelves??[]).map(r=>[r.identity,r]));
+  const pins=Map.groupBy((recipe.craft?.layout?.sites??[]).filter(f=>
+    ['shelfSupport','reserve'].includes(f.kind)),f=>f.panelIds[1]);
+  const rows=(recipe.craft?.layout?.rows??[]).map(row=>{
+    const {below,above,pitchMm,yMm}=row;
+    const shelf=records.get(row.identity);
+    const heights=Array.from({length:below+above+1},(_,i)=>Math.round((yMm+(i-below)*pitchMm)*1e6)/1e6);
+    if(!same(heights,row.levelsMm) || panelSemantics(shelf.panel).role!=='shelf' || row.carrierIds.length!==2)
+      issue('RD_RESERVE');
+    const fromBase=n=>mmText(n-min[1]);
+    const size=Math.min(9,sc*(shelf.panel.worldMaxMm[0]-shelf.panel.worldMinMm[0])/5);
+    // Derive both axes from the actual shelf ends and inset contract.
+    // A union of two depths cannot prove one pair per level and carrier.
+    const spec=shelves.get(row.identity);
+    const plus=recipe.frontFacing==='+Z';
+    const rear=shelf.panel.worldMinMm[2]-min[2],front=shelf.panel.worldMaxMm[2]-min[2];
+    const zs=[(plus?rear:span[2]-front)+spec?.rearInsetMm,
+      (plus?front:span[2]-rear)-spec?.frontInsetMm];
+    const drills=(pins.get(row.identity)??[]).flatMap(f=>f.bores.filter(d=>d.panelId!==row.identity));
+    if(drills.length!==4*heights.length || !zs.every(Number.isFinite)) issue('RD_PIN_DEPTH');
+    const supports=row.carrierIds.map((id,i)=>{
+      const {panel,artPos}=records.get(id);
+      const start=x+sc*((i===0?panel.worldMaxMm[0]:panel.worldMinMm[0])-min[0]);
+      for(const [index,h] of heights.entries()) {
+        const bores=drills.filter(d=>d.panelId===id && near(d.at[1],h));
+        if(bores.length!==2 || zs.some(z=>!bores.some(d=>near(d.at[2],min[2]+(plus?z:span[2]-z)))))
+          issue('RD_PIN_DEPTH');
+        const l=levels.shift();
+        if(!l || l.carrier!==id || l.identity!==row.identity || l.layer!=='BORE_FACE' ||
+          l.style!==(index===below?'tick':'dashed') || !near(l.x1,start) || !near(l.x2,start+(i?-size:size)) ||
+          l.y1!==l.y2 || !near(l.y1,bot-sc*(h-min[1]))) issue('RD_RESERVE');
+      }
+      return artPos;
+    });
+    const sign=above===0?'−':below===0?'+':'±';
+    return [shelf.artPos,supports.join(' / '),fromBase(yMm),sign+mmText(pitchMm),heights.map(fromBase).join(' / '),
+      zs.map(mmText).join(' / ')];
+  });
+  check('reserve',['Полка','Опоры Л / П','Ось Y','Шаг','Все отметки Y','Оси Z'],rows,'rd-body',
+    'Оси присадки   /   Y от низа, Z от тыла корпуса, мм');
+  const legend=b.labels.filter(l=>l.kind==='reserve');
+  if(levels.length || legend.length!==Number(!!rows.length) || rows.length && (legend[0].layer!=='BORE_FACE' ||
+    legend[0].text!=='Пунктиром показаны запасные ряды. Дополнительных полок в ведомости нет.')) issue('RD_RESERVE');
+  const conflicts=[];
+  for(const q of recipe.verdict?.issues??[]) {
+    if(!q.atMm || !records.has(q.id)) continue;
+    const xyz=q.atMm.map((v,i)=>v-min[i]);
+    if(recipe.frontFacing==='-Z') xyz[2]=span[2]-xyz[2];
+    const u=x+xyz[0]*sc,v=bot-xyz[1]*sc;
+    for(const dy of [2,-2]) {
+      const l=crosses.shift();
+      if(!l || l.identity!==q.id || l.layer!=='CALLOUT' || l.style!=='tick' || !near(l.x1,u-2) ||
+        !near(l.x2,u+2) || !near(l.y1,v+dy) || !near(l.y2,v-dy)) issue('RD_CONFLICT');
+    }
+    const reason=({
+      MACHINING_INTERSECTION:'Пересечение',MACHINING_WEB_BELOW_MIN:'Тонкая перемычка',
+      MACHINING_BREAKTHROUGH:'Сквозное сверление',SHELF_ROW_OCCUPIED:'Уровень занят',
+      HINGE_PLATE_CLEARANCE:'Помеха планке',HINGE_SHELF_CLEARANCE:'Петля и полка',
+      HINGE_RESERVE_CLEARANCE:'Петля и запасной ряд',VISIBLE_CONFIRMAT:'Видимый конфирмат',
+      SHELF_ROW_EDGE:'Ряд у края',EJECTOR_FLANGE_OVERHANG:'Выступ фланца',
+      WORKSHOP_BORE_OUTSIDE:'Выход сверления'
+    })[q.code]??q.code;
+    const wall=n=>Number.isFinite(n)?mmText(n):'—';
+    conflicts.push([records.get(q.id).artPos,reason,xyz.map(mmText).join(' / '),wall(q.webMm)+' / '+wall(q.minWebMm)]);
+  }
+  check('conflicts',['Поз.','Причина','X / Y / Z','Стенка / мин.'],conflicts,'rd-body','Конфликты   /   Z от тыла корпуса, мм');
+  const stop=b.labels.filter(l=>l.kind==='conflict');
+  if(crosses.length || stop.length!==Number(!!conflicts.length) || conflicts.length &&
+    (stop[0].layer!=='CALLOUT' || stop[0].text!=='Крестом отмечены конфликты. Сверление запрещено.')) issue('RD_CONFLICT');
+}
+
 function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   const {sheets}=pack,cover=sheets[0],stock=sheets.filter(s=>s.kind==='spec');
   const assembly=sheets.filter(s=>s.kind==='rd-assembly'),open=sheets.filter(s=>s.kind==='rd-body');
@@ -2112,6 +2241,13 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
       'Приложения    /    drawings-report.json   ·   контроль и замечания',
       'workshop.json   ·   ведомости при успешной проверке',
       'Карты присадки и раскроя    /    отдельный подробный альбом'])) issue('RD_COVER');
+  const layout=recipe.craft?.layout;
+  const counts=cover.labels.filter(l=>l.kind==='planned-bores');
+  if(counts.length!==Number(!!layout) || layout &&
+    (!cover.labels.some(l=>l.kind==='note' && l.text==='Отверстий по картам') ||
+      counts[0].layer!=='CALLOUT' ||
+      counts[0].text!=='Расчётных отверстий вне карт    '+layout.sites.flatMap(f=>f.bores).length+
+        (layout.catalogCalibrationRequired?'    ·    Нужна калибровка':'    ·    Проверить привязку'))) issue('RD_BORE_SCOPE');
   verifyAxonometry(recipe,cover,cover.sourceCoverage.iso,'cover',null,issue);
   try {
     verifyInstallationReports(recipe);
@@ -2129,13 +2265,14 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
       rows.push({kind:s.kind,t});
     }
   }
-  function check(key,headers,data,kind='spec') {
+  function check(key,headers,data,kind='spec',title) {
     const prefix='rd-'+key+'-',observed=[];
     let part=0;
     while(rows[0]?.t.id.startsWith(prefix)) {
       const row=rows.shift(),t=row.t;
       part++;
       if(row.kind!==kind || t.id!==prefix+part || !same(t.headers,headers)) issue('RD_TABLE',{key});
+      if(title!==undefined && t.title!==title) issue('RD_TABLE',{key});
       for(const cells of t.rows) {
         if(cells[0]!=='' || !observed.length) observed.push(cells.slice());
         else cells.forEach((value,i)=>{observed.at(-1)[i]+=value;});
@@ -2169,6 +2306,7 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   const span=min.map((v,i)=>round3(Math.max(...body.map(r=>r.panel.worldMaxMm[i]))-v));
   check('body',['Поз.','Деталь','X от – до','Y от – до'],body.map(r=>[r.artPos,r.caption,
     ...[0,1].map(i=>mmText(r.panel.worldMinMm[i]-min[i])+' – '+mmText(r.panel.worldMaxMm[i]-min[i]))]),'rd-body');
+  verifyCompactRows(recipe,open[0],body,min,span,check,issue);
   const local=purchases.flatMap((row,i)=>{
     const h=hardware[i];
     return h.scope==='door'||h.kind==='hinge'||h.kind==='ejector'?[]:[row.slice(0,4)];
@@ -2236,6 +2374,7 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   if(samples) niche.push('Интерполированных сечений    '+samples);
   if(!same(s.labels.filter(l=>l.kind==='niche').map(l=>l.text),niche))
     issue('RD_NICHE');
+  verifyCompactClearance(recipe,s,expected,issue);
   const rects=s.primitives.rects.filter(r=>r.layer==='CONTOUR');
   for(const {panel:p} of panels) {
     const [a,b,z]=p.worldMinMm,[A,B,Z]=p.worldMaxMm;

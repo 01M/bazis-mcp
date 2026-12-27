@@ -28,12 +28,14 @@ export function verifyPackagePolicy(m,recipe,plan,compliance,kinematics,material
     check(equal(plan[key],recipe[key]?.survey),
       'Installation survey differs.');
   }
-  if (plan.roomEnvelope || plan.deliveryAndErection) {
+  if (plan.roomEnvelope || plan.deliveryAndErection || plan.kinematics?.hingeKinematics || recipe.hingeClearances) {
     verifyInstallationReports(recipe);
     const pull=plan.kinematics?.handleProjectionMm??0;
-    const motion=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion;
+    const motion=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion??recipe.hingeMotion;
+    check((!plan.kinematics?.hingeKinematics || equal(plan.kinematics.hingeKinematics,motion?.hingeKinematics)) &&
+      equal(kinematics?.hingeClearances,recipe.hingeClearances),'Hinge kinematics evidence differs.');
     check(equal(plan.corner?.handleMm,recipe.corner?.handleMm) &&
-      (!plan.roomEnvelope || motion?.handleProjectionMm>=pull) &&
+      (!(plan.roomEnvelope || recipe.hingeClearances) || motion?.handleProjectionMm>=pull) &&
       (!plan.deliveryAndErection || (recipe.deliveryAndErection.handleProjectionMm??0)>=pull),
       'Installation handle projections differ.');
   }

@@ -182,7 +182,7 @@ export function wardrobeObstacles(recipe) {
   return (recipe.wardrobeRails??[]).flatMap(r=>r.parts);
 }
 
-export function wardrobeMotion(recipe,cfg,result,{derivedDoors,derivedDrawers,fixedPanels,sideWalls}) {
+export function wardrobeMotion(recipe,cfg,result,{derivedDoors,derivedDrawers,fixedPanels,sideWalls,reveals}) {
   if (!recipe.wardrobeRails?.length) return;
   const rails=recipe.wardrobeRails;
   const own=new Set(wardrobeObstacles(recipe).map(p=>p.id));
@@ -193,7 +193,8 @@ export function wardrobeMotion(recipe,cfg,result,{derivedDoors,derivedDrawers,fi
     doors:[...derivedDoors,...(cfg.extraDoors??[])],doorLimiters:cfg.doorLimiters,
     drawers:[...derivedDrawers,...(cfg.drawers??[])],
     obstacles:[...fixedPanels.filter(p=>!own.has(p.id)),...(cfg.obstacles??[])],
-    sideWalls,ceilingYMm:cfg.ceilingYMm,floorYMm:recipe.roomEnvelope?.floorYMm??0});
+    sideWalls,reveals,siteCeilingYMm:recipe.roomEnvelope?.siteCeilingYMm,
+    ceilingYMm:cfg.ceilingYMm,floorYMm:recipe.roomEnvelope?.floorYMm??0});
   result.wardrobeSweeps=report.sweeps;
   if (report.conflicts.length) {
     result.ok=false;

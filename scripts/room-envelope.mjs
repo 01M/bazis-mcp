@@ -19,7 +19,10 @@ function check(ok,what) {
 // leans. Sections describe both edges at the rear of A, ordered bottom-up.
 export function validateRoomEnvelope(room) {
   check(strict(room,['source','commonDatum','toleranceMm','sections','levels','leftAngleDeg','rightAngleDeg',
-    'zones','scribeReserveMm']) && room.commonDatum===true,'commonDatum must be true');
+    'zones','scribeReserveMm','revealDepthMm']) && room.commonDatum===true,'commonDatum must be true');
+  const ends=room.revealDepthMm;
+  if (ends!==undefined) check(strict(ends,['left','right','top','bottom']) &&
+    Object.keys(ends).length && Object.values(ends).every(d=>distance(d) && d>0),'revealDepthMm');
   check(room.source===undefined || typeof room.source==='string' && room.source.trim() && room.source.length<=512,'source');
   check(distance(room.toleranceMm),'toleranceMm');
   check(distance(room.scribeReserveMm),'scribeReserveMm');
@@ -81,19 +84,28 @@ function wallSlopes(room) {
 // The legacy straight motion frame always faces -Z. Corner motion and all
 // static engineering checks already use the final world coordinates.
 export function roomMotionInputs(room,depth,frontFacing,isCorner) {
-  const {zones,ceilingYMm}=roomLimits(validateRoomEnvelope(room));
+  const {zones,ceilingYMm,floorYMm}=roomLimits(validateRoomEnvelope(room));
   const reflect=!isCorner && frontFacing==='+Z';
   // Inside a section nx*X + nz*Z >= limit(Y). Both wings share the
   // same world walls, even when the moving front itself faces ±X.
   const plus=isCorner && frontFacing==='+Z', slope=wallSlopes(room);
+  // Signed penetration from the rear of A. The survey error enlarges
+  // the solid return both along its normal and at the depth stop.
+  const stop=side=>{
+    const end=room.revealDepthMm?.[side];
+    if (end===undefined) return {};
+    return {stop:{sign:plus?1:-1,zMm:mm(end+room.toleranceMm-(plus?0:depth))}};
+  };
   const sideWalls=['left','right'].map(side=>{
     const nx=side==='left'?1:-1, nz=plus?slope[side]:-slope[side];
-    return {id:'wall/'+side,normal:[nx,0,nz],rows:room.sections.map(s=>({
+    return {id:'wall/'+side,...stop(side),normal:[nx,0,nz],rows:room.sections.map(s=>({
       y:s.yMm,limit:(nx*um(s.leftMm)-(nx<0?um(s.widthMm):0)+um(room.toleranceMm))/1000
         -(plus?0:depth*slope[side])
     }))};
   });
-  return {ceilingYMm,sideWalls,obstacles:zones.map(({id,minMm:lo,maxMm:hi})=>({id:'zone/'+id,
+  const reveals=['top','bottom'].filter(side=>room.revealDepthMm?.[side]!==undefined)
+    .map(side=>({id:'wall/'+side,...stop(side),yMm:side==='top'?ceilingYMm:floorYMm}));
+  return {ceilingYMm,sideWalls,...(reveals.length?{reveals}:{}),obstacles:zones.map(({id,minMm:lo,maxMm:hi})=>({id:'zone/'+id,
     minMm:reflect?[lo[0],lo[1],mm(depth-hi[2])]:lo,
     maxMm:reflect?[hi[0],hi[1],mm(depth-lo[2])]:hi}))};
 }
@@ -139,7 +151,11 @@ function stations(sections,low,high) {
     .map(y=>sectionAt(sections,y));
 }
 
-function gapAt({lo,hi,rear,front},row,side,slope,t) {
+function gapAt({lo,hi,rear,front,ends},row,side,slope,t) {
+  if (ends[side]!==undefined) {
+    if (rear>=ends[side]) return Infinity;
+    front=Math.min(front,ends[side]);
+  }
   const drift=Math.min(rear*slope[side],front*slope[side]);
   const gapUm=side==='left'?um(lo[0])-row.leftUm:row.rightUm-um(hi[0]);
   return (gapUm-um(t))/1000+drift;
@@ -156,7 +172,7 @@ function clearance(asm,objects,{zones,ceilingYMm},room,slope,issues) {
   for (const part of objects) {
     if (part.owner!==id || part.reserved) continue;
     const {lo,hi,rows}=part;
-    const gap=mm(ceilingYMm-hi[1]);
+    const gap=mm((part.aboveCap??ceilingYMm)-hi[1]);
     if (gap<availableMm) { availableMm=gap; limitId='ceiling'; }
     function stop(key,min,max) {
       if (min[1]<hi[1] || ![0,2].every(k=>lo[k]<max[k] && hi[k]>min[k])) return;
@@ -165,7 +181,7 @@ function clearance(asm,objects,{zones,ceilingYMm},room,slope,issues) {
     }
     for (const q of objects) if (q.owner!==id) stop(q.id,q.lo,q.hi);
     for (const z of zones) stop('zone/'+z.id,z.minMm,z.maxMm);
-    if (!rows || !liftOffClearanceMm) continue;
+    if (!rows || !liftOffClearanceMm || !part.withinSides) continue;
     // Each rectangular part sweeps its entire closed volume (checked
     // below) and the slab above its OWN top. A taper can reverse before
     // the end of the stroke. Missing survey height is not free space.
@@ -176,6 +192,7 @@ function clearance(asm,objects,{zones,ceilingYMm},room,slope,issues) {
     }
     const sweep=stations(sections,hi[1],Math.min(end,last));
     for (const side of ['left','right']) {
+      if (part.rear>=part.ends[side]) continue;
       const gap=row=>gapAt(part,row,side,slope,t);
       // A fitted scribe already follows the wall. Any inward slope along
       // that edge catches immediately, unlike the rectangular stock.
@@ -192,6 +209,10 @@ function clearance(asm,objects,{zones,ceilingYMm},room,slope,issues) {
         break;
       }
     }
+  }
+  if (!Number.isFinite(availableMm)) {
+    issues.push({code:'ROOM_CLEARANCE_UNSURVEYED',id});
+    return;
   }
   if (shadowGap!==undefined && availableMm<shadowGap) issues.push({code:'SHADOW_GAP',id});
   if (liftOffClearanceMm===undefined) issues.push({code:'MISSING_LIFT_OFF_CLEARANCE',id});
@@ -242,22 +263,30 @@ export function assessRoomEnvelope(room,recipe,siteCeilingYMm) {
       issues.push({code:'ROOM_ZONE',id:q.id,zoneId:z.id});
   }
   const plus=frontFacing==='+Z';
+  const ends=Object.fromEntries(Object.entries(room.revealDepthMm??{}).map(([k,v])=>[k,mm(v+t)]));
   for (const part of objects) {
     const {id,lo,hi,p,wing}=part;
-    if (lo[1]<limits.floorYMm) issues.push({code:'ROOM_FLOOR',id});
-    if (hi[1]>limits.ceilingYMm) issues.push({code:'ROOM_CEILING',id});
+    const rear=plus?lo[2]:mm(projectBoundsMm.depth-hi[2]);
+    const front=plus?hi[2]:mm(projectBoundsMm.depth-lo[2]);
+    const withinSides=!(rear>=ends.left && rear>=ends.right);
+    Object.assign(part,{rear,front,ends,withinSides});
+    if (rear>=ends.top) part.aboveCap=siteCeilingYMm??Infinity;
+    if (!(rear>=ends.bottom) && lo[1]<limits.floorYMm) issues.push({code:'ROOM_FLOOR',id});
+    if (hi[1]>(part.aboveCap??limits.ceilingYMm)) issues.push({code:'ROOM_CEILING',id});
     for (const z of limits.zones) if (lo.every((n,k)=>n<z.maxMm[k] && hi[k]>z.minMm[k])) {
       if (z.id===part.socketId) continue;
       issues.push({code:'ROOM_ZONE',id,zoneId:z.id});
     }
+    if (p?.role==='filler' && front>(room.revealDepthMm?.[p.panelId==='filler-left'?'left':'right']??Infinity)) {
+      issues.push({code:'SCRIBE_BEYOND_REVEAL',id});
+    }
+    if (!withinSides) continue;
     if (lo[1]<sections[0].yMm || hi[1]>sections[sections.length-1].yMm) {
       issues.push({code:'ROOM_SECTION_COVERAGE',id});
       continue;
     }
     const rows=stations(sections,lo[1],hi[1]);
-    const rear=plus?lo[2]:mm(projectBoundsMm.depth-hi[2]);
-    const front=plus?hi[2]:mm(projectBoundsMm.depth-lo[2]);
-    Object.assign(part,{rows,rear,front});
+    part.rows=rows;
     if (p?.role==='filler' && wing==='B') issues.push({code:'SCRIBE_RETURN_UNMEASURED',id});
     else if (p?.role==='filler') {
       const cut=scribe(p,rows,front,rear,slope,room,issues);

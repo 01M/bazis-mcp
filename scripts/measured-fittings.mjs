@@ -134,11 +134,30 @@ function validateEjectorPair(f, panels) {
   requireFit(f.position[2] >= zLo - eps && f.position[2] <= zHi + eps, 'invalid ejector mount position');
 }
 
+// A digest identifies a file. It cannot certify an unmeasured drilling
+// pattern, even if a manual fitting carries a seemingly valid catalog pin.
+export function requireNativeCalibration(fittings,actual=[]) {
+  for (const f of fittings) {
+    const observed=actual.find(item=>item?.id===f.id);
+    const labels=[f.catalogId,...(f.requiredMemberPatterns??[]).map(p=>typeof p==='string'?p:p.pattern),
+      observed?.name,...(Array.isArray(observed?.members)?observed.members.map(m=>m?.name):[])];
+    if (f.kind==='connector' && f.bores.some(b=>b.d===8 && (b.calculatedDrillMode??b.drillMode)===1))
+      requireFit(!f.bores.some(b=>b.d===5 && (b.calculatedDrillMode??b.drillMode)===2),
+        'catalogCalibrationRequired '+f.id);
+    for (const label of labels) {
+      const code=String(label).toUpperCase().replace(/[^A-Z0-9]/g,'');
+      requireFit(!/175H3100|257450|KPUSH|57004020IJ|KON70?X?50|71T3550|70T3550TL(?!MB)/.test(code),
+        'catalogCalibrationRequired '+f.id);
+    }
+  }
+}
+
 function doorMechanism(f) {
   const patterns = (f.requiredMemberPatterns ?? []).map(entry => typeof entry === 'string' ? entry : entry.pattern);
   const articles = new Set(patterns.flatMap(p => p.toUpperCase().split(' ')));
   const known = f.kind === 'hinge'
-    ? [['71B3550', 'sprung'], ['70T3550', 'unsprung'], ['70T3550.TLMB', 'unsprung']]
+    ? [['71B3550', 'sprung'], ['71T3550','sprung'], ['70T3550', 'unsprung'],
+      ['70T3550.TL','unsprung'], ['70T3550.TLMB', 'unsprung']]
     : [['956A1002', 'magnetic']];
   let mechanism = f.mechanism;
   for (const [article, expected] of known) {
@@ -398,8 +417,9 @@ function articlePatternRegex(pattern) {
   return re;
 }
 
-export function verifyFittingEvidence(fittings, assemblies, actual, calculated) {
+export function verifyFittingEvidence(fittings, assemblies, actual, calculated, observedBores) {
   requireFit(Array.isArray(actual) && actual.length===fittings.length && Array.isArray(calculated), 'inventory mismatch');
+  requireNativeCalibration(fittings,actual);
   const panels = new Map(assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
   const remaining = calculated.slice();
   const results = fittings.map(f=>{
@@ -449,6 +469,7 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated) 
       const calcDrillMode = b.calculatedDrillMode ?? b.drillMode;
       const matches = remaining.filter(h=>h.fittingId===f.id && h.panelId===b.panelId && boreMatches(h,b,calcDrillMode));
       requireFit(matches.length===1, 'calculated bore mismatch ' + f.id);
+      observedBores?.set(b,matches[0]);
       remaining.splice(remaining.indexOf(matches[0]),1);
     }
     const {vertices,frame} = item;

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import {requireNativeCalibration} from './measured-fittings.mjs';
 import { canonical as assertCanonical, localLabPath, privateDirectory, readSingleLinkFile } from './local-files.mjs';
 import { emptySeedPin } from './empty-seed.mjs';
 import {
@@ -34,6 +35,9 @@ export function loadMeasuredDraftSources() {
   const read = rel => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
   return {
     craftSource: read('./craft-defaults.mjs'),
+    hardwareLayoutSource: read('./hardware-layout.mjs'),
+    machiningSource: read('./machining-web.mjs'),
+    deflectionSource: read('./shelf-deflection.mjs'),
     engineeringSource: read('./craft-engineering.mjs'),
     ledSource: read('./led-channels.mjs'),
     railSource: read('./wardrobe-rails.mjs'),
@@ -66,7 +70,7 @@ export function loadMeasuredDraftSources() {
 let cachedTemplate;
 
 function buildMeasuredDraftCore({
-  craftSource,engineeringSource,
+  craftSource,engineeringSource,hardwareLayoutSource,machiningSource,deflectionSource,
   ledSource,railSource,
   roomSource, deliverySource,
   carcassSource, golaSource, dishwasherSource,
@@ -86,6 +90,8 @@ function buildMeasuredDraftCore({
 
   const implementationSha256 = sha256(JSON.stringify([
     ['craft',toLf(craftSource)],['engineering',toLf(engineeringSource)],
+    ['hardwareLayout',toLf(hardwareLayoutSource)],['machining',toLf(machiningSource)],
+    ['deflection',toLf(deflectionSource)],
     ['led',toLf(ledSource)], ['rails',toLf(railSource)],
     ['room',toLf(roomSource)], ['delivery',toLf(deliverySource)],
     ['carcass',toLf(carcassSource)], ['gola',toLf(golaSource)], ['dishwasher',toLf(dishwasherSource)],
@@ -107,6 +113,12 @@ function buildMeasuredDraftCore({
     'const measuredDraftPlan = (() => {',
     stripEsmSyntax(cornerSource),
     stripEsmSyntax(semanticsSource),
+    '  const {validateBeamPolicy,assessShelves} = (() => {',
+    stripEsmSyntax(deflectionSource),'return {validateBeamPolicy,assessShelves}; })();',
+    '  const auditPanelMachining = (() => {',
+    stripEsmSyntax(machiningSource),'return auditPanelMachining; })();',
+    '  const workshopLayout = (() => {',
+    stripEsmSyntax(hardwareLayoutSource),'return workshopLayout; })();',
     '  const {craftProfile,craftPanel,craftEvidence,validateCraftInventory,wetZoneIssues} = (() => {',
     stripEsmSyntax(craftSource),'return {craftProfile,craftPanel,craftEvidence,validateCraftInventory,wetZoneIssues}; })();',
     '  const evaluateCraftEngineering = (() => {',
@@ -114,14 +126,14 @@ function buildMeasuredDraftCore({
     stripEsmSyntax(curveSource), stripEsmSyntax(curveSpecSource),
     '  const prepareMesh = (() => {',stripEsmSyntax(meshSource),'return prepareMesh; })();',
     '  const verifyCatalogFittingPlacement = (() => {',stripEsmSyntax(placementSource),'return verifyCatalogFittingPlacement; })();',
-    '  const {checkBoreSubstrate,validateFittingLayout,resolveFittingMesh,verifyFittingEvidence} = (() => {',
-    stripEsmSyntax(fittingSource),'return {checkBoreSubstrate,validateFittingLayout,resolveFittingMesh,verifyFittingEvidence}; })();',
+    '  const {checkBoreSubstrate,requireNativeCalibration,validateFittingLayout,resolveFittingMesh,verifyFittingEvidence} = (() => {',
+    stripEsmSyntax(fittingSource),'return {checkBoreSubstrate,requireNativeCalibration,validateFittingLayout,resolveFittingMesh,verifyFittingEvidence}; })();',
     '  const {runnerSite,runnerCalibration,validateRunnerBinding} = (() => {',
     stripEsmSyntax(runnerSource),'return {runnerSite,runnerCalibration,validateRunnerBinding}; })();',
     '  const {MAX_HARDWARE_BINDINGS,compileHardwareBindings,bindingOwns} = (() => {',
     stripEsmSyntax(bindingSource),'return {MAX_HARDWARE_BINDINGS,compileHardwareBindings,bindingOwns}; })();',
-    '  const {validateJoinerySpec,compileCarcassJoinery} = (() => {',
-    stripEsmSyntax(joinerySource),'return {validateJoinerySpec,compileCarcassJoinery}; })();',
+    '  const {validateJoinerySpec,compileCarcassJoinery,resolveSeamFrame} = (() => {',
+    stripEsmSyntax(joinerySource),'return {validateJoinerySpec,compileCarcassJoinery,resolveSeamFrame}; })();',
     '  const {analyzeOpeningKinematics,resolveDoorAngleDeg,movingEnvelope,analyzeWardrobeMotion,doorBlocksService} = (() => {',
     stripEsmSyntax(kinematicsSource),'return {analyzeOpeningKinematics,resolveDoorAngleDeg,movingEnvelope,analyzeWardrobeMotion,doorBlocksService}; })();',
     '  const __finish = (() => {',
@@ -279,7 +291,9 @@ export function prepareMeasuredDraftDirectory({
     throw new Error('Missing compliance report.');
   }
   const verdict = recipe.verdict;
+  requireNativeCalibration(recipe.fittings??[]);
   if (recipe.doorHardware) throw Error('Calculated door hardware requires a calibrated binding before native preparation.');
+  if (recipe.workshopHardware) throw Error('Calculated workshop hardware requires a calibrated binding before native preparation.');
   if (verdict?.issues.length || verdict?.kinematicsOk === false || kinematics?.ok === false) {
     throw Error('Measured design conflicts: ' + JSON.stringify(verdict?.issues ?? kinematics.conflicts));
   }

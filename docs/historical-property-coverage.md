@@ -1,5 +1,19 @@
 # Historical defect property coverage
 
+## Workshop package 2
+
+After `npm run build`, replay with `node --test tests/hardware-layout.test.mjs tests/machining-web.test.mjs tests/partition-rack.test.mjs tests/hinge-motion.test.mjs tests/hinge-motion-plan.test.mjs tests/shelf-deflection.test.mjs tests/compact-levels.test.mjs tests/measured-workshop-pdf.test.mjs`. The additional run with `BAZIS_PROPERTY_SEED=89137051` passed 34/34 including existing PDF checks. The four new mutation groups add 145 source-only edits. Compiled plans and PDF dependencies stay outside that sandbox.
+
+| Suite | Fixed witnesses and generated checks |
+| --- | --- |
+| `hardware-layout` | Vary hand, thickness, actual overlay, mounting plane and 2–5 cup positions. Exchange the plate pattern or hinge spring while holding the drilling and strike fixed. Check Ø10 independently of the flange. Move hidden through screws and paired dowels onto exposed sides. Distinguish both support offsets, counts and optional levels. A supplied digest cannot calibrate a new article. |
+| `machining-web` and `partition-rack` | Exercise both faces, tips, signed axes, finite perpendicular cylinders, a false bounding-box hit, a groove corner, communicating connectors and observed wall loss. On the shared partition compare offsets of 0, 8, 9 and 16 mm. Preserve the exact 4 mm boundary, both reserve and installed positions, and purchasing totals. Reject a modified schedule on replay. |
+| `hinge-motion` and `hinge-motion-plan` | H1–H7 cover R1 table boundaries, absent rows and a 1 mm flush clearance under early opening. Vary jamb depth and handle projection. Close both link lengths for either hand and reject toggles. Clip lintels, sills, static parts and moving fronts with survey uncertainty. Retain the independent ceiling, orientation and recipe checks. |
+| `shelf-deflection` | Compare beam coefficients, fourth-power scaling, both service limits, material thickness boundaries, missing load and restrained versus removable supports. Rotate panel axes independently of the span and replay a blocked verdict. |
+| `compact-levels` and `measured-workshop-pdf` | Reconcile the sheet 3 clearance and sheet 4 axes with geometry, level and purchase records. Check SVG and DXF geometry and printed PDF text positions. The shared board has distinct Z columns. Force overlapping rows and retain their diagnostics through the continuation page. |
+
+These are synthetic checks. Native fitting origins and drilling, true linkage measurements, site conditions, restraint, physical print scale and workshop approval remain open.
+
 ## Workshop defaults, door checks and compact drawings
 
 The 30 tests cover synthetic inputs only. After building, run `node --test tests/craft*.test.mjs tests/door-gap*.test.mjs tests/compact-rd*.test.mjs`. Also replayed with `BAZIS_PROPERTY_SEED=493299`. The 141 source-only edits in `scripts/craft-mutations.mjs` use the four pure test files below. The compiled plan, MCP and PDF integration tests run separately under `npm test`.

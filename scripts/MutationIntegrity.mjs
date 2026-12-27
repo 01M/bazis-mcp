@@ -29,6 +29,10 @@ import {wardrobeRailMutations} from './wardrobe-rail-mutations.mjs';
 import {grooveTopologyMutations} from './groove-topology-mutations.mjs';
 import {wardrobeDrawingMutations} from './wardrobe-drawing-mutations.mjs';
 import {craftMutations} from './craft-mutations.mjs';
+import {machiningWebMutations} from './machining-web-mutations.mjs';
+import {compactRdMutations} from './compact-rd-mutations.mjs';
+import {hardwareLayoutMutations} from './hardware-layout-mutations.mjs';
+import {hingeMotionMutations} from './hinge-motion-mutations.mjs';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
 const aperture='shared stock, pivot and explicit relief are required by the installed opening';
 const equipment='equipment keepout rejects foreign panels and mount datums while construction edits remain visible';
@@ -37,6 +41,7 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...machiningWebMutations,...compactRdMutations,...hardwareLayoutMutations,...hingeMotionMutations,
  ...craftMutations,
  ...ledChannelMutations,...wardrobeRailMutations,...grooveTopologyMutations,...wardrobeDrawingMutations,
  ...[
@@ -291,7 +296,7 @@ const mutations=[
  ["lift-animation-salon","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","lift admission rejects altered top axes, signs, metadata, opening limits and missing four-edge finishes",[["block.salonType === 'doorLift' &&",""]]],
  ["lift-four-edges","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","lift admission rejects altered top axes, signs, metadata, opening limits and missing four-edge finishes",[["p.bands.length > 0 || p.hingeSide === 'top'","p.bands.length > 0"]]],
  ["lift-drop-ceiling","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","lift clearances retain the tighter ceiling and survive disabling animation or overriding compiler options",[["ceilingYMm: kCfg.ceilingYMm,",""]]],
- ["lift-skip-review","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","lift clearances retain the tighter ceiling and survive disabling animation or overriding compiler options",[["if (!recipe.roomEnvelope && (lifts || kitchen)) verifyLiftClearance(recipe);",""]]],
+ ["lift-skip-review","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","lift clearances retain the tighter ceiling and survive disabling animation or overriding compiler options",[["if (!recipe.roomEnvelope && !recipe.hingeClearances && (lifts || kitchen)) verifyLiftClearance(recipe);",""]]],
  ["lift-runtime-block","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","lift clearances retain the tighter ceiling and survive disabling animation or overriding compiler options",[["check(grant.recipe.verdict.kinematicsOk === true,","check(true,"]]],
  ["lift-runtime-angle","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","lift axes and signs survive both reloads for whole and section fronts on all four normals",[["anim.DoorAngle = ab.animation.doorAngleDeg;","anim.DoorAngle = Math.abs(ab.animation.doorAngleDeg);"]]],
  ["lift-override-limit","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","lift overrides cannot erase a surveyed lamp or increase an individual stop",[["Math.min(limits.get(id) ?? 180,stop)","stop"]]],
@@ -361,7 +366,7 @@ const mutations=[
  ["corner-pull-sweep","scripts/opening-kinematics.mjs","tests/corner-kinematics.test.mjs","perpendicular pulls intersect between grid points and carry their own sides",[["box.maxMm[0] + Math.max(0,x)","box.maxMm[0]"]]],
  ["corner-static-budget","scripts/opening-kinematics.mjs","tests/corner-kinematics.test.mjs","perpendicular mover declarations and fixed limiter work fail closed",[["if (front.limitAgainstFixed) reserve(front.wholeCount);","if (false) reserve(front.wholeCount);"]]],
  ["corner-static-limiter","scripts/opening-kinematics.mjs","tests/corner-kinematics.test.mjs","corner limiters clear the perpendicular pair and the adjacent fixed side",[["maxSafeDoorLimiterDeg:blocked.limit","maxSafeDoorLimiterDeg:Math.ceil(witness?.value ?? blocked.first)-1"]]],
- ["sweep-truncate-corner","scripts/opening-kinematics.mjs","tests/opening-scale.test.mjs","door sweeps include the offset hinge and the far corner",[["const r = radius + 16 * Number.EPSILON","const r = (d.maxMm[0] - d.minMm[0]) + 16 * Number.EPSILON"]]],
+ ["sweep-truncate-corner","scripts/opening-kinematics.mjs","tests/opening-scale.test.mjs","door sweeps include the offset hinge and the far corner",[["const r = radius + (d.hinge?.reach??0)","const r = (d.maxMm[0] - d.minMm[0]) + (d.hinge?.reach??0)"]]],
  ["sweep-ignore-local-pairs","scripts/opening-kinematics.mjs","tests/opening-scale.test.mjs","attached parts retain bounded obstacle scans and cumulative local pairs",[["check(++activePairs <= MAX_PAIRS,","check(true,"]]],
  ...[
    ['index-lower',0,'compareMm(length, bucket[mid].length) > 0','length > bucket[mid].length'],
@@ -918,7 +923,7 @@ const mutations=[
  ["drawer-match-bounds-prefix","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["const boxParts = asm.panels.filter(p => p.drawerId === dr.id);","const boxParts = asm.panels.filter(p => p.panelId.startsWith(dr.id+'-'));"]]],
  ["drawer-bypass-owner","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["p[key] === expected[key]","key === 'drawerId' || p[key] === expected[key]"]]],
  ["drawer-bypass-block-id","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["ab.id === drawerMotionId(asm.id, asm.panels, first.drawerId) &&",""]]],
- ["drawer-spurious-shelf","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["const isRemovableShelf = part.role === 'shelf';","const isRemovableShelf = raw.panelId.startsWith('shelf-');"]]],
+ ["drawer-spurious-shelf","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["const isRemovableShelf = part.role === 'shelf'","const isRemovableShelf = raw.panelId.startsWith('shelf-')"]]],
  ["drawer-misclassify-door","scripts/measured-panel-semantics.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["if (drawer) return drawer;","if (drawer && !panelId.startsWith('door-left-')) return drawer;"]]],
  ["drawer-name-alias","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","a drawer sharing the door block name has a distinct motion and an independently checked angle",[["panels.some(p => p.panelId === id)","false"]]],
  ["drawer-missing-box","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","a drawer sharing the door block name has a distinct motion and an independently checked angle",[["owned.length === (dr.front ? 6 : 5) &&",""]]],

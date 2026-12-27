@@ -87,7 +87,7 @@ export function evaluateDelivery(survey,recipe,siteCeilingYMm,handleProjectionMm
   validateDelivery(survey);
   const reserve=um(survey.clearanceMm,'clearanceMm',0), gates=routeGates(survey,reserve);
   let clear=um(survey.minCeilingMm);
-  const motion=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion;
+  const motion=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion??recipe.hingeMotion;
   const projection=Math.max(um(handleProjectionMm??0,'handleProjectionMm',0),
     um(motion?.handleProjectionMm??0,'motion.handleProjectionMm',0));
   const room=recipe.roomEnvelope;

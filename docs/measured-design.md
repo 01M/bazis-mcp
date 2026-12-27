@@ -27,12 +27,34 @@ The synthetic `fixtures/craft.mjs` shows all twelve together. The shop owns its 
 | `reveals` | `nicheGapMm`, `centerGapMm`, `perimeterGapMm`, `centerSpecMaxMm` and per-side `openingSpecMaxMm` |
 | `edgePolicy` | `bodyBandMm`, `doorBandMm`, `wetZone` |
 | `machiningPolicy` | `minWebMm`, `driftMm`, `tipMm` and `minWallMm` keyed by material |
-| `shelfPolicy` | `sideGapMm`, `minRemovableShelfSideGapMm` and `maxUnsupportedShelfSpanMm` keyed by thickness |
+| `shelfPolicy` | `sideGapMm`, `minRemovableShelfSideGapMm`, `maxUnsupportedShelfSpanMm` keyed by thickness and optional `beam` |
 | `jointPreferences` | Candidate `kind` of `concealed`, `through` or `demountable` |
 | `hingePreferences` | Advisory `table` of `clip-110` or `sensys-110` |
 | `openingPreferences` | `kind` of `handle`, `magnet-adhesive`, `magnet-screw` or `buffer` and optional rear `gapMm` |
 
 Use `doorHardware[]` on the measured input for a calculated door schedule. Bind `identity` to a leaf, then give `hingeCount`, `tbMm` and `mdMm`. Optional `ejector` carries `type`, the strike centre `centerMm` in project XYZ on the back of the leaf and its `widthMm` and `heightMm`. The example places the axis in the bottom panel. The mechanism depth and native attachment remain open. A calculated row cannot duplicate a mounted assembly on that leaf. Declare supplementary purchases in `accessories[]` with `assemblyId`, `scope` (`body` or `door`), `article`, `name` and positive integer `qty`. Include screws and covers explicitly. Never enter machining as merchandise.
+
+### Workshop package 2
+
+The two synthetic examples are `fixtures/compact-rd.mjs` and `fixtures/partition-rack.mjs`. For either example use `standard-rf`. Read the full `compliance.craftEngineering` result for door loads, bore walls, the pair audit in `machining`, shelf results in `shelves` and unresolved evidence. Hard issues also enter the design verdict and the affected zone.
+
+**Calculated drilling.** To place actual design axes, extend a `doorHardware` item with `hingeArticle` (`71B3550`, `71T3550`, `70T3550.TL`), `plateArticle` (`173L6100` or `175H3100`) and either `endOffsetMm` or increasing `levelsMm` from the leaf bottom. Provide 2–5 hinges. A row with `tbMm: 4`, `mdMm: 0` requires 15 mm actual overlay on the outer carrier. These named full-overlay arms cannot substitute for a half-overlay arm. The calculated layout accepts finished thicknesses 16, 18, 19 and 22 mm. Existing native bindings retain their separate calibrated ranges and origins.
+
+For a bottom-mounted pusher supply `ejector.article`, `depthMm`, `centerMm` and `type`. A buffer has no magnetic plate dimensions. Both magnetic types require the actual plate rectangle. The current planning cases use 50 or 70 mm for `K-PUSH TECH`, 76 mm for `TIP-ON` or 50 mm for its short magnet. Check the exact variant, minimum travel and fitting instructions before authorizing any physical work.
+
+**Shelves and joints.** Use optional lists in `measured.workshopHardware`.
+
+* Each `shelves[]` entry owns one shelf by `identity` and specifies `article`, `frontInsetMm` and `rearInsetMm`. Use `2574 36` with zero side gap or `2574 50` with up to 1 mm per side. Only the latter accepts `reserve: {below: 1, above: 2, pitchMm: 32, minEdgeMm: 15}`. The example gives four levels including the installed one. Allowed totals are 3–5 at 30 or 32 mm pitch. Each level must clear the carrier margins, adjacent parts, hinge and machining. The optional edge distance is measured to the axis. Only the installed level receives cups and purchased parts.
+* `joints[]` names the horizontal `identity`, its vertical `receiverId`, the `article` and `offsetsMm` from the front of their common seam. A `KON 7x50` entry requires one `dowelOffsetsMm` position per screw. Supply `sideVisibility[]` by side `identity` with `exposure` of `visible`, `open`, `wall`, `niche` or `adjacent`. Omitted exposure blocks a through screw. A finite wall must extend beyond the bore even after deducting survey uncertainty. Confirm concealment on site.
+* For `VB`, `RAFIX` or `MINIFIX`, specify the exact `cam` dimensions in mm using `studDiameterMm`, `studDepthMm`, `pocketDiameterMm`, `pocketDepthMm`, `setbackMm` and, for MINIFIX only, `edgeDiameterMm`. The open pocket or the edge drilling must connect to the intended stud. Do not copy dimensions between fittings.
+
+The recipe stores calculated sites separately in `craft.layout.sites` and the level schedule in `craft.layout.rows`. A bore has a panel identity, finished entry point `at`, signed inward `axis`, diameter `d`, travel `t` and drill mode. These entries never increment the native hole count. A change to a site, schedule or pair report must survive recompilation. Preparation and native readback reject calculated layouts. The `catalogCalibrationRequired` flag remains set even when design checks pass.
+
+**Finite returns and hinges.** Optional `roomEnvelope.revealDepthMm` keys `left`, `right`, `top` and `bottom` are positive distances from the project rear along installation depth. An omitted face retains its full extent. An independent site ceiling still applies. Use `measured.kinematics.hingeKinematics[]` per side-hung door. Set `identity`, `table` (`clip-110` or `sensys-110`), `tbMm` and `edgeRadiusMm`. The R1 factory chart returns only listed combinations. See `recipe.hingeClearances` for available F, minimum F, reserve and controlling object. Missing values are null.
+
+For measured pin coordinates add `linkage: {fixedMm: [[u1,v1],[u2,v2]], doorMm: [[u3,v3],[u4,v4]]}`. The origin is the hinge-side rear corner of the closed leaf. Positive u runs towards the handle, positive v outwards. Corresponding points form the two links. The solver follows one continuous circle-intersection branch and rejects singular or unreachable motion. Without pivots, `catalog-envelope` uses the front edge with a lateral F × sin(angle) allowance. Outside the chart it retains a diagnostic pivot. Both the catalogue estimate and unmeasured hardware remain unverified. No input changes the native animation into a measured mechanism.
+
+**Shelf loading.** Under `shopProfile.shelfPolicy` supply e.g. `beam: {loadKgM2: 30, modulusMPa: {particleboard: 2500}, fixedShelfIds: []}`. Supply the body material in `stockPolicy.bodyMaterial`. The load is total uniformly distributed service mass including the shelf. Only explicitly named restrained shelves keep full width when the removable shelves have a fitting gap. A removable support contradicts fixity. Check `deflectionMm`, `criticalSpanMm`, `simplySupportedMm`, `basis` and `unverified`. Missing loads remain open. The shop span limits and separate measured deflection checks still apply.
 
 ### Reproduce the A3 review
 
@@ -49,6 +71,8 @@ node scripts/Generate-MeasuredDrawings.mjs --input "$out/measured.json" --shop-p
 `compact-rd` supports straight installations on landscape A3. The detailed A3/A4 album remains the default. The short album contains the revision and 100 mm print check, stock and purchases, six assembly views including both sections, and body positions with a local hardware selection. Do not add the selection to the order twice. Long tables continue onto additional sheets. Use the detailed album for machining cards and cutting layouts. Both layouts choose a vertical cut through an available actuator and leaf, then favour real panel coverage. The installation drawing distinguishes interpolated sections and omits wall trimming instructions in the absence of fillers.
 
 In the example, verify 906 × 1186 × 303 mm clear space, a 900 × 1180 mm carcass, two 447.5 × 1178 × 22 mm fronts, 3 mm rear air and sections through the intended material. The explicit 740 kg/m³ and 0.25 kg per leaf give approximately 8.83 kg and a recommendation of three hinges per leaf. All dimensions, stock, hardware and quantities are synthetic.
+
+For package 2 repeat the same command sequence in fresh directories with `compactRdExample` from `./fixtures/compact-rd.mjs` and `partitionRack` from `./fixtures/partition-rack.mjs` in place of `craftExample`. Expect four landscape sheets each. Check the separate planned hole count on the cover, finite ends and F on sheet 3, then the Y and Z columns against the dashed axes on sheet 4. In the rack, `partitionRack({staggerMm: 0})` blocks twelve collisions and retains diagnostic drawings without a purchasing export.
 
 ## C1 lighting and wardrobe equipment
 

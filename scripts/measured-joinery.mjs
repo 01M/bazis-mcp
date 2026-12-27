@@ -170,7 +170,7 @@ export function validateJoinerySpec(joinery) {
   return joinery;
 }
 
-function resolveSeamFrame(receiver, edge, edgeFaceMode) {
+export function resolveSeamFrame(receiver, edge, edgeFaceMode) {
   const n = thicknessAxis(receiver);
   const t = thicknessAxis(edge);
   req(n !== t, 'perpendicular joinery seam requires orthogonal panels');

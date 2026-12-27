@@ -1,5 +1,8 @@
 import {linearAssembly,rotateFitting,rotateVector} from './measured-corner.mjs';
 import {panelSemantics} from './measured-panel-semantics.mjs';
+import {auditPanelMachining} from './machining-web.mjs';
+import {assessShelves,validateBeamPolicy} from './shelf-deflection.mjs';
+import {workshopLayout} from './hardware-layout.mjs';
 
 // Draft guidance for two specific 110° families. Height on the CLIP diagram
 // is approximate. Never extrapolate, select a catalog file or move a bore.
@@ -25,7 +28,7 @@ function fields(row,keys) {
 
 export function validateEngineeringOptions(options) {
   fields(options,['doorMaterial','bodyMaterial','densityKgM3','extraMassKg','hingeTable','openingKind',
-    'minWallMm','driftMm','tipMm']);
+    'minWallMm','driftMm','tipMm','shelfBeam']);
   requireData(options.openingKind===undefined ||
     ['handle','buffer',...Object.keys(plateAir)].includes(options.openingKind),'openingKind');
   for (const k of ['doorMaterial','bodyMaterial'])
@@ -34,6 +37,7 @@ export function validateEngineeringOptions(options) {
     requireData(options[k]===undefined || allowance(options[k]),k);
   requireData(options.densityKgM3===undefined || positive(options.densityKgM3),'densityKgM3');
   requireData(options.hingeTable===undefined || chart(options.hingeTable),'hingeTable');
+  if (options.shelfBeam!==undefined) validateBeamPolicy(options.shelfBeam);
   if (options.minWallMm!==undefined) {
     fields(options.minWallMm,materials);
     requireData(Object.values(options.minWallMm).every(positive),'minWallMm');
@@ -90,15 +94,30 @@ export function validateDoorHardware(recipe) {
   const mounted=new Set((recipe.fittings??[]).filter(f=>['hinge','ejector'].includes(f.kind))
     .flatMap(f=>f.panelIds));
   for (const row of rows) {
-    fields(row,['identity','hingeCount','tbMm','mdMm','ejector']);
+    fields(row,['identity','hingeCount','tbMm','mdMm','ejector','hingeArticle','plateArticle',
+      'endOffsetMm','levelsMm']);
     requireData(doors.delete(row.identity) && !mounted.has(row.identity),'unknown or duplicate door hardware');
     requireData([2,3,4,5].includes(row.hingeCount) && positive(row.tbMm) && allowance(row.mdMm),
       'hinge specification');
+    const planned=row.hingeArticle!==undefined;
+    if (planned || row.plateArticle!==undefined || row.levelsMm!==undefined || row.endOffsetMm!==undefined) {
+      requireData(['71B3550','71T3550','70T3550.TL'].includes(row.hingeArticle) &&
+        ['173L6100','175H3100'].includes(row.plateArticle),'hinge and plate articles');
+      requireData(row.levelsMm===undefined ? positive(row.endOffsetMm) :
+        row.endOffsetMm===undefined && Array.isArray(row.levelsMm) && row.levelsMm.length===row.hingeCount &&
+        Array.from(row.levelsMm).every((v,i)=>positive(v) && (!i || v>row.levelsMm[i-1])),'hinge levels');
+    }
     const e=row.ejector;
     if (e===undefined) continue;
-    fields(e,['type','centerMm','widthMm','heightMm']);
-    requireData(typeof e.type==='string' && Object.hasOwn(plateAir,e.type) &&
-      positive(e.widthMm) && positive(e.heightMm) && Array.isArray(e.centerMm) &&
+    fields(e,['type','centerMm','widthMm','heightMm','article','depthMm']);
+    if (planned || e.article!==undefined || e.depthMm!==undefined || e.type==='buffer') {
+      requireData(planned && (e.article==='K-PUSH TECH' && [50,70].includes(e.depthMm) ||
+        e.article==='TIP-ON' && (e.depthMm===76 || e.type!=='buffer' && e.depthMm===50)),
+        'ejector article and drilling depth');
+    }
+    requireData((e.type==='buffer' ? e.widthMm===undefined && e.heightMm===undefined :
+      typeof e.type==='string' && Object.hasOwn(plateAir,e.type) && positive(e.widthMm) && positive(e.heightMm)) &&
+      Array.isArray(e.centerMm) &&
       e.centerMm.length===3 && [0,1,2].every(k=>finite(e.centerMm[k])),'ejector specification');
   }
 }
@@ -163,7 +182,7 @@ function checkOverlay(d,hinges,intent,g,table,report) {
 function airClearance(door,body,type,front,report) {
   const rear=front?door.worldMinMm[2]:door.worldMaxMm[2];
   const gapMm=mm(front?rear-body.worldMaxMm[2]:body.worldMinMm[2]-rear);
-  const minGapMm=plateAir[type];
+  const minGapMm=type==='buffer'?1.5:plateAir[type];
   if (gapMm<minGapMm) report.issues.push({id:door.identity,code:'EJECTOR_GAP_TOO_SMALL',gapMm,minGapMm});
   return {type,gapMm,minGapMm};
 }
@@ -188,7 +207,7 @@ function checkOpening(d,door,carrier,front,kind,hinges,mounted,report) {
   const {id}=d;
   // A handle can coexist with a push mechanism. A buffer and a magnet use
   // different return mechanisms. Never substitute one strike for another.
-  if (kind==='buffer' && d.ejectors.length)
+  if (kind==='buffer' && d.ejectors.some(e=>e.type!=='buffer'))
     report.issues.push({id,code:'EJECTOR_TYPE_CONFLICT',expected:kind,actual:d.ejectors[0].type});
   if (!Object.hasOwn(plateAir,kind)) return;
   for (const e of d.ejectors) if (e.type!==kind)
@@ -212,11 +231,12 @@ function checkOpening(d,door,carrier,front,kind,hinges,mounted,report) {
 
 function checkBores(recipe,options,report) {
   const panels=new Map(recipe.assemblies.flatMap(a=>a.panels).map(p=>[p.identity,p]));
-  const sites=[...(recipe.fittings??[])];
+  const sites=[...(recipe.fittings??[]),...(report.layout?.sites??[])];
   // An axis on the bottom implies a 10 mm transverse envelope. The depth
   // stays unknown until a specific body is selected and calibrated.
   for (const {identity,ejector} of recipe.doorHardware??[]) {
     if (!ejector) continue;
+    if (ejector.article) continue;
     const asm=recipe.assemblies.find(a=>a.panels.includes(panels.get(identity)));
     const bottom=asm.panels.find(p=>p.panelId==='bottom');
     const axis=rotateVector([0,0,recipe.frontFacing==='+Z'?-1:1],asm.quarterTurn);
@@ -270,7 +290,7 @@ export function evaluateCraftEngineering(recipe,options={}) {
       const id=door.identity,intent=intents.get(id);
       const mounted=(recipe.fittings??[]).filter(f=>f.panelIds[1]===id).map(f=>rotateFitting(f,turn));
       const hinges=mounted.filter(f=>f.kind==='hinge');
-      const table=hinges.some(hasClip)?'clip-110':options.hingeTable??'clip-110';
+      const table=intent?.hingeArticle || hinges.some(hasClip)?'clip-110':options.hingeTable??'clip-110';
       if (options.hingeTable && table!==options.hingeTable)
         report.issues.push({id,code:'HINGE_TABLE_CONFLICT'});
       const d={id,widthMm:span(door,0),heightMm:span(door,1),coreThicknessMm:door.coreThicknessMm,
@@ -293,7 +313,8 @@ export function evaluateCraftEngineering(recipe,options={}) {
         const body=asm.panels.find(p=>p.panelId==='bottom');
         requireData(body,'ejector carrier');
         const e=intent.ejector;
-        d.ejectors.push(checkEjector(d,door,body,{...e,centerMm:rotateVector(e.centerMm,turn)},front,report));
+        const contact=e.type==='buffer'?{...e,widthMm:10,heightMm:10}:e;
+        d.ejectors.push(checkEjector(d,door,body,{...contact,centerMm:rotateVector(e.centerMm,turn)},front,report));
       }
       for (const f of mounted.filter(f=>f.kind==='ejector')) {
         if (!articles(f).includes('956A1002') || !articles(f).includes('955.1008')) {
@@ -316,6 +337,12 @@ export function evaluateCraftEngineering(recipe,options={}) {
       report.seams.push({ids:[left.d.id,right.d.id],gapMm,projectedGapMm});
     }
   }
+  const layout=workshopLayout(recipe,options,report,geometry);
+  if (layout) report.layout=layout;
   checkBores(recipe,options,report);
+  report.machining=auditPanelMachining(recipe,report.layout?.sites,{tipMm:options.tipMm});
+  report.issues.push(...report.machining.issues);
+  report.unverified.push(...report.machining.unverified);
+  report.shelves=assessShelves(recipe,options,report);
   return {ok:report.issues.length===0,...report};
 }

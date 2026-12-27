@@ -41,7 +41,8 @@ export function expectedHardware(recipe) {
     rows.push({catalogId:f.catalogId||'',kind:f.kind||'',article:article(f),
       name:custom?f.name:kinds[f.kind]||'Фурнитура',qty:1,source:f});
   }
-  for(const {identity,hingeCount,ejector} of recipe.doorHardware??[]) {
+  for(const {identity,hingeCount,ejector,hingeArticle} of recipe.doorHardware??[]) {
+    if (hingeArticle) continue;
     const kinds=physical.filter(f=>f.panelIds?.includes(identity)).map(f=>f.kind);
     if(hingeCount && !kinds.includes('hinge')) rows.push({kind:'hinge',catalogId:'',name:'Петля',
       scope:'door',article:'Расчёт · уточнить артикул',qty:hingeCount});
@@ -50,6 +51,28 @@ export function expectedHardware(recipe) {
         ejector.type==='magnet-screw'?'магнит, винтовая пластина':ejector.type;
       rows.push({kind:'ejector',catalogId:'',name:'Толкатель',scope:'door',article:'Расчёт · '+version,qty:1});
     }
+  }
+  // Independent of the machining site list: one kit per ordered hinge,
+  // four sockets and four studs per shelf, one joint per declared offset.
+  const planned=(kind,name,article,qty,scope='body')=>rows.push({kind,name,article,qty,scope,catalogId:''});
+  for (const d of recipe.doorHardware??[]) if (d.hingeArticle) {
+    planned('hinge','Петля',d.hingeArticle,d.hingeCount,'door');
+    planned('plate','Монтажная планка',d.plateArticle,d.hingeCount,'door');
+    const e=d.ejector;
+    if (e) {
+      const buffer=e.type==='buffer';
+      planned('ejector','Толкатель',e.article+' '+e.depthMm+(buffer?' · буфер':' · магнит'),1,'door');
+      if (!buffer) planned('strike','Ответная пластина',e.article+
+        (e.type==='magnet-adhesive'?' · клеевая':' · винтовая'),1,'door');
+    }
+  }
+  for (const s of recipe.workshopHardware?.shelves??[]) {
+    planned('shelfSupport','Полкодержатель','2574 20',4);
+    planned('stud',s.article==='2574 36'?'Стяжной шток':'Гладкий штифт',s.article,4);
+  }
+  for (const j of recipe.workshopHardware?.joints??[]) {
+    planned('connector','Стяжка',j.article,j.offsetsMm.length);
+    if (j.dowelOffsetsMm) planned('dowel','Шкант','8x30',j.dowelOffsetsMm.length);
   }
   for(const f of recipe.fittings??[]) {
     if(f.kind!=='connector'||f.meshPolicy!=='drilling-only') continue;

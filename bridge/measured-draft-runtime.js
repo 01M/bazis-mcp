@@ -131,7 +131,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     check(same(path.dirname(path.dirname(grant.outputPath)), grant.runDirectory) &&
       same(path.basename(path.dirname(grant.outputPath)), 'export'),
       'Output path must reside inside runDirectory/export.');
-    measuredDraftPlan.validateMeasuredDraftRecipe(grant.recipe);
+    measuredDraftPlan.validateMeasuredDraftRecipe(grant.recipe,{native:true});
     if (grant.recipe.liftMotion) {
       check(grant.recipe.verdict.kinematicsOk === true, 'Blocked lift motion cannot be built.');
     }
