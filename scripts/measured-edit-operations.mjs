@@ -76,7 +76,9 @@ export function reconcilePanelMaterials(plan,config,bindings) {
   config.materialByPanel=next;
 }
 
-function rebalanceHeights(c,height,targets=c.sections??[c]) {
+// Height changes preserve automatic spacing. Only edits to the number of
+// shelves/sections explicitly request a new set of opening dimensions.
+function rebalanceHeights(c,height,targets=(c.sections??[c]).filter(target=>target.clearHeights !== undefined)) {
   if (c.applianceStack || c.dishwasher) return;
   const t=c.panelThicknessMm;
   for (const target of targets) {
@@ -102,12 +104,7 @@ function resizeHeight(level,op) {
     // All runs must close at the same final height. A batch can resize several runs.
     level.height=op.height;
     for (const other of level.modules??[level])
-      if (other.cabinet) {
-        // An automatic shelf must stay automatic on subsequent height edits.
-        const body=other.cabinet;
-        const explicit=(body.sections??[body]).filter(target=>target.clearHeights !== undefined);
-        rebalanceHeights(body,level.height,explicit);
-      }
+      if (other.cabinet) rebalanceHeights(other.cabinet,level.height);
   }
 }
 
@@ -238,9 +235,13 @@ export function applyModuleEdit(project,mod,op,joinery=project.joinery) {
   }
   const field={setTop:'top',setGola:'gola',setDishwasher:'dishwasher',setApplianceStack:'applianceStack'}[op.op];
   if (field) {
+    if (field==='applianceStack' && !op.applianceStack && !c.applianceStack) return;
     if (op[field]) c[field]=op[field]; else delete c[field];
-    if (field==='applianceStack') c.shelfCount=c.applianceStack?c.applianceStack.bays.length-1:0;
-    if (field==='top' && (c.clearHeights || c.sections?.some(s=>s.clearHeights))) rebalanceHeights(c,level.height);
+    if (field==='applianceStack') {
+      c.shelfCount=c.applianceStack?c.applianceStack.bays.length-1:0;
+      return;
+    }
+    if (field==='top') return rebalanceHeights(c,level.height);
     return adjustDepth(c,depth);
   }
   if (op.op==='setPlinth') {

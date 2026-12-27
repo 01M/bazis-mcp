@@ -75,7 +75,9 @@ test('compact plan edit and drawings retain site values, policy and catalog fail
       assert.equal(r.discrepancies.find(d=>d.id==='site').gapMm,gap);
       assert.ok(r.discrepancies.some(d=>d.code==='NON_STANDARD_CORE_THICKNESS' && d.coreMm===16));
       assert.ok(r.discrepancies.some(d=>d.code==='UNRESOLVED_MATERIAL' && d.targetId==='one/body/side-left'));
-      assert.equal(r.omitted.discrepancies,1);
+      const hit=r.discrepancies.find(d=>d.code==='cabinet-vs-ceiling');
+      assert.deepEqual(hit.ids,['one/body/side-left','one/body/side-right','one/body/top']);
+      assert.equal(r.omitted.discrepancies,2);
     }
   });
 });

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
 import {golaCabinet,golaSurvey} from '../fixtures/kitchen-gola.mjs';
+import {diffMeasuredRecipes} from '../scripts/measured-diff.mjs';
 import {runnerBinding} from '../fixtures/measured-runner-binding.mjs';
 import {golaObstacles,planGola,verifyGola,verifyGolaClearance} from '../scripts/kitchen-gola.mjs';
 import {rotateAssembly} from '../scripts/measured-corner.mjs';
@@ -10,6 +11,95 @@ import {verifyGrooveMesh} from '../scripts/panel-finish-geometry.mjs';
 import {verifyMeasuredXmlAgainstRecipe} from '../scripts/measured-xml-verify.mjs';
 
 const compile=frontFacing=>compileMeasuredDraftRecipe(golaSurvey(),{frontFacing,frontEdgeBand:null}).recipe;
+
+test('Gola adapter anchors use the real facade and wall planes and survive the construction diff',()=>{
+  const exercise=(facing,y)=>{
+    const before=compile(facing), recipe=structuredClone(before), asm=recipe.assemblies[0];
+    const front=asm.spec.drawers[0].front;
+    const leaf=asm.panels.find(p=>p.panelId==='d-facade');
+    front.bottomYmm=leaf.worldMinMm[1]=leaf.panelOriginMm[1]=y;
+    front.heightMm=leaf.faceSizeMm[1]=432-y;
+    const verify=()=>verifyGola(asm,facing==='+Z');
+    assert.throws(verify,/does not overlap/);
+    const adapter={article:'fixture',wallYmm:120,facadeYmm:y+1};
+    front.adapter=adapter;
+    verify();
+    const [row]=diffMeasuredRecipes(before,recipe).construction.changed;
+    assert.deepEqual(row.after.adapters,[{drawerId:'d',...adapter}]);
+    for (const bad of [{facadeYmm:y},{wallYmm:170},{wallYmm:58},{article:' '},{facadeYmm:NaN}]) {
+      front.adapter={...adapter,...bad};
+      assert.throws(verify,/adapter/);
+    }
+  };
+  exercise('-Z',170);
+  property('adapter datums',8,({pick,int})=>exercise(pick(['-Z','+Z']),int(171,295)));
+});
+
+test('a static rail and both sides stay below the surveyed ceiling without lift doors',()=>{
+  function check(frontFacing,drop) {
+    const plan=golaSurvey();
+    plan.kinematics={ceilingYMm:900};
+    const clear=compileMeasuredDraftRecipe(plan,{frontFacing});
+    assert.equal(clear.ok,true);
+    plan.kinematics.ceilingYMm-=drop;
+    const blocked=compileMeasuredDraftRecipe(plan,{frontFacing,kinematics:{ceilingYMm:1000}});
+    const ids=['side-left','side-right','rail-front','rail-rear'].map(id=>'r/a/'+id);
+    assert.equal(blocked.ok,false);
+    assert.deepEqual(blocked.verdict.issues,[{code:'cabinet-vs-ceiling',ids}]);
+    clear.recipe.kitchenMotion.ceilingYMm-=drop;
+    assert.throws(()=>validateMeasuredDraftRecipe(clear.recipe),/motion verdict/);
+  }
+  check('+Z',0.001);
+  property('static kitchen ceiling',10,({int,pick})=>check(pick(['+Z','-Z']),int(1,29000)/1000));
+});
+
+test('both Gola finger approaches stay open from the outer facade plane on every front',()=>{
+  function check(facing,y,depth) {
+    const frontFacing=facing[0]+'Z', turn=facing[1]==='X'?1:0;
+    const asm=rotateAssembly(compile(frontFacing).assemblies[0],turn,[900,80,1100]);
+    const recipe={frontFacing,assemblies:[asm],corner:{}};
+    const point=(u,h,d)=>{
+      const z=frontFacing==='+Z'?380+d:20-d;
+      return turn?[900+z,80+h,1100-u]:[900+u,80+h,1100+z];
+    };
+    function obstacle(offset) {
+      const a=point(260,y,offset), b=point(270,y+1,offset+0.5);
+      return {id:'strip',minMm:a.map((v,i)=>Math.min(v,b[i])),maxMm:a.map((v,i)=>Math.max(v,b[i]))};
+    }
+    recipe.kitchenMotion={obstacles:[obstacle(20)]};
+    verifyGolaClearance(recipe);
+    recipe.kitchenMotion.obstacles=[obstacle(depth)];
+    assert.throws(()=>verifyGolaClearance(recipe),/strip obstructs .*grip/);
+    const [{minMm:worldMinMm,maxMm:worldMaxMm}]=recipe.kitchenMotion.obstacles;
+    delete recipe.kitchenMotion;
+    recipe.assemblies.push({panels:[{identity:'fascia',worldMinMm,worldMaxMm}]});
+    assert.throws(()=>verifyGolaClearance(recipe),/grip by fascia/);
+    recipe.assemblies.pop();
+    assert.throws(()=>verifyGolaClearance(recipe,[{id:'metal',vertices:[
+      point(260,y,depth),point(270,y,depth),point(265,y+1,depth+0.5)]}]),/mesh obstructs .*grip/);
+  }
+  const faces=['+Z','-Z','+X','-X'];
+  for (const facing of faces) for (const y of [450,880]) check(facing,y,19.5);
+  property('Gola outside approach',12,({pick,int})=>check(pick(faces),pick([int(432,467),int(870,899)]),int(1,19)));
+});
+
+test('a Gola facade must overlap its installed drawer front wall by a positive height',()=>{
+  function check(facing,bottom) {
+    const asm=compile(facing).assemblies[0];
+    const facade=asm.panels.find(p=>p.panelId==='d-facade'),dr=asm.spec.drawers[0];
+    function place(y) {
+      facade.worldMinMm[1]=dr.front.bottomYmm=y;
+      dr.front.heightMm=432-y;
+      verifyGola(asm,facing==='+Z');
+    }
+    place(169.999);
+    assert.throws(()=>place(bottom),/does not overlap/);
+    dr.boxHeightMm++;
+    assert.throws(()=>place(160),/wall height/);
+  }
+  check('+Z',170);
+  property('Gola facade bearing',10,({int,pick})=>check(pick(['-Z','+Z']),int(171,410)));
+});
 
 test('Gola grip, rear web, partition head and inter-notch ligament follow actual faces',()=>{
   property('profile web and grip',32,({int})=>{

@@ -23,7 +23,7 @@ function failedReview(json){
     check(Array.isArray(before.assemblies)&&Array.isArray(after.assemblies),'Invalid assemblies');
     const fields=['identity','name','designation','articlePosition','material','coreThicknessMm',
       'finishedSizeMm','positionMm','boundsMinMm','boundsMaxMm','bent','cuts','cutDetails',
-      'bevelVertices','contourSegments','textureOrientation','frontFace','bands','veneers',
+      'bevelVertices','faceVertices','contourSegments','textureOrientation','frontFace','bands','veneers',
       'curveEvidence','curveVertices'];
     const changes=[];
     for(let i=0;i<Math.max(before.assemblies.length,after.assemblies.length);i++){

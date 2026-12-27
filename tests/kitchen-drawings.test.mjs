@@ -19,6 +19,7 @@ function review(recipe,paperFormat) {
 }
 const sheet=(p,kind)=>p.sheets.find(s=>s.kind===kind);
 const card=p=>p.sheets.find(s=>s.kind==='panel'&&s.primitives.rects.some(r=>r.segments));
+const labels=(p,kind)=>p.sheets.filter(s=>s.kind==='module').flatMap(s=>s.labels.filter(l=>l.kind===kind));
 
 test('Gola profiles, open notches and rails survive both card orientations and the vector renderers',()=>{
   function check(frontFacing,paperFormat) {
@@ -42,6 +43,11 @@ test('Gola profiles, open notches and rails survive both card orientations and t
     reject('RAIL_PLAN',q=>sheet(q,'overview').primitives.rects.find(r=>r.kitchen==='rail').x++);
     reject('KITCHEN_PROJECTION',q=>sheet(q,'sections').primitives.polygons.find(r=>r.kitchen==='C1').points[2][0]++);
     reject('WORKSHOP_EXPORT',q=>q.workshop.golaProfiles[0].pieces[0].gripMm++);
+    for(const grip of ['30','36']) reject('GOLA_LABEL',q=>{
+      const label=labels(q,'gola')[0];
+      label.text=label.text.replace(grip,'31');
+    });
+    reject('WORKSHOP_TABLE',q=>q.sheets.flatMap(s=>s.tables).find(t=>t.id==='work-gola-1').rows[1][5]='35');
   }
   check('+Z','A4');
   check('-Z','A3');
@@ -84,7 +90,7 @@ function kitchen(shaft,width,drop) {
     startMm:600,endMm:600+width,widthMm:drop,depthMm:16,centerMm:100-drop/2,
     worldMinMm:[600,100-drop,494],worldMaxMm:[600+width,100,510]}];
   add(dw,'dishwasher-facade',2,102,562,width-4,716,18,'vertical');
-  dw.spec.dishwasher={plinthDropMm:drop,openingWidthMm:width,pivotHeightMm:180};
+  dw.spec.dishwasher={plinthDropMm:drop,openingWidthMm:width,pivotHeightMm:180,pivotInsetMm:36};
   delete tower.spec.countertop;
   tower.spec.applianceStack={inletHeightMm:40,shaftDepthMm:shaft,minVentAreaMm2:20000,
     bays:[{kind:'oven',widthMm:568,heightMm:600,depthMm:480},
@@ -100,7 +106,9 @@ test('appliance drawings keep the lowered toe board, shared ownership and the ac
   assert.deepEqual(pack.workshop.applianceBays.map(b=>[b.kind,b.bottomYmm]),
     [['dishwasher',0],['oven',116],['microwave',732]]);
   assert.equal(pack.workshop.panels.filter(p=>p.name==='Столешница').length,1);
-  assert.equal(pack.workshop.ventilation[0].outletAreaMm2,28400);
+  const vent=pack.workshop.ventilation[0];
+  assert.equal(vent.shaftAreaMm2,28400);
+  assert.equal(vent.outletAreaMm2,71922.032);
   const sec=sheet(pack,'sections');
   const toe=sec.primitives.rects.find(r=>r.cut==='Б'&&r.identity==='left/plinth');
   assert.ok(Math.abs(toe.h-76*sec.scaleRatio)<.006);
@@ -112,13 +120,49 @@ test('appliance drawings keep the lowered toe board, shared ownership and the ac
   reject('WORKSHOP_EXPORT',p=>p.workshop.applianceBays[1].support='М04.01');
 });
 
+test('printed installation datums match the recipe independently of the workshop schedule',()=>{
+  function check(height,inset,drop,shaft,paperFormat) {
+    const recipe=kitchen(shaft,600,drop);
+    const dw=recipe.assemblies[1].spec.dishwasher;
+    Object.assign(dw,{pivotInsetMm:inset,pivotHeightMm:height});
+    const {pack,reject}=review(recipe,paperFormat);
+    const bay=pack.workshop.applianceBays[0];
+    assert.deepEqual([bay.pivotHeightMm,bay.pivotHeightDatum,bay.pivotInsetMm,bay.pivotInsetDatum],
+      [height,'floor',inset,'carcass-front-inward']);
+    for (const key of ['pivotHeightMm','pivotInsetMm','plinthDropMm'])
+      reject('WORKSHOP_EXPORT',p=>p.workshop.applianceBays[0][key]++);
+    reject('WORKSHOP_EXPORT',p=>p.workshop.ventilation[0].outletAreaMm2=568*shaft);
+    for (const index of [1,2,3,4,5,6])
+      reject('WORKSHOP_TABLE',p=>p.sheets.flatMap(s=>s.tables).find(t=>t.id==='work-vents-1').rows[0][index]='0');
+    function wrong(kind,index,from,to,code) {
+      reject(code,p=>{
+        const label=labels(p,kind)[index];
+        label.text=label.text.replace(from,to);
+      });
+    }
+    wrong('dishwasher',1,String(height),String(height+5),'DISHWASHER_LABEL');
+    wrong('dishwasher',1,String(drop),String(drop+10),'DISHWASHER_LABEL');
+    wrong('dishwasher',2,String(inset),String(inset+1),'DISHWASHER_LABEL');
+    wrong('dishwasher',2,'корпуса','фасада','DISHWASHER_LABEL');
+    wrong('vent',0,String(shaft),String(shaft+1),'VENT_LABEL');
+    wrong('vent',0,'40','39','VENT_LABEL');
+    const module=pack.sheets.find(s=>s.sourceCoverage.assemblyId==='dw' && s.kind==='module');
+    assert.match(svg(module),new RegExp('корпуса вглубь '+inset+' мм'));
+    assert.match(dxf(module),new RegExp('корпуса вглубь '+inset+' мм'));
+  }
+  check(180,36,24,50,'A4');
+  property('installation dimensions on paper',4,({int,pick})=>
+    check(int(150,300),int(0,85),int(12,42),int(42,70),pick(['A3','A4'])));
+});
+
 test('property: appliance stock and projected service passages are paper independent',()=>{
   property('plinth cut and vent through different formats',6,({int,pick})=>{
     const shaft=int(40,70),width=pick([450,600]),drop=int(12,42);
     const recipe=kitchen(shaft,width,drop);
     const a=review(recipe,'A4').pack,b=review(recipe,'A3').pack;
     assert.deepEqual(a.workshop,b.workshop);
-    assert.equal(a.workshop.ventilation[0].outletAreaMm2,568*shaft);
+    assert.equal(a.workshop.ventilation[0].shaftAreaMm2,568*shaft);
+    assert.equal(a.workshop.ventilation[0].outletAreaMm2,(568000*shaft+2*(568+shaft)*35212)/1000);
     assert.equal(a.workshop.applianceBays[0].widthMm,width);
     const section=sheet(a,'sections');
     const r=section.primitives.rects.find(r=>r.cut==='Б'&&r.identity==='left/plinth');

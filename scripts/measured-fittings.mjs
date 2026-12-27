@@ -236,6 +236,28 @@ function validateRunnerBox(f, panels, frontPlusZ = false) {
     'runner box exceeds side height');
 }
 
+// Drill entry is measured from the finished plane. Across the drill axis
+// the entire closed circle must fit the substrate, including on a return.
+export function checkBoreSubstrate(panel,bore) {
+  if (bore.edgeOpen) return;
+  for (const {edge,clipPanel,thicknessMm} of panel.bands??[]) {
+    if (!clipPanel) continue;
+    let k, high;
+    if (edge==='front') {
+      k=panel.frontAxis??2;
+      high=near(panel.frontPlaneZ,panel.worldMaxMm[k]);
+      requireFit(high || near(panel.frontPlaneZ,panel.worldMinMm[k]),'invalid front edge plane');
+    } else {
+      const direction=edge==='left' || edge==='right' ? panel.localX : panel.localY;
+      k=direction.findIndex(v=>v!==0);
+      high=(edge==='right' || edge==='top') === (direction[k]>0);
+    }
+    if (bore.axis[k]!==0) continue;
+    const margin=high ? panel.worldMaxMm[k]-bore.at[k] : bore.at[k]-panel.worldMinMm[k];
+    requireFit(margin+1e-7>=thicknessMm+bore.d/2,'closed bore crosses clipped substrate on '+panel.identity);
+  }
+}
+
 export function validateFittingLayout(fittings, assemblies, options = {}) {
   validateFittingIntent(fittings);
   const frontPlusZ = options.frontFacing === '+Z';
@@ -297,6 +319,7 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
         requireFit(crossedAxes === 1, 'edgeOpen bore must open exactly one lateral panel edge');
       } else {
         requireFit(inside(lo,min,max) && inside(hi,min,max), 'bore outside panel');
+        checkBoreSubstrate(targetPanel,b);
       }
       if ((b.calculatedDrillMode ?? b.drillMode) === 2) {
         requireFit(b.t < max[axis] - min[axis] - eps, 'blind bore penetrates opposite face');

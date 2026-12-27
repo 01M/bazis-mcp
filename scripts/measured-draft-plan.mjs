@@ -13,6 +13,8 @@ import { validateFittingLayout, verifyFittingEvidence } from './measured-fitting
 import { compileCarcassJoinery } from './measured-joinery.mjs';
 import {
   computePanelCutSizeMm,
+  rearGrooveSign,
+  verifyRectangularFaces,
   resolveVeneeredThickness,
   verifyGrooveMesh,
   verifyMirroredBevelSeparation,
@@ -61,7 +63,7 @@ function isGroovedBackOverlap(a, b) {
 }
 
 function compilePanelGroove(rawGroove, {
-  blockOriginUm, panelOriginUm, localX, localY, localZ,
+  rear, blockOriginUm, panelOriginUm, localX, localY, localZ,
   faceSizeUm, finishedUm, coreOffsetZMm, frontPlusZ, projectDepthUm
 }) {
   let gMinUm = toVecUm(rawGroove.worldMinMm);
@@ -116,7 +118,7 @@ function compilePanelGroove(rawGroove, {
   check(widthAlongX !== widthAlongY, 'Groove cross-section width/length orientation ambiguous');
   const axis = widthAlongX ? 1 : 0;
   const cross = 1 - axis;
-  const centerMm = Math.round(((lMin[cross] + lMax[cross]) / 2) * 1000) / 1000;
+  const centerMm = Math.round((lMin[cross] + lMax[cross]) * 1000) / 2000;
   const startMm = Math.round(lMin[axis] * 1000) / 1000;
   const endMm = Math.round(lMax[axis] * 1000) / 1000;
   const faceW = faceSizeUm[0] / 1000;
@@ -124,9 +126,10 @@ function compilePanelGroove(rawGroove, {
   check(lMin[0] >= -COORD_EPS && lMax[0] <= faceW + COORD_EPS &&
     lMin[1] >= -COORD_EPS && lMax[1] <= faceH + COORD_EPS && endMm > startMm,
     'Groove bounds exceed panel face');
+  const mark = rear?.sign ?? 'П'+rawGroove.widthMm+'x'+depthMm;
   return {
     name: rawGroove.name,
-    sign: rawGroove.sign,
+    sign: rearGrooveSign(mark,axis,centerMm,startMm,endMm,fromHigh),
     axis,
     centerMm,
     startMm,
@@ -563,7 +566,7 @@ export function measuredVerdict(plan, compliance, kinematics, recipe) {
   }
   for (const conflict of kinematics?.conflicts ?? []) {
     const ids = [conflict.doorId,conflict.drawerId,conflict.firstDrawerId,conflict.secondDrawerId,
-      conflict.firstDoorId,conflict.secondDoorId,conflict.obstacleId].filter(Boolean);
+      conflict.firstDoorId,conflict.secondDoorId,conflict.obstacleId,...(conflict.additionalObstacleIds??[])].filter(Boolean);
     const issue = {code:conflict.kind, ids};
     if (conflict.liftDoorId) issue.liftDoorId=conflict.liftDoorId;
     if (plan.corner || plan.transfer?.some(hasLift)) for (const key of ['maxSafeDoorLimiterDeg','maxSafeSymmetricLimiterDeg'])
@@ -643,7 +646,9 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const kCfg = options.kinematics ?? plan.kinematics ?? {};
   const comparePanelNames = options.comparePanelNames !== undefined ? Boolean(options.comparePanelNames) : true;
   const lifts = plan.transfer.some(hasLift);
-  const kitchen=plan.transfer.some(hasKitchenMotion);
+  const kitchen=plan.transfer.some(hasKitchenMotion) || (!plan.roomEnvelope &&
+    (surveyCeiling(plan)!==undefined || kCfg.ceilingYMm!==undefined ||
+      (plan.corner && (plan.kinematics?.handleProjectionMm || kCfg.handleProjectionMm))));
   const animateOpenings = options.animateOpenings === true || kCfg?.nativeAnimation === true ||
     ((lifts || kitchen) && plan.kinematics?.nativeAnimation === true);
   const frontFacing = options.frontFacing ?? plan.frontFacing ?? DEFAULT_FRONT_FACING;
@@ -867,7 +872,6 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         totalCurvedPanels++;
       }
 
-      const isSide = raw.localZ[0] !== 0;
       const isVerticalFront = raw.localZ[2] !== 0;
       const frontBevelled = panelMitreCuts.some(c => cutHitsFrontEdge(raw, c, frontPlusZ));
       const bands = [];
@@ -893,7 +897,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         totalBands++;
         totalBandLengthUm+=faceSizeUm[0];
       } else if (bandCfg && raw.panelId !== 'back' && !isDrawerBox && !isVerticalFront && !frontBevelled && !compiledCurve) {
-        const bandLengthUm = isSide ? faceSizeUm[1] : faceSizeUm[0];
+        const bandLengthUm = raw.localX[2] !== 0 ? faceSizeUm[1] : faceSizeUm[0];
         bands.push({
           edge: 'front',
           material: bandCfg.material,
@@ -962,6 +966,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         check(!layers && !veneerCfg, `Groove cannot combine with face veneers or layers: ${identity}`);
         for (const rg of raw.grooves) {
           panelGrooves.push(compilePanelGroove(rg, {
+            rear: entry.spec?.back,
             blockOriginUm,
             panelOriginUm,
             localX: raw.localX,
@@ -1219,6 +1224,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const calculatedHoles = validateFittingLayout(fittings, assemblies, { frontFacing });
   const recipe = {
     ...(corner?{corner}:{}),
+    ...(assemblies.some(a=>a.spec?.back?.mode==='grooved') ? {rearGrooveIdentity:'local-v1'} : {}),
     ...(lifts ? {liftMotion:motionInputs} : kitchen?{kitchenMotion:motionInputs}:
       plan.roomEnvelope?{roomMotion:motionInputs}:{}),
     ...(fittings.length ? {fittings} : {}),
@@ -1266,6 +1272,12 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   recipe.verdict = verdict;
   validateMeasuredDraftRecipe(recipe);
   return { ok:verdict.ok, verdict, recipe, compliance, kinematics };
+}
+
+// Bay dimensions do not describe the trajectory of an appliance door.
+export function unverifiedApplianceDoors(assemblies) {
+  return assemblies.flatMap(a=>(a.spec?.applianceStack?.bays??[]).flatMap((b,i)=>
+    b.kind==='open'?[]:[a.id+'/'+b.kind+'-'+(i+1)]));
 }
 
 function analyzeMeasuredMotion(recipe,kCfg) {
@@ -1360,13 +1372,16 @@ function analyzeMeasuredMotion(recipe,kCfg) {
       ...(kCfg.stepDeg !== undefined ? { stepDeg: kCfg.stepDeg } : {}),
       ...(kCfg.travelStepMm !== undefined ? { travelStepMm: kCfg.travelStepMm } : {})
     });
-    if (recipe.liftMotion) {
+    const bays=unverifiedApplianceDoors(assemblies);
+    if (bays.length) kinematics.unverifiedApplianceDoors=bays;
+    const unknown=kCfg.ceilingYMm===undefined;
+    if (recipe.liftMotion || !unknown) {
       for (const asm of assemblies) {
-        const unknown=kCfg.ceilingYMm===undefined;
-        const part=asm.panels.find(p=>unknown?p.hingeSide==='top':p.worldMaxMm[1]>kCfg.ceilingYMm+OVERLAP_EPS);
+        const [part,...others]=asm.panels.filter(p=>unknown?p.hingeSide==='top':p.worldMaxMm[1]>kCfg.ceilingYMm);
         if (!part) continue;
         const issue=unknown?{kind:'lift-ceiling-unknown',doorId:part.identity}
           :{kind:'cabinet-vs-ceiling',obstacleId:part.identity};
+        if (!unknown && others.length) issue.additionalObstacleIds=others.map(p=>p.identity);
         kinematics.ok=false;
         kinematics.independentConflicts.push(issue);
         kinematics.conflicts.push(issue);
@@ -1488,8 +1503,54 @@ function verifyInstallation(asm,frontPlusZ,bounds,cornerAnchor=false) {
   }
 }
 
-function verifyCarcassOptions(asm, frontPlusZ, slots) {
+// Admission starts with cabinet clearances, before looking at any declared
+// machining. The local assembly already has the wing's quarter turn undone.
+function verifyRearGrooves(asm, grooveMinZ, signed) {
+  const {widthMm:w,heightMm:h,panelThicknessMm:t,back,plinth,top}=asm.spec;
+  const width=back.grooveWidthMm??back.thicknessMm, depth=back.grooveDepthMm;
+  const floor=plinth?.heightMm??0, stop=back.stoppedSides??true;
+  const y0=stop?floor+t-depth:plinth?.sideMode==='under-sides'?floor:0;
+  const y1=stop?h-t+depth:h, z1=grooveMinZ+width;
+  const rows=[
+    ['side-left', [t-depth,y0,grooveMinZ], [t,y1,z1], stop],
+    ['side-right',[w-t,y0,grooveMinZ], [w-t+depth,y1,z1], stop],
+    ['bottom',[t,floor+t-depth,grooveMinZ], [w-t,floor+t,z1], false],
+    [top?'rail-rear':'top',[t,h-t,grooveMinZ], [w-t,h-t+depth,z1], false]
+  ];
+  const world=v=>v.map((n,k)=>n+asm.blockOriginMm[k]);
+  const same=(a,b)=>near(a,b,1e-7);
+  for(const [id,min,max,stopped] of rows) {
+    const p=asm.panels.find(p=>p.panelId===id);
+    const rear=p?.grooves?.filter(g=>!g.through);
+    check(rear?.length===1,'Missing or mismatched rear groove on '+id);
+    const [g]=rear;
+    check(same(g.widthMm,width) && same(g.depthMm,depth) && g.stopped===stopped &&
+      equalVec(g.worldMinMm,world(min),1e-7) && equalVec(g.worldMaxMm,world(max),1e-7),
+      'Rear groove volume mismatch on '+id);
+    // An orthogonal basis maps each world interval to one signed local
+    // interval. Only the longitudinal basis vector is perpendicular to Z.
+    const ranges=[p.localX,p.localY,p.localZ].map(v=>{
+      const k=v.findIndex(x=>x!==0);
+      return [min[k],max[k]].map(x=>v[k]*(x-p.panelOriginMm[k])).sort((a,b)=>a-b);
+    });
+    const axis=p.localX[2]===0?0:1;
+    const [a,b]=ranges[1-axis], [start,end]=ranges[axis], [lo,hi]=ranges[2];
+    const high=same(hi,p.finishedThicknessMm);
+    check(same(b-a,width) && same(hi-lo,depth) && (high || same(lo,0)) &&
+      start>=-1e-7 && end<=p.faceSizeMm[axis]+1e-7 && a>=-1e-7 && b<=p.faceSizeMm[1-axis]+1e-7 &&
+      g.axis===axis && g.highFace===high && same(g.startMm,start) && same(g.endMm,end) &&
+      near(g.centerMm,(a+b)/2,signed?1e-7:0.0005001),
+      'Rear groove datum mismatch on '+id);
+    const mark=back.sign??'П'+width+'x'+depth;
+    check(g.sign===(signed?rearGrooveSign(mark,g.axis,g.centerMm,g.startMm,g.endMm,g.highFace):mark),
+      'Rear groove identity mismatch on '+id);
+  }
+}
+
+function verifyCarcassOptions(asm, frontPlusZ, slots, signedRear) {
   const s = asm.spec;
+  const blind=asm.panels.reduce((n,p)=>n+(p.grooves?.filter(g=>!g.through).length??0),0);
+  check(blind===(s?.back?.mode==='grooved'?4:0),'Unexpected rear groove inventory');
   if (!s || (s.back === undefined && s.shelfThicknessMm === undefined && s.doors === undefined &&
       s.plinth === undefined && !s.top && !s.gola && s.sections === undefined && !s.countertop && !s.fillers && !s.niche)) return;
   const rear = s.back === 'overlay6' ? { mode: 'overlay', thicknessMm: 6 } : s.back;
@@ -1571,12 +1632,7 @@ function verifyCarcassOptions(asm, frontPlusZ, slots) {
       const size = [bw, bh, rear.thicknessMm];
       check(equalVec(backs[0].faceSizeMm, size) && equalVec(backs[0].worldMinMm, expected) &&
         equalVec(backs[0].worldMaxMm, expected.map((v, i) => v + size[i])), 'Incorrect grooved rear placement');
-      for (const hostId of ['side-left', 'side-right', 'bottom', s.top?'rail-rear':'top']) {
-        const host = asm.panels.find(p => p.panelId === hostId);
-        check(host && Array.isArray(host.grooves) && host.grooves.filter(g=>!g.through).length === 1 &&
-          near(host.grooves[0].widthMm, grooveW) && near(host.grooves[0].depthMm, grooveD),
-          'Missing or mismatched rear groove on ' + hostId);
-      }
+      verifyRearGrooves(asm,grooveMinZ,signedRear);
     } else {
       check((inset || rear.mode === 'overlay') && Number.isSafeInteger(rear.thicknessMm) &&
         rear.thicknessMm > 0 && (!inset || rear.thicknessMm < s.depthMm), 'Invalid rear specification');
@@ -1755,6 +1811,7 @@ export function verifyInstallationReports(recipe) {
 export function validateMeasuredDraftRecipe(recipe) {
   check(recipe && typeof recipe === 'object', 'Missing measured draft recipe');
   check(recipe.schemaVersion === MEASURED_DRAFT_SCHEMA_VERSION, 'Unsupported measured draft schemaVersion');
+  check(recipe.rearGrooveIdentity===undefined || recipe.rearGrooveIdentity==='local-v1','Invalid rear groove identity');
   check(recipe.purpose === 'measured-carcass-draft', 'Unexpected measured draft purpose');
   check(typeof recipe.projectId === 'string' && /^measured-[a-f0-9]{32}$/.test(recipe.projectId),
     'Invalid measured draft projectId');
@@ -1779,9 +1836,10 @@ export function validateMeasuredDraftRecipe(recipe) {
   const frontPlusZ = recipe.frontFacing === '+Z';
   const corner=recipe.corner;
   const lifts = recipe.assemblies.some(hasLift);
-  const kitchen=recipe.assemblies.some(hasKitchenMotion);
   const cfg = recipe.liftMotion;
   const modern=recipe.kitchenMotion;
+  const kitchen=recipe.assemblies.some(hasKitchenMotion) ||
+    (modern && (modern.ceilingYMm!==undefined || (corner && modern.handleProjectionMm>0)));
   check(kitchen && !lifts ? modern && typeof modern.animated==='boolean' &&
     typeof modern.enforce==='boolean' && Number.isFinite(modern.handleProjectionMm) && modern.handleProjectionMm>=0 &&
     (modern.ceilingYMm===undefined || Number.isFinite(modern.ceilingYMm) && modern.ceilingYMm>0) &&
@@ -1869,7 +1927,7 @@ export function validateMeasuredDraftRecipe(recipe) {
     if (!asm.spec?.dishwasher) {
       verifyInstallation(local,frontPlusZ,row?{width:row.spanMm,height:recipe.projectBoundsMm.height,
         depth:row.depthMm}:recipe.projectBoundsMm,row?.anchorId===asm.id || upperTier);
-      verifyCarcassOptions(local, frontPlusZ, slots);
+      verifyCarcassOptions(local, frontPlusZ, slots,recipe.rearGrooveIdentity==='local-v1');
     }
     verifyKitchenCarcass(local,frontPlusZ);
     verifyGola(local,frontPlusZ);
@@ -1957,7 +2015,8 @@ export function validateMeasuredDraftRecipe(recipe) {
         const validEdge = isFourEdgeFront
           ? ['left', 'right', 'bottom', 'top'].includes(b?.edge)
           : p.role==='rail-upright'?b?.edge==='bottom':b?.edge === 'front';
-        check(b && validEdge && !seenBandEdges.has(b.edge) && typeof b.material === 'string' && b.material.length > 0,
+        check(b && validEdge && !seenBandEdges.has(b.edge) && typeof b.clipPanel === 'boolean' &&
+          typeof b.material === 'string' && b.material.length > 0,
           'Invalid edge band in recipe');
         seenBandEdges.add(b.edge);
         toUm(b.thicknessMm, { allowZero: false });
@@ -1976,6 +2035,7 @@ export function validateMeasuredDraftRecipe(recipe) {
         bandsCount++;
       }
 
+      computePanelCutSizeMm(p);
       const panelCuts = p.mitreCuts === undefined ? [] : p.mitreCuts;
       check(Array.isArray(panelCuts), 'Invalid mitreCuts array on ' + p.identity);
       if (panelCuts.length > 0) {
@@ -2390,6 +2450,11 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
   let checkedBands = 0;
   let checkedVeneers = 0;
   const panelReadbackByIdentity = new Map();
+  const panelBores=new Map();
+  for (const fitting of recipe.fittings??[]) for (const bore of fitting.bores) {
+    if (!panelBores.has(bore.panelId)) panelBores.set(bore.panelId,[]);
+    panelBores.get(bore.panelId).push(bore);
+  }
 
   for (const expectedAsm of recipe.assemblies) {
     const actualAsm = asmById.get(expectedAsm.id);
@@ -2546,6 +2611,14 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
           }
         } catch (err) {
           fail('GROOVE_MESH_INVALID', { identity: exp.identity, message: err.message });
+        }
+      }
+      if (!exp.curve) {
+        try {
+          const mesh=expectedCutCount?act.bevelVertices:act.faceVertices;
+          verifyRectangularFaces(mesh,exp,expectedAsm.blockOriginMm,panelBores.get(exp.identity)??[]);
+        } catch (err) {
+          fail('PANEL_FACE_MESH_INVALID',{identity:exp.identity,message:err.message});
         }
       }
       if (requirePositions && (typeof act.articlePosition !== 'string' || act.articlePosition.trim().length === 0)) {

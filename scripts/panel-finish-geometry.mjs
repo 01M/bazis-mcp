@@ -2,17 +2,25 @@
 export function computePanelCutSizeMm(panel) {
   let cutLen = panel.faceSizeMm[0];
   let cutWid = panel.faceSizeMm[1];
-  const isSide = panel.localZ[panel.frontAxis===0?2:0] !== 0;
   for (const band of panel.bands ?? []) {
     if (!band.clipPanel) continue;
     if (band.edge === 'left' || band.edge === 'right') cutLen -= band.thicknessMm;
     else if (band.edge === 'bottom' || band.edge === 'top') cutWid -= band.thicknessMm;
     else if (band.edge === 'front') {
-      if (isSide) cutLen -= band.thicknessMm;
+      if (panel.localX[panel.frontAxis??2] !== 0) cutLen -= band.thicknessMm;
       else cutWid -= band.thicknessMm;
     }
   }
-  return [Math.round(cutLen*1000)/1000, Math.round(cutWid*1000)/1000];
+  const size = [Math.round(cutLen*1000)/1000, Math.round(cutWid*1000)/1000];
+  if (!size.every(n=>Number.isFinite(n) && n>0))
+    throw new RangeError('Non-positive blank after edge deductions on ' + panel.identity);
+  return size;
+}
+
+// FreeForm XML may contain no profile dimensions or coordinates. Keep the
+// owner's mark as a prefix and bind the actual local cutter to its suffix.
+export function rearGrooveSign(mark, axis, center, start, end, high) {
+  return [mark, 'R'+axis, center, start, end, high?'H':'L'].join('-');
 }
 
 // Pure offline checks for veneered panel substrate thicknesses, 45-degree mitre bevel
@@ -227,9 +235,25 @@ function verifyThroughWalls(pts,g,size,eps) {
   return null;
 }
 
-// Verify straight rectangular face grooves (such as rear HDF back grooves) on a
-// panel's local triangle mesh: confirms floor plane coverage and rejects any
-// solid mesh vertex intruding strictly inside the open groove cavity.
+// Clip the triangle itself against the cavity. Shrink away from the walls
+// and floor only. A lid on the entry plane is an obstruction too.
+function intersectsCavity(triangle, planes) {
+  let polygon=triangle;
+  for (const [axis,bound,sign] of planes) {
+    const next=[];
+    for (let i=0;i<polygon.length;i++) {
+      const a=polygon[i], b=polygon[(i+1)%polygon.length];
+      const da=(a[axis]-bound)*sign, db=(b[axis]-bound)*sign;
+      if (da>=0) next.push(a);
+      if ((da>=0)!==(db>=0)) next.push(a.map((x,k)=>x+(b[k]-x)*da/(da-db)));
+    }
+    if (!next.length) return false;
+    polygon=next;
+  }
+  return true;
+}
+
+// Verify straight rectangular face grooves, including the full cutter path.
 export function verifyGrooveMesh(vertices, {
   sizeMm,
   grooves,
@@ -279,25 +303,18 @@ export function verifyGrooveMesh(vertices, {
     const maxLen = g.endMm;
     const floorZ = g.highFace ? t - g.depthMm : g.depthMm;
     const openZ = g.highFace ? t : 0;
-    const cavMinZ = Math.min(openZ, floorZ);
-    const cavMaxZ = Math.max(openZ, floorZ);
-
+    const direction=g.highFace?1:-1;
+    const planes=[
+      [crossAxis,minCross+toleranceMm,1],[crossAxis,maxCross-toleranceMm,-1],
+      [lenAxis,minLen+toleranceMm,1],[lenAxis,maxLen-toleranceMm,-1],
+      [2,floorZ+direction*toleranceMm,direction],[2,openZ+direction*toleranceMm,-direction]
+    ];
     let intrusionCount = 0;
-    for (const pt of pts) {
-      if (pt[crossAxis] > minCross + toleranceMm && pt[crossAxis] < maxCross - toleranceMm &&
-          pt[lenAxis] > minLen + toleranceMm && pt[lenAxis] < maxLen - toleranceMm &&
-          pt[2] > cavMinZ + toleranceMm && pt[2] < cavMaxZ - toleranceMm) {
-        intrusionCount++;
-      }
-    }
-    if (intrusionCount > 0) {
-      issues.push({ code: 'UNCUT_GROOVE_CAVITY', grooveIndex, intrusionCount });
-    }
-
     let floorAreaMm2 = 0;
     const floorPts = [];
     for (let i = 0; i < pts.length; i += 3) {
       const tri = [pts[i], pts[i + 1], pts[i + 2]];
+      if (intersectsCavity(tri,planes)) intrusionCount++;
       if (tri.every(pt =>
         Math.abs(pt[2] - floorZ) <= toleranceMm &&
         pt[crossAxis] >= minCross - toleranceMm && pt[crossAxis] <= maxCross + toleranceMm &&
@@ -309,6 +326,9 @@ export function verifyGrooveMesh(vertices, {
         ) / 2;
         for (const pt of tri) floorPts.push(pt);
       }
+    }
+    if (intrusionCount > 0) {
+      issues.push({ code: 'UNCUT_GROOVE_CAVITY', grooveIndex, intrusionCount });
     }
     const expectedAreaMm2 = (maxLen - minLen) * g.widthMm;
     const areaTol = Math.max(toleranceMm * (maxLen - minLen), 0.1);
@@ -339,6 +359,93 @@ export function verifyGrooveMesh(vertices, {
   }
 
   return { ok: issues.length === 0, checks, issues };
+}
+
+// A calculated hole can be absent from a display mesh. If a face is open
+// there, the entire gap must fit in that bore's section at this face.
+function boreSection(panel,origin,bore,z,eps) {
+  const basis=[panel.localX,panel.localY,panel.localZ];
+  const at=basis.map(v=>v.reduce((s,n,k)=>s+n*(bore.at[k]-origin[k]),0));
+  const axis=basis.map(v=>v.reduce((s,n,k)=>s+n*bore.axis[k],0));
+  const radius=bore.d/2;
+  if (axis[2]) {
+    const depth=(z-at[2])*axis[2];
+    if (depth < -eps || depth>bore.t+eps) return null;
+    return (x,y)=>Math.hypot(x-at[0],y-at[1])<=radius+eps;
+  }
+  const chord2=radius**2-(z-at[2])**2;
+  if (chord2<=0) return null;
+  const i=axis[0]?0:1;
+  return (x,y)=>{
+    const p=[x-at[0],y-at[1]], depth=p[i]*axis[i];
+    return depth>=-eps && depth<=bore.t+eps && Math.abs(p[1-i])<=Math.sqrt(chord2)+eps;
+  };
+}
+
+// Sweep each broad face through every triangle vertex and pocket boundary.
+// Within each slab the cross sections are affine, so checking both ends
+// proves full, disjoint coverage. A duplicate cannot balance a missing patch.
+export function verifyRectangularFaces(vertices,panel,blockOriginMm,bores) {
+  if (!Array.isArray(vertices) || !vertices.length || vertices.length%3)
+    throw Error('Missing rectangular panel mesh');
+  const [w,h,t]=panel.faceSizeMm, eps=0.001;
+  const origin=panel.panelOriginMm.map((x,i)=>x+blockOriginMm[i]);
+  const pts=vertices.map(vector);
+  for (const high of [false,true]) {
+    const z=(high?t:0)-panel.coreOffsetZMm;
+    const holes=bores.map(b=>boreSection(panel,origin,b,z,eps)).filter(Boolean);
+    const lo=[0,0], hi=[w,h];
+    for (const cut of panel.mitreCuts??[]) if (cut.high===high) {
+      if (cut.max) hi[cut.axis]-=t;
+      else lo[cut.axis]+=t;
+    }
+    const xs=new Set([lo[0],hi[0]]), ys=new Set([lo[1],hi[1]]);
+    const strips=[];
+    const constant=y=>()=>y;
+    for (const g of panel.grooves??[]) if (g.through || g.highFace===high) {
+      const a=[g.startMm,g.centerMm-g.widthMm/2], b=[g.endMm,g.centerMm+g.widthMm/2];
+      if (g.axis===1) { a.reverse(); b.reverse(); }
+      xs.add(a[0]).add(b[0]);
+      ys.add(a[1]).add(b[1]);
+      strips.push({left:a[0],right:b[0],bottom:constant(a[1]),top:constant(b[1])});
+    }
+    const datums=[[...xs],[...ys]];
+    const snap=(v,k)=>datums[k].find(n=>Math.abs(n-v)<=eps)??v;
+    const line=(a,b)=>x=>a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]);
+    for (let i=0;i<pts.length;i+=3) {
+      const tri=pts.slice(i,i+3);
+      if (!tri.every(p=>Math.abs(p[2]-z)<=eps)) continue;
+      const [a,b,c]=tri.map(p=>[snap(p[0],0),snap(p[1],1)]).sort((u,v)=>u[0]-v[0]);
+      if (a[0]<lo[0] || c[0]>hi[0]) throw Error('Panel face exceeds stock');
+      if (a[0]===c[0]) continue;
+      const long=line(a,c), below=b[1]<long(b[0]);
+      if (Math.abs(b[1]-long(b[0]))<1e-10) continue;
+      xs.add(a[0]).add(b[0]).add(c[0]);
+      for (const [u,v] of [[a,b],[b,c]]) if (u[0]<v[0]) {
+        const short=line(u,v);
+        strips.push({left:u[0],right:v[0],bottom:below?short:long,top:below?long:short});
+      }
+    }
+    const cuts=[...xs].sort((a,b)=>a-b);
+    strips.sort((a,b)=>a.left-b.left);
+    let active=[], index=0, budget=2000000;
+    for (let i=1;i<cuts.length;i++) {
+      const left=cuts[i-1], right=cuts[i], mid=(left+right)/2;
+      active=active.filter(r=>r.right>left);
+      while (index<strips.length && strips[index].left<=left) active.push(strips[index++]);
+      if ((budget-=active.length)<0) throw Error('Panel face sweep budget exceeded');
+      active.sort((a,b)=>a.bottom(mid)-b.bottom(mid));
+      let last=constant(lo[1]);
+      for (const row of [...active,{bottom:constant(hi[1])}]) {
+        const gaps=[left,right].map(x=>row.bottom(x)-last(x));
+        if (gaps.some(d=>d < -eps)) throw Error('Overlapping panel face triangles');
+        if (gaps.some(d=>d>eps) &&
+            !holes.some(inside=>[left,right].every(x=>inside(x,last(x)) && inside(x,row.bottom(x)))))
+          throw Error('Unexplained opening on '+(high?'high':'low')+' panel face');
+        last=row.top;
+      }
+    }
+  }
 }
 
 function panelRecord(p) {

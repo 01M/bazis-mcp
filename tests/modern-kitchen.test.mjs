@@ -11,10 +11,33 @@ import {parseMeasuredBazisXml} from '../scripts/Verify-MeasuredXml.mjs';
 import {rehearseAcceptance} from '../scripts/Prepare-ResidentAcceptance.mjs';
 import {acceptanceArgs} from '../scripts/resident-acceptance.mjs';
 import {planMeasuredProject,editMeasuredProject,generateMeasuredDrawings} from '../dist/measured-tools.js';
+import {buildMeasuredDrawingPack} from '../scripts/measured-drawings-model.mjs';
+import {verifyMeasuredDrawingPack} from '../scripts/measured-drawings-verify.mjs';
 
 const compile=(input,frontFacing='+Z')=>compileMeasuredDraftRecipe(planMeasured(input,{frontFacing}));
 const approvals=['engineeringApproved','productionApproved','manufacturingBlankSizesVerified','attachmentVerified'];
 const part=(recipe,id)=>recipe.assemblies.flatMap(a=>a.panels).find(p=>p.identity===id);
+
+test('the return ventilation note and the hinged module grip are independently legible',()=>{
+  const {recipe}=compile(modernKitchen());
+  for (const paperFormat of ['A3','A4']) {
+    const pack=buildMeasuredDrawingPack(recipe,{paperFormat});
+    const issues=()=>verifyMeasuredDrawingPack(recipe,pack).issues;
+    assert.deepEqual(issues(),[]);
+    const note=pack.sheets.find(s=>s.kind==='return').labels.find(l=>l.kind==='vent');
+    const text=note.text;
+    for (const n of [40,50]) {
+      note.text=text.replace(String(n),String(n+1));
+      assert.ok(issues().some(i=>i.code==='VENT_LABEL'));
+    }
+    note.text=text;
+    const profile=pack.sheets.flatMap(s=>s.tables).find(t=>t.id==='work-gola-1').rows[0];
+    assert.match(profile[0],/^М01 /);
+    assert.equal(profile[5],'30');
+    profile[5]='31';
+    assert.ok(issues().some(i=>i.code==='WORKSHOP_TABLE'&&i.prefix==='gola'));
+  }
+});
 
 test('installed obstructions, discharge headroom and projected pulls survive compilation',()=>{
   const input=modernKitchen();
@@ -60,10 +83,17 @@ test('both kitchen hands validate in the bundled worker with a single spanning w
   const {code}=bundleMeasuredDraftLibrary(loadMeasuredDraftSources());
   const validate=vm.runInNewContext(code+'\nmeasuredDraftPlan.validateMeasuredDraftRecipe');
   for (const size of [450,600]) for (const front of ['+Z','-Z']) {
-    const input=modernKitchen(size),{recipe,ok}=compile(input,front);
+    const input=modernKitchen(size),{recipe,ok,kinematics}=compile(input,front);
+    assert.deepEqual(kinematics.unverifiedApplianceDoors,size===450?['tower/full/fridge-1']:
+      ['tower/full/oven-2','tower/full/microwave-3']);
     assert.equal(ok,true);
     for (const key of approvals) assert.equal(recipe[key],false);
     assert.equal(validate(JSON.parse(JSON.stringify(recipe))),true);
+    if (size===450) {
+      const drift=structuredClone(recipe);
+      part(drift,'sink/base/side-left').grooves.find(g=>!g.through).centerMm++;
+      assert.throws(()=>validate(drift),/groove datum/);
+    }
     const top=part(recipe,'sink/base/countertop'),toe=part(recipe,'sink/base/plinth');
     assert.equal(top.faceSizeMm[0],1840+size);
     assert.equal(toe.faceSizeMm[0],1200+size);
@@ -94,6 +124,11 @@ test('shared return follows local axes and recipe admission catches shifted open
     assert.ok(ok);
     const dw=recipe.assemblies.find(a=>a.spec.dishwasher);
     assert.equal(dw.frontFacing,'-X');
+    if (size===450) {
+      const drift=structuredClone(recipe);
+      part(drift,'sink/base/side-right').grooves.find(g=>!g.through).centerMm++;
+      assert.throws(()=>validateMeasuredDraftRecipe(drift),/groove datum/);
+    }
     const t=part(recipe,'sink/base/countertop');
     assert.equal(t.worldMaxMm[2]-t.worldMinMm[2],1240+size);
     const bad=structuredClone(recipe);
@@ -114,6 +149,10 @@ test('joint motion rejects a neighbouring hinge at an intermediate angle and rec
     c.firstDoorId==='sink/base/door-right' && c.secondDoorId==='wash/base/dishwasher-facade'));
   const original=await planMeasuredProject({measured});
   assert.equal(original.ok,true);
+  const imported=await generateMeasuredDrawings({recipe:original.recipe,compact:true});
+  assert.equal(imported.summary.dishwashers.count,1);
+  assert.equal(imported.summary.unverifiedApplianceDoors,2);
+  assert.ok(imported.openQuestions.some(q=>q.code==='APPLIANCE_DOOR_MOTION_UNVERIFIED'));
   const {draftHandle,revision}=original;
   const dishwasher=structuredClone(measured.runs[1].levels[0].cabinet.dishwasher);
   dishwasher.openingWidthMm=450;

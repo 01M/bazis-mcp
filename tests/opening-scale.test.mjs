@@ -99,6 +99,37 @@ function grid(max, step) {
   return values;
 }
 
+// For a static obstruction a short contact may fit wholly between samples.
+// SAT changes sign where a corner crosses the other rectangle's supporting
+// line, offset inward by the strict overlap tolerance. Solve in both frames.
+function transientContact(door, wall) {
+  const left=door.hingeSide==='left', sign=left?1:-1;
+  const x=(left?door.minMm:door.maxMm)[0]+door.pivotOffsetMm[0];
+  const z=door.maxMm[2]+door.pivotOffsetMm[1];
+  const events=[0,door.maxAngleDeg];
+  function roots(a,b,c) {
+    const theta=Math.atan2(b,a), delta=Math.acos(c/Math.hypot(a,b));
+    for (const rad of [theta+delta,theta-delta]) {
+      const angle=(360+rad*180/Math.PI)%360;
+      if (angle>0 && angle<door.maxAngleDeg) events.push(angle);
+    }
+  }
+  function sweep(moving,fixed,s) {
+    const [[x0,z0],,[x1,z1]]=fixed;
+    for (const [a,b] of moving) {
+      for (const u of [x0+0.001,x1-0.001]) roots(a-x,s*(b-z),u-x);
+      for (const v of [z0+0.001,z1-0.001]) roots(b-z,-s*(a-x),v-z);
+    }
+  }
+  const leaf=doorPolygonXZ(door,0);
+  sweep(leaf,wall,sign);
+  sweep(wall,leaf,-sign);
+  events.sort((a,b)=>a-b);
+  for (let i=1;i<events.length;i++) {
+    if (sat(doorPolygonXZ(door,(events[i-1]+events[i])/2),wall)) return events[i-1];
+  }
+}
+
 // Independent, exhaustive grid and polygon oracle for two doors, one drawer
 // and one obstacle sharing the same vertical interval. Rebuild every limiter.
 function exhaustive({doors:[a,b], drawers:[dr], obstacles:[o], stepDeg, travelStepMm}) {
@@ -124,6 +155,11 @@ function exhaustive({doors:[a,b], drawers:[dr], obstacles:[o], stepDeg, travelSt
     const hit = samples.find(([,p]) => sat(p,wall));
     if (hit) independentConflicts.push({ kind:'door-vs-obstacle', doorId:door.id, obstacleId:o.id,
       firstConflictAngleDeg:hit[0] });
+    else {
+      const first=transientContact(door,wall);
+      if (first!==undefined) independentConflicts.push({kind:'door-vs-obstacle',doorId:door.id,
+        obstacleId:o.id,firstConflictAngleDeg:first});
+    }
     const drawerHit = pair(samples,pulls);
     if (!drawerHit) continue;
     const last = pair([samples.at(-1)],pulls);
@@ -153,6 +189,14 @@ test('property: bounded OBB sweep matches exhaustive polygon SAT and every limit
     const input = { doors:[door('a',0),door('b',int(200,600))],
       drawers:[{ ...box('dr',int(-200,600),int(-100,100),200), travelMm:int(150,400)+0.75 }],
       obstacles:[box('o',int(-100,900),int(-300,100),16)], stepDeg:pick([7.5,12.25,15]), travelStepMm:24.5 };
-    assert.deepEqual(analyze(input),exhaustive(input));
+    const actual=analyze(input), expected=exhaustive(input);
+    for (const door of input.doors) {
+      const ref=expected.independentConflicts.find(c=>c.doorId===door.id);
+      if (!ref || grid(door.maxAngleDeg,input.stepDeg).includes(ref.firstConflictAngleDeg)) continue;
+      const transient=actual.independentConflicts.find(c=>c.doorId===door.id);
+      assert.ok(Math.abs(transient?.firstConflictAngleDeg-ref.firstConflictAngleDeg)<=0.001);
+      transient.firstConflictAngleDeg=ref.firstConflictAngleDeg;
+    }
+    assert.deepEqual(actual,expected);
   });
 });

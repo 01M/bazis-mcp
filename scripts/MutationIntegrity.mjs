@@ -19,10 +19,15 @@ import {variantMutations} from './variant-mutations.mjs';
 import {installationDrawingMutations} from './installation-drawing-mutations.mjs';
 import {deliveryMutations} from './delivery-erection-mutations.mjs';
 import {golaMutations} from './kitchen-gola-mutations.mjs';
+import {substrateEditMutations} from './substrate-edit-mutations.mjs';
+import {workshopAuditMutations} from './workshop-audit-mutations.mjs';
+import {motionAuditMutations} from './motion-audit-mutations.mjs';
+import {grooveAuditMutations} from './groove-audit-mutations.mjs';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
 const aperture='shared stock, pivot and explicit relief are required by the installed opening';
 const equipment='equipment keepout rejects foreign panels and mount datums while construction edits remain visible';
 const mutations=[
+ ...substrateEditMutations, ...workshopAuditMutations, ...motionAuditMutations, ...grooveAuditMutations,
  ...roomEnvelopeMutations, ...deliveryMutations, ...installationDrawingMutations, ...variantMutations,
  ...golaMutations, ...kitchenDrawingMutations,
  ...[
@@ -282,7 +287,7 @@ const mutations=[
  ["corner-mount-round","scripts/measured-corner.mjs","tests/corner-hardware.test.mjs","corner MOVENTO retains local box size and checks the four world bores",[["shift[i]===0?n:Math.round((n+shift[i])*1000)/1000","Math.round((n+shift[i])*1000)/1000"]]],
  ["corner-plan-pivot","scripts/measured-drawings-model.mjs","tests/corner-projections.test.mjs","corner plan checks the return footprint, cutout and split door sweep independently",[["cx:positive ? x1 : x2,","cx:positive ? x2 : x1,"]]],
  ["corner-plan-omit","scripts/measured-drawings-verify.mjs","tests/corner-projections.test.mjs","corner plan checks the return footprint, cutout and split door sweep independently",[["if (recipe.corner) verifyCornerPlan(recipe, sheet, addIssue);",""]]],
- ["corner-xml-band","scripts/measured-xml-verify.mjs","tests/corner-projections.test.mjs","corner XML preserves local clipping and signed bore direction",[["panel.localZ[quarterTurn ? 2 : 0]","panel.localZ[0]"]]],
+ ["corner-xml-band","scripts/measured-xml-verify.mjs","tests/corner-projections.test.mjs","corner XML preserves local clipping and signed bore direction",[["panel.localX?.[quarterTurn ? 0 : 2]","panel.localX?.[2]"]]],
  ["corner-xml-drill","scripts/measured-xml-verify.mjs","tests/corner-projections.test.mjs","corner XML preserves local clipping and signed bore direction",[["dz: dot(b.axis, panel.localZ)","dz: b.axis[2]"]]],
  ["mutation-trust-console","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","each mutation control gets a fresh process and only reporter TAP counts",[["const log=readFileSync(tap,'utf8'),status=","const log=stdout+'\\n'+stderr,status="]]],
  ["bundle-stale-template","scripts/measured-draft-bundle.mjs","tests/measured-bundle-cache.test.mjs","template cache binds every source and never reuses an earlier grant",[["cachedTemplate?.implementationSha256 === implementationSha256","cachedTemplate"]]],
@@ -308,7 +313,7 @@ const mutations=[
  ["corner-side-pull","scripts/opening-kinematics.mjs","tests/corner-kinematics.test.mjs","perpendicular pulls intersect between grid points and carry their own sides",[["movingEnvelope(part, dr.frontFacing)","movingEnvelope(part, part.frontFacing)"]]],
  ["corner-pull-sweep","scripts/opening-kinematics.mjs","tests/corner-kinematics.test.mjs","perpendicular pulls intersect between grid points and carry their own sides",[["box.maxMm[0] + Math.max(0,x)","box.maxMm[0]"]]],
  ["corner-static-budget","scripts/opening-kinematics.mjs","tests/corner-kinematics.test.mjs","perpendicular mover declarations and fixed limiter work fail closed",[["if (front.limitAgainstFixed) reserve(front.wholeCount);","if (false) reserve(front.wholeCount);"]]],
- ["corner-static-limiter","scripts/opening-kinematics.mjs","tests/corner-kinematics.test.mjs","corner limiters clear the perpendicular pair and the adjacent fixed side",[["if (overlapsBox(wholeAt(d, deg), o)) break;","if (false) break;"]]],
+ ["corner-static-limiter","scripts/opening-kinematics.mjs","tests/corner-kinematics.test.mjs","corner limiters clear the perpendicular pair and the adjacent fixed side",[["maxSafeDoorLimiterDeg:blocked.limit","maxSafeDoorLimiterDeg:Math.ceil(witness?.value ?? blocked.first)-1"]]],
  ["sweep-truncate-corner","scripts/opening-kinematics.mjs","tests/opening-scale.test.mjs","door sweeps include the offset hinge and the far corner",[["const r = radius + 16 * Number.EPSILON","const r = (d.maxMm[0] - d.minMm[0]) + 16 * Number.EPSILON"]]],
  ["sweep-ignore-local-pairs","scripts/opening-kinematics.mjs","tests/opening-scale.test.mjs","attached parts retain bounded obstacle scans and cumulative local pairs",[["check(++activePairs <= MAX_PAIRS,","check(true,"]]],
  ["xml-index-lower","scripts/measured-xml-verify.mjs","tests/xml-scale.test.mjs","XML groups preserve tolerance, multiplicity and unmatched row order",[["length - bucket[mid].length > EPS","length - bucket[mid].length > 0"]]],
@@ -529,7 +534,7 @@ const mutations=[
  ["runtime-default-grain","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","bundled readback rejects persistent panel faults before numbering or saving",[["textureOrientation: child.TextureOrientation,","textureOrientation: 0,"]]],
  ["motion-ambiguous-obstacle","scripts/opening-kinematics.mjs","tests/audit-motion.test.mjs","an obstacle cannot hide behind a moving identity",[["check(!seen.has(o.id),","check(true,"]]],
  ["motion-hide-neighbour","scripts/measured-draft-plan.mjs","tests/audit-motion.test.mjs","the moving hinge corner enters the adjacent fixed side at eight degrees",[["obstacles: [...(kCfg.obstacles ?? []), ...fixedPanels],","obstacles: kCfg.obstacles ?? [],"]]],
- ["motion-drop-neighbour-zone","scripts/measured-draft-plan.mjs","tests/audit-motion.test.mjs","the moving hinge corner enters the adjacent fixed side at eight degrees",[["conflict.secondDoorId,conflict.obstacleId]","conflict.secondDoorId]"]]],
+ ["motion-drop-neighbour-zone","scripts/measured-draft-plan.mjs","tests/audit-motion.test.mjs","the moving hinge corner enters the adjacent fixed side at eight degrees",[["conflict.secondDoorId,conflict.obstacleId,","conflict.secondDoorId,"]]],
  ["motion-no-slide-pairs","scripts/opening-kinematics.mjs","tests/audit-motion.test.mjs","an independently opening drawer cannot pass through another drawer front",[["Math.min(a.sweep.z1, b.sweep.z1) - start > OVERLAP_EPS","false"]]],
  ["motion-facade-only","scripts/measured-draft-plan.mjs","tests/audit-motion.test.mjs","an independently opening drawer cannot pass through another drawer front",[["p.drawerId === dr.id && p !== facade","false"]]],
  ["motion-attached-pair-budget","scripts/opening-kinematics.mjs","tests/audit-motion.test.mjs","attached drawer panels share their pull and consume the motion budgets",[["rCount += dr.additionalParts.length;","rCount += 0;"]]],

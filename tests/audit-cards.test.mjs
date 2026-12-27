@@ -4,6 +4,7 @@ import { property } from '../fixtures/property.mjs';
 import { buildMeasuredDrawingPack as build } from '../scripts/measured-drawings-model.mjs';
 import { verifyMeasuredDrawingPack as verify } from '../scripts/measured-drawings-verify.mjs';
 import { renderDrawingSheetSvg } from '../scripts/measured-drawings-render.mjs';
+import { workshopSchedule } from '../scripts/drawing-workshop.mjs';
 
 // Two translated, parallel side panels. Local X runs along world Z, local Z along -X.
 function sample(depth = 370, frontFacing = '+Z') {
@@ -59,6 +60,26 @@ test('a card cannot shorten its dimension and the BOM cannot omit a cut size', (
   }
   exercise(370);
   property('nominal dimensions bound to physical extents',10,r=>exercise(r.int(270,540)));
+});
+
+test('both workshop blank dimensions remain positive even within the drawing tolerance',()=>{
+  function exercise(axis,excess,depth) {
+    const recipe=sample(depth),panel=recipe.assemblies[0].panels[0];
+    const size=panel.faceSizeMm[axis];
+    Object.assign(panel.bands[0],{edge:axis?'top':'front',lengthMm:panel.faceSizeMm[1-axis],
+      thicknessMm:size-0.001});
+    const pack=build(recipe);
+    const field=axis?'cutWidthMm':'cutLengthMm';
+    assert.equal(pack.bom.panels[0][field],0.001);
+    pack.bom.panels[0][field]=-excess;
+    assert.throws(()=>workshopSchedule(pack.bom,null,recipe),/Invalid workshop blank/);
+    reject(recipe,pack,'BOM_CUT_SIZE_MISMATCH');
+    panel.bands[0].thicknessMm=size+excess;
+    reject(recipe,pack,'NONPOSITIVE_BLANK');
+    assert.throws(()=>build(recipe),/Non-positive blank/);
+  }
+  for (const axis of [0,1]) exercise(axis,0,370);
+  property('both trimmed dimensions',8,({pick,int})=>exercise(pick([0,1]),int(1,20)/1000,int(270,540)));
 });
 
 test('article, face and grain changes cannot share a machining profile', () => {

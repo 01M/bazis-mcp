@@ -66,7 +66,8 @@ function doorMotion(door) {
   if (door.hingeSide === 'bottom') {
     check(Number.isFinite(door.pivotYMm) && Number.isFinite(door.pivotDepthMm) &&
       door.pivotOffsetMm === undefined, 'missing lower pivot on '+door.id);
-    return {...envelope,lift:true,front:door.pivotDepthMm,pivotY:door.pivotYMm,s:sign};
+    return {...envelope,lift:true,front:door.pivotDepthMm,pivotY:door.pivotYMm,s:sign,
+      dishwasher:door.dishwasher===true};
   }
   if (door.hingeSide === 'top') {
     check(door.pivotOffsetMm === undefined, 'horizontal pivotOffsetMm is invalid for a lift');
@@ -385,7 +386,8 @@ function checkLifts(doors, drawers, obstacles, ceiling, budget, independent, sim
   for (const lift of doors.filter(d => d.lift)) {
     const stop = lift.effectiveMaxDeg;
     const bounds = arcBounds(arc(lift,0,stop));
-    const report = {doorId:lift.id, ...bounds,...(lift.pivotY===undefined?{}:{dishwasher:true})};
+    const report = {doorId:lift.id, ...bounds,
+      ...(lift.pivotY===undefined?{}:{hingeSide:'bottom',dishwasher:lift.dishwasher})};
     sweeps.push(report);
     if (ceiling !== undefined) {
       report.ceilingClearanceMm = ceiling - bounds.maxMm[1];
@@ -533,7 +535,7 @@ export function analyzeOpeningKinematics({
     seen.add(d.id);
     const motion = doorMotion(d);
     const effectiveMaxDeg = resolveDoorAngleDeg(d, doorLimiters);
-    if (d.hingeSide==='bottom') check(effectiveMaxDeg===90, 'dishwasher must open fully');
+    if (motion.dishwasher) check(effectiveMaxDeg===90, 'dishwasher must open fully');
     const count = sampleCount(effectiveMaxDeg, stepDeg);
     const wholeCount = Math.floor(effectiveMaxDeg) + 1;
     sampleTotal += count + wholeCount;
@@ -588,20 +590,15 @@ export function analyzeOpeningKinematics({
   for (const d of normDoors) {
     for (const o of normObstacles) {
       if (!reachable(d, o)) continue;
-      for (const a of d.samples) {
-        if (overlapsBox(a.poly, o)) {
-          const hit = { kind: 'door-vs-obstacle', doorId: d.id, obstacleId: o.id, firstConflictAngleDeg: a.value };
-          if (d.limitAgainstFixed) {
-            hit.maxSafeDoorLimiterDeg = 0;
-            for (let deg = 1; deg < a.value; deg++) {
-              if (overlapsBox(wholeAt(d, deg), o)) break;
-              hit.maxSafeDoorLimiterDeg = deg;
-            }
-          }
-          independentConflicts.push(hit);
-          break;
-        }
-      }
+      const blocked = firstBlocked(d.effectiveMaxDeg, deg =>
+        possibleContact(arc(d,0,deg), o, budget.reserve));
+      if (!blocked) continue;
+      // Preserve the first grid witness for existing reports. A transient
+      // contact still blocks, and limiter safety always uses the full prefix.
+      const witness = d.samples.find(a => overlapsBox(a.poly, o));
+      independentConflicts.push({kind:'door-vs-obstacle',doorId:d.id,obstacleId:o.id,
+        firstConflictAngleDeg:witness?.value ?? blocked.first,
+        ...(d.limitAgainstFixed ? {maxSafeDoorLimiterDeg:blocked.limit} : {})});
     }
   }
 

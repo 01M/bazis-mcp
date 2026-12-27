@@ -1,5 +1,6 @@
 // Presentation only. Decisions and counts come from the full offline checks.
 // An imported recipe can carry arbitrary metadata. Never spread it into a reply.
+import {unverifiedApplianceDoors} from './measured-draft-plan.mjs';
 const numbers = (record, keys) => Object.fromEntries(keys
   .filter(k => Number.isFinite(record?.[k])).map(k => [k, record[k]]));
 const flag = value => typeof value === 'boolean' ? value : null;
@@ -39,15 +40,22 @@ export function compactMeasuredResult(result) {
     catalog: catalog ? {ok:catalog.ok, matchLevel:catalog.matchLevel,
       materialCatalogVerified:catalog.materialCatalogVerified, provisional:catalog.provisionalMatches.length} : null
   };
-  const sweeps=result.kinematics?.liftSweeps?.filter(s=>!s.dishwasher);
+  const sweeps=result.kinematics?.liftSweeps?.filter(s=>s.hingeSide!=='bottom' && !s.dishwasher);
   const room=recipe?.roomEnvelope, delivery=recipe?.deliveryAndErection;
   if (room) summary.roomEnvelope={ok:room.ok===true,scribeCount:room.scribes.length,
     ...numbers(room,['floorDeltaMm','ceilingDeltaMm','ceilingYMm','floorYMm','leftDriftMm','rightDriftMm'])};
   if (delivery) summary.deliveryAndErection={verdict:delivery.verdict,clearHeightMm:delivery.clearHeightMm,
     warnings:delivery.warnings.slice(0,8).map(({id,code})=>({id,code})),warningCount:delivery.warnings.length};
   const washers=result.kinematics?.liftSweeps?.filter(s=>s.dishwasher);
-  if (washers?.length) summary.dishwashers={count:washers.length,
-    minFloorClearanceMm:Math.min(...washers.map(s=>s.minMm[1]))};
+  // Imported drawing recipes have no sweep report. Keep the physical
+  // inventory and open questions without inventing a floor clearance.
+  const installed=recipe?.assemblies??[];
+  const count=washers?.length??installed.filter(a=>a.spec?.dishwasher).length;
+  const unverified=result.kinematics?.unverifiedApplianceDoors??unverifiedApplianceDoors(installed);
+  if (unverified?.length) summary.unverifiedApplianceDoors=unverified.length;
+  if (count || unverified.length || result.kinematics?.liftSweeps?.some(s=>s.hingeSide==='bottom'))
+    summary.dishwashers={count,
+      minFloorClearanceMm:washers?.length?Math.min(...washers.map(s=>s.minMm[1])):null};
   if (sweeps?.length) {
     const clearance=sweeps.map(s=>s.ceilingClearanceMm);
     summary.lifts={count:sweeps.length,minCeilingClearanceMm:clearance.every(Number.isFinite)
@@ -101,6 +109,8 @@ export function compactMeasuredResult(result) {
   const byId = new Map(constraints.map(c => [c.id, c]));
   if (recipe?.liftMotion && recipe.liftMotion.ceilingYMm===undefined)
     add(openQuestions,'recipe.liftMotion.ceilingYMm','LIFT_CEILING_UNKNOWN');
+  if (unverified?.length)
+    add(openQuestions,'kinematics.unverifiedApplianceDoors','APPLIANCE_DOOR_MOTION_UNVERIFIED',{ids:unverified});
   issues.forEach((issue, i) => {
     const target = questions.has(issue.code) ? openQuestions : discrepancies;
     add(target, 'verdict.issues[' + i + ']', issue.code, byId.get(issue.id) ?? issue);

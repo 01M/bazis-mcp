@@ -27,7 +27,9 @@ test('outsideRange and overrun agree across plan, edit, drawings and draft admis
   const result=await plan({measured});
   assert.equal(result.ok,false);
   assert.deepEqual(result.plan.constraints.slice(0,2).map(c=>c.gapMm??c.residualMm),[-30,-10]);
-  assert.deepEqual(result.verdict.zones[0].issues.map(i=>i.code),['outsideRange','overrun']);
+  assert.deepEqual(result.verdict.zones[0].issues.map(i=>i.code),['outsideRange','overrun','cabinet-vs-ceiling']);
+  assert.deepEqual(result.verdict.zones[0].issues[2].ids,
+    ['one/body/side-left','one/body/side-right','one/body/top']);
   for (const other of [await edit({measured,operations}),await draw({measured}),await draw({recipe:result.recipe})]) {
     assert.equal(other.ok,false);
     assert.deepEqual(other.verdict,result.verdict);

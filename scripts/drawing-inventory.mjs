@@ -1,6 +1,7 @@
 // Reconstruct procurement groups from the recipe. Do not use BOM fields as
 // the reference for the printed tables: a single bad group can corrupt both.
 import { isDeepStrictEqual as same } from 'node:util';
+import {kitchenKeepouts} from './kitchen-carcass.mjs';
 
 const mm = n => String(Math.round(n * 1000) / 1000).replace('.', ',');
 const title = m => m.code ? m.code + ' · ' + m.material : m.material;
@@ -169,6 +170,7 @@ function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe)
 // and the profile totals without using running sums from the workshop export.
 function checkKitchen(schedule,recipe,expected,check) {
   const cuts=[],openings=[],air=[];
+  let keepouts;
   for(const {id,spec:s,panels} of recipe.assemblies) {
     const stack=s.applianceStack,g=s.gola,washer=s.dishwasher;
     if(!stack&&!g&&!washer) continue;
@@ -184,10 +186,14 @@ function checkKitchen(schedule,recipe,expected,check) {
       }
       const {shaftDepthMm,inletHeightMm,minVentAreaMm2}=stack;
       const clear=part('bottom').finishedLengthMm;
+      keepouts??=kitchenKeepouts(recipe);
       air.push({...unit,shaftDepthMm,inletHeightMm,minVentAreaMm2,
-        inletAreaMm2:Math.round(clear*inletHeightMm*1000)/1000,outletAreaMm2:clear*shaftDepthMm});
+        inletAreaMm2:Math.round(clear*inletHeightMm*1000)/1000,shaftAreaMm2:clear*shaftDepthMm,
+        outletAreaMm2:keepouts.find(b=>b.id===id+'/air-outlet').outletAreaMm2});
     }
     if(washer) openings.push({...unit,kind:'dishwasher',widthMm:washer.openingWidthMm,
+      pivotHeightMm:washer.pivotHeightMm,pivotHeightDatum:'floor',
+      pivotInsetMm:washer.pivotInsetMm,pivotInsetDatum:'carcass-front-inward',
       depthMm:s.depthMm,heightMm:s.heightMm,bottomYmm:0,plinthDropMm:washer.plinthDropMm,
       facade:part('dishwasher-facade')?.mark});
     for(const p of [g?.top,...g?.middle??[]].filter(Boolean)) {
@@ -212,7 +218,7 @@ function checkKitchen(schedule,recipe,expected,check) {
   check('bays',['Модуль','Назначение','Ш×В×Г, мм','Y низа','Опора','Фасад','Вырез цоколя, мм'],
     openings.map(p=>[p.module,roles[p.kind],[p.widthMm,p.heightMm,p.depthMm].map(mm).join('×'),
       mm(p.bottomYmm),p.support??'Пол',p.facade??'—',p.facade?mm(p.plinthDropMm):'—']));
-  check('vents',['Модуль','Шахта, мм','Вход, мм','Вход, мм²','Выход, мм²','Требуется, мм²'],
+  check('vents',['Модуль','Шахта, мм','Вход, мм','Вход, мм²','Шахта, мм²','Выход, мм²','Требуется, мм²'],
     air.map(v=>[v.module,mm(v.shaftDepthMm),mm(v.inletHeightMm),mm(v.inletAreaMm2),
-      mm(v.outletAreaMm2),mm(v.minVentAreaMm2)]));
+      mm(v.shaftAreaMm2),mm(v.outletAreaMm2),mm(v.minVentAreaMm2)]));
 }

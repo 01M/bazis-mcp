@@ -31,15 +31,13 @@ function articleMatches(spec, material, code) {
 function expectedCutSizeMm(panel, quarterTurn) {
   let cutLen = panel.faceSizeMm[0];
   let cutWid = panel.faceSizeMm[1];
-  // XML dimensions are stock-local. Determine the side normal from the
-  // wing frame, independently of reported front-edge codes or cut sizes.
-  const isSide = panel.localZ[quarterTurn ? 2 : 0] !== 0;
+  // XML dimensions follow the stock axes, even when the grain is rotated.
   for (const band of panel.bands ?? []) {
     if (!band.clipPanel) continue;
     if (band.edge === 'left' || band.edge === 'right') cutLen -= band.thicknessMm;
     else if (band.edge === 'bottom' || band.edge === 'top') cutWid -= band.thicknessMm;
     else if (band.edge === 'front') {
-      if (isSide) cutLen -= band.thicknessMm;
+      if (panel.localX?.[quarterTurn ? 0 : 2] !== 0) cutLen -= band.thicknessMm;
       else cutWid -= band.thicknessMm;
     }
   }
@@ -328,7 +326,8 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
 
   const issues = [];
   // An export repeating a stale label is not evidence for a relocated notch.
-  if (recipe.kitchenMotion || recipe.assemblies.some(a=>a.spec?.gola || a.spec?.top ||
+  if (recipe.rearGrooveIdentity!==undefined || recipe.kitchenMotion ||
+      recipe.assemblies.some(a=>a.spec?.back?.mode==='grooved' || a.spec?.gola || a.spec?.top ||
       a.spec?.applianceStack || a.spec?.dishwasher || a.panels.some(p=>p.sharedAssemblyIds ||
         /^(rail-|appliance-support-|stack-back-|dishwasher-)/.test(p.panelId) ||
         p.grooves?.some(g=>/^(GOLA|DW)-/.test(g.sign))))) {

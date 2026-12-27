@@ -2,12 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
 import {editMeasuredProject} from '../scripts/measured-edit.mjs';
+import {modernKitchen} from '../fixtures/modern-kitchen.mjs';
 
 const moduleId='one/body';
 const base=()=>({source:'synthetic',width:900,height:800,depth:450,runs:[{id:'one',width:900,
   levels:[{id:'body',height:800,cabinet:{depthMm:450,panelThicknessMm:16,shelfCount:0}}]}]});
 const body=p=>p.runs[0].levels[0].cabinet;
 const op=(op,fields={})=>({op,moduleId,...fields});
+
+test('clearing an absent appliance stack leaves the measured project and every diff group intact',()=>{
+  const p=base();
+  body(p).shelfCount=3;
+  const result=editMeasuredProject(p,[op('setApplianceStack',{applianceStack:null})]);
+  assert.deepEqual(result.measured,p);
+  for (const group of Object.values(result.diff))
+    for (const key of ['added','changed','removed']) assert.deepEqual(group[key],[]);
+  const removed=editMeasuredProject(modernKitchen(),[op('setApplianceStack',{moduleId:'tower/full',applianceStack:null})]);
+  assert.equal(removed.ok,true);
+  assert.deepEqual(removed.diff.construction.removed.map(r=>r.id),['tower/full']);
+  assert.equal(removed.diff.panels.removed.filter(r=>r.id.includes('appliance-support')).length,3);
+});
 
 test('semantic edits close micrometre heights, remain deterministic and preserve input',()=>{
   property('edit heights',32,({int})=>{

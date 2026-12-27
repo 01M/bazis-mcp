@@ -13,7 +13,7 @@ export const kitchenDrawingMutations=[
   ['notch-svg',render,gola,'for(const [x1,y1,x2,y2] of r.segments)','for(const [x1,y1,x2,y2] of [])'],
   ['notch-dxf',render,gola,'for(const segment of r.segments) addLine(...segment,r.layer,r.style);',''],
   ['shaft-height',model,bays,"rect('shaft',z-d*sc,0,shaft,h+","rect('shaft',z-d*sc,0,shaft,h-16+"],
-  ['shaft-area',workshop,bays,'outletAreaMm2:width*shaftDepthMm','outletAreaMm2:width*inletHeightMm'],
+  ['shaft-area',workshop,bays,'shaftAreaMm2:width*shaftDepthMm','shaftAreaMm2:width*inletHeightMm'],
   ['support-height',workshop,bays,'p.worldMaxMm[1]-asm.blockOriginMm[1]','p.worldMinMm[1]-asm.blockOriginMm[1]'],
   ['shared-label',verify,bays,'if(refs && (refs.length','if(false && (refs.length'],
   ['shared-drop',model,bays,'p.worldMaxMm[1]-drop,p.worldMaxMm[2]','p.worldMaxMm[1],p.worldMaxMm[2]'],

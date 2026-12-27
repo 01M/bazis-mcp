@@ -204,3 +204,59 @@ test('surveyed ceilings and static obstacles preserve the free outlet and applia
     verifyKitchenClearances(recipe);
   });
 });
+
+test('vent clearance rounds up to a micron and counts only exposed discharge faces',()=>{
+  const {asm,recipe}=cabinet();
+  const tower=rotateAssembly(asm,0,[0,1380,0]);
+  recipe.assemblies=[tower];
+  const obstacles=[
+    {id:'left',minMm:[0,2200,510],maxMm:[16,2250,560]},
+    {id:'right',minMm:[584,2200,510],maxMm:[600,2250,560]},
+    {id:'rear',minMm:[16,2200,560],maxMm:[584,2250,580]}
+  ];
+  recipe.kitchenMotion={ceilingYMm:2235.211,obstacles};
+  const check=()=>verifyKitchenClearances(recipe);
+  const free=()=>kitchenKeepouts(recipe).find(b=>b.id.endsWith('/air-outlet')).outletAreaMm2;
+  assert.throws(check,/ceiling/);
+  recipe.kitchenMotion.ceilingYMm=2235.212;
+  check();
+  assert.equal(free(),20000.416);
+  // A duplicate projection on the front must not consume the same area twice.
+  obstacles.push({id:'lip',minMm:[16,2200,490],maxMm:[16.010,2236,510]});
+  const cover={identity:'trim',worldMinMm:[16,2200,490],worldMaxMm:[16.011,2236,510]};
+  tower.panels.push(cover);
+  assert.equal(free(),20000.028668);
+  cover.worldMaxMm[0]=16.012;
+  assert.throws(check,/insufficient free discharge/);
+  cover.worldMaxMm[0]=584;
+  delete recipe.kitchenMotion.ceilingYMm;
+  assert.equal(free(),28400);
+  obstacles.push({id:'cap',minMm:[16,2235.212,510],maxMm:[584,2250,560]});
+  assert.throws(check,/insufficient free discharge/);
+});
+
+test('property: discharge face covers follow the installed tower on both wings',()=>{
+  property('free shaft discharge',32,({pick,int})=>{
+    const plus=pick([true,false]),turn=pick([-1,0,1]),shaft=int(40,80),rise=int(10,40);
+    const {asm,spec,recipe}=cabinet(plus,shaft);
+    spec.applianceStack.minVentAreaMm2=568*rise;
+    recipe.assemblies=[rotateAssembly(asm,turn,[1000,0,1000])];
+    if(turn) recipe.corner={};
+    recipe.projectBoundsMm={depth:2560};
+    const low=plus?0:560-shaft;
+    const point=(x,z)=>turn===1?[1000+z,-x+1000]:turn===-1?[1000-z,1000+x]:[1000+x,1000+z];
+    function wall(id,x,z,X,Z) {
+      const [a,b]=point(x,z),[c,d]=point(X,Z);
+      const depth=n=>!turn&&plus?2560-n:n;
+      return {id,minMm:[Math.min(a,c),820,Math.min(depth(b),depth(d))],
+        maxMm:[Math.max(a,c),900,Math.max(depth(b),depth(d))]};
+    }
+    const obstacles=[wall('left',0,low,16,low+shaft),wall('right',584,low,600,low+shaft),
+      wall('far',16,low+shaft,584,low+shaft+10)];
+    recipe[pick(['liftMotion','kitchenMotion'])]={ceilingYMm:820+rise,obstacles};
+    verifyKitchenClearances(recipe);
+    assert.equal(kitchenKeepouts(recipe).at(-1).outletAreaMm2,568*rise);
+    obstacles.push(wall('lip',16,low-10,16+int(1,568),low));
+    assert.throws(()=>verifyKitchenClearances(recipe),/insufficient free discharge/);
+  });
+});

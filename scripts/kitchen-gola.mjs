@@ -92,8 +92,10 @@ export function planGola(gola,panels,heightMm,widthMm) {
 export function verifyGola(asm,frontPlusZ) {
   const s=asm.spec, g=s?.gola;
   const carriers=asm.panels.filter(host);
+  const drawers=[s,...(s?.sections??[])].flatMap(sec=>sec?.drawers??[]);
   const through=p=>(p.grooves??[]).filter(c=>c.through===true);
   if (g===undefined) {
+    check(!drawers.some(d=>d.front?.adapter!==undefined),'unexpected drawer adapter');
     check(!carriers.some(p=>through(p).length),'unexpected notch');
     return;
   }
@@ -115,11 +117,23 @@ export function verifyGola(asm,frontPlusZ) {
   const overlays=asm.panels.filter(p=>p.role==='door' || p.role==='drawer-facade' &&
     (frontPlusZ?p.worldMinMm[2]>=front-1e-7:p.worldMaxMm[2]<=front+1e-7));
   checkGrips(g,overlays.map(p=>({x:p.worldMinMm[0],lo:p.worldMinMm[1]-by,hi:p.worldMaxMm[1]-by})),H);
-  for (const dr of [s,...(s.sections??[])].flatMap(sec=>sec.drawers??[])) {
-    if (dr.front?.mode!=='overlay') continue;
-    const p=overlays.find(p=>p.panelId===dr.id+'-facade');
+  for (const dr of drawers) {
+    if (!dr.front) continue;
+    const p=(dr.front.mode==='overlay'?overlays:asm.panels).find(p=>p.panelId===dr.id+'-facade');
     check(p && eq(p.worldMinMm[1],by+dr.front.bottomYmm) &&
       eq(p.worldMaxMm[1],by+dr.front.bottomYmm+dr.front.heightMm),'drawer facade height mismatch');
+    const wall=asm.panels.find(p=>p.panelId===dr.id+'-front');
+    check(wall && eq(wall.worldMinMm[1],by+dr.boxBottomYmm+dr.bottomRecessMm+dr.bottomThicknessMm) &&
+      eq(wall.worldMaxMm[1],by+dr.boxBottomYmm+dr.boxHeightMm),'drawer front wall height mismatch');
+    const adapter=dr.front.adapter;
+    if (adapter!==undefined) {
+      const inside=(panel,y)=>Number.isFinite(y) && y===mm(y) &&
+        mm(panel.worldMinMm[1]-by)<y && y<mm(panel.worldMaxMm[1]-by);
+      check(dr.front.mode==='overlay' && typeof adapter?.article==='string' &&
+        adapter.article.trim().length>0 && adapter.article.length<=64 &&
+        inside(p,adapter.facadeYmm) && inside(wall,adapter.wallYmm),'invalid drawer adapter anchors');
+    } else check(mm(Math.min(wall.worldMaxMm[1],p.worldMaxMm[1])-Math.max(wall.worldMinMm[1],p.worldMinMm[1]))>0,
+      'drawer facade does not overlap front wall');
   }
   const back=s.back;
   const usable=D-(back?.mode==='grooved'?back.rearOffsetMm+(back.grooveWidthMm??back.thicknessMm)
@@ -136,6 +150,13 @@ export function verifyGola(asm,frontPlusZ) {
     check(cuts.length===expected.length,'notch inventory '+p.panelId);
     const rear=(p.grooves??[]).filter(q=>!q.through);
     check(rear.length===Number(p.role==='side' && back?.mode==='grooved'),'unexpected carrier machining');
+    if (back?.mode==='grooved' && rear.length) {
+      const slot=rear[0], width=back.grooveWidthMm??back.thicknessMm;
+      const center=(frontPlusZ?back.rearOffsetMm:usable)+width/2;
+      check(slot.axis===1 && eq(slot.centerMm,center) &&
+        eq(slot.worldMinMm[2],z0+center-width/2) && eq(slot.worldMaxMm[2],z0+center+width/2),
+        'rear groove datum '+p.panelId);
+    }
     const rearLimit=Math.min(usable,...rear.map(q=>frontPlusZ?front-q.worldMaxMm[2]:q.worldMinMm[2]-front));
     let last=y0;
     for (const [i,c] of cuts.entries()) {
@@ -166,6 +187,8 @@ function channelBoxes(asm,clearance) {
   const dir=eq(front,side.worldMaxMm[k])?-1:1;
   const w=asm.spec.widthMm, axis=2-k, x=asm.blockOriginMm[axis];
   const x1=x+(asm.quarterTurn===1?-w:w);
+  const outside=Math.min(0,...asm.panels.filter(p=>p.role==='door' || p.role==='drawer-facade')
+    .map(p=>dir*((dir>0?p.worldMinMm:p.worldMaxMm)[k]-front)));
   const bounds=(id,lo,hi,start,end)=>{
     const a=[0,mm(asm.blockOriginMm[1]+lo),0],b=[0,mm(asm.blockOriginMm[1]+hi),0];
     a[axis]=mm(Math.min(x,x1)); b[axis]=mm(Math.max(x,x1));
@@ -177,7 +200,12 @@ function channelBoxes(asm,clearance) {
     const id=asm.id+'/gola/'+(top?'L':'C'+(g.top?i:i+1));
     const h=clearance?p.notchHeightMm:p.heightMm;
     const hi=top?asm.spec.heightMm:p.centerYmm+h/2, lo=hi-h;
-    if (clearance) return [bounds(id,lo,hi,0,p.notchDepthMm)];
+    if (clearance) {
+      const boxes=[bounds(id,lo,hi,0,p.notchDepthMm)];
+      const mouth=top?hi:p.centerYmm+p.frontGapMm/2;
+      if (outside<0) boxes.push(bounds(id+'/grip',mouth-(top?p.frontDropMm:p.frontGapMm),mouth,outside,0));
+      return boxes;
+    }
     const d=p.depthMm,t=p.wallMm;
     return [bounds(id+'/web',lo,hi,d-t,d),bounds(id+'/top',hi-t,hi,0,d-t),
       ...(top?[]:[bounds(id+'/bottom',lo,lo+t,0,d-t)])];

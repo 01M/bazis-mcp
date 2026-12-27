@@ -1,4 +1,4 @@
-import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
+import {exactSnapshotFromRecipe,stockFaces} from '../fixtures/measured-snapshot.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { property } from '../fixtures/property.mjs';
@@ -458,7 +458,11 @@ function buildBevelMeshLocal(sizeMm, cuts, coreOffsetZMm = 0, uncutCorner = fals
   const [w, h, t] = sizeMm;
   const zLo = -coreOffsetZMm;
   const zHi = t - coreOffsetZMm;
-  const verts = [];
+  const verts = stockFaces(w,h,zLo,zHi,cuts.map(c=>{
+    const bounds=[0,0,w,h,c.high?zHi:zLo];
+    bounds[c.axis+(c.max?0:2)]=c.max?sizeMm[c.axis]-t:t;
+    return bounds;
+  }));
   for (const cut of cuts) {
     const span = sizeMm[1 - cut.axis];
     const edge = cut.max ? sizeMm[cut.axis] : 0;
@@ -739,6 +743,9 @@ test('plinth and grooved back enforce wall thickness, groove containment, bottom
     const floorZ = groove.highFace ? sizeMm[2] - groove.depthMm : groove.depthMm;
     const pt = (cross, len, z) => { const v = [0, 0, z]; v[crossAxis] = cross; v[lenAxis] = len; return v; };
     const tris = [
+      ...stockFaces(sizeMm[0],sizeMm[1],0,sizeMm[2],[
+        [...pt(c0,l0,0).slice(0,2),...pt(c1,l1,0).slice(0,2),groove.highFace?sizeMm[2]:0]
+      ]),
       pt(c0, l0, floorZ), pt(c1, l0, floorZ), pt(c1, l1, floorZ),
       pt(c0, l0, floorZ), pt(c1, l1, floorZ), pt(c0, l1, floorZ)
     ];

@@ -1,8 +1,12 @@
 // Tables for review and procurement, not a machine program. Group physical
 // instances, never profile representatives. Units in the file are explicit.
+import {kitchenKeepouts} from './kitchen-carcass.mjs';
+
 export function workshopSchedule(bom,cutting,recipe) {
   const faces=new Map(), panels=[], banding=[];
   for (const p of bom.panels) {
+    if (![p.cutLengthMm,p.cutWidthMm].every(n=>Number.isFinite(n) && n>0))
+      throw new RangeError('Invalid workshop blank on '+p.identity);
     for(const b of Object.values(p.bandSides)) if(b) {
       banding.push({mark:p.mark,edge:b.code,material:b.material,widthMm:b.widthMm,
         thicknessMm:b.thicknessMm,lengthMm:b.lengthMm,deduct:Boolean(b.clipPanel)});
@@ -75,6 +79,7 @@ export function workshopSchedule(bom,cutting,recipe) {
 // cross-sections, retaining every individual cut length and installation.
 function kitchenSchedule(bom,recipe) {
   const profiles=new Map(),applianceBays=[],ventilation=[];
+  let keepouts;
   for(const asm of recipe.assemblies) {
     const {widthMm,heightMm,depthMm,panelThicknessMm:t,gola,applianceStack:stack,dishwasher:dw}=asm.spec;
     if(!(gola||stack||dw)) continue;
@@ -103,10 +108,14 @@ function kitchenSchedule(bom,recipe) {
       }
       const {shaftDepthMm,inletHeightMm,minVentAreaMm2}=stack;
       const width=widthMm-2*t;
+      keepouts??=kitchenKeepouts(recipe);
+      const {outletAreaMm2}=keepouts.find(b=>b.id===asm.id+'/air-outlet');
       ventilation.push({...module,shaftDepthMm,inletHeightMm,minVentAreaMm2,
-        inletAreaMm2:width*Math.round(inletHeightMm*1000)/1000,outletAreaMm2:width*shaftDepthMm});
+        inletAreaMm2:width*Math.round(inletHeightMm*1000)/1000,shaftAreaMm2:width*shaftDepthMm,outletAreaMm2});
     }
     if(dw) applianceBays.push({...module,kind:'dishwasher',widthMm,heightMm,depthMm,bottomYmm:0,
+      pivotHeightMm:dw.pivotHeightMm,pivotHeightDatum:'floor',
+      pivotInsetMm:dw.pivotInsetMm,pivotInsetDatum:'carcass-front-inward',
       facade:parts.find(p=>p.role==='dishwasher-facade').mark,plinthDropMm:dw.plinthDropMm});
   }
   return {...(profiles.size?{golaProfiles:[...profiles.values()]}:{}),

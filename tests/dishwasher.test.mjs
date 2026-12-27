@@ -6,6 +6,7 @@ import {analyzeOpeningKinematics} from '../scripts/opening-kinematics.mjs';
 import {dishwasherDoor,dishwasherViews,verifyDishwasherVolume} from '../scripts/dishwasher.mjs';
 import {dishwasherPlan} from '../scripts/dishwasher-plan.mjs';
 import {diffMeasuredRecipes} from '../scripts/measured-diff.mjs';
+import {compactMeasuredResult} from '../scripts/measured-compact.mjs';
 
 const bounds={width:1800,height:858,depth:600};
 const vector=(x,y,z)=>[x,y,z];
@@ -30,6 +31,69 @@ function row(w=600,drop=24) {
     {id:'right',spec:b,blockOriginMm:[600+w,0,40],panels:[]}];
 }
 const verify=rows=>dishwasherViews(rows,false,bounds);
+
+test('the dishwasher floor behind the toe stays clear in installed coordinates',()=>{
+  function check(facing,w,x,y,z) {
+    const axis=facing[1]==='X'?0:2, sign=facing[0]==='+'?1:-1;
+    const point=(u,h,d)=>axis?[600+u,h,900-sign*d]:[900-sign*d,h,600+u];
+    function box(x,y,z,dx,dy,dz) {
+      const a=point(x,y,z),b=point(x+dx,y+dy,z+dz);
+      return {worldMinMm:a.map((v,i)=>Math.min(v,b[i])),worldMaxMm:a.map((v,i)=>Math.max(v,b[i]))};
+    }
+    const bay=row(w)[1];
+    Object.assign(bay,{frontFacing:facing,quarterTurn:axis?0:sign});
+    Object.assign(bay.panels[0],box(2,102,-20,w-4,716,18));
+    const panels=[box(0,0,50,w,100,16)];
+    const recipe={frontFacing:'+Z',corner:{},assemblies:[bay,{panels}]};
+    const run=actual=>verifyDishwasherVolume(recipe,actual);
+    run();
+    const intrusion=box(x,y,z,2,2,2);
+    panels.push(intrusion);
+    assert.throws(()=>run(),/obstructed/);
+    panels.pop();
+    recipe.kitchenMotion={obstacles:[{id:'hose',minMm:intrusion.worldMinMm,maxMm:intrusion.worldMaxMm}]};
+    assert.throws(()=>run(),/hose obstructs/);
+    delete recipe.kitchenMotion;
+    recipe.fittings=[{id:'stud',panelIds:[],position:point(-10,y,z),bores:[
+      {at:point(x,y,z),axis:[0,1,0],t:2,d:2}]}];
+    assert.throws(()=>run(),/drilling obstructs/);
+    delete recipe.fittings;
+    const metal=[point(x,y,z),point(x+1,y,z+1),point(x,y+1,z)];
+    assert.throws(()=>run([{id:'metal',vertices:metal}]),/mesh obstructs/);
+    panels.push(box(x,0,66,2,1,0.001));
+    assert.throws(()=>run(),/obstructed/);
+    panels.pop();
+    panels.push(box(x,0,560,2,1,5));
+    run();
+  }
+  const faces=['-X','+X','-Z','+Z'];
+  for (const face of faces) for (const w of [450,600]) check(face,w,w-3,10,320);
+  property('dishwasher floor',20,({int,pick})=>check(pick(faces),pick([450,600]),int(2,447),int(1,97),int(67,557)));
+});
+
+test('a bottom pivot alone identifies neither a dishwasher nor a lift',()=>{
+  function check(facing,angle) {
+    const box={id:'oven',minMm:[0,100,0],maxMm:[594,690,18]};
+    const washer=dishwasherDoor(row()[1].spec,box,facing);
+    const oven={...washer,maxAngleDeg:angle};
+    delete oven.dishwasher;
+    const summarize=door=>compactMeasuredResult({recipe:{},kinematics:analyzeOpeningKinematics({doors:[door]})}).summary;
+    assert.equal(summarize(washer).dishwashers.count,1);
+    const summary=summarize(oven);
+    assert.deepEqual(summary.dishwashers,{count:0,minFloorClearanceMm:null});
+    assert.equal(summary.lifts,undefined);
+  }
+  check('-Z',90);
+  property('bottom pivot identity',12,({pick,int})=>check(pick(['+X','-X','+Z','-Z']),int(30,95)));
+  const compact=compactMeasuredResult({recipe:{},kinematics:{unverifiedApplianceDoors:['a/oven-1']}});
+  assert.equal(compact.summary.unverifiedApplianceDoors,1);
+  assert.deepEqual(compact.openQuestions[0].ids,['a/oven-1']);
+    const recipe={assemblies:[{id:'a',spec:{applianceStack:{bays:[{kind:'oven'},{kind:'open'}]}}},
+      {id:'b',spec:{dishwasher:{}}}]};
+    const imported=compactMeasuredResult({recipe});
+    assert.deepEqual(imported.openQuestions[0].ids,['a/oven-1']);
+    assert.deepEqual(imported.summary.dishwashers,{count:1,minFloorClearanceMm:null});
+});
 
 test('continuous lower pivot catches a transient toe collision in both signed axes',()=>{
   for (const facing of ['+Z','-Z','-X','+X']) {

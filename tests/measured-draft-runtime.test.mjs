@@ -18,6 +18,7 @@ import {
   pin
 } from '../fixtures/measured-fittings.mjs';
 import { property } from '../fixtures/property.mjs';
+import { stockFaces } from '../fixtures/measured-snapshot.mjs';
 import { runnerBinding, runnerProject } from '../fixtures/measured-runner-binding.mjs';
 import { golaSurvey } from '../fixtures/kitchen-gola.mjs';
 import { compilePanelLab } from '../scripts/panel-lab.mjs';
@@ -551,14 +552,10 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
           this.TriLists = [{ Count: tris.length, Triangles: tris }];
           return;
         }
-        if (!this.Cuts.Cuts.length) {
-          this.TriLists = [];
-          return;
-        }
         const t = this.Thickness + this.frontVeneerMm() + this.backVeneerMm();
         const zLo = -this.backVeneerMm();
         const zHi = this.Thickness + this.frontVeneerMm();
-        const triangles = [];
+        const triangles = [], pockets=[];
         for (const cut of this.Cuts.Cuts) {
           const traj = cut.Trajectory.lines[0];
           const prof = cut.Contour.lines;
@@ -578,6 +575,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
             const floorZ = fromLow ? maxV : minV;
             const ptG = (c, l, z) => (crossAxis === 0 ? vec(c, l, z) : vec(l, c, z));
             const c0 = center - halfW, c1 = center + halfW;
+            const entry=minV<zLo && maxV>zHi ? undefined : fromLow?zLo:zHi;
+            pockets.push(lenAxis===0?[l0,c0,l1,c1,entry]:[c0,l0,c1,l1,entry]);
             if (minV<zLo && maxV>zHi) {
               const corners=[[c0,l0],[c1,l0],[c1,l1],[c0,l1]];
               const at=(i,z)=>ptG(...corners[i%4],z);
@@ -632,6 +631,9 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
           const p01 = pt(posAtZ(zLo), clipHi, zLo);
           const p11 = pt(posAtZ(zHi), clipHi, zHi);
           const p10 = pt(posAtZ(zHi), clipLo, zHi);
+          const edgeCut=[0,0,w,h,high?zHi:zLo];
+          edgeCut[axis+(max?0:2)]=posAtZ(edgeCut[4]);
+          pockets.push(edgeCut);
           triangles.push({ Vertex1: p00, Vertex2: p01, Vertex3: p11 });
           triangles.push({ Vertex1: p00, Vertex2: p11, Vertex3: p10 });
           const hasVeneer = this.frontVeneerMm() > 0 || this.backVeneerMm() > 0;
@@ -641,6 +643,9 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
             triangles.push({ Vertex1: pt(edge, clipLo, badZ), Vertex2: pt(edge, clipLo + 1, badZ), Vertex3: pt(edge, clipLo, high ? zLo : zHi) });
           }
         }
+        const faces=stockFaces(w,h,zLo,zHi,pockets);
+        for (let i=0;i<faces.length;i+=3)
+          triangles.push({Vertex1:vec(...faces[i]),Vertex2:vec(...faces[i+1]),Vertex3:vec(...faces[i+2])});
         this.TriLists = triangles.length ? [{ Count: triangles.length, Triangles: triangles }] : [];
       },
       ToGlobal(v) {
@@ -1600,6 +1605,13 @@ test('bundled readback rejects persistent panel faults before numbering or savin
     ['PANEL_TEXTURE_MISMATCH', p => { p.TextureOrientation = 1; }],
     ['PANEL_FRONT_FACE_MISMATCH', p => { delete p.FrontFace; }],
     ['PANEL_FRAME_MISMATCH', p => { [p.axes[0], p.axes[1]] = [p.axes[1], p.axes[0]]; }],
+    ['PANEL_FACE_MESH_INVALID', p => {
+      const vs=stockFaces(400,400,0,16,[[80,90,100,110]]);
+      const triangles=[];
+      for (let i=0;i<vs.length;i+=3)
+        triangles.push({Vertex1:vec(...vs[i]),Vertex2:vec(...vs[i+1]),Vertex3:vec(...vs[i+2])});
+      p.TriLists=[{Triangles:triangles,Count:triangles.length}];
+    }],
     ['PANEL_CONTOUR_MISMATCH', p => {
       p.Contour.Clear();
       for (const line of [[0,0,400,0], [400,0,400,400], [400,400,20,400], [20,400,0,0]])
@@ -2107,6 +2119,38 @@ function cornerDoorPlan(turn,frontFacing) {
       clearanceMm:2,datumMm:[left?0:1220,0,frontFacing==='+Z'?0:1220]},
     transfer:[wing('a/base','A',left,76),wing('b/base','B',!left,60)]};
 }
+
+test('global kitchen pulls constrain the lower and upper filler independently',()=>{
+  function check(turn,facing,upper,overflow) {
+    const plan=cornerDoorPlan(turn,facing);
+    if (upper) {
+      const tier={bottomMm:800};
+      plan.height=1520;
+      for (const unit of structuredClone(plan.transfer)) {
+        unit.id=unit.id.replace('/base','/high');
+        unit.layout.blockOriginMm[1]=800;
+        for (const p of unit.layout.placements) {
+          p.worldMinMm[1]+=800;
+          p.worldMaxMm[1]+=800;
+        }
+        plan.transfer.push(unit);
+        tier[unit.wing]={anchorId:unit.id,startMm:620,faceMm:560,heightMm:720,fillerMm:60};
+      }
+      plan.corner.tiers=[tier];
+    }
+    plan.kinematics={doorMaxAngleDeg:1,handleProjectionMm:40};
+    const {recipe}=compileMeasuredDraftRecipe(plan);
+    assert.equal(recipe.kitchenMotion.handleProjectionMm,40);
+    const reason=upper?/upper front clearance/:/front and handle clearance/;
+    recipe.kitchenMotion.handleProjectionMm+=overflow;
+    assert.throws(()=>validateMeasuredDraftRecipe(recipe),reason);
+    plan.kinematics.handleProjectionMm+=overflow;
+    assert.throws(()=>compileMeasuredDraftRecipe(plan),reason);
+  }
+  for (const upper of [false,true]) check('left','+Z',upper,0.001);
+  property('corner global handle',10,({int,pick})=>check(pick(['left','right']),pick(['-Z','+Z']),
+    pick([false,true]),int(1,100)/10));
+});
 
 // Independent transfer geometry, including a real half-overlay section at
 // the middle partition. Keep this fixture usable without dist or Zod.
@@ -2991,7 +3035,7 @@ test('property: groove AddCut trajectories stay within panel bounds without expa
     const stoppedSides = r.pick([true, false]);
     const gMinZ = D - rearOff - gW;
     const gMaxZ = D - rearOff;
-    const sStartY = stoppedSides ? plinthH + t - gD : plinthH;
+    const sStartY = stoppedSides ? plinthH + t - gD : 0;
     const sEndY = stoppedSides ? H - t + gD : H;
     const transfer = [{
       id: 'm1/cab',

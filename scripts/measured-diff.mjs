@@ -24,7 +24,13 @@ export function diffMeasuredRecipes(before,after) {
     index.construction=new Map();
     for (const {id,spec} of recipe.assemblies) {
       const fields=['top','gola','dishwasher','applianceStack'].filter(k=>spec?.[k]!==undefined);
-      if (fields.length) index.construction.set(id,Object.fromEntries(fields.map(k=>[k,spec[k]])));
+      if (fields.length) {
+        const construction=Object.fromEntries(fields.map(k=>[k,spec[k]]));
+        const adapters=[spec,...(spec.sections??[])].flatMap(s=>s.drawers??[])
+          .filter(d=>d.front?.adapter).map(d=>({drawerId:d.id,...d.front.adapter}));
+        if (adapters.length) construction.adapters=adapters;
+        index.construction.set(id,construction);
+      }
     }
   }
   for (const kind of Object.keys(a)) {

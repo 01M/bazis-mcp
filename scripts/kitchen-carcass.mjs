@@ -112,11 +112,55 @@ export function verifyKitchenCarcass(asm,frontPlusZ) {
     expected.every(p=>!p.grooves?.length && !p.appliedSideGapMm),'appliance height chain or support inventory');
 }
 
+// A straight +Z layout reflects survey depth for motion. Corner obstacles
+// already use the installed frame of both wings.
+function kitchenObstacles(recipe) {
+  return ((recipe.liftMotion??recipe.kitchenMotion)?.obstacles??[]).map(o=>{
+    const {minMm:lo,maxMm:hi}=movingEnvelope(o,o.frontFacing);
+    if (!recipe.corner && recipe.frontFacing==='+Z') {
+      const D=recipe.projectBoundsMm.depth;
+      [lo[2],hi[2]]=[D-hi[2],D-lo[2]];
+    }
+    return {id:o.id,min:lo,max:hi};
+  });
+}
+
+// The shaft feeds the bottom of the discharge cavity. Only the other five
+// faces can discharge. Sweep clipped rectangles so overlapping covers on a
+// face are deducted once. Intrusions into the cavity are rejected separately.
+function freeOutletArea({min,max},ceiling,blockers) {
+  let area=0;
+  for (const [axis,side] of [[0,0],[0,1],[1,1],[2,0],[2,1]]) {
+    if (axis===1 && ceiling===max[1]) continue;
+    const u=(axis+1)%3, v=(axis+2)%3;
+    const covers=[];
+    for (const {min:lo,max:hi} of blockers) {
+      if (Math.abs(side?lo[axis]-max[axis]:hi[axis]-min[axis])>1e-7) continue;
+      const x=Math.max(min[u],lo[u]), X=Math.min(max[u],hi[u]);
+      const y=Math.max(min[v],lo[v]), Y=Math.min(max[v],hi[v]);
+      if (x<X && y<Y) covers.push({x,X,y,Y});
+    }
+    const edges=[min[u],max[u],...covers.flatMap(r=>[r.x,r.X])].sort((a,b)=>a-b);
+    covers.sort((a,b)=>a.y-b.y);
+    for (let i=1;i<edges.length;i++) {
+      const left=edges[i-1], right=edges[i];
+      let cursor=min[v], free=0;
+      for (const {x,X,y,Y} of covers) if (x<=left && X>=right) {
+        free+=Math.max(0,y-cursor);
+        cursor=Math.max(cursor,Y);
+      }
+      area+=(right-left)*(free+max[v]-cursor);
+    }
+  }
+  return Math.round(area*1e6)/1e6;
+}
+
 // Transform the required free spaces into world boxes exactly once. The same
 // boxes serve as fixed obstacles for opening motion and as forbidden volumes
 // for foreign panels, mount datums, bore envelopes and recovered metal meshes.
 export function kitchenKeepouts(recipe) {
   const boxes=[];
+  let blockers;
   for (const asm of recipe.assemblies) {
     const s=asm.spec;
     if (!s?.applianceStack && !s?.top) continue;
@@ -146,6 +190,10 @@ export function kitchenKeepouts(recipe) {
       const outlet=reserve('air-outlet',t,exit,depth,W-t,exit+rise,D);
       const ceiling=(recipe.liftMotion??recipe.kitchenMotion)?.ceilingYMm;
       kitchenCheck(ceiling===undefined || ceiling>=outlet.max[1],'ceiling blocks shaft outlet');
+      blockers??=recipe.assemblies.flatMap(a=>a.panels.map(p=>({min:p.worldMinMm,max:p.worldMaxMm})))
+        .concat(kitchenObstacles(recipe));
+      outlet.outletAreaMm2=freeOutletArea(outlet,ceiling,blockers);
+      kitchenCheck(outlet.outletAreaMm2>=stack.minVentAreaMm2,'insufficient free discharge at '+outlet.id);
     }
     if (s.top) for (const hole of s.countertop?.cutouts??[]) {
       const x=hole.xMm-(s.countertop.leftMm??0), z=hole.frontMm-(s.countertop.frontMm??0);
@@ -180,14 +228,8 @@ export function verifyKitchenHardware(recipe,boxes,actual) {
     }
     return;
   }
-  // A straight +Z layout reflects the survey depth for motion. Corner
-  // obstacles already use the installed frame of both wings.
-  for (const o of (recipe.liftMotion??recipe.kitchenMotion)?.obstacles??[]) {
-    const {minMm:lo,maxMm:hi}=movingEnvelope(o,o.frontFacing);
-    if (!recipe.corner && recipe.frontFacing==='+Z') {
-      const D=recipe.projectBoundsMm.depth;
-      [lo[2],hi[2]]=[D-hi[2],D-lo[2]];
-    }
+  for (const o of kitchenObstacles(recipe)) {
+    const {min:lo,max:hi}=o;
     for (const {id,min,max} of boxes) kitchenCheck(
       min.some((v,k)=>hi[k]<=v+1e-7 || lo[k]>=max[k]-1e-7),'obstacle '+o.id+' obstructs '+id);
   }

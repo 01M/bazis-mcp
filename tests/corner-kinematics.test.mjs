@@ -110,8 +110,9 @@ test('property: cardinal hinges and slides have the expected world coordinates',
       const alongX = frontFacing.endsWith('X');
       const sign = frontFacing.startsWith('+') ? 1 : -1;
       const toWorld = (w,d) => alongX ? [sign*d,w] : [w,sign*d];
+      // Reflection of a point on the origin can produce JS -0.
       const bounds = points => [0,1].map(i=>[
-        Math.round(Math.min(...points.map(p=>p[i]))), Math.round(Math.max(...points.map(p=>p[i])))]);
+        Math.round(Math.min(...points.map(p=>p[i])))+0, Math.round(Math.max(...points.map(p=>p[i])))+0]);
       const closed = bounds([toWorld(60,0),toWorld(460,-18)]);
       const item = {minMm:[closed[0][0],0,closed[1][0]],maxMm:[closed[0][1],700,closed[1][1]],
         frontFacing,hingeSide:side,handleProjectionMm:projection};
@@ -135,4 +136,8 @@ test('perpendicular mover declarations and fixed limiter work fail closed', () =
   // The regular 13 samples fit. Reserving all 181 limiter probes for each
   // of 26,000 reachable static pairs exceeds the comparison limit.
   assert.throws(()=>analyze({doors, obstacles, stepDeg:15}), /SAT comparison budget/);
+  // A clash at the closed pose short-circuits the adaptive search. This
+  // must still be refused by the reservation before any comparisons run.
+  const closed=obstacles.map(({id})=>({...b,id}));
+  assert.throws(()=>analyze({doors,obstacles:closed,stepDeg:15}), /SAT comparison budget/);
 });

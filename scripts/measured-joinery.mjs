@@ -3,6 +3,7 @@
 // Never invents offsets, clearances, catalog pins or workshop preferences:
 // every seam pair, connector template, bore geometry and Z offset is explicit.
 import { linearAssembly,rotateFitting } from './measured-corner.mjs';
+import {checkBoreSubstrate} from './measured-fittings.mjs';
 
 const EPS = 0.001;
 const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= EPS;
@@ -481,5 +482,7 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
     });
   }
 
+  for (const site of sites) for (const bore of site.bores)
+    checkBoreSubstrate(panels.get(bore.panelId).panel,bore);
   return sites;
 }

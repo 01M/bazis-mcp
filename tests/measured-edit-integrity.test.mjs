@@ -2,6 +2,54 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
 import {modules,applyModuleEdit,reconcilePanelMaterials} from '../scripts/measured-edit-operations.mjs';
+import {diffMeasuredRecipes} from '../scripts/measured-diff.mjs';
+
+test('removing a stack clears its supports only when the stack exists',()=>{
+  const exercise=(shelves,bays)=>{
+    const c={panelThicknessMm:16,shelfCount:shelves};
+    const change=applianceStack=>applyModuleEdit({depth:600},{c,level:{height:2200}},
+      {op:'setApplianceStack',applianceStack});
+    const snapshot=()=>({assemblies:[{id:'a',spec:structuredClone(c),panels:[]}]});
+    const original=snapshot();
+    change(null);
+    assert.deepEqual(snapshot(),original);
+    change({bays:Array.from({length:bays},()=>({kind:'oven'}))});
+    assert.equal(c.shelfCount,bays-1);
+    const tower=snapshot();
+    change(null);
+    assert.deepEqual(c,{panelThicknessMm:16,shelfCount:0});
+    assert.deepEqual(diffMeasuredRecipes(tower,snapshot()).construction.removed,
+      [{id:'a',before:{applianceStack:tower.assemblies[0].spec.applianceStack}}]);
+  };
+  exercise(2,4);
+  property('ordinary and bearing shelves',18,({int})=>exercise(int(1,12),int(2,6)));
+});
+
+test('rail and plinth edits keep automatic sections free and preserve explicit lower datums',()=>{
+  const exercise=(drop,plinthHeight,lower)=>{
+    const fixed={id:'fixed',shelfCount:1,clearHeights:[lower,752-lower]};
+    const automatic={id:'auto',shelfCount:2};
+    const c={panelThicknessMm:16,sections:[fixed,automatic]};
+    const change=op=>applyModuleEdit({depth:500},{c,level:{height:800}},op);
+    const top={mode:'rails',front:{thicknessMm:drop},rear:{orientation:'vertical'}};
+    const plinth={heightMm:plinthHeight,frontInsetMm:50};
+    for (let i=0;i<2;i++) change({op:'setTop',top});
+    assert.deepEqual(c.top,top);
+    assert.deepEqual(fixed.clearHeights,[lower,768-drop-lower]);
+    assert.equal(automatic.clearHeights,undefined);
+    const recipe=spec=>({assemblies:[{id:'a',panels:[],spec}]});
+    assert.deepEqual(diffMeasuredRecipes(recipe({}),recipe(c)).construction.added,[{id:'a',after:{top}}]);
+    for (let i=0;i<2;i++) change({op:'setPlinth',plinth});
+    assert.deepEqual(fixed.clearHeights,[lower,768-drop-lower-plinthHeight]);
+    assert.equal(automatic.clearHeights,undefined);
+    change({op:'setTop',top:null});
+    change({op:'setPlinth',plinth:null});
+    assert.deepEqual(fixed.clearHeights,[lower,752-lower]);
+    assert.deepEqual(automatic,{id:'auto',shelfCount:2});
+  };
+  exercise(22,100,300);
+  property('mixed automatic and explicit openings',20,({int})=>exercise(int(18,40),int(50,150),int(200,400)));
+});
 
 function row() {
   const unit=(id,depthMm)=>({id,width:600,cabinet:{depthMm,panelThicknessMm:16,shelfCount:0}});

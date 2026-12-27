@@ -92,7 +92,8 @@ test('fixed appliance supports close the tower without adopting removable shelf 
   assert.deepEqual(layout.bays.map(b=>[b.kind,b.supportPanelId,b.minMm.y,b.maxMm.y,b.availableDepthMm]),[
     ['open','bottom',116,596,504],['oven','appliance-support-1',616,1216,510],
     ['microwave','appliance-support-2',1236,1686,510]]);
-  assert.deepEqual([layout.inletAreaMm2,layout.outletAreaMm2],[22720,28400]);
+  assert.deepEqual([layout.inletAreaMm2,layout.shaftAreaMm2],[22720,28400]);
+  assert.equal(layout.outletAreaMm2,undefined); // Requires installed site and neighbour data.
   const fractional=tower();
   Object.assign(fractional.applianceStack,{inletHeightMm:35.004,minVentAreaMm2:19882.272});
   assert.equal(compile(fractional,1702).assemblies[0].panels.find(p=>p.panelId==='plinth').faceSizeMm[1],64.996);

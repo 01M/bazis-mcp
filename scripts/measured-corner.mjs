@@ -63,6 +63,7 @@ export function linearAssembly(asm,shift) {
 // of the builder's rotation and local offsets. U runs along A, V along B.
 export function verifyCorner(recipe) {
   const {corner:c,projectBoundsMm:bounds,assemblies,frontFacing}=recipe;
+  const globalPull=(recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion)?.handleProjectionMm??0;
   const requireJoint=(ok,why)=>{if (!ok) throw Error('Corner '+why)};
   const eq=(x,y)=>Number.isFinite(x) && Number.isFinite(y) && Math.abs(x-y)<1e-6;
   const dim=n=>Number.isFinite(n) && n>0 && n<=100000 && Math.round(n*1000)/1000===n;
@@ -111,7 +112,7 @@ export function verifyCorner(recipe) {
         const projection=Math.max(0,...mate.panels
           .filter(p=>['door','drawer-facade'].includes(p.role))
           .map(p=>distance(p,k)[1]-peer.faceMm));
-        const pull=Math.max(c.handleMm[other],recipe.liftMotion?.handleProjectionMm??0);
+        const pull=Math.max(c.handleMm[other],globalPull);
         requireJoint(f+1e-6>=projection+pull+c.clearanceMm,'upper front clearance on '+key);
       }
     }
@@ -150,7 +151,7 @@ export function verifyCorner(recipe) {
     a.spec.countertop?.thicknessMm===b.spec.countertop?.thicknessMm,'incompatible anchors');
   for (const [key,other,asm,peer,k] of [['A','B',a,b,0],['B','A',b,a,2]]) {
     const row=c[key], across=c[other],s=asm.spec,op=peer.spec;
-    const f=c.fillerMm[key], handle=Math.max(c.handleMm[other],recipe.liftMotion?.handleProjectionMm??0), start=across.faceMm+f;
+    const f=c.fillerMm[key], handle=Math.max(c.handleMm[other],globalPull), start=across.faceMm+f;
     requireJoint([row.lengthMm,row.depthMm,row.faceMm,row.spanMm,f].every(dim) &&
       (c.handleMm[other]===0 || dim(c.handleMm[other])) &&
       eq(start+row.spanMm,row.lengthMm),'wall chain mismatch');

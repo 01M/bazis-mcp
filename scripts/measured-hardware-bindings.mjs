@@ -1,5 +1,6 @@
 import { panelSemantics } from './measured-panel-semantics.mjs';
 import { compileCarcassJoinery } from './measured-joinery.mjs';
+import {checkBoreSubstrate} from './measured-fittings.mjs';
 import { runnerSite,runnerCalibration,validateRunnerBinding } from './measured-runner-binding.mjs';
 import { linearAssembly,rotateFitting } from './measured-corner.mjs';
 // Offsets are measured in the finished panel frame. This source is also
@@ -356,9 +357,9 @@ export function compileHardwareBindings(assemblies,bindings,{frontFacing,manual=
     check(supplied.length === overrides.size && supplied.every(m=>overrides.has(m.id)),
       'explicit manualSites required for additional fittings on '+b.panelId);
     for (const fitting of sites) {
+      const replacement = supplied.find(m=>m.id === fitting.id);
       if (!overrides.delete(fitting.id)) resolved.push(turn ? rotateFitting(fitting,turn) : fitting);
       else {
-        const replacement = supplied.find(m=>m.id === fitting.id);
         if(kind==='ejector'){
           const free=asm.panels.find(p=>p.identity===b.bodyPanelId).panelId==='bottom'?0:1;
           verifyMount(fitting,replacement,free);
@@ -366,6 +367,8 @@ export function compileHardwareBindings(assemblies,bindings,{frontFacing,manual=
           check(v>=panel.worldMinMm[free] && v<=panel.worldMaxMm[free],'manual ejector misses door');
         } else verifyMount(fitting,replacement);
       }
+      for (const bore of (replacement??fitting).bores)
+        checkBoreSubstrate(asm.panels.find(p=>p.identity===bore.panelId),bore);
     }
     check(!overrides.size,'unknown manual site on '+b.panelId);
     if (kind==='connector' && supplied.length) {

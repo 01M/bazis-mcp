@@ -1,5 +1,24 @@
 # Historical defect property coverage
 
+## Kitchen audit after room integration
+
+The numbers refer to the audit of `6a2fe70`. Replay from the repository root after build. The default property seed is `12648430`. Retain the fixed boundary in each test when changing the generator.
+
+| Findings | Regression and generated invariant |
+| --- | --- |
+| 1, 13 | [Dishwasher](../tests/dishwasher.test.mjs) checks both widths, all four headings and the prism from the floor behind the plinth, including a foreign panel, obstacle, bore and metal. A lower oven pivot contributes zero dishwashers. [Integrated reports](../tests/modern-kitchen.test.mjs) keep unresolved equipment doors visible even on imported drawings. |
+| 2 | [Discharge](../tests/kitchen-carcass.test.mjs) varies the ceiling, touching covers and their union. With 568 mm clear width and 20,000 mm² required, 2235.211 mm fails and 2235.212 mm leaves 20,000.416 mm² on one free face. The rounding mutation substitutes floor for ceiling. |
+| 3, 4 | [Fixed panels](../tests/kitchen-gola.test.mjs), [site verdict](../tests/measured-verdict.test.mjs) and [both tiers](../tests/measured-draft-runtime.test.mjs) vary the ceiling by a micrometre and the global pull independently of the wing. Preserve every affected panel identity. |
+| 5, 9 | [Groove admission and XML](../tests/groove-audit.test.mjs) change axis, side, centre or endpoints and rewrite the mark without moving the world box. Compare a 1 mm shifted recipe against the original export, including explicit zero-width FreeForm rows. Keep historical unsigned-coordinate marks readable. |
+| 6, 7 | [Mesh controls](../tests/groove-audit.test.mjs) place 0.5, 1 and 5 mm caps on rim vertices and remove face material independently of declared operations. A duplicate patch cannot replace missing coverage. Accept bore gaps only inside the declared section at that face. |
+| 8, 16 | [Closed bores and stock](../tests/clipped-substrate.test.mjs) move the edge by 0.001 mm across a tangent cup or dowel. Vary hand, return, clip state, local axes and remaining blank. [Independent BOM and schedule](../tests/audit-cards.test.mjs) reject zero and negative dimensions even inside drawing tolerance. |
+| 10 | [Post at 31°](../tests/audit-motion.test.mjs) blocks steps 1°, 2° and 15°. [Independent SAT](../tests/opening-scale.test.mjs) solves contact events between samples. [Corner checks](../tests/corner-kinematics.test.mjs) retain the closed-pose comparison budget and signed-origin case (seed `20261227`, case 10). |
+| 11, 12 | [Gola](../tests/kitchen-gola.test.mjs) checks the full external approach and actual wall overlap. Touching edges fail. A named adapter needs both mounting heights inside their respective parts. [Planner](../tests/kitchen-gola-design.test.mjs) also rejects a detached facade with valid grip gaps. |
+| 14, 15 | [Edits](../tests/measured-edit-integrity.test.mjs) vary support counts and explicit openings alongside automatic shelves. Observe removal of an actual stack and changes of rail depth in the construction diff. [Recompilation](../tests/measured-edit.test.mjs) preserves ordinary shelves and an empty change set on absent-stack removal. |
+| 17 | [Printed dimensions](../tests/kitchen-drawings.test.mjs) change each installation label independently of the workshop export. Mutants add 5 mm to pivot height and 10 mm to plinth relief. Check the pivot setback datum, L/C grip, shaft and inlet on both paper sizes. |
+
+The new source-only targets live in [motion](../scripts/motion-audit-mutations.mjs), [grooves](../scripts/groove-audit-mutations.mjs), [stock and edits](../scripts/substrate-edit-mutations.mjs) and [workshop](../scripts/workshop-audit-mutations.mjs). Compiled planner and MCP cases remain outside those sandboxes. The synthetic mesh and XML checks do not establish native tessellation, persistence or machine suitability.
+
 ## Room and installation
 
 * [Envelope](../tests/room-envelope.test.mjs) and [compiled placements](../tests/room-envelope-plan.test.mjs) vary signed depth, both corner hands, the centre reading, allowance, socket axis, service and drawer travel. Retain the 100 − 99.998 − 0.002 mm cancellation case. Use integer micrometres at the acceptance boundary and the full tangent for angular drift. Assert both faces of a scribe, including intermediate heights. A 0.001 mm shortfall at a rail or a plug past the back remains a failure.

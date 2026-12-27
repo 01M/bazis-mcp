@@ -1237,9 +1237,9 @@ function buildSpecSheets(bom, paper, titleBlockCfg, usages, workshop) {
       size(b.widthMm,b.heightMm,b.depthMm),fmtMm(b.bottomYmm),b.support??'Пол',b.facade??'—',
       b.plinthDropMm===undefined?'—':fmtMm(b.plinthDropMm)]));
   if(vents.length) ledger('vents','Вентиляция   /   свободное сечение до установки решёток',
-    ['Модуль','Шахта, мм','Вход, мм','Вход, мм²','Выход, мм²','Требуется, мм²'],
-    [61,37,33,40,44,47],vents.map(v=>[v.module,...[v.shaftDepthMm,v.inletHeightMm,
-      v.inletAreaMm2,v.outletAreaMm2,v.minVentAreaMm2].map(fmtMm)]));
+    ['Модуль','Шахта, мм','Вход, мм','Вход, мм²','Шахта, мм²','Выход, мм²','Требуется, мм²'],
+    [59,30,28,32,33,38,42],vents.map(v=>[v.module,...[v.shaftDepthMm,v.inletHeightMm,
+      v.inletAreaMm2,v.shaftAreaMm2,v.outletAreaMm2,v.minVentAreaMm2].map(fmtMm)]));
   if (finish.length) ledger('finish','Пласти   /   по габариту без вычетов и припусков   ·   от основы   ·   оси заготовки',
     ['Материал покрытия','Пласть','Слой','Толщ., мм','Ось','Шт.','Площадь, м²','Обозначения'],
     [63,19,15,24,14,13,29,85],finish.flatMap(f=>{
@@ -2181,6 +2181,8 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
       s.body.x+1,s.tb.y+3,2.8,{kind:'dishwasher',layer:'ACCENT'});
     s.addLabel('Понижение цоколя '+fmtMm(d.plinthDropMm)+' мм   ·   ось от пола '+fmtMm(d.pivotHeightMm)+' мм',
       s.body.x+1,s.tb.y+10,2.6,{kind:'dishwasher'});
+    s.addLabel('Ось от передней плоскости корпуса вглубь '+fmtMm(d.pivotInsetMm)+' мм',
+      s.body.x+1,s.tb.y+17,2.6,{kind:'dishwasher'});
   }
   if (doors.length) {
     const rows=doors.map(p=>[p.articlePosition,({left:'Слева',right:'Справа',top:'Сверху'})[p.hingeSide],

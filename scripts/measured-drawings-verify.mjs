@@ -17,13 +17,12 @@ const round3 = v => Math.round(v * 1000) / 1000;
 function expectedCutSizeMm(panel) {
   let cutLen = panel.faceSizeMm[0];
   let cutWid = panel.faceSizeMm[1];
-  const isSide = panel.frontAxis === 0 ? panel.localX[0] !== 0 : panel.localZ[0] !== 0;
   for (const band of panel.bands ?? []) {
     if (!band.clipPanel) continue;
     if (band.edge === 'left' || band.edge === 'right') cutLen -= band.thicknessMm;
     else if (band.edge === 'bottom' || band.edge === 'top') cutWid -= band.thicknessMm;
     else if (band.edge === 'front') {
-      if (isSide) cutLen -= band.thicknessMm;
+      if (panel.localY[panel.frontAxis??2] === 0) cutLen -= band.thicknessMm;
       else cutWid -= band.thicknessMm;
     }
   }
@@ -239,6 +238,15 @@ function verifyPlinthRelief(sheet,panels,issue) {
   if(marks.length) issue('PLINTH_RELIEF');
 }
 
+// Check the printed installation references independently of the workshop
+// export. The datum and the order of each pair are part of the dimension.
+function verifyVentLabel(sheet,stack,issue) {
+  const printed=sheet.labels.filter(l=>l.kind==='vent' && /\d/.test(l.text));
+  const expected=stack ? ['Вентиляция / шахта '+mmText(stack.shaftDepthMm)+
+    ' мм · вход в цоколе '+mmText(stack.inletHeightMm)+' мм'] : [];
+  if (!same(printed.map(l=>l.text.replace(/ +/g,' ')),expected)) issue('VENT_LABEL');
+}
+
 function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
   const { originX, frontBotY, sideOriginX, topViewY } = sheet.sourceCoverage;
   const scale = sheet.scaleRatio;
@@ -255,6 +263,22 @@ function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
   const width = asm.quarterTurn ? 2 : 0, depth = 2 - width;
   const dimensions = sheet.dimensions ?? [];
   const labels = sheet.labels ?? [];
+  const slots = drawerSlots(asm.spec);
+  const {dishwasher:dw,gola,applianceStack}=asm.spec;
+  verifyVentLabel(sheet,applianceStack,issue);
+  const printed=kind=>labels.filter(l=>l.kind===kind).map(l=>l.text.replace(/ +/g,' '));
+  if (!same(printed('dishwasher'),dw ? [
+    'ПММ / проём '+[dw.openingWidthMm,asm.spec.heightMm,asm.spec.depthMm].map(mmText).join('×')+' мм',
+    'Понижение цоколя '+mmText(dw.plinthDropMm)+' мм · ось от пола '+mmText(dw.pivotHeightMm)+' мм',
+    'Ось от передней плоскости корпуса вглубь '+mmText(dw.pivotInsetMm)+' мм'
+  ] : [])) issue('DISHWASHER_LABEL');
+  const grips=[];
+  if (gola && !asm.panels.some(p=>panelSemantics(p,slots).role==='door')) {
+    if (gola.top) grips.push('L / отступ '+mmText(gola.top.frontDropMm)+' мм');
+    if (gola.middle) grips.push('C / зазоры '+gola.middle.map(c=>mmText(c.frontGapMm)).join(', ')+' мм');
+  }
+  if (!same(printed('gola').filter(text=>/\d/.test(text)),grips.length?['Gola · '+grips.join(' · ')]:[]))
+    issue('GOLA_LABEL');
   if (dimensions.length !== 3 || labels.filter(l => l.kind === 'dimension').length !== 3)
     issue('MODULE_DIMENSION_COUNT');
   for (const [i, axis] of ['w', 'h', 'd'].entries()) {
@@ -303,7 +327,6 @@ function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
   const rear = p => (positive ? p.worldMinMm[depth] - lo[depth] : hi[depth] - p.worldMaxMm[depth]) * scale;
   const left = p => originX + (asm.quarterTurn === 1 ? hi[2] - p.worldMaxMm[2] : p.worldMinMm[width] - lo[width]) * scale;
   const extent = (p, i) => (p.worldMaxMm[i] - p.worldMinMm[i]) * scale;
-  const slots = drawerSlots(asm.spec);
   const lines = (sheet.primitives?.lines ?? []).filter(l => l.layer === 'KINEMATICS');
   let expectedLines = 0;
   for (const p of asm.panels) {
@@ -869,6 +892,7 @@ function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue,r
     const panels=[...expectedByIdentity.values()].map(e=>e.panel).filter(p=>x>=p.worldMinMm[0] && x<=p.worldMaxMm[0]);
     const shafts=recipe.assemblies.filter(a=>a.spec.applianceStack && !a.quarterTurn &&
       a.blockOriginMm[0]<x && x<a.blockOriginMm[0]+a.spec.widthMm);
+    if (folded) verifyVentLabel(s,shafts[0]?.spec.applianceStack,issue);
     const sides=shafts.map(a=>expectedByIdentity.get(a.id+'/side-left')?.panel??
       expectedByIdentity.get(a.panels.find(p=>p.panelId==='side-left')?.identity)?.panel).filter(Boolean);
     const lo=Math.min(...[...panels,...sides].map(p=>p.worldMinMm[2]));
@@ -1809,6 +1833,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     }
     for (const [panelIndex,p] of (asm.panels??[]).entries()) {
       const [cutLen, cutWid] = expectedCutSizeMm(p);
+      if (!(cutLen>0 && cutWid>0 && Number.isFinite(cutLen) && Number.isFinite(cutWid)))
+        addIssue('NONPOSITIVE_BLANK',{identity:p.identity,cutLen,cutWid});
       const areaM2 = round3((cutLen * cutWid) / 1e6);
       expectedBoardAreaM2 += cutLen*cutWid;
       for (const b of p.bands ?? []) {
@@ -1875,6 +1901,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
         !same(bp.curve,p.curve??null) || !matchBoreList(exp.bores,bp.bores,true))
       addIssue('BOM_PROFILE_MISMATCH',{identity:bp.identity});
     if (![bp.cutLengthMm,bp.cutWidthMm].every(Number.isFinite) ||
+        bp.cutLengthMm<=0 || bp.cutWidthMm<=0 ||
         Math.abs(bp.cutLengthMm - exp.cutLengthMm) > EPS || Math.abs(bp.cutWidthMm - exp.cutWidthMm) > EPS) {
       addIssue('BOM_CUT_SIZE_MISMATCH', {
         identity: bp.identity,

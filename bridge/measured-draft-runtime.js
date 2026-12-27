@@ -451,19 +451,19 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     const n = typeof panel.TriCount === 'function' ? panel.TriCount() : 0;
     const surfaces = panel.TriListsCount ?? 0;
     check(Number.isSafeInteger(n) && n > 0 && n <= budget.left &&
-      Number.isSafeInteger(surfaces) && surfaces > 0 && surfaces <= 10000, 'Invalid bevelled panel mesh inventory.');
+      Number.isSafeInteger(surfaces) && surfaces > 0 && surfaces <= 10000, 'Invalid panel mesh inventory.');
     budget.left -= n;
     const raw = [];
     for (let i = 0; i < surfaces; i++) {
       const list = panel.TriLists[i];
       check(Number.isSafeInteger(list.Count) && list.Count >= 0 && raw.length / 3 + list.Count <= n,
-        'Invalid bevelled panel mesh surface.');
+        'Invalid panel mesh surface.');
       for (let j = 0; j < list.Count; j++) {
         const t = list.Triangles[j];
         for (const v of [t.Vertex1, t.Vertex2, t.Vertex3]) raw.push(arr(v));
       }
     }
-    check(raw.length === 3 * n, 'Incomplete bevelled panel mesh inventory.');
+    check(raw.length === 3 * n, 'Incomplete panel mesh inventory.');
     return raw;
   }
 
@@ -682,7 +682,6 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         }
 
         const cutDetails = [];
-        let bevelVertices = null;
         if (child.Cuts.Count > 0) {
           for (let c = 0; c < child.Cuts.Count; c++) {
             const cut = child.Cuts.Cuts[c];
@@ -694,7 +693,6 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
               contourSegments: cut.Contour.Count
             });
           }
-          bevelVertices = readPanelLocalVertices(child, budget);
         }
 
         panels.push({
@@ -717,7 +715,8 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
           boundsMaxMm: arr(child.GabMax),
           bent: child.Bent,
           cuts: child.Cuts.Count,
-          ...(cutDetails.length ? { cutDetails, bevelVertices } : {}),
+          ...(cutDetails.length ? {cutDetails,bevelVertices:readPanelLocalVertices(child,budget)}
+            : curve ? {} : {faceVertices:readPanelLocalVertices(child,budget)}),
           contourSegments: child.Contour.Count,
           textureOrientation: child.TextureOrientation,
           frontFace: child.FrontFace,

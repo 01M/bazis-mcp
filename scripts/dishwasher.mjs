@@ -30,7 +30,7 @@ export function checkDishwasher(s) {
 export function dishwasherDoor(s,p,facing) {
   const {dishwasher:d}=s, axis=facing.endsWith('X')?0:2, plus=facing[0]==='+';
   const back=(plus?p.minMm:p.maxMm)[axis];
-  return {...p,frontFacing:facing,hingeSide:'bottom',maxAngleDeg:90,
+  return {...p,frontFacing:facing,hingeSide:'bottom',dishwasher:true,maxAngleDeg:90,
     pivotYMm:d.pivotHeightMm,pivotDepthMm:back+(plus?-1:1)*(d.facade.gapMm+d.pivotInsetMm)};
 }
 
@@ -126,6 +126,11 @@ export function dishwasherViews(rows,plus,bounds,corner,pull=0) {
 }
 
 export function verifyDishwasherVolume(recipe,actual) {
+  function reserve(a,min,max) {
+    verifyKitchenHardware(recipe,[{id:a.id,min,max}],actual);
+    for (const b of recipe.assemblies) for (const p of b.panels) requireBay(
+      min.some((n,i)=>p.worldMaxMm[i]<=n+1e-6 || p.worldMinMm[i]>=max[i]-1e-6),'obstructed clear volume');
+  }
   for (const a of recipe.assemblies) {
     if (!a.spec?.dishwasher) continue;
     const s=a.spec,w=a.quarterTurn?2:0,k=2-w,plus=(a.frontFacing??recipe.frontFacing)[0]==='+';
@@ -136,9 +141,17 @@ export function verifyDishwasherVolume(recipe,actual) {
     max[1]=s.heightMm;
     min[k]=mm((plus?min[k]:max[k])+(plus?-s.dishwasher.facade.gapMm-s.depthMm:s.dishwasher.facade.gapMm));
     max[k]=mm(min[k]+s.depthMm);
-    verifyKitchenHardware(recipe,[{id:a.id,min,max}],actual);
-    for (const b of recipe.assemblies) for (const p of b.panels) requireBay(
-      min.some((n,i)=>p.worldMaxMm[i]<=n+1e-6 || p.worldMinMm[i]>=max[i]-1e-6),'obstructed clear volume');
+    reserve(a,min,max);
+    // Below the toe top the machine still needs the floor behind the stock.
+    // The setback is measured inward from the installed carcass front.
+    const setback=s.plinth.frontInsetMm+(s.plinth.thicknessMm??s.panelThicknessMm);
+    if (setback<s.depthMm) {
+      min[1]=0;
+      max[1]=s.plinth.heightMm;
+      if (plus) max[k]=mm(max[k]-setback);
+      else min[k]=mm(min[k]+setback);
+      reserve(a,min,max);
+    }
     for (const f of recipe.fittings??[]) requireBay(!f.panelIds.includes(a.panels[0].identity),
       'unexpected mounting in appliance bay');
   }

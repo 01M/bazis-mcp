@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { golaSchema } from '../scripts/kitchen-gola-schema.mjs';
 import { planGola } from '../scripts/kitchen-gola.mjs';
+import { rearGrooveSign } from '../scripts/panel-finish-geometry.mjs';
 import { CabinetGeometryError, cabinetFabrication, resolveCabinetDoors,
   type Millimetres, type Panel } from '../scripts/cabinet-fabrication.mjs';
 
@@ -57,6 +58,11 @@ const exactMm = z.number().min(0).max(3000).refine(n => Math.round(n * 1000) / 1
 const posExactMm = z.number().positive().max(3000).refine(n => Math.round(n * 1000) / 1000 === n);
 const drawerFrontSchema = z.strictObject({
   mode: z.enum(['overlay', 'inset']),
+  adapter: z.strictObject({
+    article: z.string().trim().min(1).max(64),
+    facadeYmm: posExactMm,
+    wallYmm: posExactMm
+  }).optional(),
   bottomYmm: exactMm,
   heightMm: posExactMm,
   thicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm,
@@ -508,27 +514,34 @@ export function planCabinet(input: unknown) {
     panels.push(panel('back', 'back', backX, backY, backZ, rearWidth, rearHeight, backThickness));
     const sideMinY = grooveStoppedSides ? roundMm(carcassBottomY + t - grooveD) : carcassSideStartY;
     const sideMaxY = grooveStoppedSides ? roundMm(heightMm - t + grooveD) : heightMm;
+    // Nominal -Z panel coordinates. The measured compiler rebinds the mark
+    // after reflecting the installation, including a shortened rear rail.
+    const sideMark = (high:boolean) => rearGrooveSign(grooveSign, 1,
+      Math.round((grooveMinZ + grooveMaxZ) * 1000) / 2000,
+      roundMm(sideMinY - carcassSideStartY), roundMm(sideMaxY - carcassSideStartY), high);
+    const horizontalMark = (high:boolean) => rearGrooveSign(grooveSign, 0,
+      Math.round((2 * grooveRearOff + grooveW) * 1000) / 2000, 0, innerWidth, high);
     backGrooves.push(
       {
-        panelId: 'side-left', name: grooveName, sign: grooveSign,
+        panelId: 'side-left', name: grooveName, sign: sideMark(false),
         widthMm: grooveW, depthMm: grooveD, rearOffsetMm: grooveRearOff, stopped: grooveStoppedSides,
         worldMinMm: [roundMm(t - grooveD), sideMinY, grooveMinZ],
         worldMaxMm: [t, sideMaxY, grooveMaxZ]
       },
       {
-        panelId: 'side-right', name: grooveName, sign: grooveSign,
+        panelId: 'side-right', name: grooveName, sign: sideMark(true),
         widthMm: grooveW, depthMm: grooveD, rearOffsetMm: grooveRearOff, stopped: grooveStoppedSides,
         worldMinMm: [roundMm(widthMm - t), sideMinY, grooveMinZ],
         worldMaxMm: [roundMm(widthMm - t + grooveD), sideMaxY, grooveMaxZ]
       },
       {
-        panelId: 'bottom', name: grooveName, sign: grooveSign,
+        panelId: 'bottom', name: grooveName, sign: horizontalMark(true),
         widthMm: grooveW, depthMm: grooveD, rearOffsetMm: grooveRearOff, stopped: false,
         worldMinMm: [t, roundMm(carcassBottomY + t - grooveD), grooveMinZ],
         worldMaxMm: [roundMm(widthMm - t), roundMm(carcassBottomY + t), grooveMaxZ]
       },
       {
-        panelId: top?'rail-rear':'top', name: grooveName, sign: grooveSign,
+        panelId: top?'rail-rear':'top', name: grooveName, sign: horizontalMark(false),
         widthMm: grooveW, depthMm: grooveD, rearOffsetMm: grooveRearOff, stopped: false,
         worldMinMm: [t, roundMm(heightMm - t), grooveMinZ],
         worldMaxMm: [roundMm(widthMm - t), roundMm(heightMm - t + grooveD), grooveMaxZ]
@@ -646,6 +659,19 @@ export function planCabinet(input: unknown) {
           panel(`${dr.id}-bottom`, 'drawer-bottom', roundMm(x0 + dr.sideThicknessMm), roundMm(y0 + dr.bottomRecessMm), z0, skw, dr.bottomThicknessMm, skl)
         );
         if (dr.front) {
+          const adapter = dr.front.adapter;
+          if (adapter) {
+            if (!gola || dr.front.mode !== 'overlay' ||
+                toUm(adapter.facadeYmm) <= toUm(dr.front.bottomYmm) ||
+                toUm(adapter.facadeYmm) >= toUm(dr.front.bottomYmm) + toUm(dr.front.heightMm) ||
+                toUm(adapter.wallYmm) <= toUm(frontBackBottomY) ||
+                toUm(adapter.wallYmm) >= toUm(frontBackBottomY) + toUm(frontBackHeight)) {
+              invalid(`Gola: drawer ${dr.id} adapter needs both mounting heights inside the respective parts.`);
+            }
+          } else if (gola && (toUm(dr.front.bottomYmm) >= toUm(frontBackBottomY) + toUm(frontBackHeight) ||
+              toUm(dr.front.bottomYmm) + toUm(dr.front.heightMm) <= toUm(frontBackBottomY))) {
+            invalid(`Gola: drawer ${dr.id} facade does not overlap the front wall.`);
+          }
           if (dr.front.mode === 'overlay') {
             if (cabinetDoors) invalid('Cannot combine cabinet doors with overlay drawer fronts.');
             const gap = dr.front.gapMm ?? 2;
@@ -739,7 +765,8 @@ export function planCabinet(input: unknown) {
     ...(gola ? {golaNotches} : {}),
     ...(stack ? {applianceLayout:{bays:applianceBays,shaftDepthMm:stack.shaftDepthMm,
       inletHeightMm:stack.inletHeightMm,minVentAreaMm2:stack.minVentAreaMm2,
-      inletAreaMm2:roundMm(innerWidth*stack.inletHeightMm),outletAreaMm2:innerWidth*stack.shaftDepthMm,
+      // Isolated module. The installed discharge faces need survey and neighbour data.
+      inletAreaMm2:roundMm(innerWidth*stack.inletHeightMm),shaftAreaMm2:innerWidth*stack.shaftDepthMm,
       engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,
       attachmentVerified:false}} : {}),
     overallMm: { x: totalWidth, y: totalHeight, z: totalDepth },

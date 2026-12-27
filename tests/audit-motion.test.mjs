@@ -24,6 +24,31 @@ function adjacent(frontFacing, depth = 400, gap = 0) {
   ]};
 }
 
+test('a narrow post at 31 degrees blocks a swinging door at every grid step',()=>{
+  function check(frontFacing,angle) {
+    // At this angle the centre of the post is 0.5 mm inside the free
+    // edge, midway through the thickness. It clears at both adjacent degrees.
+    const a=angle*Math.PI/180;
+    const x=602+595.5*Math.cos(a)-8*Math.sin(a), z=16-595.5*Math.sin(a)-8*Math.cos(a);
+    const post={id:'post',minMm:[x-.1,0,z-.1],maxMm:[x+.1,800,z+.1]};
+    const plan=adjacent(frontFacing);
+    plan.transfer.shift();
+    const door={id:'leaf',hingeSide:'left',frontFacing:'-Z',minMm:[602,2,0],maxMm:[1198,798,16]};
+    for (const stepDeg of [1,2,15]) {
+      const opts={stepDeg,obstacles:[post]};
+      const result=compileMeasuredDraftRecipe(plan,{kinematics:opts});
+      assert.equal(result.ok,false);
+      assert.deepEqual(result.verdict.issues,[{code:'door-vs-obstacle',ids:['c/b/door-left','post']}]);
+      const [hit]=analyzeOpeningKinematics({...opts,doors:[door]}).conflicts;
+      assert.ok(hit.firstConflictAngleDeg>angle-1 && hit.firstConflictAngleDeg<=angle);
+      assert.equal(hit.maxSafeDoorLimiterDeg,angle-1);
+      assert.equal(analyzeOpeningKinematics({...opts,doors:[door],doorLimiters:{leaf:angle-1}}).ok,true);
+    }
+  }
+  check('-Z',31);
+  property('between swing samples',12,({pick})=>check(pick(['+Z','-Z']),pick([17,31,47,61,77])));
+});
+
 test('an obstacle cannot hide behind a moving identity', () => {
   const door = {id:'a/b/door-left',minMm:[2,2,0],maxMm:[598,798,16],hingeSide:'left'};
   const drawer = {id:'d',minMm:[2,2,0],maxMm:[598,150,16],travelMm:350};
