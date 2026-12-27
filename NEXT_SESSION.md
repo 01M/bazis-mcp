@@ -2,7 +2,7 @@
 
 ## Current verified baseline
 
-- **C1 lighting and wardrobe equipment on `7437441`** passed 1066/1066 local tests with zero skips and 1458/1458 source-only mutations. Both exits were 0. Windows validation is pending. See [scope and evidence](docs/status.md#admission-and-evidence-scope). No BAZIS launch. All four approvals remain false.
+- **C1 lighting and wardrobe equipment `213e9d2829ed9700d5ddeef16bcbcb54290a48ec`** passed [both Windows jobs](https://github.com/01M/bazis-mcp/actions/runs/52091103277) on Node 22.14.0 and 26.15.1. Both raw logs match the local 1066/1066 tests, zero skips, 1458/1458 source-only mutation kills and both exits 0. See [evidence](docs/status.md#verified-offline-revisions) and [L1–L6, W1–W5 and X1–X3](docs/historical-property-coverage.md#c1-multi-operation-panels-and-wardrobe-equipment). No BAZIS launch. All four approvals remain false.
 
 - **Room and installation audit `0890ef8bedb42f3b9d75078a78cfc4e294e31525`** passed [both Windows jobs](https://github.com/01M/bazis-mcp/actions/runs/52086098829) on Node 22.14.0 and 26.15.1. Both raw logs match the local 1032/1032 tests, zero skips, 1315/1315 source-only mutation kills and both exits 0. See [evidence](docs/status.md#verified-offline-revisions) and [B-01–B-14 and M01–M19](docs/historical-property-coverage.md#room-and-installation-audit-after-kitchen-fixes). No BAZIS launch. All four approvals remain false.
 
