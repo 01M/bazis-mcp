@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {property} from '../fixtures/property.mjs';
+import {golaCabinet,golaSurvey} from '../fixtures/kitchen-gola.mjs';
+import {runnerBinding} from '../fixtures/measured-runner-binding.mjs';
+import {golaObstacles,planGola,verifyGola,verifyGolaClearance} from '../scripts/kitchen-gola.mjs';
+import {rotateAssembly} from '../scripts/measured-corner.mjs';
+import {compileMeasuredDraftRecipe,validateMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
+import {verifyGrooveMesh} from '../scripts/panel-finish-geometry.mjs';
+import {verifyMeasuredXmlAgainstRecipe} from '../scripts/measured-xml-verify.mjs';
+
+const compile=frontFacing=>compileMeasuredDraftRecipe(golaSurvey(),{frontFacing,frontEdgeBand:null}).recipe;
+
+test('Gola grip, rear web, partition head and inter-notch ligament follow actual faces',()=>{
+  property('profile web and grip',32,({int})=>{
+    const {gola:g}=golaCabinet(), center=int(400,500), drop=int(25,40), gap=int(14,24);
+    const depth=int(25,42), head=int(14,22), start=int(70,130);
+    Object.assign(g.top,{frontDropMm:drop,notchDepthMm:depth});
+    Object.assign(g.middle[0],{centerYmm:center,frontGapMm:2*gap});
+    const part=(id,role,y,z,h,d)=>({id,role,originMm:{x:0,y,z},sizeMm:{x:16,y:h,z:d}});
+    const panels=[
+      part('s','side',start,0,900-start,400),part('p','partition',start+16,0,900-start-16-head,390),
+      part('upper','drawer-facade',center+gap,-20,900-drop-center-gap,18),
+      part('lower','drawer-facade',start,-20,center-gap-start,18),
+      part('rail-front','rail-front',900-head,depth,head,64)
+    ];
+    const plan=()=>planGola(g,panels,900,600);
+    const cuts=plan();
+    assert.equal(cuts.length,4);
+    const notch=cuts.find(c=>c.panelId==='p' && c.name==='Gola L');
+    assert.deepEqual(notch.worldMinMm,[0,844,0]);
+    assert.deepEqual(notch.worldMaxMm,[16,900-head,depth]);
+    assert.equal(notch.sign,'GOLA-L-'+(828-start)+'-'+(56-head)+'-'+depth+'-16');
+    panels[4].originMm.z--;
+    assert.throws(plan,/obstructed by rail-front/);
+    panels.pop();
+    g.top.frontDropMm++;
+    assert.throws(plan,/upper front drop/);
+    g.top.frontDropMm--;
+    g.middle[0].frontGapMm+=2;
+    assert.throws(plan,/middle grip gap/);
+    g.middle[0].frontGapMm-=2;
+    g.middle[0].notchDepthMm=351;
+    assert.throws(plan,/insufficient web/);
+    g.middle[0].notchDepthMm=25;
+    g.top.notchHeightMm=900-center-36-39;
+    assert.throws(plan,/between notches/);
+  });
+});
+
+test('Gola admission binds each signed cutter and remaining web to the unturned stock',()=>{
+  for (const front of ['-Z','+Z']) {
+    const recipe=compile(front);
+    const asm=recipe.assemblies[0], p=asm.panels[0];
+    const start=front==='+Z'?355:0;
+    assert.deepEqual(p.grooves.map(c=>c.sign),['GOLA-L-844-56-25-16-X'+start,'GOLA-C-414-72-25-16-X'+start]);
+    assert.doesNotThrow(()=>verifyGola(asm,front==='+Z'));
+    for (const change of [
+      p=>p.grooves[1].centerMm++, p=>p.grooves[0].worldMinMm[1]++,
+      p=>p.grooves[0].startMm++, p=>p.grooves[0].endMm--,
+      p=>p.grooves[0].sign+='a',p=>p.grooves.pop(),p=>p.grooves[0].widthMm--,
+      p=>p.grooves[1].highFace=false,p=>p.frontPlaneZ++
+    ]) {
+      const copy=structuredClone(recipe);
+      change(copy.assemblies[0].panels[0]);
+      assert.throws(()=>validateMeasuredDraftRecipe(copy),/Gola/);
+    }
+    const g=asm.spec.gola;
+    p.grooves.push({...p.grooves[0],through:undefined});
+    assert.throws(()=>verifyGola(asm,front==='+Z'),/unexpected carrier machining/);
+    p.grooves.pop();
+    g.minWebMm=356;
+    assert.throws(()=>verifyGola(asm,front==='+Z'),/remaining web/);
+    g.minWebMm=40;
+    g.middle[0].heightMm=39;
+    assert.throws(()=>verifyGola(asm,front==='+Z'),/profile/);
+    g.middle[0].heightMm=70;
+    g.middle[0].wallMm=Infinity;
+    assert.throws(()=>verifyGola(asm,front==='+Z'),/profile/);
+    g.middle[0].wallMm=2;
+    g.top.notchDepthMm=23;
+    assert.throws(()=>verifyGola(asm,front==='+Z'),/profile/);
+    delete asm.spec.gola;
+    assert.throws(()=>verifyGola(asm,front==='+Z'),/unexpected notch/);
+  }
+});
+
+test('Gola webs and lips follow both quarter turns and block a moving neighbour',()=>{
+  for (const frontFacing of ['-Z','+Z']) {
+    const asm=compile(frontFacing).assemblies[0];
+    for (const turn of [1,-1]) {
+      const moved=rotateAssembly(asm,turn,[1000,80,900]);
+      const [l,lip,c,upper,lower]=golaObstacles(moved);
+      const z0=turn===1?300:900;
+      const z=frontFacing==='+Z'?380:20, hand=frontFacing==='+Z'?-1:1;
+      const x0=1000+turn*z, sense=turn*hand;
+      const interval=(a,b)=>[x0+sense*a,x0+sense*b].sort((a,b)=>a-b);
+      const [xa,xb]=interval(22,24);
+      assert.deepEqual(l.minMm,[xa,925,z0]);
+      assert.deepEqual(l.maxMm,[xb,980,z0+600]);
+      assert.equal(lip.minMm[1],978);
+      assert.deepEqual(c.minMm,[xa,495,z0]);
+      assert.deepEqual(c.maxMm,[xb,565,z0+600]);
+      assert.deepEqual(lower.minMm,[interval(0,22)[0],495,z0]);
+      assert.deepEqual(upper.maxMm,[interval(0,22)[1],565,z0+600]);
+      const neighbour={panels:[{identity:'neighbour',role:'side',worldMinMm:[xa,530,z0+20],
+        worldMaxMm:[xb,550,z0+30]}]};
+      assert.throws(()=>verifyGolaClearance({frontFacing,assemblies:[moved,neighbour]}),/neighbour/);
+    }
+    const plan=golaSurvey();
+    plan.kinematics={drawers:[{id:'other',minMm:[110,445,100],maxMm:[120,455,120],travelMm:70}]};
+    const result=compileMeasuredDraftRecipe(plan,{frontFacing});
+    assert.equal(result.ok,false);
+    assert.ok(result.kinematics.conflicts.some(c=>c.drawerId==='other' && c.obstacleId?.includes('/gola/C1/web')));
+  }
+});
+
+test('Gola rejects MOVENTO, hinge, connector, mesh and sink intrusions independently',()=>{
+  const plan=golaSurvey();
+  plan.hardwareBindings=[runnerBinding(350)];
+  const {recipe}=compileMeasuredDraftRecipe(plan,{frontFacing:'-Z'});
+  const f=recipe.fittings[0];
+  verifyGolaClearance(recipe);
+  f.position=[16,350,23];
+  assert.throws(()=>verifyGolaClearance(recipe),/runner box obstructs/);
+  recipe.fittings=[{id:'hinge',kind:'hinge',position:[16,450,24],bores:[]}];
+  assert.throws(()=>verifyGolaClearance(recipe),/mount obstructs/);
+  recipe.fittings=[{id:'tie',kind:'connector',position:[16,450,80],
+    bores:[{at:[16,450,48],axis:[-1,0,0],t:11.5,d:8}]}];
+  assert.throws(()=>verifyGolaClearance(recipe),/drilling obstructs/);
+  assert.throws(()=>verifyGolaClearance(recipe,[{id:'hardware',vertices:[[120,450,5],[120,450,55],[140,458,5]]}]),
+    /fitting mesh obstructs/);
+  delete recipe.fittings;
+  recipe.assemblies[0].spec.countertop={cutouts:[{xMm:80,frontMm:10,widthMm:220,depthMm:100}]};
+  assert.throws(()=>verifyGolaClearance(recipe),/channel obstructs/);
+});
+
+test('open Gola and plinth notches reject caps, sealed mouths, missing and duplicate walls',()=>{
+  property('open mouths',23,({int})=>{
+    const w=int(325,650), h=int(600,870), t=int(14,26), d=int(18,48);
+    const wall=([x,y],[u,v])=>[[x,y,0],[u,v,0],[u,v,t],[u,v,t],[x,y,t],[x,y,0]];
+    for (const [x0,x1,y0,y1] of [[0,d,h-60,h],[w-d,w,h-60,h],[0,d,220,290],[w-d,w,220,290],[30,w-30,h-25,h]]) {
+      const g={axis:0,through:true,startMm:x0,endMm:x1,centerMm:(y0+y1)/2,widthMm:y1-y0,depthMm:t,highFace:true};
+      const vertices=wall([x0,y0],[x1,y0]);
+      if (x1!==w) vertices.push(...wall([x1,y0],[x1,y1]));
+      if (x0!==0) vertices.push(...wall([x0,y0],[x0,y1]));
+      if (y1!==h) vertices.push(...wall([x0,y1],[x1,y1]));
+      const check=vs=>verifyGrooveMesh(vs,{sizeMm:[w,h,t],grooves:[g]}).ok;
+      assert.equal(check(vertices),true);
+      assert.equal(check(vertices.slice(3)),false);
+      assert.equal(check([...vertices.slice(3),...vertices.slice(3,6)]),false);
+      assert.equal(check([...vertices,[x0,y0,t],[x1,y0,t],[x1,y1,t]]),false);
+      if (y1===h) assert.equal(check([...vertices,...wall([0,h],[w,h])]),false);
+      if (x0===0) assert.equal(check([...vertices,...wall([0,0],[0,h])]),false);
+      if (x1===w) assert.equal(check([...vertices,...wall([w,0],[w,h])]),false);
+    }
+  });
+});
+
+test('Gola XML rejects a displaced groove even with matching stale recipe and export labels',()=>{
+  const recipe=compile('+Z');
+  const panels=recipe.assemblies[0].panels.map(p=>{
+    const [w,h,t]=p.faceSizeMm;
+    return {name:p.name,material:p.material,quantity:1,finishedLengthMm:w,finishedWidthMm:h,
+      cutLengthMm:w,cutWidthMm:h,thicknessMm:t,grooves:p.role==='side'?['GOLA-L-844-56-25-16-X355',
+        'GOLA-C-414-72-25-16-X355'].map((sign,i)=>({type:0,name:i?'Gola C':'Gola L',sign,
+          lengthMm:25,widthMm:0,depthMm:0})):[]};
+  });
+  const verify=()=>verifyMeasuredXmlAgainstRecipe(recipe,{panels,hardware:[]});
+  assert.equal(verify().ok,true);
+  const c=panels[0].grooves[1];
+  for (const [key,v] of [['sign',c.sign.replace('X355','X0')],['widthMm',undefined],['depthMm',undefined],['lengthMm',24]]) {
+    const old=c[key];
+    c[key]=v;
+    assert.equal(verify().ok,false);
+    c[key]=old;
+  }
+  recipe.assemblies[0].panels[0].grooves[1].centerMm+=3;
+  assert.ok(verify().issues.some(i=>i.code==='KITCHEN_RECIPE_MISMATCH'));
+});

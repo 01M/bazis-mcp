@@ -227,7 +227,13 @@ function magnetic(asm,b,door,f) {
 function connectors(asm,b,edge,frontFacing) {
   const pad=b.article==='2 16230 10 BL';
   flat(edge,1);
-  check(edge.panelId===(pad?'bottom':'top') && size(edge,1)===16,'expected 16 mm bottom PAD or top TARGET J10');
+  // A horizontal upper rail shares the top's flush seat and drilling hand.
+  // Inset distances refer to this contact alone, never to the full side depth.
+  const rail=asm.spec?.top?.mode==='rails' && edge.role===edge.panelId &&
+    (edge.role==='rail-front' || edge.role==='rail-rear' && asm.spec.top.rear.orientation==='horizontal') &&
+    edge.localZ?.[1]===1 && equal(edge.worldMaxMm[1],asm.blockOriginMm[1]+asm.spec.heightMm);
+  check((pad?edge.panelId==='bottom':edge.panelId==='top'||rail) && size(edge,1)===16,
+    'expected 16 mm bottom PAD or top TARGET J10 including a horizontal upper rail');
   const hands=['left','right'];
   const seams=hands.map(hand=>{
     const side=asm.panels.find(p=>p.panelId==='side-'+hand);

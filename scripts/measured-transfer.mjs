@@ -1,4 +1,5 @@
 // Compare the measured preview with nominal probe placements, never native evidence.
+import {roofDropMm} from './kitchen-carcass.mjs';
 const axes=['x','y','z'];
 function um(n){
   const u=Math.round(n*1000);
@@ -38,7 +39,7 @@ export function measuredFrontOffsetUm(body, depth, front, key, allowSetback=fals
   const rear = body.back === 'overlay6' ? 6 : body.back?.mode === 'overlay' ? body.back.thicknessMm : 0;
   const offset = depth - um(body.depthMm) - Math.max(um(rear),um(body.countertop?.rearMm??0)) - um(body.niche?.rearGapMm??0);
   if (offset < 0) throw Error(key+' exceeds available depth');
-  const doorsFront = doorFrontUm(body.doors);
+  const doorsFront = doorFrontUm(body.dishwasher?.facade ?? body.doors);
   const drawerFront = drawerOverlayFrontUm(body);
   if (doorsFront && drawerFront) throw Error(key+' cannot combine doors and overlay drawer fronts');
   let panelFront = doorsFront ?? drawerFront;
@@ -73,7 +74,7 @@ export function placeMeasuredCarcass(nominal,originMm,openingsUm){
   if(openingsUm){
     if(openingsUm.length!==shelfCount+1||!openingsUm.every(n=>Number.isSafeInteger(n)&&n>0))
       throw Error('Invalid clear opening sequence');
-    let cursor=um(heightMm)-um(panelThicknessMm);
+    let cursor=um(heightMm)-um(roofDropMm(nominal.spec));
     for(let i=shelfCount;i>0;i--){
       cursor-=openingsUm[i]+shelfTUm;
       shelfY.set('shelf-'+i,cursor);
@@ -84,7 +85,7 @@ export function placeMeasuredCarcass(nominal,originMm,openingsUm){
     for(const s of sections){
       if(!Array.isArray(s.clearHeights))continue;
       if(s.clearHeights.length!==s.shelfCount+1)throw Error('Invalid section clear opening sequence');
-      let cursor=um(heightMm)-um(panelThicknessMm);
+      let cursor=um(heightMm)-um(roofDropMm(nominal.spec));
       for(let i=s.shelfCount;i>0;i--){
         cursor-=um(s.clearHeights[i])+shelfTUm;
         const shelf=nominal.placements.find(p=>p.panelId==='section-'+s.id+'-shelf-'+i);

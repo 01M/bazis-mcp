@@ -1,3 +1,4 @@
+import {roofDropMm} from './kitchen-carcass.mjs';
 import {measuredFrontOffsetUm} from './measured-transfer.mjs';
 
 export function requireEdit(ok,msg) {
@@ -76,10 +77,11 @@ export function reconcilePanelMaterials(plan,config,bindings) {
 }
 
 function rebalanceHeights(c,height,targets=c.sections??[c]) {
+  if (c.applianceStack || c.dishwasher) return;
   const t=c.panelThicknessMm;
   for (const target of targets) {
     const n=target.shelfCount+1;
-    const total=(height-(c.countertop?.thicknessMm??0)-(c.plinth?.heightMm??0)-2*t-(n-1)*(c.shelfThicknessMm??t))*1000;
+    const total=(height-(c.countertop?.thicknessMm??0)-(c.plinth?.heightMm??0)-t-roofDropMm(c)-(n-1)*(c.shelfThicknessMm??t))*1000;
     // Explicit openings are bottom-up datums. Leave the shelves in place
     // relative to the floor panel and take the delta at the top opening.
     if (target.clearHeights?.length===n) {
@@ -199,7 +201,7 @@ function changeSections(mod,op) {
 
 function depthAllowances(c) {
   const all=[c,...(c.sections??[])];
-  const front=all.find(s=>s.doors)?.doors ?? all.flatMap(s=>s.drawers??[]).find(d=>d.front?.mode==='overlay')?.front;
+  const front=c.dishwasher?.facade ?? all.find(s=>s.doors)?.doors ?? all.flatMap(s=>s.drawers??[]).find(d=>d.front?.mode==='overlay')?.front;
   const offset=front==='overlay-double16'?18:front?front.thicknessMm+(front.gapMm??2):
     c.front?c.front.thickness+c.front.gap:0;
   const rear=c.back==='overlay6'?6:c.back?.mode==='overlay'?c.back.thicknessMm:0;
@@ -232,6 +234,13 @@ export function applyModuleEdit(project,mod,op,joinery=project.joinery) {
     if (op[field]) c[field]=op[field]; else delete c[field];
     if (c.sections) c.sections.at(-1).openingWidthMm+=oldSpace-sideSpace(c);
     if ((c.countertop?.thicknessMm??0)!==oldHeight) rebalanceHeights(c,level.height);
+    return adjustDepth(c,depth);
+  }
+  const field={setTop:'top',setGola:'gola',setDishwasher:'dishwasher',setApplianceStack:'applianceStack'}[op.op];
+  if (field) {
+    if (op[field]) c[field]=op[field]; else delete c[field];
+    if (field==='applianceStack') c.shelfCount=c.applianceStack?c.applianceStack.bays.length-1:0;
+    if (field==='top' && (c.clearHeights || c.sections?.some(s=>s.clearHeights))) rebalanceHeights(c,level.height);
     return adjustDepth(c,depth);
   }
   if (op.op==='setPlinth') {

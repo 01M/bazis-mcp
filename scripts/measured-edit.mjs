@@ -1,7 +1,7 @@
 import {requireEdit,modules,applyModuleEdit,reconcilePanelMaterials,closeCornerWalls,resizeLevel} from './measured-edit-operations.mjs';
 import {z} from 'zod';
 import {cabinetSpecSchema} from '../dist/cabinet-plan.js';
-import {planMeasured} from './measured-design.mjs';
+import {planMeasured,dishwasherSchema} from './measured-design.mjs';
 import {compileMeasuredDraftRecipe} from './measured-draft-plan.mjs';
 import {calibrationFromMount} from './measured-hardware-bindings.mjs';
 import {diffMeasuredRecipes} from './measured-diff.mjs';
@@ -27,6 +27,10 @@ const edits=z.array(z.discriminatedUnion('op',[
   operation('setDoors',{...opening,doors:spec.doors.unwrap().nullable()}),
   operation('setFillers',{...moduleTarget,fillers:spec.fillers.unwrap().nullable()}),
   operation('setCountertop',{...moduleTarget,countertop:spec.countertop.unwrap().nullable()}),
+  operation('setTop',{...moduleTarget,top:spec.top.unwrap().nullable()}),
+  operation('setGola',{...moduleTarget,gola:spec.gola.unwrap().nullable()}),
+  operation('setApplianceStack',{...moduleTarget,applianceStack:spec.applianceStack.unwrap().nullable()}),
+  operation('setDishwasher',{...moduleTarget,dishwasher:dishwasherSchema.nullable()}),
   operation('setNiche',{...moduleTarget,niche:spec.niche.unwrap().nullable()}),
   operation('setBack',{...moduleTarget,back:spec.back.unwrap().nullable()}),
   operation('setPlinth',{...moduleTarget,plinth:spec.plinth.unwrap().nullable()}),

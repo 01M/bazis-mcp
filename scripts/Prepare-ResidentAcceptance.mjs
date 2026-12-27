@@ -21,6 +21,7 @@ import {verifyResidentSource} from './resident-source-evidence.mjs';
 import {verifyPreparedMeasuredDraft} from './measured-resident-artifact.mjs';
 import {reviewMeasuredArgs,reviewMeasuredBatch} from './Review-MeasuredBatch.mjs';
 import {draftOnly,noApproval} from './measured-package-evidence.mjs';
+import {modernKitchen} from '../fixtures/modern-kitchen.mjs';
 import {buildResidentAcceptanceCases} from './resident-acceptance-recipes.mjs';
 import {acceptanceArgs,privateDirectory,calibrationRows,checkBatchEvidence,operatorCommands} from './resident-acceptance.mjs';
 
@@ -30,18 +31,18 @@ const json=(dir,name)=>JSON.parse(decode(bytes(path.join(dir,name))));
 const newId=()=>'measured-'+randomUUID().replaceAll('-','');
 const cleanHead=()=>currentCleanRevision({includeUntracked:true});
 
-function localInputs({anchor,emptySeed,inputs},stage) {
+function localInputs({anchor,emptySeed,inputs,modern},stage) {
   stage('private JSON inputs');
   privateDirectory(inputs);
   const config=json(inputs,'acceptance.json');
   const {pins,cores,edge,fixture}=config;
-  const catalog=json(inputs,'catalog.json'), materials=json(inputs,'materials.json');
+  const catalog=modern?[]:json(inputs,'catalog.json'), materials=json(inputs,'materials.json');
   check(!['anchor','seed','emptySeed'].some(k=>Object.hasOwn(config,k)),'Select the start document on the command line only.');
   if (emptySeed!==undefined) {
     stage('empty seed and private lab');
     check(anchor===undefined && fixture===undefined,'Cannot combine start documents.');
     const anchorBytes=readEmptySeed(emptySeed);
-    return {lab:ensureLocalLab(),anchorBytes,anchorMode:'empty-seed',pins,cores,edge,catalog,materials};
+    return {lab:ensureLocalLab(),anchorBytes,anchorMode:'empty-seed',modern,pins:modern?{}:pins,cores,edge,catalog,materials};
   }
   stage('lab and selected anchor');
   const lab=privateDirectory(localLabPath());
@@ -62,7 +63,7 @@ async function syntheticInputs(inputs) {
     fs.writeFileSync(filename,syntheticCatalogBytes(catalogId),{flag:'wx'});
     return {catalogId,filename};
   });
-  const sheets=[16,18,19,22,38].map(thicknessMm=>({kind:'sheet',name:'Sample '+thicknessMm,
+  const sheets=[6,16,18,19,22,38].map(thicknessMm=>({kind:'sheet',name:'Sample '+thicknessMm,
     article:'S'+thicknessMm,thicknessMm}));
   const band={kind:'edge',name:'Sample tape',article:'E1',thicknessMm:1,widthMm:43};
   const materials={schemaVersion:1,sourceMode:'manual',materials:[...sheets,band],engineeringApproved:false};
@@ -105,9 +106,12 @@ function inspectEntry(file,host,grant) {
   }
 }
 
-function compileCases({lab,cores,edge,materials,catalog,pins},stage) {
+function compileCases({lab,cores,edge,materials,catalog,pins,modern},stage) {
   stage('pin profiles and resize');
-  const {cases,omitted}=buildResidentAcceptanceCases(pins);
+  const {cases,omitted}=modern?{omitted:[],cases:[
+    {id:'kitchen-600',measured:modernKitchen(),frontFacing:'+Z'},
+    {id:'kitchen-450',measured:modernKitchen(450),frontFacing:'-Z'}
+  ]}:buildResidentAcceptanceCases(pins);
   const pinned=new Map(Object.values(pins).map(p=>[p.catalogId,p]));
   stage('catalog files and roll dimensions');
   for (const {filename} of catalog) privateDirectory(path.dirname(filename));
@@ -162,7 +166,7 @@ function generate(input,revision,readRevision,dryRun,stage) {
   stage('independent batch review');
   const dirs=rows.map(r=>r.manifest.runDirectory);
   const review=reviewMeasuredBatch(dirs,{fixture:expectedFixture,readRevision:()=>revision});
-  const ids=checkBatchEvidence(revision,host,rows,review);
+  const ids=checkBatchEvidence(revision,host,rows,review,input.modern);
   const strict=reviewMeasuredArgs([...dirs,'--require-xml','--strict-zero-width']);
   check(equal(strict.dirs,dirs) && strict.options.requireXml && strict.options.strict &&
     strict.options.xmlReports===true,'Missing strict review');
@@ -187,13 +191,13 @@ function generate(input,revision,readRevision,dryRun,stage) {
     manualReview:'docs/operator-guide.md#one-saved-copy'};
 }
 
-export async function rehearseAcceptance(readRevision=cleanHead,stage=()=>{}) {
+export async function rehearseAcceptance(readRevision=cleanHead,stage=()=>{},modern=false) {
   const revision=readRevision();
   const root=privateDirectory(fs.realpathSync.native(tmpdir()));
   const sandbox=fs.mkdtempSync(path.join(root,'resident-rehearsal-'));
   const saved=process.env.LOCALAPPDATA;
   try {
-    const args=await syntheticInputs(sandbox);
+    const args={...await syntheticInputs(sandbox),modern};
     process.env.LOCALAPPDATA=sandbox;
     return generate(localInputs(args,stage),revision,readRevision,true,stage);
   } finally {
@@ -211,7 +215,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
     check(args.dryRun||process.platform==='win32','Windows required');
     stage='clean checkout';
     const revision=cleanHead();
-    const output=args.dryRun ? await rehearseAcceptance(cleanHead,progress) :
+    const output=args.dryRun ? await rehearseAcceptance(cleanHead,progress,args.modern) :
       generate(localInputs(args,progress),revision,cleanHead,false,progress);
     console.log(JSON.stringify(output,null,2));
   } catch {

@@ -7,6 +7,12 @@ import {draftOnly} from './measured-package-evidence.mjs';
 import {validateBatchIds} from './resident-batch.mjs';
 
 export function acceptanceArgs(args) {
+  if (args[0]==='--modern-kitchen') {
+    check(args[1]!==args[0],'Duplicate kitchen selector');
+    const chosen=acceptanceArgs(args.slice(1));
+    check(chosen.dryRun || chosen.emptySeed,'Kitchen cases require an empty seed');
+    return {...chosen,modern:true};
+  }
   if (args.length===1 && args[0]==='--dry-run') return {dryRun:true};
   if (args.length!==5 || args[0]!=='--authorize' || !['--empty-seed','--anchor'].includes(args[1]) || args[3]!=='--inputs')
     throw Error('Use --dry-run or --authorize --empty-seed FILE.b3d --inputs PRIVATE_DIRECTORY');
@@ -35,7 +41,7 @@ export function calibrationRows(recipe) {
   return rows;
 }
 
-export function checkBatchEvidence(revision,host,rows,review) {
+export function checkBatchEvidence(revision,host,rows,review,modern=false) {
   check(host.Revision===revision && host.LaunchEmptyAuthorized===false,'Wrong host revision or startup mode');
   check(review.preflightOnly===true && review.allReopened===false && review.retryAllowed===false &&
     draftOnly(review) && review.results.length===rows.length,'Incomplete independent batch review');
@@ -53,7 +59,9 @@ export function checkBatchEvidence(revision,host,rows,review) {
       status.artifactState==='prepared' && status.secondsRemaining>0,'Ineligible measured package');
     for (const {side} of calibration) sides.add(side);
   }
-  check(['built-in','resize-sections','corner-left','corner-right'].every(id=>cases.has(id)) &&
+  if (modern) check(host.AnchorMode==='empty-seed' && cases.size===2 &&
+    cases.has('kitchen-600') && cases.has('kitchen-450'),'Incomplete kitchen controls');
+  else check(['built-in','resize-sections','corner-left','corner-right'].every(id=>cases.has(id)) &&
     (cases.has('resize-350') || cases.has('resize-400')),'Missing acceptance scenario');
   check(['left','right','bottom','top'].every(side=>sides.has(side)),'Incomplete numbered edge controls');
   const ids=validateBatchIds(rows.map(r=>r.manifest.projectId));

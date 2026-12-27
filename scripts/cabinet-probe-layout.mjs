@@ -7,9 +7,13 @@ const defaultSpec = Object.freeze({ widthMm: 800, heightMm: 720, depthMm: 560,
 export function cabinetProbeLayout(spec = defaultSpec, jointParts = []) {
   const plan = planCabinet(spec);
   plan.panels.push(...jointParts);
+  return panelLayout(spec,plan);
+}
+
+export function panelLayout(spec,plan) {
   const blockOriginMm = [1000, 0, 0]; // Separate from the original fixture panel.
   const groovesByPanel = new Map();
-  for (const g of [...(plan.backGrooves ?? []),...(plan.countertopOpenings ?? [])]) {
+  for (const g of [...(plan.backGrooves ?? []),...(plan.countertopOpenings ?? []),...(plan.golaNotches ?? [])]) {
     const list = groovesByPanel.get(g.panelId) ?? [];
     list.push({
       ...g,
@@ -22,7 +26,8 @@ export function cabinetProbeLayout(spec = defaultSpec, jointParts = []) {
     const { x, y, z } = part.originMm;
     const { x: dx, y: dy, z: dz } = part.sizeMm;
     const side = part.role === 'side' || part.role === 'partition' || part.role === 'drawer-side';
-    const vertical = part.role === 'filler' || part.role === 'door' || part.role === 'back' || part.role === 'plinth' ||
+    const vertical = ['dishwasher-facade','stack-back','rail-upright'].includes(part.role) ||
+      part.role === 'filler' || part.role === 'door' || part.role === 'back' || part.role === 'plinth' ||
       part.role === 'drawer-front' || part.role === 'drawer-back' || part.role === 'drawer-facade';
     const grooves = groovesByPanel.get(part.id);
     return {

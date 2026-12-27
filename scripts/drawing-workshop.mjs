@@ -60,11 +60,53 @@ export function workshopSchedule(bom,cutting,recipe) {
   }
   return {version:1,engineeringApproved:false,productionApproved:false,
     manufacturingBlankSizesVerified:false,attachmentVerified:false,
-    panels,banding,finish,sheets,total,
+    panels,banding,finish,sheets,total,...kitchenSchedule(bom,recipe),
     memberPatterns:Array.from(patterns,([pattern,qty])=>({pattern,qty})),
     boards:bom.materials.map(({material,code,coreThicknessMm,panelCount,cutAreaM2})=>
       ({material,code,coreThicknessMm,panelCount,cutAreaM2})),
     edges:bom.edgeBands.map(({material,code,thicknessMm,widthMm,count,lengthMm})=>
       ({material,code,thicknessMm,widthMm,count,lengthMm})),
     hardware:bom.hardware.map(({name,article,qty,boreCount})=>({name,article,qty,boreCount}))};
+}
+
+// Bare profiles are dimensioned stock, not catalog fittings. Group identical
+// cross-sections, retaining every individual cut length and installation.
+function kitchenSchedule(bom,recipe) {
+  const profiles=new Map(),applianceBays=[],ventilation=[];
+  for(const asm of recipe.assemblies) {
+    const {widthMm,heightMm,depthMm,panelThicknessMm:t,gola,applianceStack:stack,dishwasher:dw}=asm.spec;
+    if(!(gola||stack||dw)) continue;
+    const parts=bom.panels.filter(p=>p.assemblyId===asm.id);
+    const module={assemblyId:asm.id,module:parts[0].assemblyName};
+    function piece(type,p) {
+      const {heightMm:h,depthMm:d,wallMm}=p;
+      const key=[type,h,d,wallMm].join('/');
+      if(!profiles.has(key)) profiles.set(key,{type,heightMm:h,depthMm:d,wallMm,pieces:[],lengthM:0});
+      const row=profiles.get(key);
+      row.pieces.push({...module,lengthMm:widthMm,
+        bottomYmm:type==='L'?heightMm-h:p.centerYmm-h/2,
+        gripMm:type==='L'?p.frontDropMm:p.frontGapMm,
+        notchHeightMm:p.notchHeightMm,notchDepthMm:p.notchDepthMm});
+      row.lengthM=Math.round((row.lengthM*1000+widthMm)*1000)/1e6;
+    }
+    if(gola?.top) piece('L',gola.top);
+    for(const p of gola?.middle??[]) piece('C',p);
+    if(stack) {
+      const supports=parts.filter(p=>['bottom','appliance-support'].includes(p.role))
+        .sort((a,b)=>a.worldMaxMm[1]-b.worldMaxMm[1]);
+      for(const [i,bay] of stack.bays.entries()) if(bay.kind!=='open') {
+        const p=supports[i];
+        applianceBays.push({...module,kind:bay.kind,widthMm:bay.widthMm,heightMm:bay.heightMm,depthMm:bay.depthMm,
+          bottomYmm:Math.round((p.worldMaxMm[1]-asm.blockOriginMm[1])*1000)/1000,support:p.mark});
+      }
+      const {shaftDepthMm,inletHeightMm,minVentAreaMm2}=stack;
+      const width=widthMm-2*t;
+      ventilation.push({...module,shaftDepthMm,inletHeightMm,minVentAreaMm2,
+        inletAreaMm2:width*Math.round(inletHeightMm*1000)/1000,outletAreaMm2:width*shaftDepthMm});
+    }
+    if(dw) applianceBays.push({...module,kind:'dishwasher',widthMm,heightMm,depthMm,bottomYmm:0,
+      facade:parts.find(p=>p.role==='dishwasher-facade').mark,plinthDropMm:dw.plinthDropMm});
+  }
+  return {...(profiles.size?{golaProfiles:[...profiles.values()]}:{}),
+    ...(applianceBays.length?{applianceBays}:{}),...(ventilation.length?{ventilation}:{})};
 }

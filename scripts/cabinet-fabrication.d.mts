@@ -10,7 +10,8 @@ export type Millimetres = { x: number; y: number; z: number };
 export type Panel = {
   id: string;
   role: 'filler' | 'countertop' | 'side' | 'top' | 'bottom' | 'partition' | 'shelf' | 'back' | 'door' | 'plinth'
-    | 'drawer-side' | 'drawer-front' | 'drawer-back' | 'drawer-bottom' | 'drawer-facade';
+    | 'drawer-side' | 'drawer-front' | 'drawer-back' | 'drawer-bottom' | 'drawer-facade'
+    | 'rail-front' | 'rail-rear' | 'rail-upright' | 'appliance-support' | 'stack-back';
   originMm: Millimetres;
   sizeMm: Millimetres;
 };
@@ -22,5 +23,5 @@ export function cabinetFabrication(panels: readonly Panel[], band: number): {
   partCores: { panelId: string; originMm: Millimetres; sizeMm: Millimetres }[];
   coreCutList: Cut[];
   doorBands?: (Band & { edge: 'left' | 'right' | 'bottom' | 'top' })[];
-  frontBands: (Band & { edge: 'front' })[];
+  frontBands: (Band & { edge: 'front' | 'bottom' })[];
 };

@@ -154,7 +154,11 @@ export function renderDrawingSheetSvg(sheet) {
   ];
 
   for (const r of sheet.primitives.rects) {
-    parts.push(`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${fillForRect(r.fill)}" ${strokeAttrs(r.layer, r.style)}/>`);
+    if (r.segments) {
+      parts.push(`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${fillForRect(r.fill)}" stroke="none"/>`);
+      for(const [x1,y1,x2,y2] of r.segments)
+        parts.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${strokeAttrs(r.layer,r.style)}/>`);
+    } else parts.push(`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${fillForRect(r.fill)}" ${strokeAttrs(r.layer, r.style)}/>`);
   }
   for (const poly of sheet.primitives.polygons) {
     const points = poly.points.map(p=>p.join(',')).join(' ');
@@ -331,6 +335,10 @@ export function renderDrawingSheetDxf(sheet, {ascii=false}={}) {
   };
 
   for (const r of sheet.primitives.rects) {
+    if(r.segments) {
+      for(const segment of r.segments) addLine(...segment,r.layer,r.style);
+      continue;
+    }
     addLine(r.x, r.y, r.x + r.w, r.y, r.layer, r.style);
     addLine(r.x + r.w, r.y, r.x + r.w, r.y + r.h, r.layer, r.style);
     addLine(r.x + r.w, r.y + r.h, r.x, r.y + r.h, r.layer, r.style);

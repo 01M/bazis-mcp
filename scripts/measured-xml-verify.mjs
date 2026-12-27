@@ -2,6 +2,7 @@
 // (and optional live BAZIS receipt) against parsed native BAZIS specification XML.
 // Runs inside the source-only mutation sandbox (no external packages).
 
+import {validateMeasuredDraftRecipe} from './measured-draft-plan.mjs';
 import { parseNum as num } from './specification-xml.mjs';
 import { checkedReceiptPositions } from './measured-receipt-positions.mjs';
 
@@ -326,6 +327,14 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   }
 
   const issues = [];
+  // An export repeating a stale label is not evidence for a relocated notch.
+  if (recipe.kitchenMotion || recipe.assemblies.some(a=>a.spec?.gola || a.spec?.top ||
+      a.spec?.applianceStack || a.spec?.dishwasher || a.panels.some(p=>p.sharedAssemblyIds ||
+        /^(rail-|appliance-support-|stack-back-|dishwasher-)/.test(p.panelId) ||
+        p.grooves?.some(g=>/^(GOLA|DW)-/.test(g.sign))))) {
+    try { validateMeasuredDraftRecipe(recipe); }
+    catch (err) { issues.push({code:'KITCHEN_RECIPE_MISMATCH',reason:err.message}); }
+  }
   const expectedPanels = [];
   // Older synthetic inventories omit slots throughout. A partial omission
   // in a numbered document must never switch off side matching.

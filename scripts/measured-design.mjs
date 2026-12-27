@@ -7,7 +7,9 @@ import {OPENING_STEP_LIMITS} from './opening-kinematics.mjs';
 import {z} from 'zod';
 import {cabinetSpecSchema,planCornerJoint} from '../dist/cabinet-plan.js';
 import {cornerFrame,rotateVector} from './measured-corner.mjs';
-import {cabinetProbeLayout} from './cabinet-probe-layout.mjs';
+import {roofDropMm} from './kitchen-carcass.mjs';
+import {dishwasherPlan,spanDishwashers} from './dishwasher-plan.mjs';
+import {cabinetProbeLayout,panelLayout} from './cabinet-probe-layout.mjs';
 import {comparePanelLayout,placeMeasuredCarcass,measuredFrontOffsetUm} from './measured-transfer.mjs';
 
 // Exact integer micrometres keep decimal measurement chains deterministic.
@@ -23,9 +25,19 @@ const term=z.strictObject({id,length,count:z.number().int().min(1).max(1000),
 const chain=z.strictObject({id,axis:z.enum(['width','height','depth']),terms:unique(term)});
 const site=z.strictObject({height:length,source:evidence,commonDatum:z.boolean(),
   minGap:mm,maxGap:mm}).refine(s=>s.minGap<=s.maxGap);
+const dim=z.number().positive().max(3000).refine(n=>Math.round(n*1000)/1000===n);
+const gap=z.number().min(0).max(500).refine(n=>Math.round(n*1000)/1000===n);
+export const dishwasherSchema=z.strictObject({
+  openingWidthMm:z.literal([450,600]),minHeightMm:dim,minDepthMm:dim,
+  pivotHeightMm:dim,pivotInsetMm:gap,clearanceMm:dim,plinthDropMm:gap,
+  facade:z.strictObject({thicknessMm:cabinetSpecSchema.shape.panelThicknessMm,
+    gapMm:gap,sideGapMm:dim,topGapMm:dim,bottomGapMm:gap})
+});
 const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
   checks:unique(chain).optional(),
   cabinet:z.strictObject({shelfThicknessMm:cabinetSpecSchema.shape.shelfThicknessMm,
+    top:cabinetSpecSchema.shape.top,gola:cabinetSpecSchema.shape.gola,
+    applianceStack:cabinetSpecSchema.shape.applianceStack,dishwasher:dishwasherSchema.optional(),
     kitchenUse:z.enum(['base','wall']).optional(),
     plinth:cabinetSpecSchema.shape.plinth,
     fillers:cabinetSpecSchema.shape.fillers,countertop:cabinetSpecSchema.shape.countertop,niche:cabinetSpecSchema.shape.niche,
@@ -84,7 +96,7 @@ function resolveCorner(input,frontFacing,constraints) {
   function wing(key,row,left) {
     const run=row.runs.at(left?0:-1), level=run.levels[0], unit=level.modules?.at(left?0:-1)??level;
     const body=unit.cabinet,side=left?'left':'right';
-    check(body && !body.niche && !body.fillers?.some(f=>f.side===side) &&
+    check(body && !body.dishwasher && !body.niche && !body.fillers?.some(f=>f.side===side) &&
       !body.countertop?.[side+'Mm'],'Corner requires a physical base cabinet with a free inner edge');
     const anchorId=run.id+'/'+level.id+(unit===level?'':'/unit/'+unit.id);
     const offset=measuredFrontOffsetUm(body,row.depth,body.front,anchorId);
@@ -211,9 +223,9 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
         const allDrawers=[...(body.drawers??[]),...(body.sections??[]).flatMap(s=>s.drawers??[])];
         const overlayDrawer=allDrawers.find(d=>d.front?.mode==='overlay')?.front??null;
         const doors=body.doors??body.sections?.find(s=>s.doors)?.doors;
-        const doorMeta=doors==='overlay-double16'?{thicknessMm:16,gapMm:2}:doors
+        const doorMeta=body.dishwasher?.facade??(doors==='overlay-double16'?{thicknessMm:16,gapMm:2}:doors
           ?{thicknessMm:doors.thicknessMm,gapMm:doors.gapMm??2}
-          :overlayDrawer?{thicknessMm:overlayDrawer.thicknessMm,gapMm:overlayDrawer.gapMm??2}:null;
+          :overlayDrawer?{thicknessMm:overlayDrawer.thicknessMm,gapMm:overlayDrawer.gapMm??2}:null);
         constraints.push({id:key+'/front',offsetMm:offset/1000,
           ...(front?{source:front.source,thicknessMm:front.thickness/1000,gapMm:front.gap/1000}:doorMeta??{}),
           status:front?'frontEnvelope':doorMeta?'doorsEnvelope':'frontUnknown'});
@@ -232,7 +244,10 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
           if (joint.left && top.cutouts) spec.countertop.cutouts=top.cutouts.map(hole=>
             ({...hole,xMm:hole.xMm+joint.extension}));
         }
-        const nominal=cabinetProbeLayout(spec,joint?planCornerJoint(spec,joint):[]),plan=nominal.plan;
+        check(!body.applianceStack || !clearHeights,'Use appliance bay heights for equipment');
+        check(!body.dishwasher || (!clearHeights && !joint && !kitchenUse && y===0),'Invalid dishwasher zone');
+        const nominal=body.dishwasher?panelLayout(spec,dishwasherPlan(spec)):
+          cabinetProbeLayout(spec,joint?planCornerJoint(spec,joint):[]),plan=nominal.plan;
         if(n) {
           const wallPanels={};
           for(const [wall,axis,high] of [['left','x',false],['right','x',true],['front','z',false],['rear','z',true]]) {
@@ -256,9 +271,9 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
             shelfY.set(shelf.id,(y+cursor)/1000);
             cursor+=(body.shelfThicknessMm??body.panelThicknessMm)*1000;
           }
-          check(cursor+clearHeights.at(-1)+t===h,key+' opening height mismatch');
+          check(cursor+clearHeights.at(-1)+roofDropMm(spec)*1000===h,key+' opening height mismatch');
         }
-        const boxFrontZ=(tierDepth||corner||installed||doors||overlayDrawer)?depth-offset:depth;
+        const boxFrontZ=(tierDepth||corner||installed||doors||overlayDrawer||body.top||body.applianceStack)?depth-offset:depth;
         for(const p of plan.panels){
           const o=p.originMm;
           boxes.push({id:key+'/'+p.id,role:'panel',originMm:{x:x/1000+o.x,y:shelfY.get(p.id)??y/1000+o.y,
@@ -306,7 +321,7 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
   for (const row of [parsed,...(parsed.corner?[parsed.corner]:[])]) {
     wing=row===parsed?'A':'B';
     depth=row.depth;
-    const start=boxes.length,holes=openings.length;
+    const start=boxes.length,holes=openings.length,firstAssembly=transfer.length;
     let x=0;
     for(const run of row.runs){
       let y=0;
@@ -320,6 +335,7 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
       check(y===height,run.id+' height residual mm '+(height-y)/1000);
       x+=run.width;
     }
+    spanDishwashers(transfer.slice(firstAssembly),boxes,corner?.[wing].anchorId);
     if (!corner) check(x===width,'width residual mm '+(width-x)/1000);
     else {
       const {turn,shift}=cornerFrame(corner,wing,frontFacing);

@@ -2,6 +2,7 @@
 
 ## Current verified baseline
 
+- The modern kitchen package extends the workshop baseline with worktop rails, L/C Gola, shared dishwasher spans and ventilated appliance bays. See [scope and evidence](docs/status.md#admission-and-evidence-scope), [input and editing](docs/measured-design.md#modern-kitchen-construction) and [regressions](docs/historical-property-coverage.md#modern-kitchen). No new live evidence.
 - **Workshop operations `dd5c2d38d113ba5344e727f837558f38528b6579`** passed [Windows validation](https://github.com/01M/bazis-mcp/actions/runs/52018527848) on Node 22.14.0 and 26. Both raw logs match the local results of 918/918 tests, zero skips and 942/942 source-only mutations. Both commands exited 0. See the [offline evidence](docs/status.md#verified-offline-revisions) and print check below.
 - **Workshop drawings `ab1efcbf28f4ecb0e38cd4c92f530cb1e51d8d2f`** passed [Windows validation](https://github.com/01M/bazis-mcp/actions/runs/52013279576) on Node 22.14.0 and 26. Both logs match all 901 tests and 867 source-only mutations, with zero skips and both exits 0. See the [evidence matrix](docs/status.md#verified-offline-revisions) for the underlying sheet and PDF revisions.
 - **Previous XML CI (`193ab1a`, implementation `e754d19`):** [Windows CI](https://github.com/01M/bazis-mcp/actions/runs/52006073363) green on Node `22.14.0` and `26` (**882/882 tests, 0 skipped, 827/827 source-only mutations**).
@@ -9,7 +10,15 @@
 
 ## Primary next steps
 
-**Next task — workshop print check.** Use the [five-case replay](docs/testing.md#workshop-drawings) with the [CLI and `--pdf`](docs/measured-design.md#workshop-drawings). Digital review covered 219 A3/A4 pages. At actual print size measure the 100 mm control, then check A4 kitchen 6–8 (plan, return and sections), grooved cabinet 8 and 14 (entry and cup centres), three-drawer unit 8 and 13 (groove and shared card), built-in 7 and the coating example 3, 9–10 and 15 (each face, continued drilling, finished Z). Reconcile stock with `workshop.json`. Stop on any missing reference, inconsistent entry, clipping, scale or stock discrepancy. Read the [standards and exceptions](docs/workshop-standards.md). Keep the four approvals false. No BAZIS launch is needed for this review.
+**Next task — grouped kitchen verification.** On a clean revision, `node scripts/Prepare-ResidentAcceptance.mjs --modern-kitchen --dry-run` rehearses two new cases and three generated entry points without dispatch. Do not start BAZIS or repeat the six accepted scenarios. Only for a separately authorized native session, stage the same revision with the command below.
+
+```powershell
+node scripts/Prepare-ResidentAcceptance.mjs --modern-kitchen --authorize --empty-seed "<seed.b3d>" --inputs "<private-inputs>"
+```
+
+Use private `materials.json` and `acceptance.json` with `cores` for 6, 16, 18 and 38 mm and one 1 mm `edge` (material name, CR, article). No catalog pins or fixture document are needed. Use the existing [resident procedure](docs/operator-guide.md) with the generated IDs. Check both reloads, the open L and C machining and plinth relief, the single spanning boards and sink cut, the rear groove on the 450 variant, the bearing shelves and vent route, and the horizontal pivot playback. Require matching reports for 49 and 47 panels, anchor restoration, clean stop and witnessed closed exports via `Review-MeasuredBatch.mjs --require-xml --strict-zero-width`. Stop on any missing evidence or mesh, edge, axis or XML difference. Keep the same IDs for diagnosis. Do not grant any of the four approvals.
+
+**Workshop print check.** Use the [five-case replay](docs/testing.md#workshop-drawings) with the [CLI and `--pdf`](docs/measured-design.md#workshop-drawings). Digital review covered 219 A3/A4 pages. At actual print size measure the 100 mm control, then check A4 kitchen 6–8 (plan, return and sections), grooved cabinet 8 and 14 (entry and cup centres), three-drawer unit 8 and 13 (groove and shared card), built-in 7 and the coating example 3, 9–10 and 15 (each face, continued drilling, finished Z). Include the modern corner kitchen sections, cut offsets and air openings. Reconcile stock with `workshop.json`. Stop on any missing reference, inconsistent entry, clipping, scale or stock discrepancy. Read the [standards and exceptions](docs/workshop-standards.md). Keep the four approvals false. No BAZIS launch is needed for this review.
 
 1. **Stage 9 — First unseen real customer order (with workshop profile & timing):**
    - Confirm a real workshop `shop-profile.json` outside Git (sheet limits, min bandable blank, enamel/blank allowances, unsupported spans, preferred carcass & inter-module tie `.f3d`).

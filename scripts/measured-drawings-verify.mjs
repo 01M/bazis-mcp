@@ -124,6 +124,120 @@ function liftSymbolMatches(lines, identity, x, y, w, h) {
 
 // Only the page layout comes from the sheet. Derive all three extents and
 // projected panel rectangles from the recipe, independently of the drawing BOM.
+function moduleStock(recipe,asm,expected,sheet,issue) {
+  const shared=recipe.assemblies.flatMap(a=>a.panels).filter(p=>p.sharedAssemblyIds?.includes(asm.id));
+  const refs=sheet?.labels.filter(l=>l.kind==='shared-stock');
+  if(refs && (refs.length!==Number(shared.length>0) ||
+      shared.length && refs[0]?.text!=='Общие детали, поз. '+shared.map(b=>expected.get(b.identity).artPos).join(', ')+
+      '   /   виды в пределах модуля')) issue('MODULE_SHARED_STOCK');
+  if(!shared.length) return asm;
+  const panels=asm.panels.filter(p=>!p.sharedAssemblyIds);
+  const axis=asm.quarterTurn?2:0,sign=asm.quarterTurn===1?-1:1;
+  for(const p of shared) {
+    const worldMinMm=p.worldMinMm.slice(),worldMaxMm=p.worldMaxMm.slice();
+    const ends=[worldMinMm[axis],worldMaxMm[axis]];
+    const first=p.sharedAssemblyIds[0]===asm.id,last=p.sharedAssemblyIds.at(-1)===asm.id;
+    if(!first) ends[sign<0?1:0]=asm.blockOriginMm[axis];
+    if(!last) ends[sign<0?0:1]=asm.blockOriginMm[axis]+sign*asm.spec.widthMm;
+    [worldMinMm[axis],worldMaxMm[axis]]=ends;
+    const grooves=(p.grooves??[]).filter(g=>g.worldMinMm[axis]>=ends[0]&&g.worldMaxMm[axis]<=ends[1]);
+    if(p.role==='plinth' && grooves.length) {
+      worldMaxMm[1]=grooves[0].worldMinMm[1];
+      grooves.length=0;
+    }
+    panels.push({...p,worldMinMm,worldMaxMm,grooves});
+  }
+  return {...asm,panels};
+}
+
+// References come from the installed assembly or the physical shelf edges.
+// Check the actual strokes, including both lips of a C-channel.
+function verifyKitchenView(sheet,asm,projection,base,{left,front,station},issue) {
+  const s=asm.spec,sc=sheet.scaleRatio,stack=s.applianceStack,g=s.gola;
+  const forView=v=>v.assemblyId===asm.id && v.projection===projection;
+  const outlines=sheet.primitives.rects.filter(forView),profiles=sheet.primitives.polygons.filter(forView);
+  const fail=kind=>issue('KITCHEN_PROJECTION',{assemblyId:asm.id,projection,kind});
+  function box(kind,x,y,w,h,fill='none') {
+    const i=outlines.findIndex(r=>r.kitchen===kind);
+    if(i<0) return fail(kind);
+    const [r]=outlines.splice(i,1);
+    if(r.layer!=='REGISTER' || r.style!==(fill==='none' || kind==='shaft'?'dashed':'thin') ||
+        r.fill!==fill || ![r.x-x,r.y-base+sc*(y+h),r.w-w*sc,r.h-h*sc].every(n=>Math.abs(n)<.000501))
+      fail(kind);
+  }
+  const h=s.heightMm,t=s.panelThicknessMm,w=s.widthMm;
+  for(const p of [g?.top,...g?.middle??[]].filter(Boolean)) {
+    const top=p===g.top,id=top?'L':'C'+(1+g.middle.indexOf(p));
+    const grip=top?p.frontDropMm:p.frontGapMm;
+    if(left!==undefined) box(id,left,top?h-grip:p.centerYmm-grip/2,w,grip,'side');
+    if(front===undefined) continue;
+    const x=front-p.depthMm*sc,y=base-(top?h:p.centerYmm+p.heightMm/2)*sc;
+    const lower=y+p.heightMm*sc,a=x+p.wallMm*sc,b=y+p.wallMm*sc;
+    const bottom=lower-p.wallMm*sc;
+    const edges=[[front,y],[x,y],[x,lower],...(top?[[a,lower]]:[[front,lower],[front,bottom],[a,bottom]]),
+      [a,b],[front,b]];
+    const index=profiles.findIndex(q=>q.kitchen===id);
+    if(index<0) {fail(id);continue;}
+    const [q]=profiles.splice(index,1);
+    if(q.layer!=='REGISTER' || q.fill!=='side' || q.style!=='thin' || q.points.length!==edges.length ||
+       edges.some((v,i)=>v.some((u,j)=>!(Math.abs(q.points[i]?.[j]-u)<.000501)))) fail(id);
+  }
+  if(stack && (station===undefined || station>t && station<w-t)) {
+    const part=id=>asm.panels.find(p=>p.panelId===id);
+    if(left!==undefined) box('inlet',left+t*sc,part('plinth').worldMaxMm[1]-asm.blockOriginMm[1],
+      w-2*t,stack.inletHeightMm,'strip');
+    if(front!==undefined) box('shaft',front-s.depthMm*sc,0,stack.shaftDepthMm,
+      h+(s.countertop?.thicknessMm??0),'strip');
+    stack.bays.forEach((bay,i)=>{
+      if(bay.kind==='open') return;
+      const lower=part(i?'appliance-support-'+i:'bottom').worldMaxMm[1];
+      const upper=part(i===stack.bays.length-1?'top':'appliance-support-'+(i+1)).worldMinMm[1];
+      const key=bay.kind+'-'+i,level=lower-asm.blockOriginMm[1];
+      if(left!==undefined) box(key,left+t*sc,level,w-2*t,upper-lower);
+      if(front!==undefined) box(key,front-bay.depthMm*sc,level,bay.depthMm,upper-lower);
+    });
+  }
+  if(s.dishwasher) {
+    if(left!==undefined) box('dishwasher-0',left,0,w,h);
+    if(front!==undefined) box('dishwasher-0',front-s.depthMm*sc,0,s.depthMm,h);
+  }
+  if(outlines.length||profiles.length) fail('extra');
+}
+
+function verifyRailPlans(sheet,panels,issue) {
+  const rails=sheet.primitives.rects.filter(r=>r.kitchen==='rail');
+  for(const p of panels) if(['rail-front','rail-rear','rail-upright'].includes(p.role)) {
+    const plan=sheet.primitives.rects.find(r=>r.view==='plan'&&r.identity===p.identity);
+    const k=rails.findIndex(r=>r.identity===p.identity);
+    const mark=k<0?null:rails.splice(k,1)[0];
+    if(!plan || !mark || mark.layer!=='REGISTER' || mark.style!=='dashed' ||
+        ['x','y','w','h'].some(n=>mark[n]!==plan[n])) issue('RAIL_PLAN',{identity:p.identity});
+  }
+  if(rails.length) issue('RAIL_PLAN');
+}
+
+function verifyPlinthRelief(sheet,panels,issue) {
+  const {originX,frontBottomY}=sheet.sourceCoverage;
+  const sc=sheet.scaleRatio;
+  const marks=sheet.primitives.rects.filter(r=>r.kitchen==='plinth-drop');
+  for(const p of panels.filter(p=>p.panelId==='plinth')) {
+    const r=sheet.primitives.rects.find(r=>r.view==='elevation'&&r.identity===p.identity);
+    const holes=(p.grooves??[]).filter(g=>g.through);
+    const cuts=[];
+    for(const g of holes) {
+      const i=marks.findIndex(m=>m.identity===p.identity);
+      if(i<0) {issue('PLINTH_RELIEF');continue;}
+      const [m]=marks.splice(i,1);
+      cuts.push(m);
+      if(m.layer!=='REGISTER' || m.fill!=='window' || ![m.x-originX-g.worldMinMm[0]*sc,
+        m.y-frontBottomY+g.worldMaxMm[1]*sc,m.w-(g.worldMaxMm[0]-g.worldMinMm[0])*sc,
+        m.h-(g.worldMaxMm[1]-g.worldMinMm[1])*sc].every(d=>Math.abs(d)<.005001)) issue('PLINTH_RELIEF');
+    }
+    checkNotchInk(r,cuts,issue);
+  }
+  if(marks.length) issue('PLINTH_RELIEF');
+}
+
 function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
   const { originX, frontBotY, sideOriginX, topViewY } = sheet.sourceCoverage;
   const scale = sheet.scaleRatio;
@@ -178,6 +292,13 @@ function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
     return true;
   }
   const positive = asm.quarterTurn ? asm.frontFacing === '+X' : frontFacing === '+Z';
+  const origin=asm.blockOriginMm;
+  const face=origin[depth]+(frontFacing==='+Z'?(asm.quarterTurn||1)*asm.spec.depthMm:0);
+  verifyKitchenView(sheet,asm,'module',frontBotY+(lo[1]-origin[1])*scale,{
+    left:originX+(asm.quarterTurn===1?hi[2]-origin[2]:origin[width]-lo[width])*scale,
+    front:sideOriginX+(positive?face-lo[depth]:hi[depth]-face)*scale
+  },issue);
+  verifyRailPlans(sheet,asm.panels,issue);
   const rear = p => (positive ? p.worldMinMm[depth] - lo[depth] : hi[depth] - p.worldMaxMm[depth]) * scale;
   const left = p => originX + (asm.quarterTurn === 1 ? hi[2] - p.worldMaxMm[2] : p.worldMinMm[width] - lo[width]) * scale;
   const extent = (p, i) => (p.worldMaxMm[i] - p.worldMinMm[i]) * scale;
@@ -445,7 +566,7 @@ function verifyAxonometry(recipe, sheet, layout, id, assembly, issue) {
   for (const a of all) {
     const slots=drawerSlots(a.spec);
     for (const p of a.panels) {
-      const role=panelSemantics(p,slots).role, facade=role==='door'||role==='drawer-facade';
+      const role=panelSemantics(p,slots).role, facade=role==='door'||role==='drawer-facade'||role==='dishwasher-facade';
       if (id==='open' && facade) continue;
       function checkFace(face,fill,solid=p) {
         const x=extent(solid,width,reverseX), y=extent(solid,1), z=extent(solid,depth,reverseZ);
@@ -539,8 +660,9 @@ function verifySpatialSheets(recipe,sheets,expectedByIdentity,kinematics,issue) 
   if (Boolean(modules)!==needsTable) issue('OVERVIEW_MODULE_TABLE');
   if (modules) {
     const expected=recipe.assemblies.map(a=>{
+      const {panels}=moduleStock(recipe,a,expectedByIdentity,null,issue);
       const dims=(a.quarterTurn?[2,1,0]:[0,1,2]).map(i=>mmText(
-        Math.max(...a.panels.map(p=>p.worldMaxMm[i]))-Math.min(...a.panels.map(p=>p.worldMinMm[i]))));
+        Math.max(...panels.map(p=>p.worldMaxMm[i]))-Math.min(...panels.map(p=>p.worldMinMm[i]))));
       return [expectedByIdentity.get(a.panels[0].identity).assemblyName,...dims,String(a.panels.length)];
     });
     if (!same(modules.rows,expected)) issue('OVERVIEW_MODULE_SIZE');
@@ -579,6 +701,11 @@ function verifySpatialSheets(recipe,sheets,expectedByIdentity,kinematics,issue) 
   }
   verifyPositionRails(overview,expectedByIdentity,{elevation:overview.sourceCoverage.callouts},issue);
   const {frontBottomY,originX}=overview.sourceCoverage, sc=overview.scaleRatio;
+  verifyRailPlans(overview,recipe.assemblies.flatMap(a=>a.panels),issue);
+  verifyPlinthRelief(overview,recipe.assemblies.filter(a=>!a.quarterTurn).flatMap(a=>a.panels),issue);
+  for(const asm of recipe.assemblies) if(!asm.quarterTurn)
+    verifyKitchenView(overview,asm,'elevation',frontBottomY-asm.blockOriginMm[1]*sc,
+      {left:originX+asm.blockOriginMm[0]*sc},issue);
   const rects=overview.primitives.rects.filter(r=>r.view==='elevation');
   if (rects.length!==expectedByIdentity.size) issue('ELEVATION_COUNT');
   for (const {panel:p} of expectedByIdentity.values()) {
@@ -649,6 +776,8 @@ function verifyReturnView(recipe,sheets,expected,issue) {
   const assemblies=recipe.assemblies.filter(a=>a.wing==='B');
   for (const a of assemblies) {
     const slots=drawerSlots(a.spec);
+    verifyKitchenView(s,a,'elevation',frontBottomY-a.blockOriginMm[1]*sc,
+      {left:originX+along(a.blockOriginMm[2])*sc},issue);
     for (const p of a.panels) {
       const {role,hingeSide}=panelSemantics(p,slots), panel=local(p);
       panels.set(p.identity,{...expected.get(p.identity),panel});
@@ -657,7 +786,7 @@ function verifyReturnView(recipe,sheets,expected,issue) {
       const x=originX+x0*sc,y=frontBottomY-y1*sc,w=(x1-x0)*sc,h=(y1-y0)*sc;
       const r=rects.find(r=>r.identity===p.identity);
       if (!r || r.layer!==(role==='back'?'HIDDEN':'CONTOUR') ||
-          r.fill!==(role==='door'||role==='drawer-facade'?'facade':role==='back'?'none':'panel') ||
+          r.fill!==(role==='door'||role==='drawer-facade'||role==='dishwasher-facade'?'facade':role==='back'?'none':'panel') ||
           ![r.x-x,r.y-y,r.x+r.w-x-w,r.y+r.h-y-h].every(v=>Math.abs(v)<=0.005001))
         issue('RETURN_PANEL',{identity:p.identity});
       if (role!=='door') continue;
@@ -674,6 +803,7 @@ function verifyReturnView(recipe,sheets,expected,issue) {
   if (!panels.size || rects.length!==panels.size || strokes!==kinematics.length ||
       !s.labels.some(l=>l.kind==='datum' && l.text.startsWith('База X = 0 на левом краю')))
     return issue('RETURN_INVENTORY');
+  verifyPlinthRelief(s,[...panels.values()].map(v=>v.panel),issue);
   const boundaries=[0,depth,...assemblies.flatMap(a=>{
     const start=along(a.blockOriginMm[2]);
     return [start,round3(start+a.spec.widthMm)];
@@ -683,10 +813,12 @@ function verifyReturnView(recipe,sheets,expected,issue) {
     if (chain.length!==Math.max(0,points.length-1) ||
         chain.some((d,i)=>d.startMm!==points[i] || d.endMm!==points[i+1])) issue('RETURN_CHAIN',{id});
   }
-  const anchor=assemblies.find(a=>a.id===recipe.corner.B?.anchorId)??assemblies[0];
+  const anchor=assemblies.find(a=>a.spec.applianceStack)??assemblies.find(a=>a.id===recipe.corner.B?.anchorId)??assemblies[0];
   const station=round3(opening?(opening.worldMinMm[0]+opening.worldMaxMm[0])/2:
     along(anchor.blockOriginMm[2])+anchor.spec.widthMm/2);
-  verifySectionMaterial({assemblies,projectBoundsMm:{height,depth:width},frontFacing:'+Z'},[s],s,panels,issue,station);
+  const flat=assemblies.map(a=>({...a,quarterTurn:0,blockOriginMm:[along(a.blockOriginMm[2]),a.blockOriginMm[1],
+    across(a.blockOriginMm[0])-(recipe.frontFacing==='+Z'?0:a.spec.depthMm)]}));
+  verifySectionMaterial({assemblies:flat,projectBoundsMm:{height,depth:width},frontFacing:'+Z'},[s],s,panels,issue,station);
 }
 
 function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue,returnStation=null) {
@@ -734,10 +866,25 @@ function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue,r
         !s.labels.some(l=>l.kind==='view-title' && l.text==='Разрез '+letter+'–'+letter))
       issue('SECTION_STATION',{letter});
     const panels=[...expectedByIdentity.values()].map(e=>e.panel).filter(p=>x>=p.worldMinMm[0] && x<=p.worldMaxMm[0]);
-    const lo=Math.min(...panels.map(p=>p.worldMinMm[2])),hi=Math.max(...panels.map(p=>p.worldMaxMm[2]));
+    const shafts=recipe.assemblies.filter(a=>a.spec.applianceStack && !a.quarterTurn &&
+      a.blockOriginMm[0]<x && x<a.blockOriginMm[0]+a.spec.widthMm);
+    const sides=shafts.map(a=>expectedByIdentity.get(a.id+'/side-left')?.panel??
+      expectedByIdentity.get(a.panels.find(p=>p.panelId==='side-left')?.identity)?.panel).filter(Boolean);
+    const lo=Math.min(...[...panels,...sides].map(p=>p.worldMinMm[2]));
+    const hi=Math.max(...[...panels,...sides].map(p=>p.worldMaxMm[2]));
+    for(const asm of recipe.assemblies) if(!asm.quarterTurn) {
+      const [left,bottom,rear]=asm.blockOriginMm;
+      if(left<x&&x<left+asm.spec.widthMm)
+        verifyKitchenView(s,asm,letter,botY-bottom*sc,{station:x-left,
+          front:originX+(plus?rear+asm.spec.depthMm-lo:hi-rear)*sc},issue);
+    }
     // Diagnostic, uncompiled fixture plans may exceed the declared height.
     const yEnd=Math.max(height,...panels.map(p=>p.worldMaxMm[1]));
     const vertical=[0,height], horizontal=[0,round3(hi-lo)];
+    for(const side of sides) {
+      const a=shafts.find(a=>a.panels.some(p=>p.identity===side.identity));
+      horizontal.push((plus?side.worldMinMm[2]-lo:hi-side.worldMaxMm[2])+a.spec.applianceStack.shaftDepthMm);
+    }
     for (const [axis,total] of [['d',round3(hi-lo)],['y',yEnd]]) {
       const dims=s.dimensions.filter(d=>d.chainId==='sec-'+letter+'-'+axis);
       if (dims[0]?.startMm!==0 || dims.at(-1)?.endMm!==total ||
@@ -750,18 +897,23 @@ function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue,r
       const holes=(p.grooves??[]).filter(g=>g.through && g.worldMinMm[0]<x && g.worldMaxMm[0]>x);
       // Recompute on the world Z axis. Project every interval of stock
       // whose midpoint is outside all apertures cut by this plane.
-      const zs=[p.worldMinMm[2],p.worldMaxMm[2],...holes.flatMap(g=>[g.worldMinMm[2],g.worldMaxMm[2]])].sort((a,b)=>a-b);
-      if (!['door','drawer-facade','back'].includes(roles.get(p.identity)))
-        vertical.push(p.worldMinMm[1],p.worldMaxMm[1]);
+      const ys=[p.worldMinMm[1],p.worldMaxMm[1],...holes.flatMap(g=>[g.worldMinMm[1],g.worldMaxMm[1]])].sort((a,b)=>a-b);
+      if (!['door','drawer-facade','dishwasher-facade','back'].includes(roles.get(p.identity)))
+        vertical.push(...ys);
+      for(let n=1;n<ys.length;n++) {
+      const low=ys[n-1],high=ys[n],midY=(low+high)/2;
+      if(high===low) continue;
+      const open=holes.filter(g=>g.worldMinMm[1]<midY&&midY<g.worldMaxMm[1]);
+      const zs=[p.worldMinMm[2],p.worldMaxMm[2],...open.flatMap(g=>[g.worldMinMm[2],g.worldMaxMm[2]])].sort((a,b)=>a-b);
       if (p.panelId==='plinth' || holes.length) horizontal.push(...zs.map(z=>plus?z-lo:hi-z));
       for (let j=1;j<zs.length;j++) {
         const start=zs[j-1], end=zs[j], mid=(start+end)/2;
-        if (start===end || holes.some(g=>mid>g.worldMinMm[2] && mid<g.worldMaxMm[2])) continue;
+        if (start===end || open.some(g=>mid>g.worldMinMm[2] && mid<g.worldMaxMm[2])) continue;
         const index=outlines.findIndex(r=>r.cut===letter && r.identity===p.identity && r.fill==='section' &&
           Math.abs(r.x-originX-(plus?start-lo:hi-end)*sc)<=0.005001 &&
-          Math.abs(r.y-botY+p.worldMaxMm[1]*sc)<=0.005001 &&
+          Math.abs(r.y-botY+high*sc)<=0.005001 &&
           Math.abs(r.w-(end-start)*sc)<=0.005001 &&
-          Math.abs(r.h-(p.worldMaxMm[1]-p.worldMinMm[1])*sc)<=0.005001);
+          Math.abs(r.h-(high-low)*sc)<=0.005001);
         if (index<0) {issue('SECTION_MATERIAL',{letter,identity:p.identity});continue;}
         const [r]=outlines.splice(index,1);
         const count=Math.max(1,Math.ceil((r.w+r.h)/3.2));
@@ -778,6 +930,7 @@ function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue,r
           found.add(step);
         }
         if (found.size!==count) issue('SECTION_HATCH',{letter,identity:p.identity});
+      }
       }
     }
     levels.push([letter,...[vertical,horizontal].map(values=>coords(values).map(mmText).join(' · '))]);
@@ -976,6 +1129,40 @@ function checkCardInk(sheet,x,y,right,top,issue) {
       }))) issue('CARD_LEADER_COLLISION');
 }
 
+// Independently classify the four boundaries of each void and all intervals
+// of the nominal rectangle. No remaining stroke may bridge the open edge.
+function checkNotchInk(stock,cuts,issue) {
+  if(!stock || !cuts.length) {
+    if(stock?.segments || cuts.length) issue('NOTCH_OUTLINE');
+    return;
+  }
+  const corners=r=>[r.x,onPaper(r.x+r.w),r.y,onPaper(r.y+r.h)];
+  const outer=corners(stock),holes=cuts.map(corners);
+  function match(r,expected) {
+    if(!Array.isArray(r.segments) || r.segments.length!==expected.length ||
+        expected.some((e,i)=>!same(e,r.segments[i]))) issue('NOTCH_OUTLINE');
+  }
+  const remaining=[];
+  for(const [n,hole] of holes.entries()) {
+    const edges=[[hole[0],hole[2],hole[0],hole[3]],[hole[1],hole[2],hole[1],hole[3]],
+      [hole[0],hole[2],hole[1],hole[2]],[hole[0],hole[3],hole[1],hole[3]]];
+    const keep=edges.filter((_,i)=>Math.abs(hole[i]-outer[i])>.011);
+    if(keep.length!==2 && keep.length!==3) issue('NOTCH_OUTLINE');
+    match(cuts[n],keep);
+  }
+  for(let i=0;i<4;i++) {
+    const d=i<2?2:0;
+    const at=outer[i], openings=holes.filter(h=>Math.abs(h[i]-at)<=.011);
+    const borders=[outer[d],outer[d+1],...openings.flatMap(h=>h.slice(d,d+2))].sort((a,b)=>a-b);
+    for(let j=1;j<borders.length;j++) {
+      const u=borders[j-1],v=borders[j],mid=(u+v)/2;
+      if(v-u<=.011 || openings.some(h=>h[d]<mid&&mid<h[d+1])) continue;
+      remaining.push(d?[at,u,at,v]:[u,at,v,at]);
+    }
+  }
+  match(stock,remaining);
+}
+
 function checkCard(sheet, exp, addIssue, shop, supplements) {
   const c = sheet.sourceCoverage, sc = sheet.scaleRatio;
   const {originX:x,botY:y,rotated,profileIndex} = c;
@@ -1097,6 +1284,7 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
   const point=(u,v)=>rotated?[onPaper(x+v*sc),onPaper(y-(L-u)*sc)] : [onPaper(x+u*sc),onPaper(y-v*sc)];
   const windows=lines.filter(l=>l.window);
   const webs=[];
+  const notches=[];
   for (const g of exp.grooves) {
     const code=(g.through?'В':'П')+(machining.length+1);
     const a=rotated&&g.axis===0?L-g.endMm:g.startMm;
@@ -1104,7 +1292,9 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
     const mid=rotated&&g.axis===1?L-g.centerMm:g.centerMm;
     const alongY=(g.axis===1)!==rotated;
     const xy=(along,cross)=>g.axis===0?point(along,cross):point(cross,along);
-    machining.push([code,g.through?'Вырез скв.':(g.highFace?'Паз Z+':'Паз Z−'),
+    const type=/^GOLA-([LC])-/.exec(g.sign)?.[1];
+    const op=type?'Gola '+type:/^DW-/.test(g.sign)?'Цоколь ПММ':'Вырез скв.';
+    machining.push([code,g.through?op:(g.highFace?'Паз Z+':'Паз Z−'),
       (alongY?'Y   ':'X   ')+mmText(a)+' … '+mmText(b),
       (alongY?'X   ':'Y   ')+mmText(mid),mmText(g.widthMm),
       g.through?'скв.':mmText(g.depthMm)]);
@@ -1121,6 +1311,8 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
       webs.push([code,...(alongY?[start,w-end,a,h-b]:[a,w-b,start,h-end]).map(mmText)]);
       const rect=sheet.primitives.rects.find(r=>r.cutoutSign===g.sign);
       if (!rect || rect.fill!=='panel' || rect.layer!=='CONTOUR') issue('CARD_WINDOW_MARK');
+      if (rect && op!=='Вырез скв.') notches.push(rect);
+      else if(rect?.segments) issue('NOTCH_OUTLINE');
       for (const u of [x1,x2]) for (const v of [y1,y2]) {
         const i=windows.findIndex(l=>l.window===code&&l.layer==='MACHINING'&&l.x1===u&&l.y1===v&&
           (l.x2-u)*(cx-u)>0&&(l.y2-v)*(cy-v)>0&&Math.abs(l.x2-u)<Math.abs(cx-u)&&
@@ -1134,6 +1326,7 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
     }
   }
   if (windows.length) issue('CARD_WINDOW_MARK');
+  checkNotchInk(outlines[0],notches,issue);
   if (!table('webs',webs,['№','До W1','До W2','До L1','До L2'])) issue('CARD_WEB');
   const bevels=lines.filter(l=>l.bevel);
   if (bevels.length!==(panel.mitreCuts?.length??0) || c.mitreCutCount!==bevels.length) issue('CARD_BEVEL');
@@ -1273,7 +1466,9 @@ function expectedCaption(panel,slots) {
   if(role==='door') return {left:'Фасад левый',right:'Фасад правый',top:'Фасад подъёмный'}[hingeSide]||'Панель';
   return ({back:'Задняя стенка',bottom:'Дно',top:'Верхняя панель',partition:'Перегородка',
     plinth:'Цоколь',countertop:'Столешница',filler:'Доборная планка',shelf:'Полка',
-    'corner-support':'Угловая опора','corner-filler':'Угловая планка',
+    'rail-front':'Царга передняя','rail-rear':'Царга задняя','rail-upright':'Царга задняя вертикальная',
+    'appliance-support':'Полка несущая','stack-back':'Задник отсека','dishwasher-facade':'Фасад ПММ',
+    'corner-support':'Угловая опора','corner-filler':'Угловая планка','corner-plinth':'Угловой цоколь',
     'drawer-bottom':'Дно ящика','drawer-back':'Задняя стенка ящика',
     'drawer-facade':'Фасад ящика','drawer-front':'Передняя стенка ящика'})[role]||'Панель';
 }
@@ -1677,6 +1872,13 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       checkPt(l.x2, l.y2, 'line');
     }
     for (const r of sheet.primitives?.rects ?? []) {
+      if(r.segments!==undefined) {
+        const card=sheet.kind==='panel'&&r.layer==='CONTOUR';
+        const relief=['overview','return'].includes(sheet.kind) && (r.kitchen==='plinth-drop' ||
+          (r.view==='elevation'&&expectedByIdentity.get(r.identity)?.panel.panelId==='plinth'));
+        if(!card&&!relief || !Array.isArray(r.segments) || !r.segments.length ||
+            r.segments.some(l=>!Array.isArray(l)||l.length!==4||!l.every(Number.isFinite))) addIssue('NOTCH_OUTLINE');
+      }
       checkPt(r.x, r.y, 'rect');
       checkPt(r.x + r.w, r.y + r.h, 'rect');
     }
@@ -1768,7 +1970,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       if (!asm || coveredModuleIds.has(assemblyId)) addIssue('MODULE_ID_INVALID', { assemblyId });
       else {
         coveredModuleIds.add(assemblyId);
-        verifyModuleSheet(asm, recipe.frontFacing, sheet, addIssue);
+        verifyModuleSheet(moduleStock(recipe,asm,expectedByIdentity,sheet,addIssue), recipe.frontFacing, sheet, addIssue);
       }
     }
     if (sheet.kind==='drilling') {

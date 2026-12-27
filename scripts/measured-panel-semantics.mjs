@@ -30,6 +30,9 @@ export function decodePanelSlot(panelId, slots) {
   if (typeof panelId !== 'string') return {role:'panel'};
   const drawer = slots?.get(panelId);
   if (drawer) return drawer;
+  if (['rail-front','rail-rear','rail-upright','dishwasher-facade'].includes(panelId)) return {role:panelId};
+  if (/^appliance-support-\d+$/.test(panelId)) return {role:'appliance-support'};
+  if (/^stack-back-\d+$/.test(panelId)) return {role:'stack-back'};
   if (['top','bottom','plinth','back','countertop'].includes(panelId)) return {role:panelId};
   if (/^side-(left|right)$/.test(panelId)) return {role:'side'};
   if (/^filler-(left|right)$/.test(panelId)) return {role:'filler'};

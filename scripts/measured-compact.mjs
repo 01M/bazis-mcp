@@ -25,13 +25,16 @@ export function compactMeasuredResult(result) {
     catalog: catalog ? {ok:catalog.ok, matchLevel:catalog.matchLevel,
       materialCatalogVerified:catalog.materialCatalogVerified, provisional:catalog.provisionalMatches.length} : null
   };
-  const sweeps=result.kinematics?.liftSweeps;
+  const sweeps=result.kinematics?.liftSweeps?.filter(s=>!s.dishwasher);
+  const washers=result.kinematics?.liftSweeps?.filter(s=>s.dishwasher);
+  if (washers?.length) summary.dishwashers={count:washers.length,
+    minFloorClearanceMm:Math.min(...washers.map(s=>s.minMm[1]))};
   if (sweeps?.length) {
     const clearance=sweeps.map(s=>s.ceilingClearanceMm);
     summary.lifts={count:sweeps.length,minCeilingClearanceMm:clearance.every(Number.isFinite)
       ? Math.min(...clearance) : null};
   }
-  if (diff) summary.diff = Object.fromEntries(['panels','holes','grooves','hardware'].map(kind => [
+  if (diff) summary.diff = Object.fromEntries(['panels','holes','grooves','hardware',...(diff.construction?['construction']:[])].map(kind => [
     kind, Object.fromEntries(['added','removed','changed','unchanged'].map(action => [action, diff[kind][action].length]))
   ]));
   if (verification) {

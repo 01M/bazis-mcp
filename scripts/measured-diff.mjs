@@ -20,7 +20,15 @@ function indexRecipe(recipe) {
 export function diffMeasuredRecipes(before,after) {
   const a=indexRecipe(before), b=indexRecipe(after);
   const result={};
+  for (const [index,recipe] of [[a,before],[b,after]]) {
+    index.construction=new Map();
+    for (const {id,spec} of recipe.assemblies) {
+      const fields=['top','gola','dishwasher','applianceStack'].filter(k=>spec?.[k]!==undefined);
+      if (fields.length) index.construction.set(id,Object.fromEntries(fields.map(k=>[k,spec[k]])));
+    }
+  }
   for (const kind of Object.keys(a)) {
+    if (kind==='construction' && !a[kind].size && !b[kind].size) continue;
     const group={added:[],removed:[],changed:[],unchanged:[]};
     for (const [id,prev] of a[kind]) {
       if (!b[kind].has(id)) group.removed.push({id,before:prev});

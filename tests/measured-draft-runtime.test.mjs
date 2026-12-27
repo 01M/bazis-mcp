@@ -19,6 +19,7 @@ import {
 } from '../fixtures/measured-fittings.mjs';
 import { property } from '../fixtures/property.mjs';
 import { runnerBinding, runnerProject } from '../fixtures/measured-runner-binding.mjs';
+import { golaSurvey } from '../fixtures/kitchen-gola.mjs';
 import { compilePanelLab } from '../scripts/panel-lab.mjs';
 import {
   MEASURED_IDENTITY_KEY,
@@ -581,6 +582,10 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
               const corners=[[c0,l0],[c1,l0],[c1,l1],[c0,l1]];
               const at=(i,z)=>ptG(...corners[i%4],z);
               for (let i=0;i<4;i++) {
+                const a=at(i,zLo),b=at(i+1,zLo);
+                const mouth=[['x',w],['y',h]].some(([k,span])=>
+                  [0,span].some(v=>Math.abs(a[k]-v)<1e-7 && Math.abs(b[k]-v)<1e-7));
+                if (mouth && fault!=='sealed-notch') continue;
                 if (fault==='cutout-wall' && i===2) continue;
                 triangles.push({Vertex1:at(i,zLo),Vertex2:at(i+1,zLo),Vertex3:at(i+1,zHi)},
                   {Vertex1:at(i,zLo),Vertex2:at(i+1,zHi),Vertex3:at(i,zHi)});
@@ -3049,6 +3054,30 @@ test('property: groove AddCut trajectories stay within panel bounds without expa
     assert.equal(receipt.status, 'MeasuredDraftReopened');
     assert.equal(receipt.totals.grooves, 4);
   });
+});
+
+test('Gola L and C AddCut mouths remain open across both synthetic reloads',()=>{
+  for (const frontFacing of ['-Z','+Z']) {
+    const plan=golaSurvey();
+    plan.hardwareBindings=[runnerBinding(350)];
+    const {recipe}=compileMeasuredDraftRecipe(plan,{frontFacing,animateOpenings:true});
+    const receipt=createSyntheticBazisHarness({recipe,clearOnCheck:true}).run();
+    assert.equal(receipt.status,'MeasuredDraftReopened');
+    assert.equal(receipt.anchorRestored,true);
+    assert.equal(receipt.totals.grooves,4);
+    assert.equal(receipt.inspection.bores.length,4);
+    for (const p of receipt.inspection.assemblies[0].panels.filter(p=>p.identity.includes('/side-'))) {
+      assert.equal(p.cuts,2);
+      assert.equal(p.bands[0].lengthMm,900);
+      assert.equal(p.bands[0].clipPanel,true);
+    }
+    for (const fault of ['sealed-notch','cutout-cap','cutout-duplicate']) {
+      const bad=createSyntheticBazisHarness({recipe,fault});
+      assert.throws(()=>bad.run(),/GROOVE_MESH_INVALID/);
+      assert.equal(bad.files.has(bad.outputPath),false);
+      assert.equal(bad.reports.get('failure.json').recovery.status,'reopened-anchor-verified');
+    }
+  }
 });
 
 test('countertop AddCut opens the roof and rejects capped or missing reveal faces',()=>{

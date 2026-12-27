@@ -10,7 +10,7 @@ function positive(n, label) {
 
 // All transfer layouts face -Z before reflection or a rigid corner turn.
 // Y is already the installed elevation, including lower levels and reserves.
-function kitchenDimensions({id, kitchenUse, spec, layout}, slots) {
+function kitchenDimensions({id, kitchenUse, spec, layout}, slots, shared) {
   if (!['base','wall'].includes(kitchenUse)) throw new TypeError('Invalid kitchen use');
   const dimension = (a,b) => {
     if (![a,b].every(n => Number.isFinite(n) && Math.round(n * 1000) / 1000 === n)) {
@@ -18,7 +18,7 @@ function kitchenDimensions({id, kitchenUse, spec, layout}, slots) {
     }
     return (Math.round(a * 1000) - Math.round(b * 1000)) / 1000;
   };
-  const parts = role => layout.placements.filter(p => panelSemantics(p, slots).role === role);
+  const parts = role => [...layout.placements,...shared].filter(p => panelSemantics(p, slots).role === role);
   const [back] = parts('back'), doors = parts('door');
   const unit = {id, type:'kitchen-' + kitchenUse};
   // A mixed open/closed module cannot inherit the door plane of its neighbour.
@@ -65,7 +65,9 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
       throw new TypeError('Invalid measured transfer assembly layout');
     }
     const slots = drawerSlots(assembly.spec);
-    if (assembly.kitchenUse !== undefined) kitchenMeasurements.push(kitchenDimensions(assembly, slots));
+    if (assembly.kitchenUse !== undefined) kitchenMeasurements.push(kitchenDimensions(assembly, slots,
+      plan.transfer.filter(other=>other!==assembly).flatMap(other=>other.layout.placements.filter(p=>
+        p.sharedAssemblyIds?.includes(assembly.id)))));
     if (compiledShop) continue; // Avoid double-counting untrimmed raw placements.
     for (const p of assembly.layout.placements) {
       if (!p || typeof p.panelId !== 'string' || !p.panelId ||

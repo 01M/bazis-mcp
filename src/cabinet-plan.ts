@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { golaSchema } from '../scripts/kitchen-gola-schema.mjs';
+import { planGola } from '../scripts/kitchen-gola.mjs';
 import { CabinetGeometryError, cabinetFabrication, resolveCabinetDoors,
   type Millimetres, type Panel } from '../scripts/cabinet-fabrication.mjs';
 
@@ -123,6 +125,26 @@ const builtInFields = {
 };
 export const cabinetSpecSchema = legacyCabinetSpecSchema.extend({
   ...builtInFields,
+  top: z.strictObject({
+    mode: z.literal('rails'),
+    front: z.strictObject({depthMm: exteriorDimension, thicknessMm: stockThickness, insetMm: allowance.optional()}),
+    rear: z.discriminatedUnion('orientation', [
+      z.strictObject({orientation: z.literal('horizontal'), depthMm: exteriorDimension, thicknessMm: stockThickness}),
+      z.strictObject({orientation: z.literal('vertical'), heightMm: exteriorDimension, thicknessMm: stockThickness})
+    ])
+  }).optional(),
+  gola: golaSchema.optional(),
+  applianceStack: z.strictObject({
+    shaftDepthMm: exteriorDimension,
+    inletHeightMm: posExactMm,
+    outletDepthMm: exteriorDimension.optional(),
+    minVentAreaMm2: z.number().finite().positive().max(9000000),
+    openBackThicknessMm: stockThickness.optional(),
+    bays: z.array(z.strictObject({
+      kind: z.enum(['oven','microwave','fridge','open']),
+      widthMm: exteriorDimension, heightMm: posExactMm, depthMm: posExactMm
+    })).min(1).max(33)
+  }).optional(),
   shelfThicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm.optional(),
   plinth: plinthSchema.optional(),
   sections: z.array(z.strictObject({
@@ -210,7 +232,8 @@ function carcassDowelJoints(width: number, height: number, depth: number, t: num
 export function planCabinet(input: unknown) {
   const {
     fillers=[], countertop, niche, widthMm, heightMm, depthMm, panelThicknessMm: t, shelfThicknessMm: shelfT = t, plinth, shelfCount: legacyShelfCount, sections,
-    shelfFrontInsetMm: inset = 0, frontEdgeBandThicknessMm: band = 0, carcassJoinery, back, doors, drawers
+    shelfFrontInsetMm: inset = 0, frontEdgeBandThicknessMm: band = 0, carcassJoinery, back, doors, drawers,
+    top, gola, applianceStack: stack
   } = cabinetSpecSchema.parse(input);
   const invalid = (message: string): never => { throw new CabinetGeometryError(message); };
   const roundMm = (n: number) => Math.round(n * 1000) / 1000;
@@ -229,10 +252,42 @@ export function planCabinet(input: unknown) {
   const carcassSideStartY = plinth && plinthSideMode === 'under-sides' ? carcassBottomY : 0;
   const carcassSideHeight = heightMm - carcassSideStartY;
   const innerWidth = widthMm - 2 * t;
-  const innerHeight = heightMm - carcassBottomY - 2 * t;
+  const upright = top?.rear.orientation === 'vertical' ? top.rear : undefined;
+  const roofDrop = top ? Math.max(top.front.thicknessMm, upright ? 0 : top.rear.thicknessMm) : t;
+  const innerHeight = heightMm - carcassBottomY - t - roofDrop;
   const backThickness = back === 'overlay6' ? 6 : back?.thicknessMm ?? 0;
   const insetBack = typeof back === 'object' && back.mode === 'inset';
   const groovedBack = typeof back === 'object' && back.mode === 'grooved';
+  if (top) {
+    if (carcassJoinery) invalid('Use explicit panel seams for rail joinery.');
+    if ((groovedBack || insetBack) && (upright || top.rear.thicknessMm !== t || roofDrop !== t))
+      invalid('A captured back requires a horizontal rear rail at the upper panel datum.');
+    if (sections && !upright && top.front.thicknessMm !== top.rear.thicknessMm)
+      invalid('Both rails must bear on the partition.');
+    if (upright && upright.heightMm > heightMm - plinthH - t)
+      invalid('Rear rail extends into the bottom.');
+  }
+  const horizontalDepth = depthMm - (stack?.shaftDepthMm ?? 0);
+  if (stack) {
+    if (!plinth || top || back || sections || drawers || doors || gola || inset || carcassJoinery ||
+        shelfCount + 1 !== stack.bays.length || stack.bays.every(b=>b.kind==='open'))
+      invalid('Appliance stack requires a plinth, one fixed support per bay and a clear shaft.');
+    if (stack.openBackThicknessMm && !stack.bays.some(b=>b.kind==='open'))
+      invalid('A shortened back requires an open bay.');
+    if (countertop ? (stack.outletDepthMm !== stack.shaftDepthMm || countertop.rearMm || countertop.cutouts?.length)
+        : stack.outletDepthMm !== undefined)
+      invalid('A vented worktop requires the full shaft outlet and no overhang or other cutout.');
+    if (stack.inletHeightMm >= plinthH || plinth!.frontInsetMm + plinthT > horizontalDepth ||
+        roundMm(innerWidth * Math.min(stack.inletHeightMm,stack.shaftDepthMm)) < stack.minVentAreaMm2)
+      invalid('Insufficient plinth inlet or exhaust shaft area.');
+    if (stack.bays.reduce((sum,b)=>sum+toUm(b.heightMm),0)!==(innerHeight-shelfCount*shelfT)*1000)
+      invalid('Appliance bay heights and supporting panels must close the carcass.');
+    for (const bay of stack.bays) {
+      const rear = bay.kind==='open' ? stack.openBackThicknessMm ?? 0 : 0;
+      if (bay.widthMm!==innerWidth || bay.depthMm+rear>horizontalDepth)
+        invalid('Appliance bay width or usable depth mismatch.');
+    }
+  }
   if (carcassJoinery && (plinth || groovedBack)) {
     invalid('Legacy dowel8x30 fixture does not support plinth or grooved back.');
   }
@@ -273,7 +328,7 @@ export function planCabinet(input: unknown) {
     }
   }
   const extraDepth = (insetBack || groovedBack) ? 0 : backThickness;
-  const usableDepth = groovedBack ? grooveMinZ : insetBack ? depthMm - backThickness : depthMm;
+  const usableDepth = groovedBack ? grooveMinZ : insetBack ? depthMm - backThickness : horizontalDepth - (upright?.thicknessMm ?? 0);
   const shelfDepth = roundMm(usableDepth - inset);
   const totalClearHeight = innerHeight - shelfCount * shelfT;
   const openingCount = shelfCount + 1;
@@ -311,31 +366,47 @@ export function planCabinet(input: unknown) {
   const panels = [
     panel('side-left', 'side', 0, carcassSideStartY, 0, t, carcassSideHeight, depthMm),
     panel('side-right', 'side', widthMm - t, carcassSideStartY, 0, t, carcassSideHeight, depthMm),
-    panel('bottom', 'bottom', t, carcassBottomY, 0, innerWidth, t, depthMm),
-    panel('top', 'top', t, heightMm - t, 0, innerWidth, t, depthMm)
+    panel('bottom', 'bottom', t, carcassBottomY, 0, innerWidth, t, horizontalDepth)
   ];
+  if (!top) panels.push(panel('top','top',t,heightMm-t,0,innerWidth,t,horizontalDepth));
+  else {
+    const f=top.front, r=top.rear;
+    const frontZ=f.insetMm??0, rearZ=depthMm-(r.orientation==='horizontal'?r.depthMm:r.thicknessMm);
+    if (frontZ+f.depthMm >= Math.min(usableDepth,rearZ))
+      invalid('Top rails must leave a positive opening and clear the rear panel.');
+    if (groovedBack && grooveMinZ-rearZ < 4+band)
+      invalid('Rear rail must retain a 4 mm lip ahead of the back groove and band.');
+    if (insetBack && rearZ>=usableDepth) invalid('Rear rail has no bearing ahead of the inset back.');
+    panels.push(panel('rail-front','rail-front',t,heightMm-f.thicknessMm,frontZ,innerWidth,f.thicknessMm,f.depthMm));
+    panels.push(r.orientation==='horizontal'
+      ? panel('rail-rear','rail-rear',t,heightMm-r.thicknessMm,rearZ,innerWidth,r.thicknessMm,r.depthMm)
+      : panel('rail-upright','rail-upright',t,heightMm-r.heightMm,rearZ,innerWidth,r.heightMm,r.thicknessMm));
+  }
   if (plinth) {
     const plinthX = plinthSideMode === 'under-sides' ? 0 : t;
     const plinthW = plinthSideMode === 'under-sides' ? widthMm : innerWidth;
-    panels.push(panel('plinth', 'plinth', plinthX, 0, plinth.frontInsetMm, plinthW, plinthH, plinthT));
+    panels.push(panel('plinth', 'plinth', plinthX, 0, plinth.frontInsetMm, plinthW,
+      roundMm(plinthH-(stack?.inletHeightMm??0)), plinthT));
   }
   // Both legacy and new sections use the same integer gap allocation.
   const allocate = (count:number) => {
     const clear=innerHeight-count*shelfT, n=count+1, base=Math.floor(clear/n);
     return Array.from({length:n},(_,i)=>base+Number(i<clear%n));
   };
-  const openingHeightsMm = allocate(shelfCount);
+  const openingHeightsMm = stack ? stack.bays.map(b=>b.heightMm) : allocate(shelfCount);
+  const applianceBays: {kind:string;supportPanelId:string;minMm:Millimetres;maxMm:Millimetres;
+    requiredDepthMm:number;availableDepthMm:number}[]=[];
   const resolvedSections: {id:string;openingWidthMm:number;leftPanelId:string;rightPanelId:string;
     shelfPanelIds:string[];openings:{id:string;lowerPanelId:string;upperPanelId:string;
       minMm:Millimetres;maxMm:Millimetres;clearSizeMm:Millimetres}[]}[] = [];
-  const unresolvedContacts: {a:string;b:string;axis:'x'|'y';planeMm:number;
+  const unresolvedContacts: {a:string;b:string;axis:'x'|'y'|'z';planeMm:number;
     minMm:Millimetres;maxMm:Millimetres;attachment:'unresolved'}[] = [];
   const contact=(a:string,b:string,axis:'x'|'y',planeMm:number,minMm:Millimetres,maxMm:Millimetres)=>{
     unresolvedContacts.push({a,b,axis,planeMm,minMm,maxMm,attachment:'unresolved'});
   };
   if(sections){
-    // One top, one bottom, two outer sides and one physical partition at each
-    // internal boundary. The partition is shared, never two abutting walls.
+    // One physical partition bears on the bottom and meets the actual top
+    // members at each internal boundary.
     let x=t;
     for(const [i,s] of sections.entries()){
       x+=s.openingWidthMm;
@@ -343,7 +414,16 @@ export function planCabinet(input: unknown) {
         const id='partition-'+(i+1);
         panels.push(panel(id,'partition',x,carcassBottomY+t,0,t,innerHeight,usableDepth));
         contact(id,'bottom','y',carcassBottomY+t,{x,y:carcassBottomY+t,z:0},{x:x+t,y:carcassBottomY+t,z:usableDepth});
-        contact(id,'top','y',heightMm-t,{x,y:heightMm-t,z:0},{x:x+t,y:heightMm-t,z:usableDepth});
+        const y=heightMm-roofDrop;
+        for (const p of panels.filter(p=>['top','rail-front','rail-rear'].includes(p.role))) {
+          const z=p.originMm.z;
+          contact(id,p.id,'y',y,{x,y,z},{x:x+t,y,z:Math.min(usableDepth,z+p.sizeMm.z)});
+        }
+        if (upright && upright.heightMm>roofDrop) {
+          const z=usableDepth;
+          unresolvedContacts.push({a:id,b:'rail-upright',axis:'z',planeMm:z,
+            minMm:{x,y:heightMm-upright.heightMm,z},maxMm:{x:x+t,y,z},attachment:'unresolved'});
+        }
         x+=t;
       }
     }
@@ -364,7 +444,7 @@ export function planCabinet(input: unknown) {
         // faces. It is not a hardware clearance or rated usable volume.
         const z=(j===0&&j===s.shelfCount)?0:setback;
         const lowerPanelId=j===0?'bottom':shelfPanelIds[j-1];
-        const upperPanelId=j===s.shelfCount?'top':shelfPanelIds[j];
+        const upperPanelId=j===s.shelfCount?(top?'rail-front':'top'):shelfPanelIds[j];
         // noUncheckedIndexedAccess is intentional: never silently emit a
         // missing support identity, even if the gap allocator changes later.
         if(lowerPanelId===undefined||upperPanelId===undefined)
@@ -389,10 +469,22 @@ export function planCabinet(input: unknown) {
   }else{
     let y=carcassBottomY+t;
     for(const [i,gap] of openingHeightsMm.entries()){
-      y+=gap;
+      const bay=stack?.bays[i];
+      if (bay) {
+        const availableDepthMm=horizontalDepth-(bay.kind==='open'?stack?.openBackThicknessMm??0:0);
+        applianceBays.push({kind:bay.kind,supportPanelId:i?'appliance-support-'+i:'bottom',
+          minMm:{x:t,y,z:0},maxMm:{x:widthMm-t,y:roundMm(y+gap),z:availableDepthMm},
+          requiredDepthMm:bay.depthMm,availableDepthMm});
+      }
+      if (stack?.openBackThicknessMm && bay?.kind==='open') {
+        const bt=stack.openBackThicknessMm;
+        panels.push(panel('stack-back-'+(i+1),'stack-back',t,y,horizontalDepth-bt,innerWidth,gap,bt));
+      }
+      y=roundMm(y+gap);
       if(i<shelfCount){
-        panels.push(panel('shelf-'+(i+1),'shelf',t,y,inset,innerWidth,shelfT,shelfDepth));
-        y+=shelfT;
+        panels.push(stack ? panel('appliance-support-'+(i+1),'appliance-support',t,y,0,innerWidth,shelfT,horizontalDepth)
+          : panel('shelf-'+(i+1),'shelf',t,y,inset,innerWidth,shelfT,shelfDepth));
+        y=roundMm(y+shelfT);
       }
     }
   }
@@ -436,7 +528,7 @@ export function planCabinet(input: unknown) {
         worldMaxMm: [roundMm(widthMm - t), roundMm(carcassBottomY + t), grooveMaxZ]
       },
       {
-        panelId: 'top', name: grooveName, sign: grooveSign,
+        panelId: top?'rail-rear':'top', name: grooveName, sign: grooveSign,
         widthMm: grooveW, depthMm: grooveD, rearOffsetMm: grooveRearOff, stopped: false,
         worldMinMm: [t, roundMm(heightMm - t), grooveMinZ],
         worldMaxMm: [roundMm(widthMm - t), roundMm(heightMm - t + grooveD), grooveMaxZ]
@@ -468,7 +560,8 @@ export function planCabinet(input: unknown) {
     const doorPerimUm = toUm(doorSpec.perimeterGapMm);
     const doorCenterUm = toUm(doorSpec.centerGapMm);
     const doorBottomYUm = carcassBottomY * 1000 + doorPerimUm;
-    const doorHeightUm = (heightMm - carcassBottomY) * 1000 - 2 * doorPerimUm;
+    const topGapUm = gola?.top ? toUm(gola.top.frontDropMm) : doorPerimUm;
+    const doorHeightUm = (heightMm - carcassBottomY) * 1000 - doorPerimUm - topGapUm;
     const doubleSpanUm = span * 1000 - 2 * doorPerimUm - doorCenterUm;
     const doorLeftUm = isLegacyDoors ? Math.floor(doubleSpanUm / 2000) * 1000 : Math.floor(doubleSpanUm / 2);
     const doorRightUm = doubleSpanUm - doorLeftUm;
@@ -536,7 +629,7 @@ export function planCabinet(input: unknown) {
         if (availDepth < dr.nominalLengthMm + depthReserve + boxFrontZ) {
           invalid(`Drawer ${dr.id} exceeds available cabinet depth.`);
         }
-        if (dr.boxBottomYmm < carcassBottomY + t || dr.boxBottomYmm + dr.boxHeightMm > heightMm - t) {
+        if (dr.boxBottomYmm < carcassBottomY + t || dr.boxBottomYmm + dr.boxHeightMm > heightMm - roofDrop) {
           invalid(`Drawer ${dr.id} box exceeds vertical carcass opening.`);
         }
         const x0 = roundMm(group.sectionX + sideClear);
@@ -575,7 +668,7 @@ export function planCabinet(input: unknown) {
             const perim = dr.front.perimeterGapMm ?? 1.5;
             const fw = roundMm(group.sectionWidth - 2 * perim);
             if (fw <= 2 * band || dr.front.heightMm <= 2 * band ||
-                dr.front.bottomYmm < carcassBottomY + t + perim || dr.front.bottomYmm + dr.front.heightMm > heightMm - t - perim) {
+                dr.front.bottomYmm < carcassBottomY + t + perim || dr.front.bottomYmm + dr.front.heightMm > heightMm - roofDrop - perim) {
               invalid(`Drawer ${dr.id} inset front dimensions invalid.`);
             }
             if (boxFrontZ < dr.front.thicknessMm + gap) {
@@ -599,7 +692,7 @@ export function planCabinet(input: unknown) {
   const openings:BackGroove[]=[];
   if (countertop) {
     const {leftMm:l=0,rightMm:r=0,frontMm:f=0,rearMm:b=0,thicknessMm:ct}=countertop;
-    panels.push(panel('countertop','countertop',-l,heightMm,-f,widthMm+l+r,ct,depthMm+b+f));
+    panels.push(panel('countertop','countertop',-l,heightMm,-f,widthMm+l+r,ct,horizontalDepth+b+f));
     const seen=new Set<string>();
     for (const hole of countertop.cutouts??[]) {
       const x=hole.xMm-l,z=hole.frontMm-f,x1=x+hole.widthMm,z1=z+hole.depthMm;
@@ -611,12 +704,13 @@ export function planCabinet(input: unknown) {
       for (const part of panels) {
         if (part.id==='top' || part.id==='countertop') continue;
         const o=part.originMm,d=part.sizeMm;
-        if ((o.y+d.y>=heightMm-t && part.role==='partition') || o.y+d.y>heightMm-t-clearance) {
+        if ((o.y+d.y>=heightMm-roofDrop && part.role==='partition') || o.y+d.y>heightMm-roofDrop-clearance) {
           if (x<o.x+d.x && x1>o.x && z<o.z+d.z && z1>o.z)
             invalid('Countertop opening obstructed by '+part.id);
         }
       }
       for (const [panelId,y,depth] of [['countertop',heightMm,ct],['top',heightMm-t,t]] as const) {
+        if (top && panelId==='top') continue;
         openings.push({panelId,through:true,name:'Cutout '+hole.id,
           sign:['RECT',hole.id,hole.xMm,hole.frontMm,hole.widthMm,hole.depthMm,depth].join('-'),
           widthMm:hole.depthMm,depthMm:depth,rearOffsetMm:depthMm-z1,stopped:true,
@@ -624,6 +718,7 @@ export function planCabinet(input: unknown) {
       }
     }
   }
+  const golaNotches=gola?planGola(gola,panels,heightMm,widthMm):[];
   const doorPanels = panels.filter(p => p.role === 'door');
   const { cutList, ...fabrication } = cabinetFabrication(panels, band);
   const frontProjUm = Math.max(-overlayDrawerFrontZUm, ...doorPanels.map(p => -Math.round(p.originMm.z * 1000)));
@@ -637,10 +732,16 @@ export function planCabinet(input: unknown) {
   return {
     schemaVersion: 1,
     purpose: 'geometry-draft-only',
-    construction,
+    construction: top?'full-height-sides-between-sides-rails-and-bottom':construction,
     units: 'mm',
     axes: { x: 'left-to-right', y: 'bottom-to-top', z: 'front-to-back' },
     ...(openings.length ? {countertopOpenings:openings} : {}),
+    ...(gola ? {golaNotches} : {}),
+    ...(stack ? {applianceLayout:{bays:applianceBays,shaftDepthMm:stack.shaftDepthMm,
+      inletHeightMm:stack.inletHeightMm,minVentAreaMm2:stack.minVentAreaMm2,
+      inletAreaMm2:roundMm(innerWidth*stack.inletHeightMm),outletAreaMm2:innerWidth*stack.shaftDepthMm,
+      engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,
+      attachmentVerified:false}} : {}),
     overallMm: { x: totalWidth, y: totalHeight, z: totalDepth },
     ...(plinth ? { plinthDraft: { heightMm: plinthH, frontInsetMm: plinth.frontInsetMm, thicknessMm: plinthT, sideMode: plinthSideMode } } : {}),
     ...(backGrooves.length ? { backGrooves } : {}),

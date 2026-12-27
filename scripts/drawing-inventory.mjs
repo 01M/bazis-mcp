@@ -134,6 +134,7 @@ function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe)
     manufacturingBlankSizesVerified:false,attachmentVerified:false,panels,finish,sheets,total,
     boards:boards.map(({panels,finishedAreaM2,...r})=>r),edges:edges.map(({lengthM,...r})=>r),
     hardware:hardware.map(({catalogId,kind,fittingIds,...r})=>r)};
+  checkKitchen(schedule,recipe,expected,check);
   if(!same(schedule,pack.workshop)) issue('WORKSHOP_EXPORT');
 
   function check(prefix,headers,rows) {
@@ -159,4 +160,56 @@ function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe)
   if(total) stockRows.push(['Итого',sheets.length+' л.','—',String(records.length),
     areaText(total.blankAreaM2),areaText(total.stockAreaM2),mm(total.utilizationPct)]);
   check('stock',['Карта','Плита','Формат, мм','Дет.','Заготовки, м²','Плиты, м²','КИМ, %'],stockRows);
+}
+
+// Reconstruct the height chain without trusting listed support elevations,
+// and the profile totals without using running sums from the workshop export.
+function checkKitchen(schedule,recipe,expected,check) {
+  const cuts=[],openings=[],air=[];
+  for(const {id,spec:s,panels} of recipe.assemblies) {
+    const stack=s.applianceStack,g=s.gola,washer=s.dishwasher;
+    if(!stack&&!g&&!washer) continue;
+    const part=id=>expected.get(panels.find(p=>p.panelId===id)?.identity);
+    const unit={assemblyId:id,module:expected.get(panels[0].identity).assemblyName};
+    const t=s.panelThicknessMm;
+    if(stack) {
+      let y=s.plinth.heightMm+t;
+      for(const [i,{kind,heightMm,widthMm,depthMm}] of stack.bays.entries()) {
+        if(kind!=='open') openings.push({...unit,kind,widthMm,heightMm,depthMm,bottomYmm:y,
+          support:part(i?'appliance-support-'+i:'bottom')?.mark});
+        y=sum3([y,heightMm,s.shelfThicknessMm??t]);
+      }
+      const {shaftDepthMm,inletHeightMm,minVentAreaMm2}=stack;
+      const clear=part('bottom').finishedLengthMm;
+      air.push({...unit,shaftDepthMm,inletHeightMm,minVentAreaMm2,
+        inletAreaMm2:Math.round(clear*inletHeightMm*1000)/1000,outletAreaMm2:clear*shaftDepthMm});
+    }
+    if(washer) openings.push({...unit,kind:'dishwasher',widthMm:washer.openingWidthMm,
+      depthMm:s.depthMm,heightMm:s.heightMm,bottomYmm:0,plinthDropMm:washer.plinthDropMm,
+      facade:part('dishwasher-facade')?.mark});
+    for(const p of [g?.top,...g?.middle??[]].filter(Boolean)) {
+      const {heightMm,depthMm,wallMm,notchHeightMm,notchDepthMm}=p;
+      const top=p===g.top;
+      cuts.push({section:{type:top?'L':'C',heightMm,depthMm,wallMm},piece:{...unit,
+        lengthMm:s.widthMm,bottomYmm:top?s.heightMm-heightMm:p.centerYmm-heightMm*.5,
+        gripMm:top?p.frontDropMm:p.frontGapMm,notchHeightMm,notchDepthMm}});
+    }
+  }
+  const profiles=Array.from(Map.groupBy(cuts,v=>JSON.stringify(v.section)).values(),rows=>({
+    ...rows[0].section,pieces:rows.map(v=>v.piece),lengthM:sum3(rows.map(v=>v.piece.lengthMm))/1000}));
+  if(profiles.length) schedule.golaProfiles=profiles;
+  if(openings.length) schedule.applianceBays=openings;
+  if(air.length) schedule.ventilation=air;
+  check('gola',['Модуль','Тип','В×Г×ст., мм','Длина, мм','Y низа','Захват','Выборка В×Г','Всего, м'],
+    profiles.flatMap(({type,heightMm,depthMm,wallMm,pieces,lengthM})=>pieces.map((p,i)=>[
+      p.module,type,[heightMm,depthMm,wallMm].map(mm).join('×'),mm(p.lengthMm),
+      mm(p.bottomYmm),mm(p.gripMm),[p.notchHeightMm,p.notchDepthMm].map(mm).join('×'),
+      !i?String(lengthM).replace('.',','):''])));
+  const roles={oven:'Духовой шкаф',microwave:'СВЧ',fridge:'Холодильник',dishwasher:'ПММ'};
+  check('bays',['Модуль','Назначение','Ш×В×Г, мм','Y низа','Опора','Фасад','Вырез цоколя, мм'],
+    openings.map(p=>[p.module,roles[p.kind],[p.widthMm,p.heightMm,p.depthMm].map(mm).join('×'),
+      mm(p.bottomYmm),p.support??'Пол',p.facade??'—',p.facade?mm(p.plinthDropMm):'—']));
+  check('vents',['Модуль','Шахта, мм','Вход, мм','Вход, мм²','Выход, мм²','Требуется, мм²'],
+    air.map(v=>[v.module,mm(v.shaftDepthMm),mm(v.inletHeightMm),mm(v.inletAreaMm2),
+      mm(v.outletAreaMm2),mm(v.minVentAreaMm2)]));
 }

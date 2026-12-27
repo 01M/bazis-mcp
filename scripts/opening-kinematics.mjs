@@ -41,7 +41,7 @@ export function resolveDoorAngleDeg(d, doorLimiters = {}) {
 // The original -Z frame remains the default. A projection reserves the whole
 // front face, including the pull. The projection follows the same motion as
 // its owner, so no moving handle is also counted as a fixed obstacle.
-function movingEnvelope(item, facing = '-Z') {
+export function movingEnvelope(item, facing = '-Z') {
   check(['-Z', '+Z', '-X', '+X'].includes(facing), `invalid frontFacing on ${item.id}`);
   const axis = facing[1] === 'X' ? 0 : 2;
   const sign = facing[0] === '+' ? 1 : -1;
@@ -63,6 +63,11 @@ function movingEnvelope(item, facing = '-Z') {
 function doorMotion(door) {
   const envelope = movingEnvelope(door, door.frontFacing);
   const {minMm, maxMm, axis, sign} = envelope;
+  if (door.hingeSide === 'bottom') {
+    check(Number.isFinite(door.pivotYMm) && Number.isFinite(door.pivotDepthMm) &&
+      door.pivotOffsetMm === undefined, 'missing lower pivot on '+door.id);
+    return {...envelope,lift:true,front:door.pivotDepthMm,pivotY:door.pivotYMm,s:sign};
+  }
   if (door.hingeSide === 'top') {
     check(door.pivotOffsetMm === undefined, 'horizontal pivotOffsetMm is invalid for a lift');
     // The fixed axis runs along the top OUTER physical edge. The pull
@@ -275,7 +280,7 @@ const ARC_RESOLUTION_DEG = 0.001;
 
 function arc(door, lo, hi) {
   const i = door.lift ? door.axis : 0, j = door.lift ? 1 : 2;
-  const p = door.lift ? door.front : door.px, q = door.lift ? door.maxMm[1] : door.pz;
+  const p = door.lift ? door.front : door.px, q = door.lift ? (door.pivotY ?? door.maxMm[1]) : door.pz;
   const a = lo * Math.PI/180, b = hi * Math.PI/180;
   return {door, i, j, k:3-i-j, p, q, lo, hi,
     ca:Math.cos(a), sa:Math.sin(a), cb:Math.cos(b), sb:Math.sin(b)};
@@ -380,7 +385,7 @@ function checkLifts(doors, drawers, obstacles, ceiling, budget, independent, sim
   for (const lift of doors.filter(d => d.lift)) {
     const stop = lift.effectiveMaxDeg;
     const bounds = arcBounds(arc(lift,0,stop));
-    const report = {doorId:lift.id, ...bounds};
+    const report = {doorId:lift.id, ...bounds,...(lift.pivotY===undefined?{}:{dishwasher:true})};
     sweeps.push(report);
     if (ceiling !== undefined) {
       report.ceilingClearanceMm = ceiling - bounds.maxMm[1];
@@ -528,6 +533,7 @@ export function analyzeOpeningKinematics({
     seen.add(d.id);
     const motion = doorMotion(d);
     const effectiveMaxDeg = resolveDoorAngleDeg(d, doorLimiters);
+    if (d.hingeSide==='bottom') check(effectiveMaxDeg===90, 'dishwasher must open fully');
     const count = sampleCount(effectiveMaxDeg, stepDeg);
     const wholeCount = Math.floor(effectiveMaxDeg) + 1;
     sampleTotal += count + wholeCount;

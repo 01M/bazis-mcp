@@ -1,5 +1,66 @@
 # Measured elevation to review geometry
 
+## Modern kitchen construction
+
+Use [the dimensioned corner example](../fixtures/modern-kitchen.mjs) for the complete measured input. All dimensions are millimetres, areas are square millimetres. These synthetic choices carry no appliance or fitting certification. Generate both variants without any CAD session, choosing fresh output directories.
+
+```powershell
+node --input-type=module -e "import {modernKitchen} from './fixtures/modern-kitchen.mjs'; import {writeFileSync} from 'node:fs'; writeFileSync(process.argv[1],JSON.stringify(modernKitchen()),{flag:'wx'})" "$out/kitchen.json"
+node scripts/Generate-MeasuredDrawings.mjs --input "$out/kitchen.json" --paper A3 --pdf --out "$out/kitchen-A3"
+node scripts/Generate-MeasuredDrawings.mjs --input "$out/kitchen.json" --paper A4 --pdf --out "$out/kitchen-A4"
+```
+
+Set `$out` to an existing private directory before running these commands. For the second variant substitute `modernKitchen(450)` and new output names. The opening widths are explicit. Neither variant needs an invented catalog pin.
+
+### Worktop rails
+
+Omit `cabinet.top` for the existing solid roof. With rails, declare both members.
+
+```json
+{"top":{"mode":"rails","front":{"depthMm":75,"thicknessMm":16,"insetMm":26},
+        "rear":{"orientation":"horizontal","depthMm":75,"thicknessMm":16}}}
+```
+
+The front inset starts at the carcass front plane. The rear sits flush at the back. Replace the rear member with `{"orientation":"vertical","heightMm":90,"thicknessMm":16}` for an upright. Horizontal members expose the front edge, the upright exposes its bottom. An upright reduces usable depth and cannot capture an inset or grooved back. A captured back needs a horizontal rear member at the carcass gauge and a matching roof drop. Leave at least 4 mm of stock in front of the groove after banding. Shared partitions need bearing on both members.
+
+Use `rail-front`, `rail-rear` or `rail-upright` in joint references. Locate bores on the actual common seam. A pinned TARGET J10 needs the verified horizontal 16 mm seat. PAD remains a bottom connector. Drilling alone cannot prove clearance of a fitting body. A worktop cut over rails machines one board. The full window must clear the rails even at zero extra clearance. `clearanceBelowMm` extends below the horizontal bearing plane. Existing paired cuts through a solid roof and worktop retain both operations.
+
+### Gola
+
+```json
+{"gola":{"minWebMm":40,
+  "top":{"heightMm":55,"depthMm":24,"wallMm":2,"notchHeightMm":56,"notchDepthMm":25,"frontDropMm":30},
+  "middle":[{"heightMm":70,"depthMm":24,"wallMm":2,"notchHeightMm":72,"notchDepthMm":25,"centerYmm":450,"frontGapMm":36}]}}
+```
+
+Choose L at the head, one or more C channels, or both. Y starts at the module base. The L drop is measured from the top of the carcass. Its channel needs unobstructed space, including the rail setback. The C gap is centred on the declared Y. The example leaves the lower front ending at 432 and the upper starting at 468. Door heights follow the drop. Declare finished overlay drawer fronts explicitly in every column. A middle channel alone can retain a solid roof.
+
+Each side and partition receives its own open through `AddCut` in the local panel frame. Read the card offsets from the illustrated finished (0,0), taking account of the plinth, shortened partition and reflected front. The signed operation binds the removed rectangle and trajectory. The mesh check requires the remaining reveal walls and an open mouth. Keep the specified web behind, below and between openings and above a middle notch. This geometric minimum does not certify load capacity. The full notch is reserved for installation. Profile webs and lips participate in installed motion checks, including a rotated return. Verify runner boxes, bores, mounting points and recovered metal separately. Profile lengths are net. Confirm mounting, end caps, cutting allowances, finishing of cut edges and actual grip with the supplier. No profile catalog article is assumed.
+
+### Dishwasher span
+
+Use a floor run of width 450 or 600 with `shelfCount: 0`, its own worktop and an under-sides plinth declaration. Specify `cabinet.dishwasher` on this empty opening.
+
+```json
+{"openingWidthMm":600,"minHeightMm":815,"minDepthMm":550,"pivotHeightMm":180,
+ "pivotInsetMm":36,"clearanceMm":2,"plinthDropMm":24,
+ "facade":{"thicknessMm":18,"gapMm":2,"sideGapMm":2,"topGapMm":2,"bottomGapMm":2}}
+```
+
+Both immediate supporting bases need aligned worktops and matching recessed under-sides plinths. A support cannot carry two spans or an appliance shaft. A single physical worktop and a single plinth carry `sharedAssemblyIds` for the three modules. The stock owner is the left support unless the right support owns the corner. Machining on the far support includes the offset to the actual blank edge. The opening owns only its applied, finished facade. Its side gaps start at the opening, the bottom gap at normal plinth height and the top gap at the worktop underside. The pivot is measured from the floor and inward from the carcass front. The fixed-axis sweep covers 0–90 degrees, the floor, remaining plinth and neighbours. The clearance check includes the larger of the surveyed handle projection and the wing projection. Supply zero drop only if the sweep clears. A positive drop cuts the plinth from the top across the opening. Sliding hinges, real fixing points, service hoses and worktop load capacity require separate evidence.
+
+### Ventilated towers and bases
+
+Declare `cabinet.applianceStack.bays` from bottom to top. Each row supplies `kind` (oven, microwave, fridge or open), clear `heightMm`, full inner `widthMm` and required `depthMm`. The bottom supports the first row. The other fixed supports use `shelfThicknessMm` or the carcass thickness, with `shelfCount = bays.length - 1`. The sum of plinth, bottom, clear heights, all supports and roof must close exactly. Open rows may have individual backs via `openBackThicknessMm`. Appliance rows remain open behind. Use a separate module for drawers, doors or regular shelving.
+
+Provide `shaftDepthMm`, `inletHeightMm` and `minVentAreaMm2`. The bottom, fixed shelves and roof stop at the shaft. A worktop over a base requires `outletDepthMm` equal to the shaft depth and no rear overhang or cutouts. Check both the clear width times the inlet height and the clear width times the shaft depth. The example gives 22,720 and 28,400 mm² against an input of 20,000 mm². These are unobstructed geometric areas. Above the shaft the model reserves a full-width discharge height of at least the minimum area divided by the clear width. A known ceiling, shelf or surveyed obstacle cannot close that space. An unknown ceiling leaves site clearance unverified. Verify grille free area, air path, heat limits, shelf loads and appliance clearances against the selected model. Foreign panels, fitting positions, drilling, runner boxes and recovered meshes must stay out of the clean openings and ventilation route.
+
+### Edits and evidence
+
+Use `bazis_edit_measured_project` with the existing revision or draft handle and `moduleId`. Operations `setTop`, `setGola`, `setDishwasher` and `setApplianceStack` take the corresponding lower-camel-case field or `null` to remove it. Stack edits update the support count. Combine dependent changes such as a run resize and dishwasher width in one request. Recompilation checks the final assembly. `diff.construction` also records changes with no panel delta, such as channel wall thickness. See [edit and strict XML examples](../tests/modern-kitchen.test.mjs).
+
+The closed XML comparison first checks recipe geometry and then verifies panel stock, numbered edges, operations and drilling. Explicit zero width/depth for a signed FreeForm export still requires the expected sign, count and path length. The initial kitchen evidence is synthetic. For actual reloads and a witnessed XML export follow the [separate resident gate](../NEXT_SESSION.md#primary-next-steps).
+
 ## Workshop drawings
 
 With the local dependencies installed, generate a fresh offline set for the exact recipe. Omit optional files that do not exist. The model branch also supports `--input`, `--animate` and `--no-panel-sheets`. Read the project verdict and the separate sheet verification result before using the set.
@@ -16,6 +77,7 @@ On a successful CLI check, `drawings-report.json` declares a byte-bound UTF-8 `w
 
 | Table | Interpretation |
 | --- | --- |
+| `golaProfiles`, `applianceBays`, `ventilation` | Net profile runs, clear openings and geometric ventilation areas. Shared boards occur once in panel stock. Appliances and profiles carry no inferred purchase article. |
 | `panels` | One row per instance. `mark` such as М01.02 identifies module 01 and part 02 within this issue. Explicit custom designations are retained. Use `identity` and the original `designation` for cross-revision reconciliation. The receipt's `position` may repeat. Dimensions are in original local axes. |
 | `banding`, `edges`, `boards` | Edge per mark with material, width, thickness, length and deduction flag, then purchase groups. L1/L2 are bottom/top and W1/W2 left/right before any card rotation. `blankMm` deducts only clipped edges. Stock area is summed before rounding. |
 | `finish` | Per material including code, face, layer ordinal from the core, thickness and texture. `grossAreaM2` counts each finished rectangular face per layer, before openings, without edges, allowances or losses. Codes 0, 1, 2 mean Y, X and undirected in the original stock axes. Check the finish sample and veneer matching separately. |

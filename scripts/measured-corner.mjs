@@ -128,7 +128,7 @@ export function verifyCorner(recipe) {
     const right=b?[0,0,-turn]:[1,0,0], up=[0,1,0], depth=b?[turn,0,0]:[0,0,1];
     for (const p of asm.panels) {
       const side=['side','partition','drawer-side'].includes(p.role);
-      const flat=['shelf','top','bottom','countertop','drawer-bottom'].includes(p.role);
+      const flat=['shelf','top','bottom','countertop','drawer-bottom','rail-front','rail-rear','appliance-support'].includes(p.role);
       const axes=side?[depth,up,right.map(n=>-n)]:flat?[right,depth.map(n=>-n),up]:[right,up,depth];
       const front=(asm.frontFacing[0]==='+'?p.worldMaxMm:p.worldMinMm)[b?0:2];
       requireJoint(p.role && p.role!=='panel' && eq(front,p.frontPlaneZ) &&
@@ -169,7 +169,7 @@ export function verifyCorner(recipe) {
       pl?.sideMode==='under-sides'?y:0,h,row.faceMm-s.depthMm,row.faceMm);
     // Upper fronts share the return clearance even on an open base.
     const projection=Math.max(0,...assemblies.filter(m=>m.wing===other && !tierOf(m)).flatMap(m=>m.panels)
-      .filter(p=>p.role==='door'||p.role==='drawer-facade').map(p=>distance(p,k)[1]-across.faceMm));
+      .filter(p=>['door','drawer-facade','dishwasher-facade'].includes(p.role)).map(p=>distance(p,k)[1]-across.faceMm));
     requireJoint(f+1e-6>=projection+handle+c.clearanceMm,'insufficient front and handle clearance on '+key);
     const through=key==='A';
     box('corner-filler',across.faceMm-(through?op.panelThicknessMm:0),start,y,h,row.faceMm-t,row.faceMm);

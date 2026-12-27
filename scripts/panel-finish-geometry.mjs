@@ -165,12 +165,17 @@ export function verifyMitreBevelMesh(vertices, {
   return { ok: issues.length === 0, checks, issues };
 }
 
-// A through pocket has no floor. Require the four complete local reveal
-// faces and reject any triangle crossing the open rectangle, including caps
-// whose three vertices all lie outside it.
-function verifyThroughWalls(pts,g,t,eps) {
+// A through pocket has no floor. Every interior wall must have full
+// disjoint coverage. At an exact stock boundary a notch must instead be
+// open. A tiny remaining lip is still a wall, even below mesh tolerance.
+function verifyThroughWalls(pts,g,size,eps) {
+  const t=size[2];
   const box=[[g.startMm,g.endMm],[g.centerMm-g.widthMm/2,g.centerMm+g.widthMm/2],[0,t]];
-  const walls=[0,1].flatMap(axis=>box[axis].map(value=>({axis,value,area:0,triangles:[]})));
+  const walls=[0,1].flatMap(axis=>box[axis].map((value,j)=>({
+    axis,value,area:0,triangles:[],open:Math.abs(value-(j?size[axis]:0))<1e-7
+  })));
+  if ([0,1].some(k=>box[k][0]<-1e-7 || box[k][1]>size[k]+1e-7 ||
+      box[k][1]-box[k][0]>=size[k]-1e-7)) return 'INVALID_CUTOUT_BOUNDS';
   for (let i=0;i<pts.length;i+=3) {
     const tri=pts.slice(i,i+3);
     const axes=[[1,0],[0,1]];
@@ -188,11 +193,18 @@ function verifyThroughWalls(pts,g,t,eps) {
     if (!separated) return 'BLOCKED_CUTOUT';
     for (const wall of walls) {
       const k=1-wall.axis;
-      if (!tri.every(p=>Math.abs(p[wall.axis]-wall.value)<=eps &&
-        p[k]>=box[k][0]-eps && p[k]<=box[k][1]+eps && p[2]>=-eps && p[2]<=t+eps)) continue;
+      if (!tri.every(p=>Math.abs(p[wall.axis]-wall.value)<=eps)) continue;
       const [a,b,c]=tri;
       const area=Math.abs((b[k]-a[k])*(c[2]-a[2])-(c[k]-a[k])*(b[2]-a[2]))/2;
       if (area<1e-9) continue;
+      if (wall.open) {
+        // A sealed lip can be a single long face spanning the entire edge.
+        // It need not have any vertex strictly inside the opening.
+        if (Math.max(a[k],b[k],c[k])>box[k][0]+eps && Math.min(a[k],b[k],c[k])<box[k][1]-eps)
+          return 'SEALED_NOTCH';
+        continue;
+      }
+      if (!tri.every(p=>p[k]>=box[k][0]-eps && p[k]<=box[k][1]+eps && p[2]>=-eps && p[2]<=t+eps)) continue;
       const face=tri.map(p=>[p[k],p[2]]);
       for (const prev of wall.triangles) {
         const apart=[prev,face].some(poly=>poly.some(([u,v],j)=>{
@@ -207,7 +219,8 @@ function verifyThroughWalls(pts,g,t,eps) {
       wall.area+=area;
     }
   }
-  for (const {area,axis} of walls) {
+  for (const {area,axis,open} of walls) {
+    if (open) continue;
     const span=box[1-axis][1]-box[1-axis][0];
     if (Math.abs(area-span*t)>eps*(span+t)) return 'INCOMPLETE_CUTOUT_WALL';
   }
@@ -253,7 +266,7 @@ export function verifyGrooveMesh(vertices, {
     }
     if (g.through===true) {
       if (g.axis!==0 || g.depthMm!==t || coreOffsetZMm!==0) throw Error('Invalid cutout depth or axis');
-      const code=verifyThroughWalls(pts,g,t,toleranceMm);
+      const code=verifyThroughWalls(pts,g,size,toleranceMm);
       if (code) issues.push({code,grooveIndex});
       checks.push({grooveIndex,through:true});
       continue;

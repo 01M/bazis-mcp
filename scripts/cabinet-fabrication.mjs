@@ -19,6 +19,8 @@ const faces = {
   filler: { axes: 'xyz', order: 0 },
   countertop: { ...horizontal, order: 0 },
   side: upright, partition: upright, top: horizontal, bottom: horizontal, shelf: horizontal,
+  'rail-front': horizontal, 'rail-rear': horizontal, 'rail-upright': { axes: 'xyz', edge: 'bottom' },
+  'appliance-support': horizontal, 'stack-back': { axes: 'yxz' },
   plinth: { axes: 'xyz' }, back: { axes: 'yxz' },
   door: facade, 'drawer-facade': facade,
   'drawer-side': { axes: 'zyx', order: 2 },
@@ -31,7 +33,7 @@ function cutPart({ role, id }, ids) {
   if (role === 'side' || role === 'partition') return role;
   if (role === 'shelf') return id.replace(/-\d+$/, '');
   // Drawer "top" has a physical part named top-bottom. Keep its identity.
-  if ((role === 'top' || role === 'bottom') && !ids.has('top-bottom')) return 'top-bottom';
+  if ((role === 'top' || role === 'bottom') && ids.has('top') && !ids.has('top-bottom')) return 'top-bottom';
   return id;
 }
 
@@ -56,9 +58,10 @@ export function cabinetFabrication(panels, band) {
         doorBands.push({ panelId, edge, thicknessMm: band, widthMm: size[thickness],
           lengthMm: edge === 'left' || edge === 'right' ? size.y : size.x });
       }
-    } else if (edge === 'front' && band) {
-      originMm.z = mm(originMm.z + band);
-      sizeMm.z = mm(size.z - band);
+    } else if ((edge === 'front' || edge === 'bottom') && band) {
+      const axis=edge==='bottom'?'y':'z';
+      originMm[axis] = mm(originMm[axis] + band);
+      sizeMm[axis] = mm(size[axis] - band);
       frontBands.push({ panelId, edge, thicknessMm: band, lengthMm: size[length], widthMm: size[thickness] });
     }
     if (sizeMm[length] <= 0 || sizeMm[depth] <= 0)
