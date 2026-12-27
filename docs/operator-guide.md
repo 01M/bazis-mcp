@@ -108,26 +108,55 @@ Open the generated `Start-MeasuredDraft.b3d` in BAZIS, load and run `Build-Measu
 
 ### 3.3 Resident Host batch workflow (Stage 7.2 — single manual anchor launch)
 
-For the grouped scenarios use the [single preparation command](#prepare-once-then-run-and-review). For a custom batch use one host and 2–8 distinct packages with the same seed bytes and clean revision. The host admits only measured drafts in this mode. `--launch-empty` separately authorizes loading the prepared anchor from an unsaved empty document. Leave it off for the normal manual launch.
+For the grouped scenarios use the [single preparation command](#prepare-once-then-run-and-review). For a custom batch use one host and 1–8 distinct packages with the same seed bytes and clean revision. The host admits only measured drafts in this mode. `--launch-empty` separately authorizes loading the prepared anchor from an unsaved empty document. Leave it off for the normal manual launch.
 
 Legacy packages retain their original checkout and start mode. Only legacy hosts use a numbered hinged or MOVENTO run. The old grouped selector is `--anchor RUN_DIRECTORY` and the old draft selector is `--fixture FILE` or digest discovery. Keep these separate from `--empty-seed`.
 
 A resident grant is valid only on its authorized host route. Keep the script copy for evidence. Never run it manually, convert it to standalone, clear a marker or replace a job after a timeout. Stop the ordinary bridge before either route.
 
-1. **Prepare one dedicated Resident Host** (creates `$env:LOCALAPPDATA\BazisMcpLab\host-<32hex>` with private `anchor.b3d` and bundled `host.js`):
-   ```powershell
-   node scripts/Prepare-ResidentHost.mjs --authorize --empty-seed "$env:BAZIS_EMPTY_SEED"
-   ```
-2. **Start the host once manually:** open the host's private `anchor.b3d` in a dedicated BAZIS session, load its generated `host.js` in the script editor and click Run once (do not edit or save over customer files). BAZIS 2026.12.3 reformats `host.js`; `Run-ResidentBatch.mjs` independently verifies the reformatted file against a clean-checkout reconstruction via TypeScript AST (`verifyResidentSource`) before dispatching any job.
-3. **Prepare a distinct `--resident` package for each draft** (strict 60-minute max TTL, written under `$env:LOCALAPPDATA\BazisMcpLab\measured-<32hex>`):
-   ```powershell
-   node scripts/Prepare-MeasuredDraft.mjs --input "$env:BAZIS_ORDER" --empty-seed "$env:BAZIS_EMPTY_SEED" --panel-materials "$env:BAZIS_PANEL_MATERIALS" --band "$env:BAZIS_BAND_MM" --band-material "$env:BAZIS_BAND_MATERIAL" --resident
-   ```
-4. **Dispatch sequentially and verify independent readback + anchor restoration:**
-   ```powershell
-   node scripts/Run-ResidentBatch.mjs "<host-dir>" "measured-<id1>" "measured-<id2>"
-   ```
-5. **Stop the host cleanly** when finished by writing `stop.json` in `<host-dir>` and confirming `host-stopped.json` reports `{"status":"stopped"}`. An initial preflight refusal, including a source mismatch, stops dispatch. It does not certify host shutdown. Once dispatch starts, any uncertain result blocks reuse. Keep `batch-stopped.json`, all claims and failure records, and inspect the same job. Only `host-stopped.json` records actual host termination.
+#### One real order
+
+Use one PowerShell 7 session. Set `BAZIS_EMPTY_SEED` as [above](#private-inputs). Set `BAZIS_ORDER`, `BAZIS_PANEL_MATERIALS`, `BAZIS_SHOP_PROFILE`, `BAZIS_MATERIAL_CATALOG` and `BAZIS_CATALOG_MANIFEST` to absolute private JSON paths for the measured design, complete panel map, shop rules, materials and exact fitting files. This example uses a front band with confirmed thickness `BAZIS_BAND_MM` and material `BAZIS_BAND_MATERIAL` (name, carriage return, article). Resolve calculated hardware to calibrated sites for this order before preparation. Listing a file alone cannot turn a calculated site into a native fitting.
+
+```powershell
+$resident = node scripts/Prepare-ResidentHost.mjs --authorize --empty-seed "$env:BAZIS_EMPTY_SEED" | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $resident.AnchorMode -ne 'empty-seed') { throw 'Host preparation failed' }
+$draft = node scripts/Prepare-MeasuredDraft.mjs --resident --empty-seed "$env:BAZIS_EMPTY_SEED" `
+  --input "$env:BAZIS_ORDER" --shop-profile "$env:BAZIS_SHOP_PROFILE" `
+  --panel-materials "$env:BAZIS_PANEL_MATERIALS" --material-catalog "$env:BAZIS_MATERIAL_CATALOG" `
+  --band "$env:BAZIS_BAND_MM" --band-material "$env:BAZIS_BAND_MATERIAL" `
+  --catalog-manifest "$env:BAZIS_CATALOG_MANIFEST" | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$draft.resident -or !$draft.materialCatalogVerified -or
+    $draft.revision -ne $resident.Revision) { throw 'Check the prepared order and catalog' }
+$resident.ModelPath
+$resident.ScriptPath
+$draft.runDirectory
+```
+
+Inspect the package and expiry (60 minutes maximum). With separate live authorization, open only the printed private `anchor.b3d` in a dedicated session and run its generated `host.js` once. Wait for `host-ready.json`. BAZIS 2026.12.3 reformats the script. The controller checks its AST against the clean checkout. Leave the model and tabs untouched throughout dispatch.
+
+```powershell
+node scripts/Run-ResidentBatch.mjs $resident.RunDirectory $draft.projectId
+if ($LASTEXITCODE -ne 0) { throw 'Inspect the existing ID. Do not retry.' }
+```
+
+Require `ResidentMeasuredDraftVerified` with independent readback, followed by `ResidentBatchVerified` with `verifiedMeasuredDrafts: 1`, the same ID and `anchorRestored: true`. The legacy worker counter `verifiedJobs` stays zero. For additional orders append their distinct prepared IDs to the same command. Stop dispatch on any refusal or uncertainty. Keep all claims, failure records and `batch-stopped.json` if present. Inspect the same ID and never resubmit.
+
+After success request shutdown once. A preflight refusal or an absent request alone cannot certify shutdown.
+
+```powershell
+if (Test-Path -LiteralPath (Join-Path $resident.RunDirectory 'request.json')) { throw 'Pending request' }
+New-Item -Path (Join-Path $resident.RunDirectory 'stop.json') -ItemType File -Value '{}' -ErrorAction Stop
+```
+
+Wait for `host-stopped.json` with `{"status":"stopped"}` and verify that no request or failure remains. Only then open `$draft.outputPath`, close all animated fronts and drawers and export exactly one witnessed XML into `$draft.runDirectory`.
+
+```powershell
+node scripts/Review-MeasuredBatch.mjs $draft.runDirectory --require-xml --strict-zero-width
+if ($LASTEXITCODE -ne 0) { throw 'Inspect the private package and XML report' }
+```
+
+Require `allReopened: true` and one row with `artifactState: "reopened"`, `residentState: "verified"` and `xmlChecked: true`. Review checks both candidate and published reloads and the anchor receipts. Check host shutdown and export provenance separately. All four approvals stay false.
 
 *(Note: direct CLI startup of BAZIS via `-Launch` remains unaccepted on 2026.12.3 because the script editor opens without a ready handshake while the model picker stays visible. Use the single manual anchor launch above.)*
 

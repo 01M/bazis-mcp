@@ -4,6 +4,37 @@ import {propertyAsync} from '../fixtures/property.mjs';
 import {validateBatchIds,executeResidentBatch} from '../scripts/resident-batch.mjs';
 const id=n=>'movento-worker-'+String(n).padStart(32,'0');
 const receipt=id=>({status:'ResidentSessionVerified',workerId:id,anchorRestored:true});
+const measuredReceipt=measuredId=>({status:'ResidentMeasuredDraftVerified',measuredId,anchorRestored:true,independentReadbackVerified:true,
+ engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false});
+test('single measured draft uses the full batch contract and accepts only one to eight distinct IDs',async()=>{
+ const ids=Array.from('01234567',c=>'measured-'+c.repeat(32)),one=ids[0],events=[];
+ const ops={preflight:i=>events.push('pre:'+i),run:i=>{events.push('run:'+i);return measuredReceipt(i);}};
+ for(const bad of [[],[one,one],new Array(1),[...ids,'measured-'+'8'.repeat(32)]])
+  await assert.rejects(executeResidentBatch(bad,ops),/distinct explicit/);
+ assert.deepEqual(events,[]);
+ assert.deepEqual(validateBatchIds(ids),ids);
+ assert.deepEqual(await executeResidentBatch([one],ops),{status:'ResidentBatchVerified',verifiedWorkers:0,verifiedJobs:0,
+  anchorRestored:true,workers:[],verifiedMeasuredDrafts:1,measuredDrafts:[one]});
+ assert.deepEqual(events,['pre:'+one,'pre:'+one,'run:'+one]);
+ for(const field of Object.keys(measuredReceipt(one))){
+  const partial=measuredReceipt(one);
+  delete partial[field];
+  await assert.rejects(executeResidentBatch([one],{preflight:()=>{},run:()=>partial}),/uncertain/);
+ }
+});
+test('property: a single measured ID cannot reuse another receipt or bypass a missing field',async()=>{
+ await propertyAsync('single-measured-receipt',24,async r=>{
+  const one='measured-'+Array.from({length:32},()=>r.int(0,15).toString(16)).join('');
+  const other=one.slice(0,-1)+(one.endsWith('0')?'1':'0');
+  const partial=measuredReceipt(one);
+  delete partial[r.pick(Object.keys(partial))];
+  for(const bad of [partial,measuredReceipt(other)]){
+   const calls=[];
+   await assert.rejects(executeResidentBatch([one],{preflight:()=>{},run:i=>{calls.push(i);return bad;}}),/uncertain/);
+   assert.deepEqual(calls,[one]);
+  }
+ });
+});
 test('resident batch preflights every explicit worker before the first request and serially restores anchor',async()=>{
  const ids=[id(1),id(2),id(3)],events=[];
  const r=await executeResidentBatch(ids,{preflight:async i=>{events.push('pre:'+i);},run:async i=>{events.push('run:'+i);return receipt(i);}});
@@ -24,7 +55,7 @@ test('resident batch rejects a stale later grant before any request and never co
   }}));
   assert.deepEqual(calls,ids.slice(0,2));
  }
- for(const bad of [[],[ids[0]],[ids[0],ids[0]],[ids[0],'../x'],Array.from({length:9},(_,i)=>id(i))])
+ for(const bad of [[],[undefined],[ids[0],ids[0]],[ids[0],'../x'],Array.from({length:9},(_,i)=>id(i))])
   assert.throws(()=>validateBatchIds(bad));
 });
 test('property: batch stops on the first invalid receipt and never resubmits a worker',async()=>{
@@ -49,9 +80,7 @@ test('mixed resident batch counts private extensions separately and rejects clai
 
 test('mixed resident batch counts measured drafts separately and rejects unverified readback or non-false approvals',async()=>{
  const m1='measured-'+'b'.repeat(32),m2='measured-'+'c'.repeat(32),ids=[id(1),m1,m2];
- const good=mid=>({status:'ResidentMeasuredDraftVerified',measuredId:mid,anchorRestored:true,independentReadbackVerified:true,
-  engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false});
- const result=await executeResidentBatch(ids,{preflight:()=>{},run:i=>i.startsWith('measured-')?good(i):receipt(i)});
+ const result=await executeResidentBatch(ids,{preflight:()=>{},run:i=>i.startsWith('measured-')?measuredReceipt(i):receipt(i)});
  assert.equal(result.verifiedWorkers,1);assert.equal(result.verifiedJobs,2);
  assert.equal(result.verifiedMeasuredDrafts,2);assert.deepEqual(result.measuredDrafts,[m1,m2]);
  for(const badPatch of [
@@ -64,7 +93,7 @@ test('mixed resident batch counts measured drafts separately and rejects unverif
   const calls=[];
   await assert.rejects(executeResidentBatch(ids,{preflight:()=>{},run:i=>{
    calls.push(i);
-   return i===m1?{...good(m1),...badPatch}:i===m2?good(m2):receipt(i);
+   return i===m1?{...measuredReceipt(m1),...badPatch}:i===m2?measuredReceipt(m2):receipt(i);
   }}));
   assert.deepEqual(calls,[id(1),m1]);
  }

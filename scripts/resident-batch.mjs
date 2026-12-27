@@ -2,9 +2,9 @@
 // All workers are prepared and validated before the first native request.
 const check=(v,m)=>{if(!v)throw Error(m);};
 export function validateBatchIds(ids){
- check(Array.isArray(ids)&&ids.length>=2&&ids.length<=8&&
-  ids.every(x=>typeof x==='string'&&/^(?:movento-worker|extension-probe|measured)-[a-f0-9]{32}$/.test(x))&&new Set(ids).size===ids.length,
-  'Choose 2–8 distinct explicit prepared workers, private extensions or measured drafts.');
+ check(Array.isArray(ids)&&ids.length>=1&&ids.length<=8&&
+  [...ids].every(x=>typeof x==='string'&&/^(?:movento-worker|extension-probe|measured)-[a-f0-9]{32}$/.test(x))&&new Set(ids).size===ids.length,
+  'Choose 1–8 distinct explicit prepared workers, private extensions or measured drafts.');
  return ids.slice();
 }
 export function isVerifiedResidentReceipt(id,receipt){

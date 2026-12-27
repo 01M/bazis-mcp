@@ -1,6 +1,7 @@
 import {linearAssembly,rotateFitting,rotateVector} from './measured-corner.mjs';
 import {panelSemantics} from './measured-panel-semantics.mjs';
 import {fittingArticles,hingeDrillingError} from './measured-fittings.mjs';
+import {PLATE_173L6100_SETBACK_MM} from './measured-hardware-bindings.mjs';
 import {auditPanelMachining} from './machining-web.mjs';
 import {assessShelves,validateBeamPolicy} from './shelf-deflection.mjs';
 import {workshopLayout} from './hardware-layout.mjs';
@@ -157,6 +158,18 @@ function checkOverlay(d,door,front,hinges,intent,g,table,report) {
     const knownPlate=articles(f).some(a=>a==='173L6100' || a==='175H3100');
     if (f.panelIds[0]!==g.carrier.identity || g.half && hasClip(f))
       report.issues.push({id,code:'HINGE_CARRIER_MISMATCH',site:f.id});
+    // Both pilots were checked independently above. Expose a catalog offset
+    // even on manual sites, using the finished panels and the resolved bore.
+    if (articles(f).includes('173L6100')) {
+      const z=front?g.carrier.worldMaxMm[2]:g.carrier.worldMinMm[2];
+      const rear=front?door.worldMinMm[2]:door.worldMaxMm[2];
+      const pilot=f.bores.find(b=>b.panelId===g.carrier.identity);
+      const setbackMm=mm((front?1:-1)*(z-pilot.at[2]));
+      const deltaMm=mm(setbackMm-PLATE_173L6100_SETBACK_MM);
+      if (Math.abs(deltaMm)>.001) report.warnings.push({id,site:f.id,code:'HINGE_PLATE_SETBACK_OFFSET',
+        plateArticle:'173L6100',gapMm:mm((front?1:-1)*(rear-z)),
+        systemSetbackMm:PLATE_173L6100_SETBACK_MM,setbackMm,deltaMm});
+    }
     if (cups.length!==1 || !knownPlate || !hasClip(f) || g.half) continue;
     const distance=(cups[0].at[0]-g.edge)*(g.left?1:-1);
     sites.push({site:f.id,tbMm:mm(distance-17.5),mdMm:0});

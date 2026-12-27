@@ -12,7 +12,7 @@ import {equivalent,projectBaseIndex} from './reference-plan.mjs';
 import {executeResidentBatch,validateBatchIds,isVerifiedResidentReceipt} from './resident-batch.mjs';
 import {checkResidentMarkers} from './measured-package-evidence.mjs';
 const [hostArg,...ids]=process.argv.slice(2);
-check(process.platform==='win32'&&typeof hostArg==='string'&&path.isAbsolute(hostArg),'Usage: Run-ResidentBatch.mjs <host directory> <prepared measured, worker or extension ID> <ID> [...]');
+check(process.platform==='win32'&&typeof hostArg==='string'&&path.isAbsolute(hostArg),'Usage: Run-ResidentBatch.mjs <host directory> <prepared measured, worker or extension ID> [additional IDs, up to 8 total]');
 validateBatchIds(ids);
 const lab=localLabPath(),host=path.resolve(hostArg),revision=currentCleanRevision();
 check(same(path.dirname(host),lab)&&/^host-[a-f0-9]{32}$/.test(path.basename(host)),'Wrong private host.');

@@ -1,5 +1,16 @@
 # Historical defect property coverage
 
+## Single order and CI
+
+[Trial 52132561223](https://github.com/01M/bazis-mcp/actions/runs/52132561223) on `4f3bbd2` failed only the shelf parity test on both Windows runtimes before reading the synthetic seed. The new CLI test now uses `fs.realpathSync.native` to expand Windows TEMP like the other seed fixtures. Keep strict path validation and the [real alias regression](../tests/local-path-scale.test.mjs).
+
+| Failure | Regression and generated cases | New source-only mutations |
+| --- | --- | ---: |
+| CLI silently forces zero side gap | [MCP and CLI](../tests/measured-draft-cli.test.mjs) compare full saved shelf records at 800 and 802 mm. [Profile cases](../tests/craft-defaults.test.mjs) vary width, inherited gap, both flag spellings and explicit zero. | 3 |
+| System and pinned plate pilots silently differ | [173L6100](../tests/hardware-layout.test.mjs) checks both hands, signed axes, turns and physical gaps 2/3/4 mm even with stale intent. Check the 37 mm system row, the 35 mm local pin at 2 mm air, the reported delta and refusal to transfer incompatible drilling. | 4 |
+| A lone order requires a dummy or accepts incomplete readback | [Batch](../tests/resident-batch.test.mjs) varies IDs and missing receipt fields. [Host](../tests/resident-host.test.mjs) checks clean and pending shutdown. [Single-package review](../tests/measured-batch.test.mjs) drops each reload and corrupts the anchor independently. Live evidence needs [one real order](operator-guide.md#one-real-order). | 4 |
+| Skip the matrix on mixed paths or unrelated jobs | [CI policy](../tests/ci-gate.test.mjs) introduces non-Markdown changes at varying positions and changes SHA, repository, workflow, attempt, job, runner and step evidence independently. | 6 |
+
 ## Workshop audit after d87a566
 
 Audit range `493f299..d87a566`. After `npm run build`, run `node --test tests/workshop-drilling-audit.test.mjs tests/workshop-policy-audit.test.mjs tests/workshop-policy-mcp.test.mjs tests/hardware-layout.test.mjs tests/hinge-motion.test.mjs tests/compact-audit.test.mjs tests/measured-workshop-pdf.test.mjs tests/resident-acceptance-recipes.test.mjs`. The additional replay with `BAZIS_PROPERTY_SEED=89137051` passed 51/51. Use the same seed to reproduce generated cases. The source-only catalog adds 103 edits to 1816. The MCP and PDF replays run separately from the source-only tests.
@@ -45,7 +56,7 @@ Real mass, arm and plate calibration, drill drift, the physical 100 mm test line
 
 ## Core audit after C1
 
-The findings refer to `7437441`. Reproduce them on the integrated C1 baseline with the [offline replay](../NEXT_SESSION.md#primary-next-steps). Keep the fixed cases alongside the generated properties.
+The findings refer to `7437441`. Reproduce them on the integrated C1 baseline with the [offline replay](archive/workshop-replays.md#core-audit-replay). Keep the fixed cases alongside the generated properties.
 
 | Findings | Regression and generated invariant |
 | --- | --- |
@@ -129,7 +140,7 @@ The new source-only targets live in [motion](../scripts/motion-audit-mutations.m
 ## Modern kitchen
 
 - [Carcass admission](../tests/kitchen-carcass.test.mjs) and [compiled stock](../tests/kitchen-carcass-plan.test.mjs) vary rail dimensions, front orientation, rear groove and actual J10 seats. Reject clipping a rail, loss of the groove lip, a missing support, a shifted clear height, a blocked inlet or shaft and out-of-volume drilling. A measured ceiling at the tower top used to seal the outlet silently. Vary the required discharge area, lower the ceiling by 0.001 mm and insert a cap above the shaft. Reflect external obstacles independently of the article names.
-- [Gola](../tests/kitchen-gola.test.mjs) and [finished fronts](../tests/kitchen-gola-design.test.mjs) vary the grip, residual web, side and partition datums, signed cuts, moving neighbours, MOVENTO, hinge and connector geometry. A sealed mouth, missing wall, duplicated reveal or a displaced signed cut fails. [Runtime checks](../tests/measured-draft-runtime.test.mjs) simulate reloads. Actual API 9 machining, mesh and XML need the [new resident pair](../NEXT_SESSION.md#primary-next-steps).
+- [Gola](../tests/kitchen-gola.test.mjs) and [finished fronts](../tests/kitchen-gola-design.test.mjs) vary the grip, residual web, side and partition datums, signed cuts, moving neighbours, MOVENTO, hinge and connector geometry. A sealed mouth, missing wall, duplicated reveal or a displaced signed cut fails. [Runtime checks](../tests/measured-draft-runtime.test.mjs) simulate reloads. Actual API 9 machining, mesh and XML need the [new resident pair](archive/workshop-replays.md#grouped-kitchen-verification).
 - [Dishwasher](../tests/dishwasher.test.mjs) retains the 17/18 mm relief boundary for the sample axis. Check all four front directions and vary the applied pull against the independent radius. Previously the separate toe and floor calculation dropped the pull. A 20 mm projection with a 28 mm relief misses the required clearance. A 120 mm projection with a deeply recessed plinth crosses the floor. An obstacle inside the empty opening also blocks admission. A second cut on the far support must bind the stock offset, even if local dimensions are unchanged.
 - [Integrated tests](../tests/modern-kitchen.test.mjs) change the return, opening width, facing, handle, support and cut independently. The paired sink doors collide with the adjacent dishwasher during travel. Changing a wall gauge alone must remain visible in the semantic diff. Parsed XML tests alter numbered stock and signed operations. [Sheet checks](../tests/kitchen-drawings.test.mjs) compare physical shared stock, service sections, grip outlines and card coordinates across paper sizes. The new source-only mutations exercise the pure controls without the compiled planner or installed packages.
 
@@ -214,7 +225,7 @@ foreach ($seed in '0','20261226','4294967295') {
 | A filler edit left stale hinge bores or a return lost its runner orientation | `corner-edit-anchors` checks signed positions after a resize and reversal. The stateful runner loses its basis during reload and must stop before publication |
 | A turned worktop lost contact with its support or plinth | `corner-kitchen` varies overhangs and recesses and corrupts one edge at a time. Independent source-only controls also perturb the seam and bearing |
 
-The four cardinal directions, simultaneous moving pairs, one-degree limiter replay, handle envelopes, signed XML hole directions and plan arcs have separate controls under `tests/corner-*.test.mjs`. Native-only acceptance remains pending as described in [the handoff](../NEXT_SESSION.md).
+The four cardinal directions, simultaneous moving pairs, one-degree limiter replay, handle envelopes, signed XML hole directions and plan arcs have separate controls under `tests/corner-*.test.mjs`. The two [mirrored corner variants](archive/native-results.md#grouped-empty-seed-resident-host-live-acceptance--xml-calibration-d1b0c3e--xml-e754d19--2026-12-26) passed native reloads and standalone strict XML. Actual lifting hardware, load and site fit remain open.
 
 ## Kitchen scale
 
@@ -256,7 +267,7 @@ The [mutation queue regressions](../tests/mutation-queues.test.mjs) check reduce
 | Trust unchanged catalog names or unstable files | [Observation](../tests/order-observation.test.mjs) flips fitting bytes, removes a file, duplicates keys and changes the receipt during reread. Verify independent copy selection and ambiguous export rejection. | 8 |
 | Accept an old drawing set with matching project ID or page count | [Album](../tests/order-album.test.mjs) varies exact page bytes, recipe, receipt, profile and approvals. Change a filename while retaining the correct rendered hash to exercise inventory checks independently. | 15 |
 
-At `2f339fa`, 36 focused tests passed on each of seeds `0`, `20261226` and `4294967295` with zero skips. The [native case](../NEXT_SESSION.md#pending-native-batch) remains pending. A synthetic wrapper cannot establish which properties survive a real BAZIS copy.
+At `2f339fa`, 36 focused tests passed on each of seeds `0`, `20261226` and `4294967295` with zero skips. The [separate saved-copy check](operator-guide.md#one-saved-copy) remains pending. A synthetic wrapper cannot establish which properties survive a real BAZIS copy.
 
 ## Calibrated edits and private review
 

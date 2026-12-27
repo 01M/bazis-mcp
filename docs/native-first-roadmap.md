@@ -2,20 +2,20 @@
 
 Owner approved the complete architecture on 2026-12-14. [Architecture](native-first-v2.md) is normative. Delivery runs in feature-sized increments A–E with production evidence and native capability verification alongside functional work. No checkbox is complete without appropriate evidence. [status.md](status.md) is the canonical implementation/acceptance matrix; [NEXT_SESSION.md](../NEXT_SESSION.md) prioritizes current work. Historical chronological logs live in [archive/status-history-2026-12.md](archive/status-history-2026-12.md) and [archive/native-results.md](archive/native-results.md).
 
-## Current progress snapshot (2026-12-26)
+## Current progress snapshot (2026-12-27)
 
 See [verified offline revisions](status.md#verified-offline-revisions) for exact commits, CI links and counts. Use the [decision evals](historical-property-coverage.md#agent-decision-evals) when resuming interrupted work.
 
 | Phase | Status | Evidence by scope | Key remaining gates |
 | --- | --- | --- | --- |
-| Integrity gate | **Ongoing** | Clean filtered controls and named mutation failures on Windows Node `22.14.0` and `26`, AST-verified `host.js`, candidate and published reload checks, anchor recovery, closed XML comparator, independent 2D drawing verifier | Keep extending seeded properties and mutations with each feature |
-| **A — Foundation** | **Accepted for universal `MeasuredDraft` + legacy seeds** | Clean MOVENTO & hinged width/depth seeds; universal `MeasuredDraft` generator (`c1e5df2` → `a8080b1`), `25` MCP tools (`9832e03`), Stage 7.2 Resident Host `MeasuredDraft` batch (`de4fe79`) | Optional legacy height-adaptor replacement; keep backward compatibility |
-| **B — Native composition** | **Largely accepted** | Multi-module assemblies (`F1c`, `F2b`), shared-carcass partitions (`sections`), plinths (`between-sides`/`under-sides`), `overlay`/`inset`/`grooved` (`AddCut`) backs, hinged doors, `MOVENTO` drawers, 45° mitres (solid), `panelCurves` (`R1330` bent), carcass joinery (`PAD`/`TARGET J10`), `TAnimBlock3D` `+Z` animation | Native verification of per-section doors (`sections[*].doors`), live `parallelFaces` inter-module tie `.f3d` probe, corner assemblies and live worktop evidence |
-| **C — Engineering & production profile** | **Partial (offline + `.FDB` live)** | Deterministic GOST 16371 / 13025 / 2.302 + `ProductionProfile` checks (`gost-rules.mjs`), real `.FDB` material catalog binding (`workshop-catalog.mjs`), hardware compatibility gates (`TIP-ON`/unsprung hinge/`MOVENTO ≤16 mm`), strict closed XML (`D1`, `E2`, `F1`, `F2b`, Stage 7.3/7.4, Package 1) | Signed-off real workshop `shop-profile.json`, blank/enamel allowances, preferred inter-module tie `.f3d`, procurement/load sign-off |
-| **D — Design / edit / docs workflow** | **In progress** | MCP planning, edits, preparation, XML, drawings, reference audit, manual reconciliation and revision checks (`src/measured-tools.ts`, `29` tools), single-launch Resident Host batch dispatch (`Run-ResidentBatch.mjs`), closed XML groove checks and ordered `ОблицовкаПласти1/2` layer comparisons, deterministic ESKD A3/A4 assembly albums, collision-free panel drilling cards, BOM & layered DXF (`bdff856`) | Native evidence from an edited copy, optional native `.ldw`/CNC export evidence where licensed |
-| **E — Real order & measured benefit** | **Next major gate (Stage 9)** | Three real customer reference models audited & two reconstructed (`Stage 7.3` bath & radius desk) with full hardware & closed XML | One unseen real customer order end-to-end with workshop sign-off and measured commands/launches/elapsed time/rework |
+| Integrity gate | **Ongoing** | Named source-only mutation failures on both Windows runtimes, AST verification, reloads, anchor recovery, XML and independent drawing checks | Extend seeded properties and mutations with each feature |
+| **A — Foundation** | **Native baseline accepted** | Numbered legacy seeds and the universal `MeasuredDraft` workflow. One empty-seed host restored its anchor after six verified models and stopped cleanly | Verify the single-order route on the order revision. Legacy height adaptation remains separate |
+| **B — Native composition** | **Accepted for the tested variants** | Shared sections and doors, grooved backs, plinths, solid mitres, R1330 bend, calibrated resized fittings, paired cutouts, mirrored corners and upper lift fronts | Product-specific pins, physical lift mechanism, inter-module tie, loads and site fit. New kitchen and wardrobe features have offline evidence only |
+| **C — Engineering & production profile** | **Partial** | GOST and shop checks, historical `.FDB` binding and strict XML for the four signed directions | Confirm exact stock, allowances, procurement, hinge loads and workshop rules. Resolve the [plate offset](measured-design.md#173l6100-plate-datum) for the actual fragment |
+| **D — Design / edit / docs workflow** | **In progress** | MCP planning, edits, capture, revision checks and synthetic A3/A4, DXF and workshop schedules. Resident dispatch accepts 1–8 prepared IDs offline | Same-revision strict XML for one real order, saved edits, physical print and licensed native outputs |
+| **E — Real order & measured benefit** | **Next major gate (Stage 9)** | Three reference models audited and two reconstructed in Stage 7.3 | Bridge calculated hardware to the actual catalog files for one unseen order. Validate through both reloads, witnessed XML, engineering review and measured time |
 
-All four approval flags (`engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified`, `attachmentVerified`) remain `false`.
+The [six live models](archive/native-results.md#grouped-empty-seed-resident-host-live-acceptance--xml-calibration-d1b0c3e--xml-e754d19--2026-12-26) passed native reloads and pre-XML review on `d1b0c3e`. Standalone strict XML passed on `193ab1a` for those exports. The next order needs one revision for preparation, execution and strict review. All four approval flags (`engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified`, `attachmentVerified`) remain `false`.
 
 ## Immediate cross-cutting gate — test and native evidence integrity
 
@@ -43,15 +43,18 @@ See [testing.md](testing.md).
 - [x] Combine hinged fronts, shelving, partitions, drawers, plinths, grooved backs and carcass joinery inside one universal `MeasuredDraft` pipeline with live BAZIS 2026.12.3 + closed XML acceptance (`F1c`, `F2b`, Stage 7.3/7.4, Package 1 `a8080b1`, Stage 7.2 `de4fe79`).
 - [x] Recompute pinned external 71B3550, calibrated 70T3550 and FLIPPER sites from final panel faces across edits and both orientations. Retain manual overrides and reject automatic half-overlay mounting.
 - [x] Resolve [calibrated TIP-ON, MOVENTO, PAD and TARGET J10](measured-design.md#additional-calibrated-bindings) offline from the final panel datums. Check the two front orientations with an independent survey, worker replay and XML.
-- [ ] Collect native post-resize evidence for the declared bindings, including pin-specific calibration, independent bore readback, both reloads and the closed specification.
-- [x] Plan per-section doors offline (`sections[*].doors`) under shared top/bottom/partitions.
+- [x] Verify post-resize hardware on `resize-sections`, `resize-bottom` and `resize-400` with bore readback, both native reloads and witnessed closed XML. This covers 71B3550, FLIPPER, PAD, TARGET J10, 70T3550, bottom TIP-ON and MOVENTO 400 on those pins.
+- [ ] Verify `tipSide` and `runner350` if needed. Resolve current magnetic clearance and remaining adjustment before reusing a historical mount. See [current blockers](status.md#active-native--shop-blockers).
+- [x] Verify per-section doors (`sections[*].doors`) in a shared carcass after resizing from 900 to 920 mm.
 - [ ] Live-verify `parallelFaces` inter-module tie mounting and closed XML with a real local `.f3d` tie on adjacent modules.
 - [x] Plan rectangular built-ins with fillers, niche clearances, overhanging worktops and paired through cuts offline. Verify card geometry, synthetic reload and closed XML projections.
-- [ ] Verify paired cutouts on a licensed scratch model with native mesh, XML, support and actual site evidence.
+- [x] Verify aligned 400 × 350 mm through cuts in the 38 mm worktop and 16 mm roof in `built-in`, including native mesh and XML.
+- [ ] Confirm real worktop support, sealing and fit on site.
 - [x] Implement [90° measured corner assemblies](measured-design.md#two-walls-at-90-degrees) offline. Both hands and front signs use the existing planner, worker, hardware bindings, motion limits, editor, XML and drawing checks.
-- [ ] Verify corner assemblies in a separately authorized native batch, including signed pivots and pulls, rotated carrier bores, seam support, openings and both reloads. Retain shop and site approval gates.
+- [x] Verify `corner-left` (+Z/+X) and `corner-right` (−Z/−X) through both reloads and closed XML, including rotated runner bores, hinges, seam support and sink openings.
 - [x] Compose [wall units and overhead tiers](measured-design.md#wall-units-and-lift-up-fronts) offline. Check local corner returns, upper widths, top-axis animation, ceiling and obstacle limits, chained edits, closed XML and projected symbols.
-- [ ] Verify physical lift playback and persistence on both wings. Independently pin an eligible mechanism before adding its mount, drilling, force and linkage checks. Confirm wall support, anchoring, actual grips and installation separately.
+- [x] Observe upward `doorLift` playback on both corner variants, including whole and section fronts, with saved axes and reload evidence.
+- [ ] Pin the actual lift mechanism and check mounting, drilling, force, linkage, wall support, anchoring, grips and installation.
 - [ ] Extend drawer and front systems as required by real orders.
 
 ## C — Engineering and production profile
@@ -59,7 +62,7 @@ See [testing.md](testing.md).
 - [x] Separate national standards (`ГОСТ 16371-2014`, `ГОСТ 13025.1-85`, `ГОСТ 2.302-68`), manufacturer hardware compatibility rules and caller-supplied `ProductionProfile` (`scripts/gost-rules.mjs`, `scripts/measured-fittings.mjs`).
 - [x] Bind real workshop `.FDB` material names, codes and thicknesses read-only without DB writes (`scripts/workshop-catalog.mjs`, `Export-WorkshopCatalog.mjs`).
 - [x] Check trimmed stock fit and separate exact catalog evidence from provisional name and gauge matches. Compare XML quantities through the object hierarchy, face layers in order and hardware by expected, auxiliary and foreign rows.
-- [ ] Calibrate the numbered XML edge slots to physical edges for each relevant local panel frame. Keep unmatched assignment explicit.
+- [x] Calibrate `СписокКромок1..4` to left, right, top and bottom on the observed +Z, −Z, +X and −X frames. Keep unmatched assignments explicit.
 - [x] Implement deterministic carcass joinery compilation (`measured-joinery.mjs`) and independent topological/bore/groove/collision verification.
 - [ ] Confirm real workshop `shop-profile.json` with the shop (sheet limits, min bandable blank size, enamel/blank allowances, unsupported span limits, preferred carcass & inter-module tie `.f3d` hardware).
 - [ ] Complete real procurement/BOM validation, hinge load/spacing sign-off and human engineering approval (`engineeringApproved` remains `false`).
@@ -70,6 +73,7 @@ See [testing.md](testing.md).
 - [x] Compare supplied XML and recipe data with `Verify-MeasuredXml.mjs` and MCP `bazis_verify_measured_xml`. Use `Review-MeasuredBatch.mjs --require-xml` to check the package, receipt and exact B3D bytes alongside that comparison. XML provenance still requires a witnessed closed export.
 - [x] Keep the full private XML report after package and stability checks. Offer compact read-only plan, edit and drawing summaries without changing default results or verification.
 - [x] Enable multi-draft native execution on one manually launched Resident Host (`Stage 7.2`, `de4fe79`).
+- [x] Exercise [one prepared measured ID](operator-guide.md#one-real-order) offline through the existing resident controls and strict review. Live single-order evidence belongs to Stage 9.
 - [x] Add deterministic 2D ESKD (`ГОСТ 2.302-68` / `ГОСТ 2.104`) A3/A4 assembly albums, vertical cross-sections, module sheets with isometric callouts, deduplicated collision-free panel drilling cards, BOM/material/edge-band estimation, SVG/HTML(PDF) & layered DXF R12 export (`Generate-MeasuredDrawings.mjs`, MCP `bazis_generate_measured_drawings`, `bdff856`).
 - [x] Generate separate material schedules, three projected views, grouped bore cards and verified guillotine Best Short Side Fit layouts with per-sheet summaries.
 - [x] Edit measured intent in memory and compare compiled recipes. Preserve explicit openings and module depth scope. Share zone verdicts and explicit partial preparation between CLI and MCP.

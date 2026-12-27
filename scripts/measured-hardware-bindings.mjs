@@ -52,6 +52,8 @@ export function bindingOwns(binding,fitting,assemblies) {
 }
 
 export const MAX_HARDWARE_BINDINGS = 1024;
+// 37/32 system row, measured inwards from the finished side's front edge.
+export const PLATE_173L6100_SETBACK_MM = 37;
 export function validateHardwareBindings(bindings) {
   check(Array.isArray(bindings) && bindings.length <= MAX_HARDWARE_BINDINGS,'invalid binding list');
   const ids = new Set(), targets = new Set(), catalogs = new Map(), articles = new Map();
@@ -136,8 +138,13 @@ function hinges(asm,b,door,f) {
   const z = f === 1 ? door.worldMinMm[2] : door.worldMaxMm[2];
   const front = f === 1 ? side.worldMaxMm[2] : side.worldMinMm[2];
   const edge = left ? door.worldMinMm[0] : door.worldMaxMm[0];
-  check(size(side,0) === 16 && equal((x-edge)*s,14) && equal((z-front)*f,2),
-    'requires outer side 16 mm, overlay 14 mm and front gap 2 mm; no partition hinge');
+  check(size(side,0) === 16 && equal((x-edge)*s,14),
+    'requires outer side 16 mm and overlay 14 mm; no partition hinge');
+  // Stage 6a / 7.3 composites put the 37 mm origin on the door rear.
+  // Express those pilots as a 35 mm side setback only at the observed air gap.
+  const gapMm = (z-front)*f;
+  check(equal(gapMm,2),'173L6100 pin requires an actual front gap 2 mm, got '+mm(gapMm));
+  const plateZ = mm(front-f*(PLATE_173L6100_SETBACK_MM-gapMm));
   const h = size(door,1), t = size(door,2);
   const sprung = b.article === '71B3550';
   // Bounded draft placement policy only. The engineer still checks mass and load.
@@ -156,7 +163,7 @@ function hinges(asm,b,door,f) {
       axis:[0,0,f],d,t,drillMode:2});
     const bores = [doorBore(c.cupOffsetMm,0,35,13),
       ...[-1,1].map(k=>doorBore(c.pilotOffsetMm,k*c.pilotPitchMm/2,2,10)),
-      ...[-1,1].map(k=>({panelId:side.identity,at:[x,mm(y+k*c.platePitchMm/2),mm(z-37*f)],
+      ...[-1,1].map(k=>({panelId:side.identity,at:[x,mm(y+k*c.platePitchMm/2),plateZ],
         axis:[-s,0,0],d:2,t:10,drillMode:2}))];
     return site(b,suffix,'hinge',side,door,[x,y,z],bores);
   });

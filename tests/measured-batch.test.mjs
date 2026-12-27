@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {fileEvidence,hash} from '../scripts/local-preparation.mjs';
+import {fileEvidence,hash,verifyAnchorBinding} from '../scripts/local-preparation.mjs';
+import {prepareAuthorizedHost} from '../scripts/Prepare-ResidentHost.mjs';
+import {operatorCommands} from '../scripts/resident-acceptance.mjs';
 import {prepareMeasuredArgs} from '../scripts/Prepare-MeasuredDraft.mjs';
 import {readMeasuredPackage,verifyMeasuredDraftArtifact} from '../scripts/measured-resident-artifact.mjs';
 import {noApproval} from '../scripts/measured-package-evidence.mjs';
@@ -160,10 +162,19 @@ test('one empty seed prepares standalone and resident orders through independent
     assert.throws(()=>prepareMeasuredArgs([...args,...extra],readRevision));
   const lab=path.join(home,'BazisMcpLab');
   assert.equal(fs.existsSync(lab),false);
+  const host=prepareAuthorizedHost(['--authorize','--empty-seed',seed],revision);
+  assert.equal(host.AnchorMode,'empty-seed');
   const dirs=[];
   for(const resident of [false,true]){
     const m=prepareMeasuredArgs(resident?[...args,'--resident']:args,readRevision);
     const {runDirectory:dir,projectId,outputPath}=m;
+    if(resident){
+      verifyAnchorBinding(host,m);
+      const {run,review}=operatorCommands(host.RunDirectory,[projectId]);
+      const quote=s=>"'"+s.replaceAll("'","''")+"'";
+      assert.equal(run,'node scripts/Run-ResidentBatch.mjs '+quote(host.RunDirectory)+' '+projectId);
+      assert.equal(review,'node scripts/Review-MeasuredBatch.mjs '+quote(dir)+' --require-xml --strict-zero-width');
+    }
     dirs.push(dir);
     const write=(name,obj)=>fs.writeFileSync(path.join(dir,name),typeof obj==='string'?obj:JSON.stringify(obj));
     const review=(read=readRevision)=>reviewMeasuredBatch([dir],{readRevision:read}).results[0];
@@ -200,7 +211,8 @@ test('one empty seed prepares standalone and resident orders through independent
     fs.mkdirSync(path.dirname(outputPath));
     fs.writeFileSync(outputPath,model);
     fs.writeFileSync(path.join(dir,'candidate.b3d'),model);
-    for(const changed of [{emptySeed:undefined},{revision:'0'.repeat(40)},{grantSha256:'c'.repeat(64)}]){
+    for(const changed of [{emptySeed:undefined},{revision:'0'.repeat(40)},{grantSha256:'c'.repeat(64)},
+      ...['reload-candidate','reload-published'].map(drop=>({numberingEvidence:receipt.numberingEvidence.filter(r=>r.phase!==drop)}))]){
       write('receipt.json',{...receipt,...changed});
       assert.equal(review().stage,'receipt');
     }
@@ -222,6 +234,21 @@ test('one empty seed prepares standalone and resident orders through independent
     }
     assert.equal(review().state,'reopened');
     write('closed.xml',closedXml.replaceAll('МДФ тестовый 16 мм','Sheet').replaceAll('LAB-MDF16','S16').replaceAll('LAB PVC 1','Tape'));
+    if(resident){
+      const {dirs:single,options}=reviewMeasuredArgs([dir,'--require-xml','--strict-zero-width']);
+      const strictReview=()=>reviewMeasuredBatch(single,{...options,readRevision});
+      const checked=strictReview();
+      assert.equal(checked.allReopened,true,JSON.stringify(checked));
+      assert.equal(checked.results.length,1);
+      assert.equal(checked.results[0].xmlChecked,true);
+      assert.equal(checked.results[0].residentState,'verified');
+      const complete=fs.readFileSync(path.join(dir,'host-complete.json'),'utf8');
+      write('host-complete.json',{...JSON.parse(complete),anchorRestored:false});
+      const incomplete=strictReview();
+      assert.equal(incomplete.allReopened,false);
+      assert.equal(incomplete.results[0].stage,'resident');
+      write('host-complete.json',complete);
+    }
   }
   const result=reviewMeasuredBatch(dirs,{readRevision,strict:true,requireXml:true,xmlReports:true});
   assert.equal(result.allReopened,true,JSON.stringify(result));

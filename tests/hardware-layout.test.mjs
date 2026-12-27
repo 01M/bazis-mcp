@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
 import {evaluateCraftEngineering as audit} from '../scripts/craft-engineering.mjs';
+import {compileHardwareBindings} from '../scripts/measured-hardware-bindings.mjs';
 import {requireNativeCalibration,validateFittingLayout} from '../scripts/measured-fittings.mjs';
 import {rotateVector,rotateAssembly} from '../scripts/measured-corner.mjs';
 import {plannedHardware} from '../scripts/drawing-workshop.mjs';
@@ -87,6 +88,55 @@ test('workshop hinges use the named screw line, actual overlay and shelf clearan
     r.doorHardware=[hinge(fields)];
     assert.throws(()=>audit(r),/Craft engineering/);
   }
+});
+
+test('173L6100 identifies the system row and the measured catalog offset on both signed fronts',()=>{
+  function exercise(front,gapMm,hand,turn,sprung,offset) {
+    const r=scene({front,air:gapMm,hand,fa:14,t:sprung?18:22});
+    const [a]=r.assemblies, door=a.panels.at(-1), identity=door.identity;
+    if (sprung) door.worldMaxMm[1]=799;
+    // A stale declaration cannot license an unsupported physical gap.
+    a.spec={doors:{gapMm:2}};
+    if (turn) r.assemblies=[rotateAssembly(a,turn)];
+    const item=hinge({identity,tbMm:3,hingeCount:sprung?2:3,endOffsetMm:offset,
+      hingeArticle:sprung?'71B3550':'70T3550.TL'});
+    const plan=audit({...r,doorHardware:[item]});
+    assert.deepEqual(plan.issues,[]);
+    const edgeZ=front>0?300:0, rearZ=edgeZ+front*gapMm;
+    const local=h=>rotateVector(h.at,-turn);
+    for (const site of plan.layout.sites) {
+      assert.equal(local(site.bores[0])[2],rearZ);
+      assert.deepEqual(site.bores.slice(3).map(b=>(edgeZ-local(b)[2])*front),[37,37]);
+    }
+    const binding={id:'clip',catalogId:'pin',panelId:identity,sha256:'c'.repeat(64),endOffsetMm:offset,
+      article:sprung?'71B3550':'70T3550',...(!sprung && {calibration:{
+        cupOffsetMm:6.5,pilotOffsetMm:16,pilotPitchMm:45,platePitchMm:32}})};
+    const bind=()=>compileHardwareBindings(r.assemblies,[binding],r);
+    if (gapMm!==2) {
+      assert.throws(bind,/173L6100 pin requires an actual front gap 2 mm/);
+      return;
+    }
+    const fittings=bind();
+    assert.equal(validateFittingLayout(fittings,r.assemblies,r),item.hingeCount*5);
+    const warnings=audit({...r,fittings}).warnings.filter(w=>w.code==='HINGE_PLATE_SETBACK_OFFSET');
+    assert.deepEqual(warnings,fittings.map(f=>({id:identity,site:f.id,code:'HINGE_PLATE_SETBACK_OFFSET',
+      plateArticle:'173L6100',gapMm:2,systemSetbackMm:37,setbackMm:35,deltaMm:-2})));
+    for (const f of fittings) {
+      const planned=plan.layout.sites.find(p=>p.position[1]===f.position[1]);
+      assert.deepEqual(f.bores.slice(0,3),planned.bores.slice(0,3));
+      for (const b of f.bores.slice(3)) {
+        assert.equal((edgeZ-local(b)[2])*front,35);
+        assert.equal((rearZ-local(b)[2])*front,37);
+      }
+    }
+    // Copying both calculated pilots under a calibrated pin must fail.
+    const manual={...fittings[0],bores:plan.layout.sites[0].bores};
+    assert.throws(()=>compileHardwareBindings(r.assemblies,[{...binding,manualSites:[manual.id]}],
+      {frontFacing:r.frontFacing,manual:[manual]}),/changed the calibrated drilling pattern/);
+  }
+  for (const sign of [-1,1]) for (const gapMm of [2,3,4]) exercise(sign,gapMm,1,0,sign<0,98);
+  property('173L6100 side edge and pinned offset',36,({pick,int})=>
+    exercise(pick([-1,1]),pick([2,3,4]),pick([-1,1]),int(-1,1),pick([true,false]),int(65,150)));
 });
 
 test('property: cup setback, count and plate drilling follow signed axes and finished edges',()=>{

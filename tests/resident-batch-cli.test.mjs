@@ -49,10 +49,12 @@ test('batch CLI revokes only after dispatch and requires both completion records
  property('late-resident-marker',3,({int,pick})=>{
    faults.push(pick(['host-','HOST-'])+'unknown-'+faults.length+'-'+int(0,9999)+'.json');
  });
- for(const fault of faults){
-   const home=path.join(root,fault),lab=path.join(home,'BazisMcpLab'),host=path.join(lab,'host-'+'a'.repeat(32));
-   const ids=['b','c'].map(k=>'measured-'+k.repeat(32));
+ for(const scenario of [...faults,'single-success','single-lost','single-stop']){
+   const single=scenario.startsWith('single-'),fault=single?scenario.slice(7):scenario;
+   const home=path.join(root,scenario),lab=path.join(home,'BazisMcpLab'),host=path.join(lab,'host-'+'a'.repeat(32));
+   const ids=(single?['b']:['b','c']).map(k=>'measured-'+k.repeat(32));
    fs.mkdirSync(host,{recursive:true});
+   if(fault==='stop')fs.writeFileSync(path.join(host,'stop.json'),'{}');
    for(const id of ids)fs.mkdirSync(path.join(lab,id));
    fs.writeFileSync(path.join(host,'host.json'),JSON.stringify({AnchorMode:'empty-seed',AnchorFile:{bytes:16,sha256:'a'.repeat(64)}}));
    fs.writeFileSync(path.join(host,'host-ready.json'),JSON.stringify({revision:'revision',scriptSha256:'match',sourceVerificationRequired:true,
@@ -62,7 +64,10 @@ test('batch CLI revokes only after dispatch and requires both completion records
    const stopped=path.join(host,'batch-stopped.json');
    if(fault==='success'){
      assert.equal(result.status,0,result.stderr);
-     assert.equal(JSON.parse(result.stdout).verifiedMeasuredDrafts,2);
+     const report=JSON.parse(result.stdout);
+     assert.equal(report.verifiedMeasuredDrafts,ids.length);
+     assert.deepEqual(report.measuredDrafts,ids);
+     assert.equal(report.anchorRestored,true);
      assert.equal(fs.existsSync(stopped),false);
      continue;
    }
@@ -70,10 +75,10 @@ test('batch CLI revokes only after dispatch and requires both completion records
    const report=JSON.parse(result.stderr);
    assert.equal(report.retryAllowed,false);
    assert.deepEqual(report.completed,[]);
-   const preflight=['source','mixed-seed','checkout','mode'].includes(fault);
+   const preflight=['source','mixed-seed','checkout','mode','stop'].includes(fault);
    assert.equal(report.active,preflight?null:ids[0]);
    assert.equal(fs.existsSync(stopped),!preflight);
    if(preflight)assert.deepEqual(fs.readdirSync(path.join(lab,ids[0])),[]);
-   assert.deepEqual(fs.readdirSync(path.join(lab,ids[1])),[]);
+   if(!single)assert.deepEqual(fs.readdirSync(path.join(lab,ids[1])),[]);
  }
 });

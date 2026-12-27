@@ -3,6 +3,7 @@
 import {linearAssembly,rotateFitting,rotateVector} from './measured-corner.mjs';
 import {panelSemantics} from './measured-panel-semantics.mjs';
 import {checkBoreSubstrate,requireNativeCalibration} from './measured-fittings.mjs';
+import {PLATE_173L6100_SETBACK_MM} from './measured-hardware-bindings.mjs';
 import {resolveSeamFrame} from './measured-joinery.mjs';
 import {coversReturnOutlet,revealStop} from './room-envelope.mjs';
 
@@ -45,6 +46,7 @@ function doorSites({assembly,front,put,issue},door,row,g,options) {
   if (levels.some((v,i)=>v<60 || v>h-60 || i && mm(v-levels[i-1])<80))
     issue(door,'HINGE_LEVEL_SPACING');
   const straight=plateArticle==='175H3100';
+  const setback=PLATE_173L6100_SETBACK_MM;
   for (const [i,level] of levels.entries()) {
     const y=mm(y0+level), cup=mm(edge+s*(17.5+tbMm));
     const face=(dx,dy,d,t)=>bore(door,[cup+s*dx,y+dy,rear],[0,0,front],d,t);
@@ -53,7 +55,7 @@ function doorSites({assembly,front,put,issue},door,row,g,options) {
     const z=front>0?carrier.worldMaxMm[2]:carrier.worldMinMm[2];
     const plate=(dy,dz)=>bore(carrier,[x,y+dy,z-front*dz],[-s,0,0],2,10);
     const bores=[face(0,0,35,13),face(9.5,-22.5,2,10),face(9.5,22.5,2,10),
-      ...(straight?[plate(0,20),plate(0,52)]:[plate(-16,37),plate(16,37)])];
+      ...(straight?[plate(0,20),plate(0,52)]:[plate(-16,setback),plate(16,setback)])];
     put({...site(door.identity+'/hinge/'+(i+1),'hinge',hingeArticle,carrier,door,bores),
       plateArticle,mechanism:unsprung?'unsprung':'sprung',position:[x,y,rear]});
   }

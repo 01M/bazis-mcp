@@ -163,6 +163,23 @@ test('native auto-start may load the exact private anchor from an empty new docu
 });
 
 const emptyHost=(options={},start='anchor')=>fixture(start,undefined,{empty:true,...options});
+test('one measured order restores its empty anchor and stops cleanly only without a pending request',()=>{
+ for(const pending of [false,true]){
+   const f=emptyHost(),m=f.measured('b');
+   f.run();f.acceptMeasured(m);f.run();
+   assert.equal(f.get(p.join(m.wd,'host-complete.json')).anchorRestored,true);
+   assert.deepEqual(f.calls,[m.startModelPath,f.anchor]);
+   assert.equal(f.native.filename,f.anchor);assert.equal(f.native.model.Count,0);
+   const request=p.join(f.dir,'request.json');
+   assert.equal(f.files.has(request),false);
+   if(pending)f.json(request,{});
+   f.json(p.join(f.dir,'stop.json'),{});f.run();
+   const stopped=f.get(p.join(f.dir,'host-stopped.json'));
+   if(pending)assert.equal(stopped.retryAllowed,false);
+   else assert.deepEqual(stopped,{status:'stopped'});
+   assert.equal(f.facts().cancelled,1);
+ }
+});
 test('empty host requires a pinned empty document at startup and before dispatch',()=>{
  for(const start of ['anchor','empty']){
    for(const count of [1,2,-1,'0',null,NaN])assert.throws(()=>emptyHost({count},start),/empty native/);

@@ -1,4 +1,5 @@
 const hinge='workshop hinges use the named screw line, actual overlay and shelf clearance';
+const datum='173L6100 identifies the system row and the measured catalog offset on both signed fronts';
 const frame='property: cup setback, count and plate drilling follow signed axes and finished edges';
 const push='buffer and magnetic pushers separate flange, bore, spring and plate air';
 const shelf='FLIPPER spare drills share one four-support shelf and preserve distinct pin heights';
@@ -10,6 +11,10 @@ const limits='M03 to M07 hinge limits, both plate axes and the complete flange u
 const pocket='H05 open pockets cross only the mating edge and still need stock at every other edge';
 const outlet='H06 screw concealment uses the world exit plane and the matching signed return';
 export const hardwareLayoutMutations=[
+  ['173L6100-system',datum,'const setback=PLATE_173L6100_SETBACK_MM;','const setback=35;'],
+  ['173L6100-pin',datum,'PLATE_173L6100_SETBACK_MM-gapMm','PLATE_173L6100_SETBACK_MM','measured-hardware-bindings'],
+  ['173L6100-gap',datum,'equal(gapMm,2)','true','measured-hardware-bindings'],
+  ['173L6100-warning',datum,'if (Math.abs(deltaMm)>.001)','if (false)','craft-engineering'],
   ['M03-half',limits,'half || mdMm!==0','mdMm!==0'],
   ['M03-fractional',limits,'!Number.isInteger(tbMm) ||',''],
   ['M04-thickness',limits,'![16,18,19,22].includes(span(door,2))','false'],
@@ -39,7 +44,7 @@ export const hardwareLayoutMutations=[
   ['cup',hinge,'17.5+tbMm','17.5-tbMm'],
   ['cup-depth',hinge,'face(0,0,35,13)','face(0,0,35,12)'],
   ['pilot',hinge,'face(9.5,-22.5','face(8.5,-22.5'],
-  ['cruciform',hinge,'plate(-16,37)','plate(-15,37)'],
+  ['cruciform',hinge,'plate(-16,setback)','plate(-15,setback)'],
   ['straight',hinge,'plate(0,52)','plate(0,51)'],
   ['shelf-hit',hinge,'minX>=31','minX>=0'],
   ['reserve-hit',hinge,'row?row.levelsMm.map(v=>v-row.yMm):[0]','[0]'],

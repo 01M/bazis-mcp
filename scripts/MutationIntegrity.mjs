@@ -42,6 +42,29 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...[
+   ['implicit-zero','shelfGap: undefined','shelfGap: 0'],
+   ['explicit-zero','args.shelfGap = Number(next());','args.shelfGap = Number(next()) || undefined;'],
+   ['profile-ignored','options.removableShelfSideGapMm ?? craft?.profile.shelfPolicy?.sideGapMm ?? 0','options.removableShelfSideGapMm ?? 0','measured-draft-plan']
+ ].map(([id,from,to,file='measured-draft-args'])=>['cli-shelf-gap-'+id,'scripts/'+file+'.mjs','tests/craft-defaults.test.mjs',
+   'CLI shelf gap inherits the shop profile unless explicitly set including zero',[[from,to]]]),
+ ...[
+   ['require-dummy-job','ids.length>=1','ids.length>=2'],
+   ['accept-empty','ids.length>=1','ids.length>=0'],
+   ['allow-duplicate','&&new Set(ids).size===ids.length',''],
+   ['single-drop-readback','receipt.independentReadbackVerified===true','receipt.independentReadbackVerified!==false']
+ ].map(([id,from,to])=>['batch-'+id,'scripts/resident-batch.mjs','tests/resident-batch.test.mjs',
+   'single measured draft uses the full batch contract and accepts only one to eight distinct IDs',[[from,to]]]),
+ ...[
+   ['wrong-sha','run.head_sha !== sha || ',''],
+   ['wrong-workflow',"run.name !== 'CI' || ",''],
+   ['partial','!jobs.every(success)','false'],
+   ['mixed-attempt','job.run_attempt !== run.run_attempt ||',''],
+   ['missing-node',"['test (22.14.0)','test (26)']","['test (26)']"]
+ ].map(([id,from,to])=>['ci-'+id,'scripts/ci-gate.mjs','tests/ci-gate.test.mjs',
+   'reuse requires both exact successful Windows jobs in one validation attempt on main',[[from,to]]]),
+ ['ci-docs-first-only','scripts/ci-gate.mjs','tests/ci-gate.test.mjs','docs shortcut requires a complete nonempty diff of ordinary Markdown paths',
+   [['i < fields.length','i < 2']]],
  ...workshopPolicyMutations,
  ...machiningWebMutations,...compactRdMutations,...hardwareLayoutMutations,...hingeMotionMutations,
  ...craftMutations,
@@ -710,7 +733,7 @@ const mutations=[
  ["operator-select-revoked","scripts/operator-common.ps1","tests/legacy-worker-admission.test.mjs","resident host selection ignores busy and revoked hosts before preparing workers",[["'request.json','batch-stopped.json','host-stopped.json'","'request.json','host-stopped.json'"]]],
  ["operator-use-blocked-explicit-host","scripts/MoventoBatch.ps1","tests/legacy-worker-admission.test.mjs","resident host selection ignores busy and revoked hosts before preparing workers",[["$HostDirectory -and (Test-ResidentHostBlocked $HostDirectory)","$false"]]],
  ["operator-confuse-module-worker","scripts/MoventoAcceptance.ps1","tests/legacy-worker-admission.test.mjs","MOVENTO module discovery excludes newer batches and workers and reports absent standalone commands",[[" -NamePattern '^movento-[a-f0-9]{32}$'",""]]],
- ["mount-plate-reverse","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","outer hinge bindings follow both door hands and the 900 to 920 resize",[["mm(z-37*f)","mm(z+37*f)"]]],
+ ["mount-plate-reverse","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","outer hinge bindings follow both door hands and the 900 to 920 resize",[["mm(front-f*(PLATE_173L6100_SETBACK_MM-gapMm))","mm(front+f*(PLATE_173L6100_SETBACK_MM-gapMm))"]]],
  ["mount-cup-offset","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","outer hinge bindings follow both door hands and the 900 to 920 resize",[["cupOffsetMm:6.5,pilotOffsetMm:16","cupOffsetMm:7,pilotOffsetMm:16"]]],
  ["mount-hand-swap","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","outer hinge bindings follow both door hands and the 900 to 920 resize",[["x+s*dx","x-s*dx"]]],
  ["mount-wrong-upper","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","outer hinge bindings follow both door hands and the 900 to 920 resize",[["mm(door.worldMaxMm[1]-offset)","mm(door.worldMaxMm[1]-offset+1)"]]],

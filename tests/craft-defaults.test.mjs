@@ -5,11 +5,39 @@ import {craftExample} from '../fixtures/craft.mjs';
 import {craftProfile,resolveCraftDefaults,validateCraftInventory} from '../scripts/craft-defaults.mjs';
 import {compileMeasuredDraftRecipe,validateMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
 import {makeAssemblyTransfer} from '../fixtures/measured-transfer.mjs';
+import {parseMeasuredDraftArgs} from '../scripts/measured-draft-args.mjs';
 import {modules,applyModuleEdit} from '../scripts/measured-edit-operations.mjs';
 import {compactMeasuredResult} from '../scripts/measured-compact.mjs';
 
 const body=x=>x.runs[0].levels[0].cabinet;
 const resolve=(input,shopProfile={})=>resolveCraftDefaults(input,{preset:'standard-rf',shopProfile});
+
+test('CLI shelf gap inherits the shop profile unless explicitly set including zero',()=>{
+  const flag='--removable-shelf-side-gap';
+  const parse=(...flags)=>parseMeasuredDraftArgs(['--input','synthetic.json','--resident',...flags]).shelfGap;
+  assert.equal(parse(),undefined);
+  assert.equal(parse(flag,'0'),0);
+  assert.equal(parse('--shelf-gap','1.25'),1.25);
+  assert.throws(()=>parse(flag,'1','--shelf-gap','0'),/Duplicate option/);
+  assert.throws(()=>parse(flag),/Missing value/);
+  property('cli-shelf-gap',16,({int,pick})=>{
+    const width=int(500,900), side=int(1,16)/8;
+    const shopProfile={preset:'standard-rf',shelfPolicy:{sideGapMm:side}};
+    const {craft,appliedDefaults}=resolve({runs:[{id:'bay',levels:[{id:'unit',cabinet:{}}]}]},shopProfile);
+    const transfer=[makeAssemblyTransfer({id:'bay/unit',widthMm:width,clearHeights:[376,376]})];
+    const plan={source:'synthetic',width,height:800,depth:360,transfer,craft,appliedDefaults};
+    for (const override of [undefined,0,int(1,10)/4]) {
+      const gap=override??side;
+      const args=override===undefined?[]:[pick([flag,'--shelf-gap']),String(override)];
+      const result=compileMeasuredDraftRecipe(plan,{removableShelfSideGapMm:parse(...args)});
+      const shelf=result.recipe.assemblies[0].panels.find(p=>p.role==='shelf');
+      assert.deepEqual([shelf.worldMinMm[0],shelf.worldMaxMm[0],shelf.faceSizeMm[0],shelf.appliedSideGapMm],
+        [16+gap,width-16-gap,width-32-2*gap,gap]);
+      const defaults=result.appliedDefaults.filter(d=>d.parameter==='removableShelfSideGapMm');
+      assert.deepEqual(defaults.map(d=>[d.basis,d.value]),override===undefined?[['shop-profile',side]]:[]);
+    }
+  });
+});
 
 test('opt-in defaults preserve explicit edges and distinguish the survey from the opening',()=>{
   const {measured}=craftExample();

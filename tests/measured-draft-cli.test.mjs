@@ -9,13 +9,56 @@ import { fileURLToPath } from 'node:url';
 import { planMeasured } from '../scripts/measured-design.mjs';
 import { compileMeasuredDraftRecipe } from '../scripts/measured-draft-plan.mjs';
 import { prepareMeasuredDraftDirectory } from '../scripts/measured-draft-bundle.mjs';
+import { prepareMeasuredArgs } from '../scripts/Prepare-MeasuredDraft.mjs';
+import { prepareMeasuredDraft } from '../dist/measured-tools.js';
 
 const cliPath = fileURLToPath(new URL('../scripts/Prepare-MeasuredDraft.mjs', import.meta.url));
 
 function makeTempDir() {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bazis-mdraft-')));
+  // The empty-seed reader requires the expanded spelling of Windows TEMP.
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'bazis-mdraft-')));
   return { dir, close: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
+
+test('MCP and Prepare-MeasuredDraft CLI write identical shelf geometry for profile and explicit zero', async t => {
+  const tmp = makeTempDir();
+  const saved = { LOCALAPPDATA: process.env.LOCALAPPDATA, BAZIS_EMPTY_SEED: process.env.BAZIS_EMPTY_SEED };
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    tmp.close();
+  });
+  const seed = path.join(tmp.dir, 'empty.b3d');
+  const input = path.join(tmp.dir, 'input.json');
+  const profile = path.join(tmp.dir, 'shop.json');
+  const measured = { source: 'synthetic shelf', width: 834, height: 800, depth: 380,
+    runs: [{ id: 'bay', width: 834, levels: [{ id: 'unit', height: 800,
+      cabinet: { panelThicknessMm: 16, depthMm: 380, shelfCount: 1 } }] }] };
+  const shopProfile = { preset: 'standard-rf', shelfPolicy: { sideGapMm: 1 } };
+  fs.writeFileSync(seed, 'BZ85 synthetic shelf seed');
+  fs.writeFileSync(input, JSON.stringify(measured));
+  fs.writeFileSync(profile, JSON.stringify(shopProfile));
+  process.env.LOCALAPPDATA = tmp.dir;
+  process.env.BAZIS_EMPTY_SEED = seed;
+  const revision = '7'.repeat(40);
+  const shelf = ({ runDirectory }) => JSON.parse(fs.readFileSync(path.join(runDirectory, 'recipe.json'), 'utf8'))
+    .assemblies[0].panels.find(p => p.role === 'shelf');
+  for (const [flags, overrides, width] of [
+    [[], {}, 800],
+    [['--removable-shelf-side-gap', '0'], { removableShelfSideGapMm: 0 }, 802],
+    [['--shelf-gap', '1.25'], { removableShelfSideGapMm: 1.25 }, 799.5]
+  ]) {
+    const cli = prepareMeasuredArgs(['--resident', '--empty-seed', seed, '--input', input,
+      '--shop-profile', profile, '--material', 'Sheet', '--no-band', ...flags], () => revision);
+    const mcp = await prepareMeasuredDraft({ authorizeLocalLabWrite: true, resident: true, emptySeed: true,
+      measured, shopProfile, materialName: 'Sheet', frontEdgeBand: null, ...overrides }, { revisionOverride: revision });
+    const panel = shelf(mcp);
+    assert.equal(panel.faceSizeMm[0], width);
+    assert.deepEqual(shelf(cli), panel);
+  }
+});
 
 test('planMeasured integrates with compileMeasuredDraftRecipe and prepareMeasuredDraftDirectory on disk', () => {
   const tmp = makeTempDir();
