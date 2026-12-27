@@ -590,12 +590,13 @@ export function analyzeOpeningKinematics({
   for (const d of normDoors) {
     for (const o of normObstacles) {
       if (!reachable(d, o)) continue;
-      const blocked = firstBlocked(d.effectiveMaxDeg, deg =>
-        possibleContact(arc(d,0,deg), o, budget.reserve));
-      if (!blocked) continue;
-      // Preserve the first grid witness for existing reports. A transient
-      // contact still blocks, and limiter safety always uses the full prefix.
+      // A sampled hit already proves obstruction when no limiter is reported.
+      // A clear grid never proves clearance. Check the full arc in that case
+      // and for every limiter, including contacts between samples.
       const witness = d.samples.find(a => overlapsBox(a.poly, o));
+      const blocked = witness && !d.limitAgainstFixed ? {first:witness.value} :
+        firstBlocked(d.effectiveMaxDeg, deg => possibleContact(arc(d,0,deg), o, budget.reserve));
+      if (!blocked) continue;
       independentConflicts.push({kind:'door-vs-obstacle',doorId:d.id,obstacleId:o.id,
         firstConflictAngleDeg:witness?.value ?? blocked.first,
         ...(d.limitAgainstFixed ? {maxSafeDoorLimiterDeg:blocked.limit} : {})});

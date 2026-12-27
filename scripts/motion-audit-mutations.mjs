@@ -18,6 +18,8 @@ export const motionAuditMutations=[
   ['upper-clearance',corner,runtime,handles,'pull=Math.max(c.handleMm[other],globalPull)','pull=c.handleMm[other]'],
   ['base-clearance',corner,runtime,handles,'handle=Math.max(c.handleMm[other],globalPull)','handle=c.handleMm[other]'],
   ['fixed-arc',kin,'audit-motion',swing,'possibleContact(arc(d,0,deg), o','possibleContact(arc(d,deg,deg), o'],
+  ['plain-grid',kin,'audit-motion',swing,'witness && !d.limitAgainstFixed ? {first:witness.value}',
+    '!d.limitAgainstFixed ? (witness ? {first:witness.value} : null)'],
   ['grid-only',kin,'audit-motion',swing,'const witness = d.samples.find(a => overlapsBox(a.poly, o));',
     'const witness = d.samples.find(a => overlapsBox(a.poly, o)); if (!witness) continue;'],
   ['outer-grip',gola,gola,grip,'if (outside<0)','if (false)'],

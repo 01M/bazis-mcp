@@ -42,6 +42,9 @@ test('a narrow post at 31 degrees blocks a swinging door at every grid step',()=
       const [hit]=analyzeOpeningKinematics({...opts,doors:[door]}).conflicts;
       assert.ok(hit.firstConflictAngleDeg>angle-1 && hit.firstConflictAngleDeg<=angle);
       assert.equal(hit.maxSafeDoorLimiterDeg,angle-1);
+        const [plain]=analyzeOpeningKinematics({...opts,doors:[{...door,frontFacing:undefined}]}).conflicts;
+        assert.equal(plain.firstConflictAngleDeg,hit.firstConflictAngleDeg);
+        assert.equal(plain.maxSafeDoorLimiterDeg,undefined);
       assert.equal(analyzeOpeningKinematics({...opts,doors:[door],doorLimiters:{leaf:angle-1}}).ok,true);
     }
   }
