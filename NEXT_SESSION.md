@@ -2,6 +2,8 @@
 
 ## Current verified baseline
 
+- **Room and installation audit `0890ef8bedb42f3b9d75078a78cfc4e294e31525`** passed [both Windows jobs](https://github.com/01M/bazis-mcp/actions/runs/52086098829) on Node 22.14.0 and 26.15.1. Both raw logs match the local 1032/1032 tests, zero skips, 1315/1315 source-only mutation kills and both exits 0. See [evidence](docs/status.md#verified-offline-revisions) and [B-01–B-14 and M01–M19](docs/historical-property-coverage.md#room-and-installation-audit-after-kitchen-fixes). No BAZIS launch. All four approvals remain false.
+
 - **Kitchen audit `a4b3676b8750c860d100fc96af92be5512dd242e`** passed [both Windows jobs](https://github.com/01M/bazis-mcp/actions/runs/52082391305) on Node 22.14.0 and 26.15.1. Each raw log matches the local 1009/1009 tests, zero skips, 1254/1254 source-only mutations and both exits 0. See the [evidence and limits](docs/status.md#verified-offline-revisions) and [regression map](docs/historical-property-coverage.md#kitchen-audit-after-room-integration). Both synthetic preparations passed. No native launch or new approvals.
 
 - **Room and installation `caf95eb829dad4e95a116365d460e32fdde355d5`** passed [Windows validation](https://github.com/01M/bazis-mcp/actions/runs/52078238396) on Node 22.14.0 and 26. Both logs match 985/985 tests, zero skips, 1169/1169 source-only mutations and both exits 0. See [survey and route checks, installation sheets and physical variant comparison](docs/measured-design.md#room-installation-and-delivery) and [limits and evidence](docs/status.md#admission-and-evidence-scope). No new native evidence. All four approvals remain false.
