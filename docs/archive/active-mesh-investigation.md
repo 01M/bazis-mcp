@@ -1,10 +1,12 @@
 # Mixed composition — calibrated native acceptance
 
+These are revision-specific observations. Earlier next steps are historical. See the [current matrix](../status.md) before any native work. Local identifiers and artifact fingerprints are abbreviated for privacy. Use the original private records for byte comparisons.
+
 ## Known facts and exact scope
 
-Reference sources are already local, eligible and verified; do not request new B3D/XML/customer exports. Native-accepted implementation 018d714 / CI #120. Mixed worker `movento-worker-06d1bc9b7984489d934040301045e28b`, job `accept-8169239a362142bba1e4ebf5eb3cd255`, stage `hinged-root-import`, `row.mesh.triangles`, section movento, row 2/1/1. Source IDs: hinged `hinged-0772740adb194dfb9cfcd6d59d4a4714`, MOVENTO `movento-113fb3fd24fc4df9b509275617bdabbe`. Failure before publication, `reopened-base-verified`, host stopped. See [resident acceptance](resident-acceptance-2026-12-15.md). Do not resubmit that job.
+Reference sources are already local, eligible and verified; do not request new B3D/XML/private exports. Native-accepted implementation 018d714 / CI #120. Mixed worker `movento-worker-06d1bc9b7984…`, job `accept-8169239a3621…`, stage `hinged-root-import`, `row.mesh.triangles`, section movento, row 2/1/1. Source IDs: hinged `hinged-0772740adb19…`, MOVENTO `movento-113fb3fd24fc…`. Failure before publication, `reopened-base-verified`, host stopped. See [resident acceptance](resident-acceptance-2026-12-15.md). Do not resubmit that job.
 
-The problematic object is a circular synchronization shaft (TIP-ON BLUMOTION). Radius 3.5 mm, depth 550 mm, center/material/pose/flags unchanged. Mesh 44 -> 24 triangles, 3 surfaces. GSize 7 × 7 -> 6.65339103765848 × 6.824495385272767 mm. Bounds match a regular inscribed 7-gon; counts match typical closed 12/7-gon prisms, not a proof of complete triangle topology. Raw coordinates in this object's mesh agree with local extrusion coordinates. Original mesh fingerprint eab016b5ea0c607eae2b98f332feb8f4fbb575f5563d27e49654e9f28e141f11; after import 6ab697edbef9093310076a3b65dc5ea8eaab3fb33115412b3b5256a4074866d3. Analytic comparison alone is insufficient; no general mesh waiver. Prior 701d9d8 envelope exception was rejected.
+The problematic object is a circular synchronization shaft (TIP-ON BLUMOTION). Radius 3.5 mm, depth 550 mm, center/material/pose/flags unchanged. Mesh 44 -> 24 triangles, 3 surfaces. GSize 7 × 7 -> 6.65339103765848 × 6.824495385272767 mm. Bounds match a regular inscribed 7-gon; counts match typical closed 12/7-gon prisms, not a proof of complete triangle topology. Raw coordinates in this object's mesh agree with local extrusion coordinates. Original mesh fingerprint eab016b5ea0c…; after import 6ab697edbef9… Analytic comparison alone is insufficient; no general mesh waiver. Prior 701d9d8 envelope exception was rejected.
 
 Official [Script API](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html): TObject3D.DS, TDesigner3D.ModelAccuracy (0.001–1), TFurnArticle.BuildAccuracy, TObject3D.Build and LoadFileIntoCurrentModel. Documentation is not behavioral proof.
 
@@ -17,21 +19,22 @@ Official [Script API](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_fun
 
 ## Full native probe completed (20b4cca, CI #125)
 
-Operator report from private `mesh-probe-6b9aa8b3d82e4e7c91134f7cc74e7c54`, 2026-12-15: ProbeCompleted, restored=true, finalDifference=null, originalAccuracy=0.02711263857781887, fineAccuracy=0.00903754619260629. Both source copies verified unchanged. All differences reported were MOVENTO row 2/1/1 mesh triangle count. A first-mismatch report does not prove that no later mismatch exists at the original accuracy.
+Operator report from private `mesh-probe-6b9aa8b3d82e…`, 2026-12-15: ProbeCompleted, restored=true, finalDifference=null, originalAccuracy=0.02711263857781887, fineAccuracy=0.00903754619260629. Both source copies verified unchanged. All differences reported were MOVENTO row 2/1/1 mesh triangle count. A first-mismatch report does not prove that no later mismatch exists at the original accuracy.
 
 | Mode | Import/adjusted | Placement and numbering | Commit | Saved/reopened at fine accuracy | Restored setting/reopen |
 | --- | --- | --- | --- | --- | --- |
-| root-baseline | 44 -> 24 | mismatch | not run | not run | not run |
-| direct-baseline | exact | exact | 44 -> 24 | not run | not run |
-| root-fine-before | exact | exact | exact | exact | 44 -> 24 |
-| root-fine-after | 44 -> 24, adjusted exact | exact | exact | exact | 44 -> 24 |
-| direct-fine-before | 44 -> 76 | mismatch | not run | not run | not run |
-| direct-fine-after | exact | exact | exact | exact | 44 -> 24 |
+| root-baseline | 44 → 24 | mismatch | not run | not run | not run |
+| direct-baseline | exact | exact | 44 → 24 | not run | not run |
+| root-fine-before | exact | exact | exact | exact | 44 → 24 |
+| root-fine-after | 44 → 24, adjusted exact | exact | exact | exact | 44 → 24 |
+| direct-fine-before | 44 → 76 | mismatch | not run | not run | not run |
+| direct-fine-after | exact | exact | exact | exact | 44 → 24 |
 
-Diagnostic candidates (private only, no publication or worker acceptance):
-- root-fine-before.b3d: 2621995 bytes, a003ffd817024cf3288615739c7eda19409bced1f550f42e7c73eb2a3fb9872c.
-- root-fine-after.b3d: 2621995 bytes, a15527e3af5a4621d73eb7130956402fa067b4bfc064dd111b5f62f43633636c.
-- direct-fine-after.b3d: 2617369 bytes, 4d7706fdac10bba62e94c69323207e4f5bd7fbc3fab97d36d9ec587aa6c6529b.
+The three diagnostic files remained private. None qualified for publication or worker acceptance.
+
+- root-fine-before.b3d: 2621995 bytes, a003ffd81702…
+- root-fine-after.b3d: 2621995 bytes, a15527e3af5a…
+- direct-fine-after.b3d: 2617369 bytes, 4d7706fdac10…
 
 All three saved candidates matched the full existing native comparator at fine accuracy, including their numbered snapshots and native reopen. After restoring the original setting, each first mismatch is again 44 -> 24, both in memory and on reopening. The original source itself reopens exactly with original accuracy. The fine shaft report additionally confirms the post-import adjustment has the exact original SHA-256, not just 44 triangles.
 

@@ -1,17 +1,19 @@
 # Native resident acceptance — 2026-12-15
 
+These are revision-specific observations. Earlier next steps are historical. See the [current matrix](../status.md) before any native work. Local identifiers and artifact fingerprints are abbreviated for privacy. Use the original private records for byte comparisons.
+
 Native acceptance 2026-12-15: revision `018d7148286bb24ac0711b05d993894af6dcf503`, [CI #120](https://github.com/01M/bazis-mcp/actions/runs/49406095564) passed on both Windows runtimes. BAZIS 2026.12.3/API 9, one manually launched private resident host, two consecutive independent hinged sessions at 850 and 800 mm. Each of four jobs reported verified, fixtureFree and positionsVerified true, with 16 panels, 78 joinery, 184 calculated holes, 2 doors, 6 shelves and 12 hinges. Both workers returned idle, and both controllers emitted ResidentSessionVerified with anchorRestored true. No intervention between sessions. Engineering and manufacturing blank approval remain false. Direct application/script startup, cross-revision reuse, MOVENTO and mixed composition remain outside this acceptance.
 
 Operator-supplied PowerShell transcript; private B3D files were not uploaded or independently inspected by the remote assistant. The controller's verified results are the evidence, not binary reproducibility or engineering approval.
 
 | Worker | Width (mm) | Job | Output SHA-256 | Bytes |
 |---|---:|---|---|---:|
-| `movento-worker-77b9fd1e59ff46b2964d43c316471fd1` | 850 | `accept-555bf9cde5f74089941526c268c97378` | `5260a0cb039566fbaae9c2ae14fea5b280d8bc34848a5398582ae751209f9c6c` | 1569773 |
-| same | 800 | `accept-2136367f59c74c3fbffe66a55a2f7472` | `b9ea5b132d208a9225731617b201dcb5f53aca5787df40a330edfffe5acfc2b3` | 1568701 |
-| `movento-worker-3ee83cc8ee794536b135973cff88cf69` | 850 | `accept-b5d9dd3aa8fb4e29ba965f9554337bd5` | `c9e833116f8430424d5df3d7aa00544f61f5ac18acdb10623e241d64ce18b13e` | 1569772 |
-| same | 800 | `accept-b9c5d24aab834275b8214705516f9c46` | `27282fc86cffb96c3b3dac0c535e512525297125cca0803f2d5a605be34b5cf3` | 1568701 |
+| `movento-worker-77b9fd1e59ff…` | 850 | `accept-555bf9cde5f7…` | `5260a0cb0395…` | 1569773 |
+| same | 800 | `accept-2136367f59c7…` | `b9ea5b132d20…` | 1568701 |
+| `movento-worker-3ee83cc8ee79…` | 850 | `accept-b5d9dd3aa8fb…` | `c9e833116f84…` | 1569772 |
+| same | 800 | `accept-b9c5d24aab83…` | `27282fc86cff…` | 1568701 |
 
-Implementation fingerprint (both workers): `7ceef504974059efffb038d43471800c78368a39040a79c4360c257544a8ffe7`. File hashes differ between independently generated jobs of the same dimensions; no byte determinism claim. All four passed the existing job geometry/position and artifact gates. Next: MOVENTO on the same host, then composition.
+Implementation fingerprint (both workers): `7ceef5049740…`. File hashes differ between independently generated jobs of the same dimensions; no byte determinism claim. All four passed the existing job geometry/position and artifact gates. Next: MOVENTO on the same host, then composition.
 
 ## Subsequent sessions on the same host
 
@@ -19,36 +21,37 @@ Continuation on the same 018d714 resident host: MOVENTO widths 850/800 both veri
 
 | Worker | Input | Job | Output SHA-256 | Bytes |
 |---|---|---|---|---:|
-| `movento-worker-d49d00ddd6a245aebcecb7647ffbca90` | MOVENTO 850 | `accept-d3b75e7124fc47fe8eed87489d86fa84` | `5d50d106853a6e84ee25afdf6fa9b53db8826880251ba11c68b5bcd730daa519` | 1753834 |
-| same | MOVENTO 800 | `accept-6c1d9a6837ff46c8be9c27d8ca570cdf` | `1a2462ce89a837b8117259b46039df29d8daae51e18975c20aaeda904e41c40c` | 1755321 |
-| `movento-worker-7f594359b64c45a7af9372b7b12e5f52` | hinged row 850,800 gap 20 | `accept-f88ca95e986b42c2957499bc78770892` | `765205231bc9cdb484c6852f002093c9d394037874e9eb375435ba4ba83e61d6` | 1617050 |
-| same | hinged row 800,850 gap 40 | `accept-8d1d78a85e894d3abd6524ad95a50fdd` | `dcef169107bdea11ccd6455424b231cc27d6ce9242333be2b8dbd30720e3148f` | 1617284 |
+| `movento-worker-d49d00ddd6a2…` | MOVENTO 850 | `accept-d3b75e7124fc…` | `5d50d106853a…` | 1753834 |
+| same | MOVENTO 800 | `accept-6c1d9a6837ff…` | `1a2462ce89a8…` | 1755321 |
+| `movento-worker-7f594359b64c…` | hinged row 850,800 gap 20 | `accept-f88ca95e986b…` | `765205231bc9…` | 1617050 |
+| same | hinged row 800,850 gap 40 | `accept-8d1d78a85e89…` | `dcef169107bd…` | 1617284 |
 
-MOVENTO implementation: `1b773647441b543c2227ac0e196f8e19e0bdc1ea64353b38fa39365173839841`; project implementation: `4a03d418b13315ed3b3b351a99f0fc45a0cfeb6f5fd11c8008597fabef170170`. Both sessions reported fixtureFree and positionsVerified true. The generic status McpMixedProjectVerified does not imply mixed-family acceptance; these layouts used hinged assets only. Operator transcript evidence, not independent remote inspection of private B3D files.
+MOVENTO implementation: `1b773647441b…`; project implementation: `4a03d418b133…`. Both sessions reported fixtureFree and positionsVerified true. The generic status McpMixedProjectVerified does not imply mixed-family acceptance; these layouts used hinged assets only. Operator transcript evidence, not independent remote inspection of private B3D files.
 
-Mixed composition at 018d714 / CI #120 failed before publication, stage hinged-root-import, job accept-8169239a362142bba1e4ebf5eb3cd255, worker movento-worker-06d1bc9b7984489d934040301045e28b. Recovery reopened-base-verified; host correctly stopped reuse. Profile 2/1/1 is the TIP-ON BLUMOTION synchronization shaft, single circle radius 3.5 mm, depth 550 mm, unchanged contour/material/pose. Native mesh 44 triangles to 24, 3 surfaces both. Bounds 7 × 7 to 6.65339103765848 × 6.824495385272767 mm exactly match the axis-aligned bounding dimensions of a regular inscribed 7-gon with one vertex on +X (r*(1+cos(pi/7)), 2*r*cos(pi/14)); standard closed 12-gon and 7-gon prisms yield 44 and 24 triangles. Strong evidence of a tessellation change, not yet proof of all mesh vertices/topology or preservation of manufacturing semantics. Official API documents TObject3D.DS, TDesigner3D.ModelAccuracy (0.001–1), TFurnArticle.BuildAccuracy and TObject3D.Build. Probe temporary ModelAccuracy on isolated copies, restore setting, compare original exact mesh fingerprint, no save or publication. Do not waive strict mismatch. See https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html.
+Mixed composition at 018d714 / CI #120 failed before publication, stage hinged-root-import, job accept-8169239a3621…, worker movento-worker-06d1bc9b7984… Recovery reopened-base-verified; host correctly stopped reuse. Profile 2/1/1 is the TIP-ON BLUMOTION synchronization shaft, single circle radius 3.5 mm, depth 550 mm, unchanged contour/material/pose. Native mesh 44 triangles to 24, 3 surfaces both. Bounds 7 × 7 to 6.65339103765848 × 6.824495385272767 mm exactly match the axis-aligned bounding dimensions of a regular inscribed 7-gon with one vertex on +X (r*(1+cos(pi/7)), 2*r*cos(pi/14)); standard closed 12-gon and 7-gon prisms yield 44 and 24 triangles. Strong evidence of a tessellation change, not yet proof of all mesh vertices/topology or preservation of manufacturing semantics. Official API documents TObject3D.DS, TDesigner3D.ModelAccuracy (0.001–1), TFurnArticle.BuildAccuracy and TObject3D.Build. Probe temporary ModelAccuracy on isolated copies, restore setting, compare original exact mesh fingerprint, no save or publication. Do not waive strict mismatch. See https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html.
 
-Native coarse accuracy probe 83d1367 / CI #123: ProbeCompleted, restored true. Initial ModelAccuracy 0.02711263857781887, BuildAccuracy 0.7. Exact source fingerprint eab016b5ea0c607eae2b98f332feb8f4fbb575f5563d27e49654e9f28e141f11, 44 triangles; transfer did not change it. Requested accuracy -> triangles before/after import: unchanged 44/24; 0.1 20/8; 0.12 16/8; 0.05 28/16; 0.2 12/8; 0.3 8/12. Build() after import did not change any of those results. Radius 3.5 mm, depth 550 mm, center unchanged. No exact mesh match after import or Build. Restored source copy and setting matched original. This establishes that ModelAccuracy affects tessellation, but not a safe production correction. The next one-shot probe uses finer relative settings and records the mesh after restoring original accuracy within the still-combined scratch model, plus a post-import setting change on the baseline. Do not treat mesh count or equal bounds alone as equivalence. No output publication, no composition validator changes.
+Native coarse accuracy probe 83d1367 / CI #123: ProbeCompleted, restored true. Initial ModelAccuracy 0.02711263857781887, BuildAccuracy 0.7. Exact source fingerprint eab016b5ea0c…, 44 triangles; transfer did not change it. Requested accuracy -> triangles before/after import: unchanged 44/24; 0.1 20/8; 0.12 16/8; 0.05 28/16; 0.2 12/8; 0.3 8/12. Build() after import did not change any of those results. Radius 3.5 mm, depth 550 mm, center unchanged. No exact mesh match after import or Build. Restored source copy and setting matched original. This establishes that ModelAccuracy affects tessellation, but not a safe production correction. The next one-shot probe uses finer relative settings and records the mesh after restoring original accuracy within the still-combined scratch model, plus a post-import setting change on the baseline. Do not treat mesh count or equal bounds alone as equivalence. No output publication, no composition validator changes.
 
 Fine probe 784ed0e / CI #124 passed: baseline before/import/post-adjust/restore triangles 44/24/44/24. At original ModelAccuracy/3 (~0.0090375462), before/import/restore 76/44/24, ExactImport=true (full original mesh fingerprint). Other tested finer values did not match exactly. Original private source reopened and setting restored. The post-adjust 44 count alone does not establish exact hash (operator compact report did not include it). No safe setting-only solution demonstrated: restoring original accuracy within the imported model changes the mesh again. Next diagnostic --full compares complete native snapshots for both families under root vs direct-owner imports and accuracy changes before/after; only saves a strictly matched private candidate, checks numbering/reload/restored accuracy and never publishes an accepted artifact. No change to production validator or permission to waive any mesh mismatch.
 
 ## Full native probe completed (20b4cca, CI #125)
 
-Operator report from private `mesh-probe-6b9aa8b3d82e4e7c91134f7cc74e7c54`, 2026-12-15: ProbeCompleted, restored=true, finalDifference=null, originalAccuracy=0.02711263857781887, fineAccuracy=0.00903754619260629. Both source copies verified unchanged. All differences reported were MOVENTO row 2/1/1 mesh triangle count. A first-mismatch report does not prove that no later mismatch exists at the original accuracy.
+Operator report from private `mesh-probe-6b9aa8b3d82e…`, 2026-12-15: ProbeCompleted, restored=true, finalDifference=null, originalAccuracy=0.02711263857781887, fineAccuracy=0.00903754619260629. Both source copies verified unchanged. All differences reported were MOVENTO row 2/1/1 mesh triangle count. A first-mismatch report does not prove that no later mismatch exists at the original accuracy.
 
 | Mode | Import/adjusted | Placement and numbering | Commit | Saved/reopened at fine accuracy | Restored setting/reopen |
 | --- | --- | --- | --- | --- | --- |
-| root-baseline | 44 -> 24 | mismatch | not run | not run | not run |
-| direct-baseline | exact | exact | 44 -> 24 | not run | not run |
-| root-fine-before | exact | exact | exact | exact | 44 -> 24 |
-| root-fine-after | 44 -> 24, adjusted exact | exact | exact | exact | 44 -> 24 |
-| direct-fine-before | 44 -> 76 | mismatch | not run | not run | not run |
-| direct-fine-after | exact | exact | exact | exact | 44 -> 24 |
+| root-baseline | 44 → 24 | mismatch | not run | not run | not run |
+| direct-baseline | exact | exact | 44 → 24 | not run | not run |
+| root-fine-before | exact | exact | exact | exact | 44 → 24 |
+| root-fine-after | 44 → 24, adjusted exact | exact | exact | exact | 44 → 24 |
+| direct-fine-before | 44 → 76 | mismatch | not run | not run | not run |
+| direct-fine-after | exact | exact | exact | exact | 44 → 24 |
 
-Diagnostic candidates (private only, no publication or worker acceptance):
-- root-fine-before.b3d: 2621995 bytes, a003ffd817024cf3288615739c7eda19409bced1f550f42e7c73eb2a3fb9872c.
-- root-fine-after.b3d: 2621995 bytes, a15527e3af5a4621d73eb7130956402fa067b4bfc064dd111b5f62f43633636c.
-- direct-fine-after.b3d: 2617369 bytes, 4d7706fdac10bba62e94c69323207e4f5bd7fbc3fab97d36d9ec587aa6c6529b.
+The three diagnostic files remained private. None qualified for publication or worker acceptance.
+
+- root-fine-before.b3d: 2621995 bytes, a003ffd81702…
+- root-fine-after.b3d: 2621995 bytes, a15527e3af5a…
+- direct-fine-after.b3d: 2617369 bytes, 4d7706fdac10…
 
 All three saved candidates matched the full existing native comparator at fine accuracy, including their numbered snapshots and native reopen. After restoring the original setting, each first mismatch is again 44 -> 24, both in memory and on reopening. The original source itself reopens exactly with original accuracy. The fine shaft report additionally confirms the post-import adjustment has the exact original SHA-256, not just 44 triangles.
 

@@ -10,7 +10,7 @@
 | Magnetic depth or definition starts at the wrong plane | [Carrier replay](../tests/measured-magnetic-bindings.test.mjs) measures both signs and translated origins, preserves 76 mm total, rejects undeclared gaps and through drilling. | 5 |
 | Shelf pin variants or extra rows are silently interchanged | [FLIPPER](../tests/flipper-bindings.test.mjs) varies shelf, carrier, hand, front, turn, height and both reserve pitches. Verify eight diagnostic axes per shelf and unchanged installed counts. | 11 |
 
-Keep the original 1936 IDs, including updated literal edits for both gap checks, unclipped depth and loss of the middle hinge. At 3 mm verify the predicted plate setback, strike envelope, cup and clipped bore on the actual pins through reload and closed XML. Diagnostic reserves have no native persistence claim.
+The 1968 mutations on `ba1e51a` retain the original 1936 IDs, including updated literal edits for both gap checks, unclipped depth and loss of the middle hinge. At 3 mm the [live cabinet](archive/native-results.md#tall-two-door-cabinet) passed both reloads and closed XML. Compare the predicted plate setback, strike envelope, cup and clipped bore with the actual pins in engineering review. Diagnostic reserves have no native persistence claim.
 
 ## Single order and CI
 
@@ -37,7 +37,7 @@ Audit range `493f299..d87a566`. After `npm run build`, run `node --test tests/wo
 
 Additional controls reject a dotted brand prefix on an incompatible hinge, a tilted 568 mm through channel escaping a face, an observed 3.4995 mm wall against 3.5 mm, and an exchange of 0 and 40 mm corner pulls without a motion override. The original `kinematics-ignore-plan-config` edit now drops the survey at the single merge point. It must still fail the original door and drawer limiter test.
 
-`resident-acceptance-recipes` retains the historical resize coordinates and expects refusal for exhausted hinge adjustment and insufficient magnetic clearance separately. See the [synthetic A3 replay](measured-design.md#workshop-audit-replay) and [admission limits](status.md#admission-and-evidence-scope).
+`resident-acceptance-recipes` retains the historical resize coordinates and expects refusal for exhausted hinge adjustment and insufficient magnetic clearance separately. See the [synthetic A3 replay](measured-design.md#workshop-audit-replay) and [admission limits](archive/status-history-2026-12.md#admission-and-evidence-scope).
 
 ## Workshop package 2
 
@@ -185,7 +185,7 @@ See [focused replay and mutation coverage](testing.md#measured-xml-containers-an
 - [Draft runtime](../tests/measured-draft-runtime.test.mjs) covers reused native UIDs 105/106, one hidden root, a frame, an unrelated active document, file substitution across both reloads and a failed restore without retry. `empty draft pin and native count` varies model and disk evidence separately.
 - [Host](../tests/resident-host.test.mjs) and [catalog](../tests/catalog-inspect-runtime.test.mjs) exercise `resident-empty-batch` and `catalog-empty-seed`. A successful draft recovery cannot replace proof of the host's own empty anchor. The legacy automatic selector skips a measured-only host.
 - [Batch and XML](../tests/measured-batch.test.mjs) tests `empty-batch-copy`, stale receipts and revisions, tampered grants, standalone and resident publication, and strict closed XML. [MCP](../tests/measured-mcp-tools.test.mjs) refuses remote seed paths and conflicting fixture bytes. A [synthetic rehearsal](../tests/resident-acceptance-bundle.test.mjs) starts with no lab at all.
-- Native reproducer pending on 2026.12.3. Save a new empty model once, prepare [one grouped batch](operator-guide.md#grouped-acceptance-for-bazis-2026123), then with authorization run one host on its generated copy. Require zero roots and matching bytes at each start and restoration, both independent reload checks and a witnessed closed XML per result. Stop at the first discrepancy and preserve markers. No previous run is required.
+- The [six-model run](archive/native-results.md#grouped-empty-seed-resident-host-live-acceptance--xml-calibration-d1b0c3e--xml-193ab1a--2026-12-26) on 2026.12.3 used one saved empty model, [grouped preparation](operator-guide.md#grouped-acceptance-for-bazis-2026123) and one host on its generated copy. The [single draft](archive/native-results.md#tall-two-door-cabinet) later passed strict XML on its own revision. For a new case, use the same criteria. Require zero roots and matching bytes at each start and restoration, both independent reload checks and a witnessed closed XML per result. Stop at the first discrepancy and preserve markers. No previous run is required.
 
 ## Grouped preparation and edge legend
 
@@ -215,7 +215,7 @@ foreach ($seed in '0','20261226','4294967295') {
 | Swing hinges, wrong animation axis, reversed rotation or copied metadata pass admission | Reject a redirected side hinge. Recover the top edge and angular sign from world coordinates in `lift-reload-*`. Fault each saved copy separately. |
 | A second horizontal arc, upside-down triangle, stale stop or wrong blank passes an album audit | `lift projections` varies height and stop and corrupts a primitive or XML field independently. Separate controls alter the BOM angle, a band side and both reported stock dimensions together. |
 
-See [test scope](testing.md#wall-tiers-and-lift-up-fronts). An actual mechanism, anchor strength, installation and native persistence need separate evidence.
+See [test scope](testing.md#wall-tiers-and-lift-up-fronts). The [six-model run](archive/native-results.md#grouped-empty-seed-resident-host-live-acceptance--xml-calibration-d1b0c3e--xml-193ab1a--2026-12-26) confirmed saved lift axes and upward motion on both corners. Actual lift hardware, anchor strength and installation remain open.
 
 ## Corner assemblies
 
@@ -237,7 +237,7 @@ foreach ($seed in '0','20261226','4294967295') {
 | A filler edit left stale hinge bores or a return lost its runner orientation | `corner-edit-anchors` checks signed positions after a resize and reversal. The stateful runner loses its basis during reload and must stop before publication |
 | A turned worktop lost contact with its support or plinth | `corner-kitchen` varies overhangs and recesses and corrupts one edge at a time. Independent source-only controls also perturb the seam and bearing |
 
-The four cardinal directions, simultaneous moving pairs, one-degree limiter replay, handle envelopes, signed XML hole directions and plan arcs have separate controls under `tests/corner-*.test.mjs`. The two [mirrored corner variants](archive/native-results.md#grouped-empty-seed-resident-host-live-acceptance--xml-calibration-d1b0c3e--xml-e754d19--2026-12-26) passed native reloads and standalone strict XML. Actual lifting hardware, load and site fit remain open.
+The four cardinal directions, simultaneous moving pairs, one-degree limiter replay, handle envelopes, signed XML hole directions and plan arcs have separate controls under `tests/corner-*.test.mjs`. The two [mirrored corner variants](archive/native-results.md#grouped-empty-seed-resident-host-live-acceptance--xml-calibration-d1b0c3e--xml-193ab1a--2026-12-26) passed native reloads and standalone strict XML. Actual lifting hardware, load and site fit remain open.
 
 ## Kitchen scale
 
@@ -305,7 +305,7 @@ The [counterexample register](engineering-audit.md) maps fixed examples to gener
 | `audit-xml` | Keep names or counts while changing pins, signs, copies, receipt identity and project. Include valid repeated positions. |
 | `audit-inventory`, `audit-cards` | Change stock and tool profiles independently of names and quantities. Change actual table cells, dimensions, circles, edge strokes and groove projections while leaving coverage unchanged. Retain controls for equal curves, distinct mitre names and half-millimetre stock totals. |
 
-Direct acceptance of native transforms, catalog widths, machining, file persistence and XML calibration remains open for the revised bundle.
+These tests alone leave native transforms, catalog widths, machining, file persistence and XML calibration open. The later [six-model run](archive/native-results.md#grouped-empty-seed-resident-host-live-acceptance--xml-calibration-d1b0c3e--xml-193ab1a--2026-12-26) established reloads and edge slots on four signed axes for the tested variants only.
 
 ## Agent decision evals
 
@@ -384,27 +384,27 @@ Audit boundary: main at 81b6a7f, first-parent-visible GitHub commit listing, 126
 
 Seed replay: `BAZIS_PROPERTY_SEED=12648430` (PowerShell: `$env:BAZIS_PROPERTY_SEED='12648430'`); run `npm test`. Each named property uses independent deterministic cases; failing case index and seed are reported. No automatic shrinking. Keep the minimized fixed regressions and mutation gate. New offline defect fixes must include a generated invariant; native-only defects must retain a precise native reproducer and explicit evidence boundary.
 
-- 087a448 / CI #138: indexed shelf IDs could be undefined under strict TypeScript compilation. Explicit checked support identities; `shared-carcass` property now checks every generated lower/upper panel ID and matching physical Y faces, including zero-shelf sections. Keep noUncheckedIndexedAccess enabled. Candidate CI pending.
+- 087a448 / CI #138: indexed shelf IDs could be undefined under strict TypeScript compilation. Explicit checked support identities; `shared-carcass` property now checks every generated lower/upper panel ID and matching physical Y faces, including zero-shelf sections. Keep noUncheckedIndexedAccess enabled. The correction followed at `e2d2b91`.
 
-- 8782eef / CI #147: duplicate local `b` binding prevented module loading; rename fitting bounds, retain direct module-import regression in reference-joints.test.mjs. Preflight found synthetic shared-coordinate aliasing between plan and inspection; serialized fixture matches actual separate JSON records. Existing joint-transfer and joint-set-conflict generated checks and both mutation gates retained. Full candidate CI pending.
+- 8782eef / CI #147: duplicate local `b` binding prevented module loading; rename fitting bounds, retain direct module-import regression in reference-joints.test.mjs. Preflight found synthetic shared-coordinate aliasing between plan and inspection; serialized fixture matches actual separate JSON records. Existing joint-transfer and joint-set-conflict generated checks and both mutation gates retained. See the follow-up at `f720953`.
 
-- 7d913df / CI #151: ordinary suite 209/209 on both runtimes, mutation baseline failed due to a transitive dist import absent from the source-only sandbox. Split pure transfer/property tests from integration and retain the article mutation unchanged except target path. Fixed environment regression executes the actual named pure suite in a source-only subprocess (including its 96 generated cases); shared sandbox directory contract prevents drift. No mutation waived. Candidate CI pending.
+- 7d913df / CI #151: ordinary suite 209/209 on both runtimes, mutation baseline failed due to a transitive dist import absent from the source-only sandbox. Split pure transfer/property tests from integration and retain the article mutation unchanged except target path. Fixed environment regression executes the actual named pure suite in a source-only subprocess (including its 96 generated cases); shared sandbox directory contract prevents drift. No mutation waived. The follow-up is `5915241`.
 
-- 5915241 native dowel probe: donor-stage rejection of zero triangles despite existing native drilling definitions. Regression tests source representation helper and 96 generated cases (empty vs solid, count and mesh changes); targeted mutation requires exact donor representation. Fresh native calibration pending CI.
+- 5915241 native dowel probe: donor-stage rejection of zero triangles despite existing native drilling definitions. Regression tests source representation helper and 96 generated cases (empty vs solid, count and mesh changes); targeted mutation requires exact donor representation. The [subsequent calibration](archive/resident-acceptance-2026-12-15.md#native-bare-mdf16-dowel-calibration-accepted--2026-12-15) passed at `cdbf840`.
 
 
 ## Integrated worker numbering boundary — native failure and correction (2026-12-15)
 
 CI #159 on 0c9397f passed 223/223 tests and 32/32 mutations on Windows Node 22.14.0 and 26. First new joined native job (1040×850×420, 8 panels, 24 dowels, 48 bores) reached post-numbering readback, then failed "Mounted panel geometry or finish differs." No output was published; recovery reopened-base-verified, resident host stopped, second job not started. The failure occurred after successful pre-numbering mount/readback and after the post-numbering bore comparison, but the original failure report omitted the first differing panel field. Do not claim the exact changed field from that report.
 
-Official BAZIS Script API documents ArtPos and Designation as distinct properties and the native arranger assigns both positions and designations. Vendor update 2023-10-30 explicitly documents clearing user designations when hierarchical numbering is disabled (https://bazissoft.ru/updates/sys/2023/2023-10-30?amp=true). Designation change is a plausible explanation, not a confirmed observation in the failed job. The prior gate excluded only ArtPos even during allObjects. New gate permits only ArtPos and Designation to change at the explicit native arrange(allObjects) boundary; shape, local/global geometry, finish, face/texture metadata, identities and all bores remain checked. Store full before/after panel evidence and independently verify the transition on the operator side. Freeze the post-numbering snapshot and require it unchanged during arrange(check), commit, save, candidate and final reopen. Outside the numbering operation designation changes remain failures. Record first differing field, panel identity, expected/actual value and stage in private failure report and compact field/component diagnostic. No production settings modified, no native geometry tolerance loosened. Test clearing/assigning designations, forbidden texture/face changes, mount/check/reopen designation corruption, generated dimensions, artifact transition corruption, and targeted mutation of the finish gate. Full correction CI and fresh native acceptance pending; do not reuse failed host or job. Existing successful private calibration is unchanged.
+Official BAZIS Script API documents ArtPos and Designation as distinct properties and the native arranger assigns both positions and designations. Vendor update 2023-10-30 explicitly documents clearing user designations when hierarchical numbering is disabled (https://bazissoft.ru/updates/sys/2023/2023-10-30?amp=true). Designation change is a plausible explanation, not a confirmed observation in the failed job. The prior gate excluded only ArtPos even during allObjects. New gate permits only ArtPos and Designation to change at the explicit native arrange(allObjects) boundary; shape, local/global geometry, finish, face/texture metadata, identities and all bores remain checked. Store full before/after panel evidence and independently verify the transition on the operator side. Freeze the post-numbering snapshot and require it unchanged during arrange(check), commit, save, candidate and final reopen. Outside the numbering operation designation changes remain failures. Record first differing field, panel identity, expected/actual value and stage in private failure report and compact field/component diagnostic. No production settings modified, no native geometry tolerance loosened. Test clearing/assigning designations, forbidden texture/face changes, mount/check/reopen designation corruption, generated dimensions, artifact transition corruption, and targeted mutation of the finish gate. The correction at `9f75e83` preceded [fresh acceptance](archive/resident-acceptance-2026-12-15.md#integrated-shared-carcass-joints-accepted--2026-12-15) at `1f49c68`. Do not reuse the failed host or job. Existing successful private calibration is unchanged.
 
 
 ## Explicit section route guard (2026-12-15)
 
 CI #162 at 9f75e83 passed 226/226 tests and 33/33 mutations, both Windows versions. Subsequent operator attempt requested SectionDraftDefinition but returned schemaVersion 1 mixed component plan, 29 panels/358 bores, instead of schemaVersion 4. It failed at the already known uncalibrated mixed import triangle mismatch. No joined numbering evidence from that attempt; recovery reopened-base-verified, not-published, host stopped. An explicitly bound empty string previously bypassed the truthiness check in MoventoBatch.ps1 and selected the default composition. The exact variable value in the operator shell was not captured; this is a demonstrated route defect, not proof of the particular shell state. Reject null/empty/whitespace definition parameters before preparation; require an existing section file, schema and intended plan version; bind the exact raw definition SHA-256 to prepared session metadata and check the returned route and plan identities in Prepare and again in recursive Run before controller invocation. Default composition remains available when deliberately invoked without a definition. Real PowerShell regression with stub Node/build actions exercises missing parameters, wrong route/hash/version and correct geometry/joined intent. No native mount, numbering or mesh rule changed. Exact CI required before main; fresh host and fresh session only, recreate the definition explicitly rather than rely on an earlier shell variable. Do not repeat calibration or retry the failed mixed job.
 
-- Rear contour direction: native 1040×850 rear returned reversed left-edge endpoints. Exact undirected rectangle edge bijection tested for all 16 reversal masks and reversed list order at four sizes, rejects missing/duplicate/displaced/non-line edges; full extension regression requires unchanged native snapshot through reload. Targeted edge-match mutation. Historical offline reinspection pending.
+- Rear contour direction: native 1040×850 rear returned reversed left-edge endpoints. Exact undirected rectangle edge bijection tested for all 16 reversal masks and reversed list order at four sizes, rejects missing/duplicate/displaced/non-line edges; full extension regression requires unchanged native snapshot through reload. Targeted edge-match mutation. See the historical reinspection at `d953d36` below.
 
 ## Historical rear16 extension independently accepted — 2026-12-15
 
@@ -412,11 +412,11 @@ Operator transcript confirms `HistoricalPrivateSectionExtensionEvidenceVerified`
 
 - Audit 218c61c: seeded resident deadline and blind residual properties, exact start/revocation/claim and post-load tests, position group and scoped front evidence regressions. Native delayed-dispatch observation remains code-derived. See status for scope.
 
-- Second audit: full v5 queue/HTTP/MCP stdio regression, strict front pair negatives, active host acknowledgement/abort and deferred job revocation, hinged-seed ray residual, actual section artifact grouping, and grouped native XML adapter fixture. Actual BAZIS and native XML still pending.
+- Second audit: full v5 queue/HTTP/MCP stdio regression, strict front pair negatives, active host acknowledgement/abort and deferred job revocation, hinged-seed ray residual, actual section artifact grouping, and grouped native XML adapter fixture. Native export was pending at that checkpoint.
 
-- Third audit: near-unit legacy hinged ray normalization, first-host ACK observation and post-restore revocation mutations; XML product scope/multiplicity, unsupported nonempty edge lists and both mixed grouped/single row orders. Actual native XML export and grouped row semantics remain pending.
+- Third audit: near-unit legacy hinged ray normalization, first-host ACK observation and post-restore revocation mutations; XML product scope/multiplicity, unsupported nonempty edge lists and both mixed grouped/single row orders. The subsequent native export exposed the grouping discrepancy below.
 
-- Native XML grouping discrepancy: pure allocation regressions and 64 seeded renumber/order cases; model profile, XML bore and uniqueness mutations; synthetic PowerShell adapter replay. Real saved XML replay pending; no full production approval.
+- Native XML grouping discrepancy: pure allocation regressions and 64 seeded renumber/order cases; model profile, XML bore and uniqueness mutations; synthetic PowerShell adapter replay. The [saved v5 XML](native-specification.md) was reconciled by `2337210` and recorded at `81de390`. Production approval remains open.
 
 ## Measured design and overlay limits
 
@@ -436,7 +436,7 @@ Measured placement regression checks 80 seeded fractional shelf heights with non
 
 ## API 9 offline verifiers (mesh, catalog fittings, veneer/mitre)
 
-Pure zero-dependency verifiers are isolated from the external `saxes` XML parser so their tests and six new targeted mutations execute in the source-only sandbox (`bridge/scripts/tests/fixtures`, no `node_modules`).
+Pure zero-dependency verifiers are isolated from the external `saxes` XML parser so their tests and six new targeted mutations execute in the source-only sandbox (`bridge/`, `scripts/`, `tests/`, `fixtures/`, no `node_modules`).
 
 - `mesh-collisions-invariance` (48 seeded translations and axis permutations): verifies triangle-vs-panel clipping before single-bore convex cylinder checks; mutations `mesh-waive-interior-clip` and `mesh-waive-single-bore`.
 - `catalog-fitting-datum` (48 seeded cardinal orientations, offsets and collar thicknesses): measures shank, projection and collar from the native hole datum rather than `GabMin/GabMax`, rejects zero-gap collar interference and foreign panel mesh intrusion; mutations `fitting-waive-collar-clearance` and `fitting-waive-foreign-mesh`.
@@ -464,7 +464,7 @@ Native reproducer at 27e0c7d: generate a double-veneered single carcass with thr
 
 ## Mixed shelves and backs
 
-measured-mixed-thickness checks fractional openings, independently projected rear and shelf extents, core limits and finishes. Pure regressions cover overlay depth closure, shelf thickness in the reverse chain, rear finish exclusion and independent shelf depth and thickness verification. Native evidence pending.
+measured-mixed-thickness checks fractional openings, independently projected rear and shelf extents, core limits and finishes. Pure regressions cover overlay depth closure, shelf thickness in the reverse chain, rear finish exclusion and independent shelf depth and thickness verification. The [A and B runs](archive/native-results.md#measured-draft-grouped-run-2026-12-21) accepted mixed shelves and inset and overlay backs at `c473d49`.
 
 ## Measured catalog invariants
 
@@ -472,7 +472,7 @@ measured-fitting-placement varies world translations and tests both possible ver
 
 ## Sparse API 9 drilling results
 
-The measured runtime regression reproduces a null FindBodyInfo on the undrilled shelf of a face-mounted support. Restoring the previous conditional fails this case (measured-require-empty-body). A null drilled side fails independent bore matching and a present malformed shelf record fails body validation. The measured-fitting-reload seed varies null shelf and undefined empty results across mount types and reloads. Native reproducer pending: compare the support side bore against the plan with no shelf or rear drilling after each reload.
+The measured runtime regression reproduces a null FindBodyInfo on the undrilled shelf of a face-mounted support. Restoring the previous conditional fails this case (measured-require-empty-body). A null drilled side fails independent bore matching and a present malformed shelf record fails body validation. The measured-fitting-reload seed varies null shelf and undefined empty results across mount types and reloads. The [C3 reproducer](archive/native-results.md#measured-draft-grouped-run-2026-12-21) at `f2842a8` passed both reloads with four planned side bores and no shelf or rear drilling.
 
 ## Round supports and mesh precision
 
@@ -540,7 +540,7 @@ Seeded tests vary rear perimeter inset and width, and perturb drilling position,
 
 ## Offline increments · 2026-12-26
 
-See [verified offline revisions](status.md#verified-offline-revisions) for the corresponding commits, test counts and CI runs.
+See [verified offline revisions](archive/status-history-2026-12.md#verified-offline-revisions) for the corresponding commits, test counts and CI runs.
 
 Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` and `26`) reported zero skips and both exit codes zero. All four approvals remain false.
 
@@ -557,7 +557,7 @@ Local tests and source-only mutations passed. Both Windows jobs (Node `22.14.0` 
 
 - `tests/cutting-integrity.test.mjs` varies trim, grain, kerf, carcass dimensions and opposite leaf spans. The source-only edit module keeps the real arithmetic under mutation. A separate generated drawing test checks deliberate blank overlap. The private nesting result is recorded only as aggregate evidence.
 - `tests/built-in-integrity.test.mjs` varies wall gaps and cutout sizes. A triangle spanning the aperture with all vertices outside and a duplicate replacing a missing wall triangle must both fail. The compiled suite checks two coordinate frames, obstruction by a shelf or partition, edited depth and a displaced card contour. XML tests require explicit width and depth fields even for zero-profile free-form exports.
-- Built-in synthetic fixtures vary overhangs, niche gaps, cutout positions and reveal thickness. Stateful AddCut regressions reject a capped opening, missing walls and duplicated triangles. Native geometry and XML persistence remain unverified.
+- Built-in synthetic fixtures vary overhangs, niche gaps, cutout positions and reveal thickness. Stateful AddCut regressions reject a capped opening, missing walls and duplicated triangles. The `built-in` case in the [six-model run](archive/native-results.md#grouped-empty-seed-resident-host-live-acceptance--xml-calibration-d1b0c3e--xml-193ab1a--2026-12-26) passed paired through-cut mesh checks and standalone closed XML verification. Site fit and worktop support are separate.
 - `tests/legacy-worker-admission.test.mjs` exercises both seed preparers after synthetic reopen. Seeded cases vary worker ownership, failed and verified evidence, explicit project inputs, resident stop and request markers, and MOVENTO module selection. PowerShell dispatch and clipboard calls are isolated. No BAZIS session runs.
 
 ## Measured route, controller and resume evidence
