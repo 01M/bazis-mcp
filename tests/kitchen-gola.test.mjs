@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
 import {golaCabinet,golaSurvey} from '../fixtures/kitchen-gola.mjs';
+import {grooveReceipt} from '../fixtures/groove-snapshot.mjs';
 import {diffMeasuredRecipes} from '../scripts/measured-diff.mjs';
 import {runnerBinding} from '../fixtures/measured-runner-binding.mjs';
 import {golaObstacles,planGola,verifyGola,verifyGolaClearance} from '../scripts/kitchen-gola.mjs';
 import {rotateAssembly} from '../scripts/measured-corner.mjs';
 import {compileMeasuredDraftRecipe,validateMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
-import {verifyGrooveMesh} from '../scripts/panel-finish-geometry.mjs';
+import {operationSign,verifyGrooveMesh} from '../scripts/panel-finish-geometry.mjs';
 import {verifyMeasuredXmlAgainstRecipe} from '../scripts/measured-xml-verify.mjs';
 
 const compile=frontFacing=>compileMeasuredDraftRecipe(golaSurvey(),{frontFacing,frontEdgeBand:null}).recipe;
@@ -143,7 +144,9 @@ test('Gola admission binds each signed cutter and remaining web to the unturned 
     const recipe=compile(front);
     const asm=recipe.assemblies[0], p=asm.panels[0];
     const start=front==='+Z'?355:0;
-    assert.deepEqual(p.grooves.map(c=>c.sign),['GOLA-L-844-56-25-16-X'+start,'GOLA-C-414-72-25-16-X'+start]);
+    assert.deepEqual(p.grooves.map(c=>c.sign),[
+      'GOLA-L-gola:0:H:872:'+start+':'+(start+25)+':56:16:gola-L',
+      'GOLA-C-gola:0:H:450:'+start+':'+(start+25)+':72:16:gola-C1']);
     assert.doesNotThrow(()=>verifyGola(asm,front==='+Z'));
     for (const change of [
       p=>p.grooves[1].centerMm++, p=>p.grooves[0].worldMinMm[1]++,
@@ -154,6 +157,12 @@ test('Gola admission binds each signed cutter and remaining web to the unturned 
       const copy=structuredClone(recipe);
       change(copy.assemblies[0].panels[0]);
       assert.throws(()=>validateMeasuredDraftRecipe(copy),/Gola/);
+      const edits=copy.assemblies[0].panels[0].grooves;
+      if (edits.every((g,i)=>g.sign===p.grooves[i].sign)) {
+        // A new but internally consistent mark does not change the grip.
+        for (const g of edits) g.sign=operationSign(g);
+        assert.throws(()=>verifyGola(copy.assemblies[0],front==='+Z'),/Gola/);
+      }
     }
     const g=asm.spec.gola;
     p.grooves.push({...p.grooves[0],through:undefined});
@@ -251,20 +260,25 @@ test('Gola XML rejects a displaced groove even with matching stale recipe and ex
   const recipe=compile('+Z');
   const panels=recipe.assemblies[0].panels.map(p=>{
     const [w,h,t]=p.faceSizeMm;
-    return {name:p.name,material:p.material,quantity:1,finishedLengthMm:w,finishedWidthMm:h,
-      cutLengthMm:w,cutWidthMm:h,thicknessMm:t,grooves:p.role==='side'?['GOLA-L-844-56-25-16-X355',
-        'GOLA-C-414-72-25-16-X355'].map((sign,i)=>({type:0,name:i?'Gola C':'Gola L',sign,
+    return {name:p.name,material:p.material,position:recipe.assemblies[0].panels.indexOf(p)+1,
+      quantity:1,finishedLengthMm:w,finishedWidthMm:h,
+      cutLengthMm:w,cutWidthMm:h,thicknessMm:t,grooves:p.role==='side'?['GOLA-L-gola:0:H:872:355:380:56:16:gola-L',
+        'GOLA-C-gola:0:H:450:355:380:72:16:gola-C1'].map((sign,i)=>({type:0,name:i?'Gola C':'Gola L',sign,
           lengthMm:25,widthMm:0,depthMm:0})):[]};
   });
-  const verify=()=>verifyMeasuredXmlAgainstRecipe(recipe,{panels,hardware:[]});
+  const receipt=grooveReceipt(recipe);
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe,{panels,hardware:[]}).ok,false);
+  const verify=()=>verifyMeasuredXmlAgainstRecipe(recipe,{panels,hardware:[]},{receipt});
   assert.equal(verify().ok,true);
   const c=panels[0].grooves[1];
-  for (const [key,v] of [['sign',c.sign.replace('X355','X0')],['widthMm',undefined],['depthMm',undefined],['lengthMm',24]]) {
+  for (const [key,v] of [['sign',c.sign.replace(':355:',':0:')],['widthMm',undefined],['depthMm',undefined],['lengthMm',24]]) {
     const old=c[key];
     c[key]=v;
     assert.equal(verify().ok,false);
     c[key]=old;
   }
-  recipe.assemblies[0].panels[0].grooves[1].centerMm+=3;
+  const cut=recipe.assemblies[0].panels[0].grooves[1];
+  cut.centerMm+=3;
+  cut.sign=c.sign=c.sign.replace(':450:',':453:');
   assert.ok(verify().issues.some(i=>i.code==='KITCHEN_RECIPE_MISMATCH'));
 });

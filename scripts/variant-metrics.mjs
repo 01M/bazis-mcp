@@ -91,10 +91,20 @@ export function variantMetrics({recipe,kinematics},profile) {
   const {boards,finish,edges,hardware,memberPatterns,golaProfiles=[],total,sheets}=workshopSchedule(bom,cuts,recipe);
   const blankAreaM2=checkedBlankAreaM2(bom.panels,total,recipe.totals.panels);
   const storage=storageVolume(recipe.assemblies);
+  const equipment={};
+  if (recipe.wardrobeRails) equipment.wardrobe=recipe.wardrobeRails.map(r=>({
+    identity:r.identity,kind:r.kind,use:r.use,cutLengthMm:r.cutLengthMm,designLoadKg:r.designLoadKg,
+    depthMm:r.depthMm,railToBottomMm:r.railToBottomMm,railHeightFromFloorMm:r.railHeightFromFloorMm,
+    status:r.status}));
+  if (recipe.ledChannels) equipment.lighting={
+    profiles:recipe.ledChannels.map(({assemblyId,opId,profileRef,stripRef,lengthMm,cable,status})=>
+      ({assemblyId,opId,profileRef,article:stripRef.article,lengthMm,cableMm:cable.lengthMm,status})),
+    drivers:recipe.ledDrivers.map(({assemblyId,id,article,ratedW,loadW,status})=>
+      ({assemblyId,id,article,ratedW,loadW,status}))};
   return {storage,partCount:bom.panels.length,shelfCount:bom.panels.filter(p=>p.role==='shelf').length,
     cutting:total,cuttingIssue,sheets,boards,blankAreaM2,
     finish:finish.map(({marks,...layer})=>({...layer,count:marks.length})),
     edges,edgeLengthM:recipe.totals.totalBandLengthMm/1000,
     gola:golaProfiles.map(({pieces,...profile})=>({...profile,count:pieces.length})),
-    hardware,memberPatterns};
+    ...equipment,hardware,memberPatterns};
 }

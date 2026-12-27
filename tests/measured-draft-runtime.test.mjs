@@ -21,6 +21,7 @@ import { property } from '../fixtures/property.mjs';
 import { stockFaces } from '../fixtures/measured-snapshot.mjs';
 import { runnerBinding, runnerProject } from '../fixtures/measured-runner-binding.mjs';
 import { golaSurvey } from '../fixtures/kitchen-gola.mjs';
+import { lightingSurvey } from '../fixtures/groove-snapshot.mjs';
 import { compilePanelLab } from '../scripts/panel-lab.mjs';
 import {
   MEASURED_IDENTITY_KEY,
@@ -595,6 +596,14 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
             }
             triangles.push({ Vertex1: ptG(c0, l0, floorZ), Vertex2: ptG(c1, l0, floorZ), Vertex3: ptG(c1, l1, floorZ) });
             triangles.push({ Vertex1: ptG(c0, l0, floorZ), Vertex2: ptG(c1, l1, floorZ), Vertex3: ptG(c0, l1, floorZ) });
+            const path=[[c0,l0],[c1,l0],[c1,l1],[c0,l1]];
+            const at=(i,z)=>ptG(...path[i%4],z);
+            for (let i=0;i<4;i++) {
+              if (i===0 && l0===0 || i===2 && l1===(lenAxis===0?w:h)) continue;
+              if (fault==='blind-wall' && i===1) continue;
+              triangles.push({Vertex1:at(i,entry),Vertex2:at(i+1,entry),Vertex3:at(i+1,floorZ)},
+                {Vertex1:at(i,entry),Vertex2:at(i+1,floorZ),Vertex3:at(i,floorZ)});
+            }
             if (fault === 'groove-uncut-cavity') {
               const midZ = fromLow ? (zLo + floorZ) / 2 : (zHi + floorZ) / 2;
               triangles.push({ Vertex1: ptG(center, (l0 + l1) / 2, midZ), Vertex2: ptG(c0, l0, floorZ), Vertex3: ptG(c1, l0, floorZ) });
@@ -3098,6 +3107,21 @@ test('property: groove AddCut trajectories stay within panel bounds without expa
     assert.equal(receipt.status, 'MeasuredDraftReopened');
     assert.equal(receipt.totals.grooves, 4);
   });
+});
+
+test('multiple LED AddCut profiles and a cable entry survive both synthetic reloads',()=>{
+  const {recipe}=compileMeasuredDraftRecipe(lightingSurvey(),{frontEdgeBand:null});
+  const receipt=createSyntheticBazisHarness({recipe}).run();
+  const cuts=receipt.inspection.assemblies[0].panels.find(p=>p.cuts).cutDetails;
+  assert.deepEqual([...cuts].map(c=>c.sign),[
+    'cable-entry:0:H:180:361:383:16:18:above-entry','led:0:H:120:82:282:14:7:above',
+    'led:0:L:120:82:282:14:7:under1','led:0:L:240:82:282:14:7:under2']);
+  assert.ok(cuts.every(c=>c.freeForm===true));
+  for (const fault of ['blind-wall','cutout-cap','groove-uncut-cavity']) {
+    const bad=createSyntheticBazisHarness({recipe,fault});
+    assert.throws(()=>bad.run(),/GROOVE_MESH_INVALID/);
+    assert.equal(bad.files.has(bad.outputPath),false);
+  }
 });
 
 test('Gola L and C AddCut mouths remain open across both synthetic reloads',()=>{

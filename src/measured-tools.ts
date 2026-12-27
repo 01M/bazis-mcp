@@ -13,6 +13,7 @@ const frontEdgeBandSchema = z.union([
   z.null(),
   z.strictObject({
     thicknessMm: z.number().finite().positive().max(20),
+    clipPanel: z.boolean().optional(),
     material: label.optional()
   })
 ]);
@@ -39,6 +40,7 @@ const panelMaterialBindingSchema = z.strictObject({
 
 const baseMeasuredFields = {
   measured: z.record(z.string(), z.unknown()).describe(
+    'Optional cabinet.ledChannels and ledDrivers use panel-local cutter dimensions, cabinet XYZ routes and explicit electrical profiles. wardrobeRails on a cabinet or section require product, support, load and hanging dimensions. Pantographs also require a matching motion profile. Equipment remains calculated and unverified. ' +
     'mm: source, width, height, depth, runs[{id,width,levels:[{id,height,cabinet:{depthMm,panelThicknessMm,shelfCount or sections}}]}]. Optional cabinet.kitchenUse=base|wall requests functional checks for domestic kitchen storage with floor at Y=0. Exclude appliance niches. Base options: top.mode=rails with front/rear, gola with top L and/or middle C and minWebMm, applianceStack with bays and explicit shaft/inlet, or dishwasher (450/600, applied facade and pivot) between two under-sides bases. Optional corner {turn:left|right,width,depth,runs,fillerMm:{A,B},handleMm:{A,B},clearanceMm}. Widths include the return body plane plus filler. Wing depth bounds all tiers. Use reserve:true for a gap, level.depth for installed tier depth, cornerFillerMm on paired upper levels or cornerInsetMm for an independent return. doors.mode=overlay-lift opens upward. Supply site.height with commonDatum or kinematics.ceilingYMm.'
   ),
   projectId: z.string().regex(/^measured-[a-f0-9]{32}$/).optional(),
@@ -122,7 +124,7 @@ export const measuredEditInputSchema = z.strictObject({
   ...sourceFields,
   compact,
   operations: z.array(z.record(z.string(),z.unknown())).min(1).max(128).describe(
-    'Batch edits include resizeLevel {levelId:run/level, height?, depth?}, setDoors {moduleId, sectionId?, doors}, setDoorLimiter {doorId, angleDeg:number|null}.'
+    'Batch edits include resizeLevel {levelId:run/level, height?, depth?}, setDoors {moduleId, sectionId?, doors}, setDoorLimiter {doorId, angleDeg:number|null}, setLedChannels, setLedDrivers and setWardrobeRails (moduleId, optional sectionId for rails, corresponding array or null).'
   )
 }).refine(oneSource, sourceMessage);
 

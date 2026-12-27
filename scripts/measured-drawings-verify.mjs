@@ -101,7 +101,7 @@ function matchGrooveList(expected, actual) {
   for (const e of expected) {
     const idx = actual.findIndex((a, i) =>
       !used[i] &&
-      a.axis === e.axis && a.through===e.through &&
+      a.axis === e.axis && a.through===e.through && a.opId===e.opId && a.role===e.role &&
       a.sign === (e.sign || e.name) && a.highFace === e.highFace && a.stopped === e.stopped &&
       a.startMm === e.startMm && a.endMm === e.endMm &&
       Math.abs(a.centerMm - e.centerMm) <= EPS &&
@@ -1026,7 +1026,8 @@ function printedMaterial(name) {
 
 function checkMachiningSection(sheet,exp,table,issue) {
   const {panel,grooves,bores,finishedThicknessMm:t}=exp;
-  const bevel=panel.mitreCuts?.[0], slot=grooves.find(g=>!g.through);
+  const slots=grooves.filter(g=>!g.through);
+  const bevel=panel.mitreCuts?.[0], [slot]=slots;
   const face=bores.filter(h=>Math.abs(h.dz)>.5&&h.kindLabel!=='скв.'&&h.t<t)
     .sort((a,b)=>b.d-a.d || a.kindLabel.localeCompare(b.kindLabel) || a.t-b.t)[0];
   const size=bevel?t:slot?slot.widthMm:face?.d;
@@ -1035,11 +1036,12 @@ function checkMachiningSection(sheet,exp,table,issue) {
   const hatch=sheet.primitives.lines.filter(l=>l.layer==='HATCH');
   const captions=sheet.labels.filter(l=>['profile-heading','profile-note'].includes(l.kind));
   const top=onPaper(table.y+table.h+15);
-  if (!(size>0 && depth>0 && size+40<table.w && depth<=t && top+t+12<sheet.titleBlockMm.y)) {
+  if (slots.length>1 || slot?.role==='led' ||
+      !(size>0 && depth>0 && size+40<table.w && depth<=t && top+t+12<sheet.titleBlockMm.y)) {
     if (contour.length||captions.length||hatch.length) issue('CARD_SECTION');
     return;
   }
-  const code=bevel?'З'+(grooves.length+1):slot?'П'+(grooves.indexOf(slot)+1):'Ø'+mmText(size);
+  const code=bevel?'З'+(grooves.length+1):slot?'П1':'Ø'+mmText(size);
   const upper=bevel?bevel.high:slot?slot.highFace:face.dz<0;
   const right=bevel && sheet.sourceCoverage.rotated && bevel.axis===0 ? !bevel.max:bevel?.max;
   const label='Профиль операции   /   '+code+'   ·   М 1:1   ·   Z+ сверху';
@@ -1080,6 +1082,67 @@ function checkMachiningSection(sheet,exp,table,issue) {
     const cut=bevel?0:Math.max(0,Math.min(width-18,c)-Math.max(18,c-depth));
     if (Math.abs(covered+cut-(Math.min(c,width)-Math.max(0,c-t)))>.00301) issue('CARD_SECTION');
   }
+}
+
+// Reconstruct every strip from the recipe, without using the workshop's
+// overlap list or relying on the number of profiles the builder declared.
+function verifyGrooveSections(pack,profiles,expected,issue) {
+  const sheets=pack.sheets.filter(s=>s.kind==='profiles');
+  if(pack.includePanelSheets) for(const [index,ids] of profiles) {
+    const rec=expected.get(ids[0]), {grooves,core,finishedLengthMm:L,finishedWidthMm:W}=rec;
+    const blind=grooves.filter(g=>!g.through);
+    if(blind.length<=1 && !blind.some(g=>g.role==='led')) continue;
+    const rotated=!rec.panel.curve && L<W*.45;
+    const ops=blind.map((g,i)=>{
+      const u=g.centerMm-g.widthMm/2,v=g.centerMm+g.widthMm/2;
+      const [x1,x2,y1,y2]=g.axis?[u,v,g.startMm,g.endMm]:[g.startMm,g.endMm,u,v];
+      const limits=rotated?[y1,y2,L-x2,L-x1]:[x1,x2,y1,y2];
+      return {code:'П'+(1+i),name:g.role==='led'?'LED · '+g.opId:'Задник',limits,
+        top:g.highFace?g.depthMm:0,bottom:g.highFace?0:g.depthMm,width:g.widthMm};
+    });
+    const items=ops.slice();
+    for(const high of ops.filter(r=>r.top)) for(const low of ops.filter(r=>r.bottom)) {
+      const limits=high.limits.map((v,i)=>i%2?Math.min(v,low.limits[i]):Math.max(v,low.limits[i]));
+      const dx=limits[1]-limits[0],dy=limits[3]-limits[2];
+      if(Math.min(dx,dy)>1e-8) items.push({code:high.code+' / '+low.code,
+        name:'Встречные · по '+(dx<=dy+1e-8?'X':'Y'),limits,width:Math.min(dx,dy),top:high.top,bottom:low.bottom});
+    }
+    const positions=Array.from(new Set(ids.map(id=>expected.get(id).artPos)));
+    const compact=pack.paperFormat==='A4', left=compact?82:105, rowH=compact?26:29;
+    for(let part=1;items.length;part++) {
+      const page=sheets.shift(), rows=items.splice(0,compact?5:7);
+      if(!page) return issue('GROOVE_SECTION_MISSING');
+      const t=page.tables[0], sc=page.scaleRatio;
+      const label='Сверху Z+   /   цветом показана выборка   ·   T = '+mmText(core)+' мм';
+      if(!same(page.sourceCoverage,{kind:'profiles',profileIndex:index,part}) ||
+          page.title!=='Сечения пазов   /   Поз. '+positions.join(', ')+'   ·   '+part ||
+          !same(page.labels.filter(l=>l.kind==='profile-datum').map(l=>l.text),[label,
+            'Для одиночного паза остаток дан без встречных выборок. В строках пар показана только общая зона.']) ||
+          page.tables.length!==1 || t?.id!=='groove-sections'||t.x!==left||t.y!==28||t.headerH!==8||t.rowH!==rowH||
+          !same(t.headers,['Паз','Назначение','X по карте','Y по карте','С Z+','С Z−','Остаток']) ||
+          t.rows.length!==rows.length) issue('GROOVE_SECTION_TABLE');
+      const rects=page.primitives.rects.filter(r=>!['TITLEBLOCK','FRAME'].includes(r.layer));
+      for(const [i,{code,name,limits,width,top,bottom}] of rows.entries()) {
+        const remaining=core-bottom-top;
+        const span=k=>mmText(limits[k])+' … '+mmText(limits[k+1]);
+        if(!same(t?.rows?.[i],[code,name,span(0),span(2),top?mmText(top):'—',
+          bottom?mmText(bottom):'—',mmText(remaining)])) issue('GROOVE_SECTION_TABLE',{operation:code});
+        const cy=36+rowH*(i+.5), cx=(22+left)/2;
+        let z=core;
+        for(const [height,stock] of [[top,false],[remaining,true],[bottom,false]]) {
+          if(!height) continue;
+          const r=rects.shift();
+          if(!r || r.section!==code || r.layer!==(stock?'CONTOUR':'GROOVE') || r.fill!==(stock?'side':'groove') ||
+             !(r.w>0&&r.h>0&&r.w<=left-32.0&&r.x>=22&&r.x+r.w<left&&r.h<rowH) ||
+             ![r.x+width*sc/2-cx,r.y+(z-core/2)*sc-cy,r.w-width*sc,r.h-height*sc]
+               .every(delta=>Math.abs(delta)<=.000501)) issue('GROOVE_SECTION_INK',{operation:code});
+          z-=height;
+        }
+      }
+      if(rects.length) issue('GROOVE_SECTION_INK');
+    }
+  }
+  if(sheets.length) issue('GROOVE_SECTION_EXTRA');
 }
 
 // Recreate the two outside dimensions and the actual X/Y arrows from the
@@ -1190,7 +1253,7 @@ function checkNotchInk(stock,cuts,issue) {
   match(stock,remaining);
 }
 
-function checkCard(sheet, exp, addIssue, shop, supplements) {
+function checkCard(sheet, exp, addIssue, shop, supplements,overflow) {
   const c = sheet.sourceCoverage, sc = sheet.scaleRatio;
   const {originX:x,botY:y,rotated,profileIndex} = c;
   const {panel,finishedLengthMm:L,finishedWidthMm:W,finishedThicknessMm:T} = exp;
@@ -1242,6 +1305,11 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
 
   const table=(suffix,rows,headers)=>{
     const found=sheet.tables.filter(t=>t.id===prefix+suffix);
+    if(['machining','webs'].includes(suffix)) {
+      const more=overflow.flatMap(p=>p.tables).filter(t=>t.id===prefix+suffix);
+      if(more.length) return !found.length && more.every(t=>t.rows.length&&same(t.headers,headers)) &&
+        same(more.flatMap(t=>t.rows),rows);
+    }
     return found.length===(rows.length?1:0) && found.every(t=>same(t.rows,rows)&&same(t.headers,headers));
   };
   const bandRows=edges.map(([code,b])=>[code,printedMaterial(b.material),
@@ -1313,15 +1381,15 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
   const webs=[];
   const notches=[];
   for (const g of exp.grooves) {
-    const code=(g.through?'В':'П')+(machining.length+1);
+    const code=g.through?'В'+(machining.length+1):'П'+(1+machining.filter(row=>row[0].startsWith('П')).length);
     const a=rotated&&g.axis===0?L-g.endMm:g.startMm;
     const b=rotated&&g.axis===0?L-g.startMm:g.endMm;
     const mid=rotated&&g.axis===1?L-g.centerMm:g.centerMm;
     const alongY=(g.axis===1)!==rotated;
     const xy=(along,cross)=>g.axis===0?point(along,cross):point(cross,along);
     const type=/^GOLA-([LC])-/.exec(g.sign)?.[1];
-    const op=type?'Gola '+type:/^DW-/.test(g.sign)?'Цоколь ПММ':'Вырез скв.';
-    machining.push([code,g.through?op:(g.highFace?'Паз Z+':'Паз Z−'),
+    const op=type?'Gola '+type:/^DW-/.test(g.sign)?'Цоколь ПММ':g.role==='cable-entry'?'Ввод скв.':'Вырез скв.';
+    machining.push([code,g.through?op:(g.role==='led'?'LED':'Паз')+(g.highFace?' Z+':' Z−'),
       (alongY?'Y   ':'X   ')+mmText(a)+' … '+mmText(b),
       (alongY?'X   ':'Y   ')+mmText(mid),mmText(g.widthMm),
       g.through?'скв.':mmText(g.depthMm)]);
@@ -1329,8 +1397,10 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
     const [x2,y2]=xy(g.endMm,g.centerMm+g.widthMm/2);
     const cx=onPaper((x1+x2)/2),cy=onPaper((y1+y2)/2);
     if (!g.through) {
-      const along=(a,b)=>onPaper(Math.min(a,b)+Math.abs(b-a)*3/8);
-      checkTag(code,code+' · '+(alongY?'X ':'Y ')+mmText(mid),'MACHINING',
+      const dense=exp.grooves.filter(g=>!g.through).length>5;
+      const fraction=dense&&!alongY?31/32:(g.highFace?5:3)/8;
+      const along=(a,b)=>onPaper(Math.min(a,b)+Math.abs(b-a)*fraction);
+      checkTag(code,dense?code:code+' · '+(alongY?'X ':'Y ')+mmText(mid),'MACHINING',
         alongY?cx:along(x1,x2),alongY?along(y1,y2):cy);
     } else {
       checkTag(code,code+'  СКВ.','MACHINING',cx,cy);
@@ -1338,7 +1408,7 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
       webs.push([code,...(alongY?[start,w-end,a,h-b]:[a,w-b,start,h-end]).map(mmText)]);
       const rect=sheet.primitives.rects.find(r=>r.cutoutSign===g.sign);
       if (!rect || rect.fill!=='panel' || rect.layer!=='CONTOUR') issue('CARD_WINDOW_MARK');
-      if (rect && op!=='Вырез скв.') notches.push(rect);
+      if (rect && (type||/^DW-/.test(g.sign))) notches.push(rect);
       else if(rect?.segments) issue('NOTCH_OUTLINE');
       for (const u of [x1,x2]) for (const v of [y1,y2]) {
         const i=windows.findIndex(l=>l.window===code&&l.layer==='MACHINING'&&l.x1===u&&l.y1===v&&
@@ -1378,11 +1448,12 @@ function checkCard(sheet, exp, addIssue, shop, supplements) {
   // window also has its own signed projection check below.
   const grooves = sheet.primitives.rects.filter(r=>r.layer==='GROOVE');
   const project = (u,v) => rotated ? [v,round3(L-u)] : [u,v];
-  for (const g of exp.grooves.filter(g=>!g.through)) {
+  for (const [index,g] of exp.grooves.filter(g=>!g.through).entries()) {
     const corner = (along,cross) => g.axis===0 ? project(along,cross) : project(cross,along);
     const [u,v] = corner(g.startMm,g.centerMm-g.widthMm/2);
     const [a,b] = corner(g.endMm,g.centerMm+g.widthMm/2);
-    const idx = grooves.findIndex(r=>Math.abs(r.x-x-Math.min(u,a)*sc)<=0.005001 &&
+    const idx = grooves.findIndex(r=>r.detail==='П'+(index+1) && r.style===(g.highFace?'solid':'dashed') &&
+      Math.abs(r.x-x-Math.min(u,a)*sc)<=0.005001 &&
       Math.abs(r.y-y+Math.max(v,b)*sc)<=0.005001 && Math.abs(r.w-Math.abs(u-a)*sc)<=0.010001 &&
       Math.abs(r.h-Math.abs(v-b)*sc)<=0.010001);
     if (idx<0) issue('CARD_GROOVE_GEOMETRY');
@@ -1611,7 +1682,7 @@ function installationFrameLabels(sheet,title,cfg) {
   if(typeof cfg?.productName!=='string') return false;
   const {sheetNumber:n,totalSheets:total,titleBlockMm:stamp}=sheet;
   const header={...sheet.frameMm,h:10};
-  const fixed=sheet.labels.filter(l=>l.kind!=='site-note');
+  const fixed=sheet.labels.filter(l=>l.kind!=='site-note'&&l.kind!=='wire-view');
   // Even a run consisting only of narrow characters occupies 0.38 em
   // per character in the title block layout.
   if(fixed.some(l=>typeof l.text!=='string' || l.w<0.38*l.fontMm*l.text.length)) return false;
@@ -1628,6 +1699,48 @@ function installationFrameLabels(sheet,title,cfg) {
     product.length>=1 && product.length<=3 && product.map(l=>l.text).join(' ')===cfg.productName.replace(/\s+/g,' ');
 }
 
+function verifyWiringViews(recipe,s,issue) {
+  const labels=s.labels.filter(l=>l.kind==='wire-view');
+  const wire=s.tables.find(t=>t.id.startsWith('site-wire-'));
+  const views=s.sourceCoverage.views;
+  if(!wire) {
+    if(labels.length || views!==undefined) issue('WIRE_EXTRA');
+    return;
+  }
+  if(!Array.isArray(views)||views.length!==2||s.tables.length!==1||s.sourceCoverage.group!=='led'||
+      labels.length!==3||labels[2].text!=='Синий — БП, оранжевый — вилка.') return issue('WIRE_LAYOUT');
+  const lines=s.primitives.lines.filter(l=>l.layer==='MACHINING');
+  const rects=s.primitives.rects.filter(l=>l.layer==='REGISTER');
+  const near=(a,b)=>Math.abs(a-b)<=.000501;
+  for(const [i,k] of [2,1].entries()) {
+    const {x0,y0,scale}=views[i],sc=1/Number(scale?.split(':')[1]);
+    if(views[i].k!==k||!isStandardDrawingScale(scale)||labels[i].text!=='X вправо, '+'XYZ'[k]+' вверх   ·   М '+scale)
+      issue('WIRE_LAYOUT');
+    const valid=(x,y)=>x>wire.x+wire.w&&x<s.frameMm.x+s.frameMm.w&&y>labels[i].y+5&&y<labels[i+1].y;
+    const X=p=>x0+sc*p[0], Y=p=>y0-sc*p[k];
+    for(const d of recipe.ledDrivers??[]) {
+      const e=d.electricalProfileRef;
+      for(const [a,size,fill] of [[d.positionMm,d.sizeMm,'side'],[e.socketMm,e.plugSizeMm,'groove']]) {
+        const q=rects.shift();
+        if(q?.view!==k||q.fill!==fill||!near(q.x,X(a))||!near(q.y,Y(a)-size[k]*sc)||
+            !near(q.w,size[0]*sc)||!near(q.h,size[k]*sc)||!valid(q.x,q.y)||!valid(q.x+q.w,q.y+q.h))
+          issue('DRIVER_PROJECTION');
+      }
+    }
+    for(const c of recipe.ledChannels??[]) {
+      const route=c.cable.routeMm;
+      for(let j=1;j<route.length;j++) {
+        const a=route[j-1],b=route[j];
+        if(round3(X(a))===round3(X(b))&&round3(Y(a))===round3(Y(b))) continue;
+        const l=lines.shift();
+        if(l?.view!==k||!near(l.x1,X(a))||!near(l.x2,X(b))||!near(l.y1,Y(a))||!near(l.y2,Y(b))||
+          !valid(l.x1,l.y1)||!valid(l.x2,l.y2)) issue('CABLE_PROJECTION');
+      }
+    }
+  }
+  if(lines.length||rects.length) issue('WIRE_EXTRA');
+}
+
 // Reconstruct every visible row from the checked recipe and actual assembly
 // order, not from the exported schedule. A continuation needs its own heading.
 function verifyInstallation(recipe,{sheets,titleBlock},expected,issue) {
@@ -1637,7 +1750,7 @@ function verifyInstallation(recipe,{sheets,titleBlock},expected,issue) {
   if(sheets.some(s=>s.kind!=='installation' && s.tables.some(t=>t.id.startsWith('site-'))))
     issue('INSTALLATION_EXTRA');
   const r=recipe.roomEnvelope,d=recipe.deliveryAndErection;
-  const groups=[...(r?['room']:[]),...(d?['delivery']:[])];
+  const groups=[...(r?['room']:[]),...(d?['delivery']:[]),...(recipe.ledDrivers?.length?['led']:[])];
   if(!same(groups,[...new Set(site.map(s=>s.sourceCoverage?.group))])) issue('INSTALLATION_PAGES');
   if(!groups.length) return;
   const names=new Map(recipe.assemblies.map(a=>[a.id,expected.get(a.panels[0].identity).assemblyName]));
@@ -1650,6 +1763,7 @@ function verifyInstallation(recipe,{sheets,titleBlock},expected,issue) {
   function pages(key,title,notes) {
     group=key;
     for(const sheet of site.filter(s=>s.sourceCoverage?.group===key)) {
+      verifyWiringViews(recipe,sheet,issue);
       const labels=sheet.labels.filter(l=>l.kind==='site-note');
       if(!sheet.tables.length || sheet.sourceCoverage.kind!=='installation' || sheet.title!==title ||
           sheet.subtitle!=='Размеры в мм' || !same(labels.map(l=>l.text),notes) ||
@@ -1686,6 +1800,8 @@ function verifyInstallation(recipe,{sheets,titleBlock},expected,issue) {
     const stops=[];
     for(const {ids,code} of recipe.verdict.issues) {
       if(code==='door-vs-ceiling') stops.push([name(ids[0]),'Открывание фасада','Потолок']);
+      if(code==='rail-vs-obstacle') stops.push([name(ids[0]),'Штанга / пантограф',
+        wall(ids[1])??(ids[1].startsWith('zone/')?ids[1].slice(5):ids[1])]);
       if((code==='door-vs-obstacle' || code==='drawer-vs-obstacle') && (isZone(ids[1]) || wall(ids[1])))
         stops.push([name(ids[0]),code.startsWith('door')?'Открывание фасада':'Выдвижение ящика',wall(ids[1])??ids[1].slice(5)]);
     }
@@ -1795,7 +1911,132 @@ function verifyInstallation(recipe,{sheets,titleBlock},expected,issue) {
     check('blocked','Не проходят целиком   /   проверить разборку или сменить маршрут',
       ['Модуль или деталь','Габарит Ш×В×Г','Препятствие'],blocked);
   }
+  if(recipe.ledDrivers?.length) {
+    pages('led','Подсветка   /   профили, питание и кабельные вводы',[
+      'Расчётные позиции. Оснащение не подтверждено.',
+      'Координаты X / Y / Z в системе проекта, мм.','Проверить монтаж и обслуживание БП.']);
+    const lights=recipe.ledChannels??[];
+    const mark=(led,entry=false)=>{
+      const id=led.opId+(entry?'-entry':'');
+      const item=Array.from(expected.values()).find(p=>p.assemblyId===led.assemblyId &&
+        p.grooves.some(g=>g.opId===id&&g.role===(entry?'cable-entry':'led')));
+      if(!item) return '—';
+      const i=item.grooves.findIndex(g=>g.opId===id);
+      const code=entry?'В'+(i+1):'П'+item.grooves.slice(0,i+1).filter(g=>!g.through).length;
+      return item.mark+' · '+code;
+    };
+    const coord=p=>p.map(mmText).join(' / ');
+    check('led','Профили и ленты   /   длины без припусков',
+      ['Деталь · паз','Канал','Профиль','Лента','Длина','Вт/м','БП'],lights.map(c=>[mark(c),c.opId,
+        c.profileRef,c.stripRef.article,mmText(c.endMm-c.startMm),mmText(c.stripRef.wattsPerM),c.driverId]));
+    check('power','Блоки питания   /   расчётная и паспортная мощность',
+      ['Модуль','БП','Артикул','Положение','Габарит','В','Вт / ном., Вт'],
+      recipe.ledDrivers.map(p=>[name(p.assemblyId),p.id,p.article,coord(p.positionMm),dims(p.sizeMm),
+        mmText(p.electricalProfileRef.voltageV),pair(p.loadW,p.electricalProfileRef.ratedW)]));
+    check('service','Доступ и вентиляция   /   зазоры и подключение',
+      ['Модуль','БП','Обслуживание','Вентиляция','Розетка','Вилка'],
+      recipe.ledDrivers.map(p=>[name(p.assemblyId),p.id,dims(p.serviceClearanceMm),dims(p.ventilationRef.clearanceMm),
+        coord(p.electricalProfileRef.socketMm),dims(p.electricalProfileRef.plugSizeMm)]));
+    check('cable','Кабель   /   выход по исходной оси паза до поворота карты',
+      ['Канал','Выход','Ввод','Деталь · ввод','Ø','Разъём','R мин.','Длина'],lights.map(c=>{
+        const w=c.cable;
+        return [c.opId,w.exit==='end'?'Конец':'Начало',w.entryRef.article??'Снаружи',mark(c,true),
+          mmText(w.cableDiameterMm),dims(w.connectorSizeMm),mmText(w.minBendRadiusMm),mmText(w.lengthMm)];
+      }));
+    check('wire','Трасса от профиля к БП   /   вершины до скругления поворотов',
+      ['Модуль','Канал','Узел','X','Y','Z','БП'],lights.flatMap(c=>c.cable.routeMm.map(([x,y,z],i)=>
+        [names.get(c.assemblyId),c.opId,String(1+i),mmText(x),mmText(y),mmText(z),c.driverId])));
+  }
   if(rows.length) issue('INSTALLATION_EXTRA');
+}
+
+// Check section ink against actual panel faces and the independently supplied
+// 3D part boxes. In particular, lowered garments translate and stay upright.
+function verifyRailSheets(recipe,pack,expected,issue) {
+  const pages=pack.sheets.filter(s=>s.kind==='equipment');
+  for(const r of recipe.wardrobeRails??[]) {
+    const s=pages.shift(), c=s?.sourceCoverage;
+    if(c?.kind!=='equipment'||c.identity!==r.identity) {issue('RAIL_PAGE');continue;}
+    const {primitives:ink,tables,scaleRatio:sc}=s, {x0,y0}=c;
+    const asm=recipe.assemblies.find(a=>a.id===r.assemblyId);
+    const byId=id=>asm.panels.find(q=>q.panelId===id);
+    const name=expected.get(asm.panels[0].identity).assemblyName;
+    const f=asm.frontFacing??recipe.frontFacing, k=f[1]==='X'?0:2, sign=f[0]==='+'?1:-1;
+    const lo=byId(r.lowerPanelId),hi=byId(r.upperPanelId),back=byId('back');
+    const rear=sign>0?back.worldMaxMm[k]:-back.worldMinMm[k];
+    const depth=Math.min(...asm.panels.filter(q=>r.doorIds.includes(q.identity))
+      .map(q=>(sign>0?q.worldMinMm[k]:-q.worldMaxMm[k])-rear));
+    const lower=lo.worldMaxMm[1],upper=hi.worldMinMm[1];
+    const p=r.productRef, h=r.hangingEnvelope, m=r.motionProfileRef;
+    const title=(m?'Пантограф':'Штанга')+'   /   '+name+'   ·   '+r.id;
+    const notes=['Вид сбоку   /   фасад справа   ·   '+f,'Оснащение не подтверждено',
+      'Рамка — просвет. Одежда висит вертикально.'];
+    if(m) notes.push('Штриховая дуга — ход оси при открытых дверях.');
+    if(s.title!==title||!same(notes,s.labels.filter(l=>l.kind==='rail-note').map(l=>l.text)))
+      issue('RAIL_CAPTION');
+    const axis=r.axisStartMm.map((a,i)=>(a+r.axisEndMm[i])/2);
+    const length=Math.abs(r.axisStartMm[2-k]-r.axisEndMm[2-k]), top=axis[1]+p.profileHeightMm*.5;
+    const drop=m?m.armLengthMm:0, pivot=axis.slice(),end=axis.slice();
+    pivot[1]-=drop;
+    if(m) {
+      const theta=m.sweepDeg*Math.PI/180;
+      end[k]+=sign*drop*Math.sin(theta);
+      end[1]=pivot[1]+drop*Math.cos(theta);
+    }
+    const tuple=(...d)=>d.map(mmText).join(' / ');
+    const rows=[
+      ['Одежда',r.use==='short-clothing'?'Короткая':'Длинная'],
+      ['Изделие / опоры Л и П',[p.article,r.supportRefs[0].article,r.supportRefs[1].article].join(' / ')],
+      ['Низ / верх проёма',expected.get(lo.identity).mark+' / '+expected.get(hi.identity).mark],
+      ['Ширина / полезная глубина',tuple(length+r.supportRefs[0].widthMm+r.supportRefs[1].widthMm,depth)],
+      ['Длина реза',mmText(length)],['Профиль В × Г',mmText(p.profileHeightMm)+'×'+mmText(p.profileDepthMm)],
+      ['Ось X / Y / Z',tuple(...axis)],['Верх Y / от пола',tuple(top,top-r.floorYMm)],
+      ['От верха до низа / до полки',tuple(top-lower,upper-top)],
+      ['Отступ оси от переднего торца',mmText(r.frontInsetMm)],
+      ['Одежда Ш × В × Г',[h.widthMm,h.heightMm,h.depthMm].map(mmText).join('×')],
+      ['Нагрузка / мин. / макс., кг',tuple(r.designLoadKg,p.minLoadKg,p.maxLoadKg)]];
+    if(m) rows.push(['Шарнир X / Y / Z',tuple(...pivot)],['Рычаг / поворот, °',tuple(drop,m.sweepDeg)],
+      ['Опущенная ось X / Y / Z',tuple(...end)],['Рукоятка, длина',mmText(m.handleLengthMm)]);
+    if(tables.length!==1||tables[0].id!=='rail'||!same(rows,tables[0].rows)||
+       !same(tables[0].headers,['Параметр','Размер в мм / обозначение'])||
+       tables[0].title!=='Координаты проекта   /   высота Y от общего нуля') issue('RAIL_DIMENSIONS');
+
+    const rects=ink.rects.filter(q=>!['FRAME','TITLEBLOCK'].includes(q.layer));
+    const lines=ink.lines.filter(q=>!['FRAME','TITLEBLOCK'].includes(q.layer));
+    const near=(a,b)=>Math.abs(a-b)<=.000501;
+    const X=q=>x0+sign*q[k]*sc, Y=q=>y0-q[1]*sc;
+    const bounds=(x,y)=>x>=22&&x<(s.paper==='A4'?135:184)&&y>=27&&y<s.titleBlockMm.y;
+    function box(key,x,y,w,height,layer,fill) {
+      const v=rects.shift();
+      if(v?.rail!==key||v.fill!==fill||v.layer!==layer||!near(v.x,x)||!near(v.y,y)||
+         !near(v.w,w)||!near(v.h,height)||!bounds(x,y)||!bounds(x+w,y+height)) issue('RAIL_PROJECTION',{key});
+    }
+    box('opening',x0+rear*sc,y0-upper*sc,depth*sc,(upper-lower)*sc,'HIDDEN','blank');
+    for(const [i,q] of (m?[axis,end]:[axis]).entries()) {
+      const parts=i?r.motion.loweredParts:r.parts;
+      for(const part of ['clothing','rail']) {
+        const {minMm:a,maxMm:b}=parts.find(v=>v.kind===part);
+        const fabric=part==='clothing';
+        box(part+'-'+i,Math.min(X(a),X(b)),Y(b),(b[k]-a[k])*sc,(b[1]-a[1])*sc,
+          fabric?(i?'KINEMATICS':'REGISTER'):'CONTOUR',fabric?(i?'none':'facade'):'side');
+      }
+      if(!m) continue;
+      const arm=lines.shift(), handle=lines.shift();
+      if(arm?.rail!=='arm-'+i||arm.layer!=='ACCENT'||!near(arm.x1,X(pivot))||!near(arm.y1,Y(pivot))||
+          !near(arm.x2,X(q))||!near(arm.y2,Y(q))||
+          handle?.rail!=='handle-'+i||handle.layer!=='MACHINING'||handle.x1!==handle.x2||
+          !near(handle.x1,X(q))||!near(handle.y1,Y(q))||!near(handle.y2,Y(q)+m.handleLengthMm*sc))
+        issue('RAIL_LINKAGE');
+    }
+    const arcs=ink.arcs, dot=ink.circles[0];
+    if(m && (!dot||dot.r!==1||!near(dot.cx,X(pivot))||!near(dot.cy,Y(pivot))||dot.layer!=='ACCENT'||
+        arcs.length!==(m.sweepDeg>90?2:1) ||
+        arcs.some((a,i)=>!near(a.cx,X(pivot))||!near(a.cy,Y(pivot))||a.layer!=='KINEMATICS'||
+          !near(a.r,drop*sc)||a.startDeg!==(i?0:270)||!near(a.endDeg,i?m.sweepDeg-90:Math.min(270+m.sweepDeg,360)))))
+      issue('PANTOGRAPH_TRAJECTORY');
+    if(rects.length||lines.length||ink.circles.length!==(m?1:0)||!m&&arcs.length) issue('RAIL_EXTRA');
+  }
+  if(pages.length) issue('RAIL_PAGE');
 }
 
 function verifyContents(pack,recipe,bores,bandMm,profiles,issue) {
@@ -1811,7 +2052,8 @@ function verifyContents(pack,recipe,bores,bandMm,profiles,issue) {
     sections:'Разрезы',installation:'Монтаж и пронос',module:'Сборочные чертежи',panel:'Детали и присадка',cutting:'Карты раскроя'};
   const entries=[];
   let i=1;
-  const normalize=kind=>({'cut-list':'cutting',drilling:'panel',return:'overview',windows:'overview'})[kind]??kind;
+  if(sheets.some(s=>s.kind==='equipment')) groups.module='Сборка и оснащение';
+  const normalize=kind=>({'cut-list':'cutting',drilling:'panel',profiles:'panel',machining:'panel',equipment:'module',return:'overview',windows:'overview'})[kind]??kind;
   for(const [kind,label] of Object.entries(groups)){
     const start=i;
     while(i<sheets.length && normalize(sheets[i].kind)===kind) i++;
@@ -1982,8 +2224,10 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
         !same(printed.rows.map(r=>[r[0],r[1],r[4]]),rows)) addIssue('MODULE_OPERATIONS',{id:asm.id});
   }
   verifySchedules(pack,profiles,expectedByIdentity,addIssue);
+  verifyGrooveSections(pack,profiles,expectedByIdentity,addIssue);
   verifyContents(pack,recipe,expectedBoresTotal,expectedBandLengthMm,profiles,addIssue);
   verifyInstallation(recipe,pack,expectedByIdentity,addIssue);
+  verifyRailSheets(recipe,pack,expectedByIdentity,addIssue);
   const bands = verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentity);
   verifyDoorSymbols(recipe, pack.sheets, options.kinematics, addIssue, bands);
   verifySpatialSheets(recipe,pack.sheets,expectedByIdentity,options.kinematics,addIssue);
@@ -2060,7 +2304,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     }
 
     // GOST 2.302-68 scale check on all scaled technical sheets.
-    const requiresScale = ['cutting','views','return'].includes(sheet.kind) || sheet.kind === 'overview' || sheet.kind === 'sections' || sheet.kind === 'module' || sheet.kind === 'panel';
+    const requiresScale = ['cutting','views','return','profiles','equipment'].includes(sheet.kind) || sheet.kind === 'overview' || sheet.kind === 'sections' || sheet.kind === 'module' || sheet.kind === 'panel';
     if (requiresScale) {
       if (typeof sheet.scale !== 'string' || !isStandardDrawingScale(sheet.scale)) {
         nonStandardScales++;
@@ -2210,6 +2454,16 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
           sheet.tables.some(t=>!t.id.startsWith('panel-'+profileIndex+'-bores-')))
         addIssue('CARD_CONTINUATION',{sheetNumber:sheet.sheetNumber});
     }
+    if(sheet.kind==='machining') {
+      const {profileIndex,part}=sheet.sourceCoverage;
+      const card=pack.sheets.find(s=>s.kind==='panel'&&s.sourceCoverage.profileIndex===profileIndex);
+      const prefix='panel-'+profileIndex+'-';
+      if(!card||sheet.sourceCoverage.kind!=='machining'||sheet.tables.length!==1||
+         ![prefix+'machining',prefix+'webs'].includes(sheet.tables[0].id)||
+         sheet.title!=='Обработка   /   Поз. '+card.sourceCoverage.positions.join(', ')+'   ·   '+part||
+         part!==pack.sheets.slice(0,idx+1).filter(s=>s.kind==='machining'&&s.sourceCoverage.profileIndex===profileIndex).length)
+        addIssue('CARD_MACHINING_CONTINUATION');
+    }
     if (sheet.kind === 'panel') {
       const cov = sheet.sourceCoverage ?? {};
       const ids = Array.isArray(cov.panelIdentities) ? cov.panelIdentities : [];
@@ -2232,7 +2486,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
           continue;
         }
         const supplements=pack.sheets.filter(s=>s.kind==='drilling'&&s.sourceCoverage?.profileIndex===cov.profileIndex);
-        checkCard(sheet, exp, addIssue, options.shopProfile, supplements);
+        const overflow=pack.sheets.filter(s=>s.kind==='machining'&&s.sourceCoverage?.profileIndex===cov.profileIndex);
+        checkCard(sheet, exp, addIssue, options.shopProfile, supplements,overflow);
         if (!matchBoreList(exp.bores, cov.bores)) {
           addIssue('PANEL_SHEET_BORES_MISMATCH', {
             sheetNumber: sheet.sheetNumber,
@@ -2246,7 +2501,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
         if (contours.length!==windows.length) addIssue('CUTOUT_CARD_COUNT');
         for (const g of windows) {
           const r=contours.find(r=>r.cutoutSign===g.sign);
-          const x=g.startMm,y=g.centerMm-g.widthMm/2,w=g.endMm-x,h=g.widthMm;
+          const cross=g.centerMm-g.widthMm/2,run=g.endMm-g.startMm;
+          const [x,y,w,h]=g.axis===0?[g.startMm,cross,run,g.widthMm]:[cross,g.startMm,g.widthMm,run];
           const sc=sheet.scaleRatio;
           const [u,v,a,b]=cov.rotated?[y,exp.finishedLengthMm-x-w,h,w]:[x,y,w,h];
           if (!r || ![r.x-cov.originX-u*sc,r.y-cov.botY+(v+b)*sc,r.w-a*sc,r.h-b*sc]

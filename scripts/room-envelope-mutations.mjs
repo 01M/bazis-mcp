@@ -41,7 +41,7 @@ export const roomEnvelopeMutations=[
   ['M01-rear','a flaring 91 degree wall is tightest at the rear edge','rear*slope[side]','front*slope[side]'],
   ['M02-contact',shelf,'min[1]<hi[1]','min[1]<=hi[1]'],
   ['M03-roof-only',shelf,'part.owner!==id || part.reserved','part.owner!==id || part.reserved || part.hi[1]<Math.max(...asm.panels.map(p=>p.worldMaxMm[1]))'],
-  ['opening',opening,'sideWalls: recipe.roomEnvelope &&','sideWalls: undefined &&',compiler],
+  ['opening',opening,'const sideWalls=recipe.roomEnvelope &&','const sideWalls=undefined &&',compiler],
   ['opening-door',opening,'for (const d of doors) {\n    const [y,Y]','for (const d of []) {\n    const [y,Y]',kin],
   ['opening-lift',opening,'if (!walls.length) return;','if (!walls.length) return; doors=doors.filter(d=>!d.lift);',kin],
   ['opening-drawer',opening,'if (!blocked(dr.travelMm)) continue;','if (true) continue;',kin],

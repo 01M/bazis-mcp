@@ -13,6 +13,10 @@ import { validateFittingLayout, verifyFittingEvidence } from './measured-fitting
 import { compileCarcassJoinery } from './measured-joinery.mjs';
 import {
   computePanelCutSizeMm,
+  grooveRole,
+  operationSign,
+  usesOperationSigns,
+  verifyGrooveLayout,
   rearGrooveSign,
   verifyRectangularFaces,
   resolveVeneeredThickness,
@@ -21,6 +25,8 @@ import {
   verifyMitreBevelMesh
 } from './panel-finish-geometry.mjs';
 import { evaluateMeasuredCompliance } from './measured-compliance.mjs';
+import {compileWardrobeRails,verifyWardrobeRails,wardrobeObstacles,wardrobeMotion} from './wardrobe-rails.mjs';
+import {compileLedChannels,verifyLedChannels,verifyLedClearance} from './led-channels.mjs';
 import { analyzeOpeningKinematics, resolveDoorAngleDeg } from './opening-kinematics.mjs';
 import { syntheticCurvedPanels } from './curved-panel.mjs';
 import { verifyCurveEvidence } from '../bridge/curved-panel.js';
@@ -52,7 +58,7 @@ function isGroovedBackOverlap(a, b) {
     if (!Array.isArray(hostBox.grooves) || hostBox.grooves.length === 0) return false;
     const interMin = [0, 1, 2].map(k => Math.max(backBox.min[k], hostBox.min[k]));
     const interMax = [0, 1, 2].map(k => Math.min(backBox.max[k], hostBox.max[k]));
-    return hostBox.grooves.some(g => !g.through &&
+    return hostBox.grooves.some(g => grooveRole(g)==='rear' && !g.through &&
       [0, 1, 2].every(k =>
         interMin[k] >= g.worldMinMm[k] - COORD_EPS &&
         interMax[k] <= g.worldMaxMm[k] + COORD_EPS
@@ -470,8 +476,12 @@ function buildMirroredBevelPairs(assemblies) {
   return pairs;
 }
 
+function hasEquipment(spec) {
+  return !!(spec?.ledChannels || spec?.ledDrivers || spec?.wardrobeRails || spec?.sections?.some(s=>s.wardrobeRails));
+}
+
 function hasKitchenMotion({spec}) {
-  return !!(spec?.gola || spec?.dishwasher || spec?.applianceStack || spec?.top);
+  return !!(spec?.gola || spec?.dishwasher || spec?.applianceStack || spec?.top || hasEquipment(spec));
 }
 
 function hasLift({spec}) {
@@ -562,7 +572,7 @@ export function measuredVerdict(plan, compliance, kinematics, recipe) {
     }
   }
   for (const conflict of kinematics?.conflicts ?? []) {
-    const ids = [conflict.doorId,conflict.drawerId,conflict.firstDrawerId,conflict.secondDrawerId,
+    const ids = [conflict.railId,conflict.doorId,conflict.drawerId,conflict.firstDrawerId,conflict.secondDrawerId,
       conflict.firstDoorId,conflict.secondDoorId,conflict.obstacleId,...(conflict.additionalObstacleIds??[])].filter(Boolean);
     const issue = {code:conflict.kind, ids};
     if (conflict.liftDoorId) issue.liftDoorId=conflict.liftDoorId;
@@ -973,8 +983,14 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         check(panelMitreCuts.length === 0, `Groove cannot combine with mitre cuts: ${identity}`);
         check(!compiledCurve, `Groove cannot combine with curved panel: ${identity}`);
         check(!layers && !veneerCfg, `Groove cannot combine with face veneers or layers: ${identity}`);
+        let middle=0;
         for (const rg of raw.grooves) {
-          panelGrooves.push(compilePanelGroove(rg, {
+          const role=grooveRole(rg);
+          const opId=rg.opId??(role==='countertop'?'countertop-'+rg.name.slice(7):
+            role==='gola'?rg.name==='Gola L'?'gola-L':'gola-C'+(++middle):role);
+          check((rg.opId===undefined)===(rg.role===undefined) &&
+            role===grooveRole({through:rg.through,sign:rg.sign}),'Contradictory machining role on '+identity);
+          panelGrooves.push({role,opId,...compilePanelGroove(rg, {
             rear: entry.spec?.back,
             blockOriginUm,
             panelOriginUm,
@@ -986,9 +1002,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
             coreOffsetZMm: thicknessInfo.coreOffsetZMm,
             frontPlusZ,
             projectDepthUm
-          }));
+          })});
           totalGrooves++;
         }
+        if (usesOperationSigns(panelGrooves)) for (const g of panelGrooves) g.sign=operationSign(g);
       }
 
       const panelSpec = {
@@ -1203,11 +1220,15 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   // Evaluate GOST + optional shop ProductionProfile using actual compiled core/veneer/shelf gaps.
   const extra = options.complianceExtras ?? {};
   check(!unusedMaterials.size, 'Unknown panel in material map');
+  const lighting=compileLedChannels(assemblies,frontFacing,shopProfile?.minWebMm);
+  totalGrooves+=lighting.added;
+  const wardrobeRails=compileWardrobeRails(assemblies,frontFacing,plan.roomEnvelope);
   const compliance = evaluateMeasuredCompliance(
     plan,
     {
       shopProfile,
       compiledShop: {
+        wardrobeRails,
         panels: extraPanelsForShop,
         shelves: extraShelvesForShop,
         removableShelves: extraRemovableShelvesForShop
@@ -1233,6 +1254,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const calculatedHoles = validateFittingLayout(fittings, assemblies, { frontFacing });
   const recipe = {
     ...(corner?{corner}:{}),
+    ...lighting.schedule,
+    ...(wardrobeRails.length?{wardrobeRails}:{}),
     ...(ceilingYMm===undefined?{}:{ceilingSourcesYMm}),
     ...(assemblies.some(a=>a.spec?.back?.mode==='grooved') ? {rearGrooveIdentity:'local-v1'} : {}),
     ...(lifts ? {liftMotion:motionInputs} : kitchen?{kitchenMotion:motionInputs}:
@@ -1302,6 +1325,9 @@ function analyzeMeasuredMotion(recipe,kCfg) {
     const derivedDoors = [];
     const derivedDrawers = [];
     const fixedPanels = [];
+    for (const {id,minMm,maxMm} of [...wardrobeObstacles(recipe),...(recipe.ledObstacles??[]).filter(b=>
+      !b.id.slice(b.assemblyId.length).startsWith('/service/'))])
+      fixedPanels.push({id,...toKinBounds(minMm,maxMm)});
     const {handleProjectionMm = 0} = kCfg;
     check(Number.isFinite(handleProjectionMm) && handleProjectionMm >= 0, 'Invalid handleProjectionMm');
     for (const {id,min,max} of kitchenKeepouts(recipe)) fixedPanels.push({id,...toKinBounds(min,max)});
@@ -1373,10 +1399,11 @@ function analyzeMeasuredMotion(recipe,kCfg) {
         }
       }
     }
+    const sideWalls=recipe.roomEnvelope && roomMotionInputs(recipe.roomEnvelope.survey,plan.depth,
+      recipe.frontFacing,!!corner).sideWalls;
     const kinematics = analyzeOpeningKinematics({
       doors: [...derivedDoors, ...(kCfg.extraDoors ?? [])],
-      sideWalls: recipe.roomEnvelope && roomMotionInputs(recipe.roomEnvelope.survey,plan.depth,
-        recipe.frontFacing,!!corner).sideWalls,
+      sideWalls,
       ceilingYMm: kCfg.ceilingYMm,
       doorLimiters: kCfg.doorLimiters,
       drawers: [...derivedDrawers, ...(kCfg.drawers ?? [])],
@@ -1384,6 +1411,7 @@ function analyzeMeasuredMotion(recipe,kCfg) {
       ...(kCfg.stepDeg !== undefined ? { stepDeg: kCfg.stepDeg } : {}),
       ...(kCfg.travelStepMm !== undefined ? { travelStepMm: kCfg.travelStepMm } : {})
     });
+    wardrobeMotion(recipe,kCfg,kinematics,{derivedDoors,derivedDrawers,fixedPanels,sideWalls});
     const bays=unverifiedApplianceDoors(assemblies);
     if (bays.length) kinematics.unverifiedApplianceDoors=bays;
     const unknown=kCfg.ceilingYMm===undefined;
@@ -1438,7 +1466,7 @@ function verifyInstallation(asm,frontPlusZ,bounds,cornerAnchor=false) {
   const s=asm.spec;
   const {panels,blockOriginMm:[bx,by,bz]}=asm;
   const through=panels.filter(p=>!['side','partition'].includes(p.role))
-    .flatMap(p=>(p.grooves??[]).filter(g=>g.through===true));
+    .flatMap(p=>(p.grooves??[]).filter(g=>g.through===true && grooveRole(g)!=='cable-entry'));
   const tops=panels.filter(p=>p.panelId==='countertop');
   const strips=panels.filter(p=>p.panelId==='filler-left'||p.panelId==='filler-right');
   const ct=s?.countertop, fills=s?.fillers??[], n=s?.niche;
@@ -1483,7 +1511,9 @@ function verifyInstallation(asm,frontPlusZ,bounds,cornerAnchor=false) {
         if (s.top && id==='top') continue;
         const p=panels.find(p=>p.panelId===id);
         const sign=['RECT',hole.id,hole.xMm,hole.frontMm,w,d,thick].join('-');
-        const g=p.grooves?.find(g=>g.through===true && g.sign===sign);
+        const g=p.grooves?.find(g=>g.through===true && grooveRole(g)==='countertop' &&
+          (g.opId===undefined || g.opId==='countertop-'+hole.id) &&
+          g.sign===(usesOperationSigns(p.grooves)?operationSign(g):sign));
         const start=x+bx-p.worldMinMm[0];
         const min=pos(x,y,z+(frontPlusZ?d:0)),max=pos(x+w,y+thick,z+(frontPlusZ?0:d));
         check(g && equalVec(p.localX,[1,0,0]) && equalVec(p.localY,[0,0,-1]) &&
@@ -1533,7 +1563,7 @@ function verifyRearGrooves(asm, grooveMinZ, signed) {
   const same=(a,b)=>near(a,b,1e-7);
   for(const [id,min,max,stopped] of rows) {
     const p=asm.panels.find(p=>p.panelId===id);
-    const rear=p?.grooves?.filter(g=>!g.through);
+    const rear=p?.grooves?.filter(g=>grooveRole(g)==='rear' && !g.through);
     check(rear?.length===1,'Missing or mismatched rear groove on '+id);
     const [g]=rear;
     check(same(g.widthMm,width) && same(g.depthMm,depth) && g.stopped===stopped &&
@@ -1554,14 +1584,15 @@ function verifyRearGrooves(asm, grooveMinZ, signed) {
       near(g.centerMm,(a+b)/2,signed?1e-7:0.0005001),
       'Rear groove datum mismatch on '+id);
     const mark=back.sign??'П'+width+'x'+depth;
-    check(g.sign===(signed?rearGrooveSign(mark,g.axis,g.centerMm,g.startMm,g.endMm,g.highFace):mark),
+    check((g.opId===undefined || g.opId==='rear') && (usesOperationSigns(p.grooves)?g.sign===operationSign(g):
+      g.sign===(signed?rearGrooveSign(mark,g.axis,g.centerMm,g.startMm,g.endMm,g.highFace):mark)),
       'Rear groove identity mismatch on '+id);
   }
 }
 
 function verifyCarcassOptions(asm, frontPlusZ, slots, signedRear) {
   const s = asm.spec;
-  const blind=asm.panels.reduce((n,p)=>n+(p.grooves?.filter(g=>!g.through).length??0),0);
+  const blind=asm.panels.reduce((n,p)=>n+(p.grooves?.filter(g=>grooveRole(g)==='rear').length??0),0);
   check(blind===(s?.back?.mode==='grooved'?4:0),'Unexpected rear groove inventory');
   if (!s || (s.back === undefined && s.shelfThicknessMm === undefined && s.doors === undefined &&
       s.plinth === undefined && !s.top && !s.gola && s.sections === undefined && !s.countertop && !s.fillers && !s.niche)) return;
@@ -1912,6 +1943,7 @@ export function validateMeasuredDraftRecipe(recipe) {
 
     const slots = drawerSlots(asm.spec);
     const typed = asm.panels.some(p => p.role !== undefined);
+    check(typed || !hasEquipment(asm.spec),'Equipment requires typed panels');
     const partIds = new Set();
     for (const p of asm.panels) {
       check(typeof p.panelId === 'string' && p.panelId.length && !partIds.has(p.panelId), 'Duplicate or missing panelId');
@@ -2086,6 +2118,9 @@ export function validateMeasuredDraftRecipe(recipe) {
       if (panelGrooves.length > 0) {
         check(p.panelId !== 'back' && !panelCuts.length && !p.curve && !p.plastics.length,
           'Groove conflicts with rear, bevel, curve or face layers on ' + p.identity);
+        verifyGrooveLayout(panelGrooves,p.faceSizeMm,recipe.minWebMm);
+        if (usesOperationSigns(panelGrooves)) check(panelGrooves.every(g=>g.sign===operationSign(g)),
+          'Machining identity mismatch on '+p.identity);
         for (const g of panelGrooves) {
           check(g && (g.axis === 0 || g.axis === 1) && typeof g.highFace === 'boolean' &&
             typeof g.stopped === 'boolean' && typeof g.name === 'string' && g.name.length > 0 &&
@@ -2222,6 +2257,9 @@ export function validateMeasuredDraftRecipe(recipe) {
 
   const fittings = recipe.fittings === undefined ? [] : recipe.fittings;
   const holeCount = validateFittingLayout(fittings, recipe.assemblies, { frontFacing: recipe.frontFacing });
+  verifyLedChannels(recipe,sameRecordValue);
+  verifyWardrobeRails(recipe,sameRecordValue);
+  verifyLedClearance(recipe);
   verifyKitchenClearances(recipe);
   verifyDishwasherVolume(recipe);
   verifyGolaClearance(recipe);
@@ -2445,6 +2483,7 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
       check(snapshot.calculatedHoles === recipe.totals.calculatedHoles, 'Calculated count mismatch');
       const evidence = verifyFittingEvidence(recipe.fittings,recipe.assemblies,snapshot.fittings,snapshot.bores);
       verifyKitchenClearances(recipe,snapshot.fittings);
+      verifyLedClearance(recipe,snapshot.fittings);
       verifyDishwasherVolume(recipe,snapshot.fittings);
       verifyGolaClearance(recipe,snapshot.fittings);
       check(JSON.stringify(evidence) === JSON.stringify(snapshot.placement), 'Placement evidence differs');
@@ -2589,12 +2628,12 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
         if (cutDetails.length !== expectedMitreCount) {
           fail('MITRE_CUT_COUNT_MISMATCH', { identity: exp.identity, expected: expectedMitreCount, actual: cutDetails.length });
         } else {
-          for (let i = 0; i < expectedMitreCount; i++) {
-            const ec = exp.mitreCuts[i];
-            const ac = cutDetails[i];
-            if (!ac || ac.sign !== ec.sign || ac.trajectorySegments !== 1 || ac.contourSegments !== 3) {
-              fail('MITRE_CUT_DATA_MISMATCH', { identity: exp.identity, expected: ec, actual: ac });
-            }
+          const unmatched=cutDetails.slice();
+          for (const ec of exp.mitreCuts) {
+            const i=unmatched.findIndex(ac=>ac?.sign===ec.sign && ac.trajectorySegments===1 &&
+              ac.contourSegments===3 && ac.freeForm!==false);
+            if (i<0) fail('MITRE_CUT_DATA_MISMATCH', { identity: exp.identity, expected: ec, actual: unmatched });
+            else unmatched.splice(i,1);
           }
         }
         try {
@@ -2614,18 +2653,22 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
         if (cutDetails.length !== expectedGrooveCount) {
           fail('GROOVE_CUT_COUNT_MISMATCH', { identity: exp.identity, expected: expectedGrooveCount, actual: cutDetails.length });
         } else {
-          for (let i = 0; i < expectedGrooveCount; i++) {
-            const eg = exp.grooves[i];
-            const ac = cutDetails[i];
-            if (!ac || ac.sign !== eg.sign || ac.name !== eg.name || ac.trajectorySegments !== 1 || ac.contourSegments !== 4) {
-              fail('GROOVE_CUT_DATA_MISMATCH', { identity: exp.identity, expected: eg, actual: ac });
-            }
+          const unmatched=cutDetails.slice();
+          for (const eg of exp.grooves) {
+            const i=unmatched.findIndex(ac=>ac?.sign===eg.sign && ac.name===eg.name &&
+              ac.trajectorySegments===1 && ac.contourSegments===4 &&
+              (usesOperationSigns(exp.grooves) ?
+                ac.freeForm===true : ac.freeForm!==false));
+            if (i<0) fail('GROOVE_CUT_DATA_MISMATCH', { identity: exp.identity, expected: eg, actual: unmatched });
+            else unmatched.splice(i,1);
           }
         }
         try {
           const grooveVerdict = verifyGrooveMesh(act.bevelVertices, {
             sizeMm: exp.faceSizeMm,
             grooves: exp.grooves,
+            minWebMm:recipe.minWebMm,
+            panel:exp,blockOriginMm:expectedAsm.blockOriginMm,bores:panelBores.get(exp.identity)??[],
             coreOffsetZMm: exp.coreOffsetZMm
           });
           if (!grooveVerdict.ok) {

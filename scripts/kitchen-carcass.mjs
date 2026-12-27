@@ -63,9 +63,10 @@ export function verifyKitchenCarcass(asm,frontPlusZ) {
       (!banded || front.bands[0].edge==='front' && rear.bands[0]?.edge===(upright?'bottom':'front')),
       'rail exposed edge mismatch');
     const grooved=s.back?.mode==='grooved';
-    kitchenCheck(!front.grooves?.length && (rear.grooves?.length??0)===Number(grooved),'unexpected rail machining');
+    const structural=p=>(p.grooves??[]).filter(g=>g.role!=='led' && g.role!=='cable-entry');
+    kitchenCheck(!structural(front).length && structural(rear).length===Number(grooved),'unexpected rail machining');
     if (grooved) {
-      const g=rear.grooves[0], back=s.back;
+      const [g]=structural(rear), back=s.back;
       const edge=Math.max(0,...rear.bands.map(b=>b.thicknessMm));
       const a=frontPlusZ?back.rearOffsetMm:stop;
       const b=a+(back.grooveWidthMm??back.thicknessMm);
@@ -230,12 +231,13 @@ export function verifyKitchenHardware(recipe,boxes,actual,diagnosedRoom) {
   }
   for (const o of kitchenObstacles(recipe)) {
     const {min:lo,max:hi}=o;
-    // Only a measured Gola conflict already blocking the room report can
-    // remain diagnostic. Match world bounds too, including the +Z reflection.
+    // Bind contacts and diagnostic room conflicts to surveyed world bounds,
+    // including the +Z reflection. Never whitelist an obstacle by name.
     const zone=diagnosedRoom?.zones.find(z=>o.id==='zone/'+z.id &&
       z.minMm.every((v,k)=>Math.abs(v-lo[k])<1e-7 && Math.abs(z.maxMm[k]-hi[k])<1e-7));
-    for (const {id,min,max} of boxes) kitchenCheck(
+    for (const {id,min,max,socketId} of boxes) kitchenCheck(
       min.some((v,k)=>hi[k]<=v+1e-7 || lo[k]>=max[k]-1e-7) ||
+      (zone?.kind==='socket' && zone.id===socketId) ||
       (zone && diagnosedRoom.ok===false && diagnosedRoom.issues.some(i=>
         i.code==='ROOM_ZONE' && i.id===id && i.zoneId===zone.id)),'obstacle '+o.id+' obstructs '+id);
   }

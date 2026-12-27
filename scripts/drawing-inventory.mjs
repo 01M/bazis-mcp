@@ -145,6 +145,7 @@ function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe)
     boards:boards.map(({panels,finishedAreaM2,...r})=>r),edges:edges.map(({lengthM,...r})=>r),
     hardware:hardware.map(({catalogId,kind,fittingIds,...r})=>r)};
   checkKitchen(schedule,recipe,expected,check);
+  checkEquipment(schedule,recipe,records,issue);
   for(const key of ['roomEnvelope','deliveryAndErection']) {
     if(Object.hasOwn(recipe,key)) schedule[key]=recipe[key];
   }
@@ -173,6 +174,54 @@ function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe)
   if(total) stockRows.push(['Итого',sheets.length+' л.','—',String(records.length),
     areaText(total.blankAreaM2),areaText(total.stockAreaM2),mm(total.utilizationPct)]);
   check('stock',['Карта','Плита','Формат, мм','Дет.','Заготовки, м²','Плиты, м²','КИМ, %'],stockRows);
+}
+
+// Resolve each join by physical panel and assembly, independently of the BOM.
+// A repeated mark or a driver ID reused by another module is not a join key.
+function checkEquipment(schedule,recipe,records,issue) {
+  const rails=recipe.wardrobeRails??[],lights=recipe.ledChannels??[];
+  schedule.wardrobeRails=rails.filter(r=>r.kind==='fixed');
+  schedule.pantographs=rails.filter(r=>r.kind==='pantograph');
+  schedule.ledDrivers=recipe.ledDrivers??[];
+  schedule.ledProfiles=[];
+  schedule.ledStrips=[];
+  schedule.cables=[];
+  schedule.machining=[];
+  const range=(g,k)=>g.axis===k?[g.startMm,g.endMm]:
+    [g.centerMm-.5*g.widthMm,g.centerMm+.5*g.widthMm];
+  for(const {panel:p,grooves,mark,core} of records) for(const [i,g] of grooves.entries()) {
+    const opposing=[];
+    for(const h of grooves) {
+      if (g.through||h.through||!!g.highFace===!!h.highFace) continue;
+      const overlapMm=[];
+      for(const k of [0,1]) {
+        const [x1,x2]=range(g,k),[y1,y2]=range(h,k);
+        if(y1<x2&&x1<y2) overlapMm.push([x1>y1?x1:y1,x2<y2?x2:y2]);
+      }
+      if(overlapMm.length===2) opposing.push({opId:h.opId??h.sign,overlapMm,
+        webMm:sum3([core,-g.depthMm,-h.depthMm])});
+    }
+    const {axis,startMm,endMm,centerMm,widthMm,depthMm}=g;
+    const role=g.role??(!g.through?'rear':/^DW-/.test(g.sign)?'dishwasher':
+      /^GOLA-/.test(g.sign)?'gola':'countertop');
+    const code=g.through?'В'+(i+1):'П'+grooves.slice(0,i+1).filter(c=>!c.through).length;
+    schedule.machining.push({identity:p.identity,mark,code,opId:g.opId??g.sign,role,
+      face:g.through?'through':g.highFace?'high':'low',axis,startMm,endMm,centerMm,widthMm,depthMm,opposing});
+  }
+  for(const led of lights) {
+    const {assemblyId,panelId,opId,driverId,status}=led;
+    const p=records.find(r=>r.assemblyId===assemblyId&&r.panel.panelId===panelId);
+    const g=p?.grooves.find(h=>h.opId===opId&&h.role==='led');
+    if(!g || status!=='unverified' || !schedule.ledDrivers.some(d=>d.assemblyId===assemblyId&&d.id===driverId))
+      issue('LED_SCHEDULE_LINK',{opId});
+    const base={assemblyId,panelId,mark:p?.mark,opId,driverId,status};
+    const lengthMm=sum3([g?.endMm,-g?.startMm]);
+    schedule.ledProfiles.push({...base,profileRef:led.profileRef,lengthMm});
+    schedule.ledStrips.push({...base,stripRef:led.stripRef,lengthMm});
+    schedule.cables.push({...base,...led.cable});
+  }
+  if(rails.some(r=>r.status!=='calculated-unverified' || r.hasPantograph!==(r.kind==='pantograph')) ||
+     schedule.ledDrivers.some(d=>d.status!=='unverified')) issue('EQUIPMENT_STATUS');
 }
 
 // Reconstruct the height chain without trusting listed support elevations,

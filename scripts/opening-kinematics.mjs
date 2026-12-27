@@ -279,6 +279,11 @@ function firstObstaclePull(dr, o, step) {
 const WORLD_AXES = [[1,0,0],[0,1,0],[0,0,1]];
 const ARC_RESOLUTION_DEG = 0.001;
 
+export function doorBlocksService(door,angleDeg,service) {
+  check(Number.isFinite(angleDeg) && angleDeg>0 && angleDeg<=180,'invalid service angle');
+  return possibleContact(arc(doorMotion(door),angleDeg,angleDeg),service,()=>{});
+}
+
 function arc(door, lo, hi) {
   const i = door.lift ? door.axis : 0, j = door.lift ? 1 : 2;
   const p = door.lift ? door.front : door.px, q = door.lift ? (door.pivotY ?? door.maxMm[1]) : door.pz;
@@ -297,9 +302,14 @@ function projection(span, n) {
     return [low, high];
   }
   const {door:{minMm, maxMm, s}, i,j,k,p,q,ca,sa,cb,sb} = span;
-  const pivot = p*n[i] + q*n[j];
+  // A gravity-hung load keeps its world orientation. Project the fixed
+  // box plus the displacement of the lever tip, never a rotating hem.
+  const radius=span.door.translateRadius;
+  const pivot = radius ? -radius*n[j] : p*n[i] + q*n[j];
+  const us=radius?[0]:[minMm[i]-p, maxMm[i]-p];
+  const vs=radius?[radius]:[minMm[j]-q, maxMm[j]-q];
   let low = Infinity, high = -Infinity;
-  for (const u of [minMm[i]-p, maxMm[i]-p]) for (const v of [minMm[j]-q, maxMm[j]-q]) {
+  for (const u of us) for (const v of vs) {
     const x = u*n[i] + v*n[j], y = s*(v*n[i] - u*n[j]);
     const start = x*ca + y*sa, end = x*cb + y*sb;
     low = Math.min(low, start, end);
@@ -309,6 +319,10 @@ function projection(span, n) {
     const before = y*ca - x*sa, after = y*cb - x*sb;
     if (before > 0 && after < 0) high = Math.max(high, Math.hypot(x,y));
     if (before < 0 && after > 0) low = Math.min(low, -Math.hypot(x,y));
+  }
+  if (radius) {
+    const [a,b]=projection({minMm,maxMm},n);
+    return [a+pivot+low,b+pivot+high];
   }
   return [pivot + low + n[k]*(n[k] < 0 ? maxMm : minMm)[k],
     pivot + high + n[k]*(n[k] < 0 ? minMm : maxMm)[k]];
@@ -322,6 +336,7 @@ function arcBounds(span) {
 
 function planeAxes(span) {
   const {i,j,door,lo,hi} = span;
+  if (door.translateRadius) return [WORLD_AXES[i],WORLD_AXES[j]];
   const angle = (lo + hi) * Math.PI/360;
   const cos = Math.cos(angle), sin = door.s * Math.sin(angle);
   const a = [0,0,0], b = [0,0,0];
@@ -799,4 +814,65 @@ export function analyzeOpeningKinematics({
     simplifiedPivotModel: true,
     nativeKinematicsVerified: false
   };
+}
+
+// Opening sequence: the owner leaves swing with the rail raised, then
+// remain at their resolved stops during pull-down. Other leaves, drawers
+// and lifts can move independently. All comparisons use continuous spans.
+export function analyzeWardrobeMotion({rails,mirrorDepthMm,doors=[],drawers=[],obstacles=[],doorLimiters={},
+  sideWalls=[],ceilingYMm,floorYMm=0}) {
+  const conflicts=[],sweeps=[],actors=[];
+  let cost=0;
+  const reserve=n=>check((cost+=n)<=MAX_COMPARISONS,'wardrobe comparison budget exceeded');
+  const mirror=mirrorDepthMm!==undefined;
+  const reflect=({minMm:a,maxMm:b})=>mirror
+    ? {minMm:[a[0],a[1],mirrorDepthMm-b[2]],maxMm:[b[0],b[1],mirrorDepthMm-a[2]]}
+    : {minMm:a,maxMm:b};
+  for (const rail of rails) {
+    const axis=rail.frontFacing[1]==='X'?0:2;
+    const s=(rail.frontFacing[0]==='+'?1:-1)*(mirror?-1:1);
+    const pivot=rail.motion?.pivotMm??rail.axisMm;
+    const front=mirror?mirrorDepthMm-pivot[axis]:pivot[axis];
+    for (const part of rail.parts) {
+      const profile=part.kind.startsWith('support-')?undefined:rail.motion;
+      const deg=profile?.sweepDeg??0;
+      const radius=part.kind.startsWith('arm-')?undefined:profile?.armLengthMm;
+      const body={...reflect(part),axis,s,front,pivotY:pivot[1],lift:true,translateRadius:radius};
+      const span=arc(body,0,deg),bounds=arcBounds(span);
+      actors.push({id:part.id,rail,span,body,deg,bounds});
+      sweeps.push({id:part.id,kind:part.kind,...reflect(bounds)});
+    }
+  }
+  const fixed=obstacles.map(o=>o.handleProjectionMm===undefined?o:{id:o.id,...movingEnvelope(o,o.frontFacing)});
+  for (const dr of drawers) for (const panel of [dr,...(dr.additionalParts??[])]) {
+    const box=movingEnvelope(panel,dr.frontFacing);
+    const {x0,x1,z0,z1}=boxSweepBounds(box,dr.travelMm);
+    fixed.push({id:panel.id,minMm:[x0,box.minMm[1],z0],maxMm:[x1,box.maxMm[1],z1]});
+  }
+  const moving=doors.map(d=>{
+    const end=resolveDoorAngleDeg(d,doorLimiters),door=doorMotion(d);
+    return {id:d.id,open:arc(door,end,end),full:arc(door,0,end)};
+  });
+  check(actors.length*(fixed.length+moving.length+actors.length)<=MAX_COMPARISONS,'wardrobe pair budget exceeded');
+  for (const [index,{id,rail,span,body,deg,bounds}] of actors.entries()) {
+    const clash=obstacleId=>conflicts.push({kind:'rail-vs-obstacle',railId:id,obstacleId});
+    if (bounds.minMm[1]<floorYMm-1e-7) clash('floor');
+    if (ceilingYMm!==undefined && bounds.maxMm[1]>ceilingYMm+1e-7) clash('ceiling');
+    if (sideWalls.length) {
+      const {rows}=sideWalls[0];
+      if (bounds.minMm[1]<rows[0].y-1e-7 || bounds.maxMm[1]>rows[rows.length-1].y+1e-7) clash('wall/sections');
+      for (const wall of sideWalls) if (wallContact(span,wall,reserve)) clash(wall.id);
+    }
+    for (const o of fixed) if (possibleContact(span,o,reserve)) clash(o.id);
+    for (const d of moving) {
+      const own=deg && rail.doorIds.includes(d.id);
+      if (possibleContact(span,own?d.open:d.full,reserve) ||
+          (own && possibleContact(arc(body,0,0),d.full,reserve))) clash(d.id);
+    }
+    for (let i=0;i<index;i++) {
+      const other=actors[i];
+      if (other.rail!==rail && possibleContact(span,other.span,reserve)) clash(other.id);
+    }
+  }
+  return {sweeps,conflicts};
 }

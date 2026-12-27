@@ -168,15 +168,34 @@ function resize(project,mod,op,joinery) {
   }
 }
 
+function rebindShelfIds(c,section,split) {
+  const prefix='section-'+section.id+'-';
+  function rebind(record,key) {
+    const id=record?.[key];
+    if (!id) return;
+    if (split && id.startsWith('shelf-')) record[key]=prefix+id;
+    if (!split && id.startsWith(prefix+'shelf-')) record[key]=id.slice(prefix.length);
+  }
+  for (const rail of [...(section.wardrobeRails??[]),...(c.wardrobeRails??[])]) {
+    rebind(rail,'lowerPanelId');
+    rebind(rail,'upperPanelId');
+  }
+  for (const channel of c.ledChannels??[]) {
+    rebind(channel,'panelId');
+    rebind(channel.cable?.entryRef,'panelId');
+  }
+}
+
 function changeSections(mod,op) {
   const {c,unit,level,run}=mod, t=c.panelThicknessMm;
   const width=(mod.spanMm??(unit===level?run.width:unit.width))-sideSpace(c);
   if (op.op==='addSection') {
     if (!c.sections) {
       const first={id:op.existingId??'main',openingWidthMm:width-2*t};
-      for (const key of ['shelfCount','clearHeights','drawers','doors']) {
+      for (const key of ['shelfCount','clearHeights','drawers','doors','wardrobeRails']) {
         if (key in c) { first[key]=c[key]; delete c[key]; }
       }
+      rebindShelfIds(c,first,true);
       c.sections=[first];
     }
     c.sections.at(-1).openingWidthMm-=op.section.openingWidthMm+t;
@@ -188,7 +207,9 @@ function changeSections(mod,op) {
     const [removed]=c.sections.splice(index,1);
     c.sections[Math.max(0,index-1)].openingWidthMm+=removed.openingWidthMm+t;
     if (c.sections.length===1) {
+      rebindShelfIds(c,c.sections[0],false);
       const {id,openingWidthMm,shelfFrontInsetMm,...rest}=c.sections[0];
+      if (c.wardrobeRails && rest.wardrobeRails) rest.wardrobeRails=[...c.wardrobeRails,...rest.wardrobeRails];
       requireEdit(!shelfFrontInsetMm && !(c.doors && rest.doors),'Cannot collapse section without loss');
       Object.assign(c,rest);
       delete c.sections;
@@ -220,6 +241,14 @@ export function applyModuleEdit(project,mod,op,joinery=project.joinery) {
   requireEdit(mod,'Unknown module '+op.moduleId);
   const {c,level}=mod;
   if (op.op==='resize') return resize(project,mod,op,joinery);
+  const equipment={setLedChannels:'ledChannels',setLedDrivers:'ledDrivers',setWardrobeRails:'wardrobeRails'}[op.op];
+  if (equipment) {
+    const target=op.sectionId?c.sections?.find(s=>s.id===op.sectionId):c;
+    requireEdit(target,'Unknown equipment section');
+    if (op[equipment]) target[equipment]=op[equipment];
+    else delete target[equipment];
+    return;
+  }
   const depth=c.depthMm===undefined?(mod.row??project).depth:installedDepth(c);
   if (op.op==='addSection'||op.op==='removeSection') {
     changeSections(mod,op);

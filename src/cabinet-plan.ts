@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { golaSchema } from '../scripts/kitchen-gola-schema.mjs';
 import { planGola } from '../scripts/kitchen-gola.mjs';
 import { rearGrooveSign } from '../scripts/panel-finish-geometry.mjs';
+import { validateLedIntent } from '../scripts/led-channels.mjs';
+import { validateRailProfile } from '../scripts/wardrobe-rails.mjs';
 import { CabinetGeometryError, cabinetFabrication, resolveCabinetDoors,
   type Millimetres, type Panel } from '../scripts/cabinet-fabrication.mjs';
 
@@ -131,6 +133,10 @@ const builtInFields = {
 };
 export const cabinetSpecSchema = legacyCabinetSpecSchema.extend({
   ...builtInFields,
+  // Installation intent is resolved against finished measured panels.
+  ledChannels: z.array(z.record(z.string(),z.unknown())).min(1).max(64).optional(),
+  ledDrivers: z.array(z.record(z.string(),z.unknown())).min(1).max(32).optional(),
+  wardrobeRails: z.array(z.record(z.string(),z.unknown())).min(1).max(32).optional(),
   top: z.strictObject({
     mode: z.literal('rails'),
     front: z.strictObject({depthMm: exteriorDimension, thicknessMm: stockThickness, insetMm: allowance.optional()}),
@@ -156,6 +162,7 @@ export const cabinetSpecSchema = legacyCabinetSpecSchema.extend({
   sections: z.array(z.strictObject({
     id: z.string().regex(/^[a-z][a-z0-9-]{0,15}$/),
     openingWidthMm: exteriorDimension,
+    wardrobeRails: z.array(z.record(z.string(),z.unknown())).min(1).max(32).optional(),
     shelfCount: z.number().int().min(0).max(32),
     shelfFrontInsetMm: z.number().int().min(0).max(2999).optional(),
     doors: doorSchema.optional(),
@@ -172,6 +179,8 @@ export const cabinetSpecSchema = legacyCabinetSpecSchema.extend({
 });
 
 type BackGroove = {
+  role: 'rear' | 'countertop';
+  opId: string;
   through?: true;
   panelId: string;
   name: string;
@@ -239,7 +248,7 @@ export function planCabinet(input: unknown) {
   const {
     fillers=[], countertop, niche, widthMm, heightMm, depthMm, panelThicknessMm: t, shelfThicknessMm: shelfT = t, plinth, shelfCount: legacyShelfCount, sections,
     shelfFrontInsetMm: inset = 0, frontEdgeBandThicknessMm: band = 0, carcassJoinery, back, doors, drawers,
-    top, gola, applianceStack: stack
+    top, gola, applianceStack: stack, ledChannels, ledDrivers, wardrobeRails
   } = cabinetSpecSchema.parse(input);
   const invalid = (message: string): never => { throw new CabinetGeometryError(message); };
   const roundMm = (n: number) => Math.round(n * 1000) / 1000;
@@ -523,25 +532,25 @@ export function planCabinet(input: unknown) {
       Math.round((2 * grooveRearOff + grooveW) * 1000) / 2000, 0, innerWidth, high);
     backGrooves.push(
       {
-        panelId: 'side-left', name: grooveName, sign: sideMark(false),
+        panelId: 'side-left', role:'rear', opId:'rear', name: grooveName, sign: sideMark(false),
         widthMm: grooveW, depthMm: grooveD, rearOffsetMm: grooveRearOff, stopped: grooveStoppedSides,
         worldMinMm: [roundMm(t - grooveD), sideMinY, grooveMinZ],
         worldMaxMm: [t, sideMaxY, grooveMaxZ]
       },
       {
-        panelId: 'side-right', name: grooveName, sign: sideMark(true),
+        panelId: 'side-right', role:'rear', opId:'rear', name: grooveName, sign: sideMark(true),
         widthMm: grooveW, depthMm: grooveD, rearOffsetMm: grooveRearOff, stopped: grooveStoppedSides,
         worldMinMm: [roundMm(widthMm - t), sideMinY, grooveMinZ],
         worldMaxMm: [roundMm(widthMm - t + grooveD), sideMaxY, grooveMaxZ]
       },
       {
-        panelId: 'bottom', name: grooveName, sign: horizontalMark(true),
+        panelId: 'bottom', role:'rear', opId:'rear', name: grooveName, sign: horizontalMark(true),
         widthMm: grooveW, depthMm: grooveD, rearOffsetMm: grooveRearOff, stopped: false,
         worldMinMm: [t, roundMm(carcassBottomY + t - grooveD), grooveMinZ],
         worldMaxMm: [roundMm(widthMm - t), roundMm(carcassBottomY + t), grooveMaxZ]
       },
       {
-        panelId: top?'rail-rear':'top', name: grooveName, sign: horizontalMark(false),
+        panelId: top?'rail-rear':'top', role:'rear', opId:'rear', name: grooveName, sign: horizontalMark(false),
         widthMm: grooveW, depthMm: grooveD, rearOffsetMm: grooveRearOff, stopped: false,
         worldMinMm: [t, roundMm(heightMm - t), grooveMinZ],
         worldMaxMm: [roundMm(widthMm - t), roundMm(heightMm - t + grooveD), grooveMaxZ]
@@ -737,7 +746,7 @@ export function planCabinet(input: unknown) {
       }
       for (const [panelId,y,depth] of [['countertop',heightMm,ct],['top',heightMm-t,t]] as const) {
         if (top && panelId==='top') continue;
-        openings.push({panelId,through:true,name:'Cutout '+hole.id,
+        openings.push({panelId,through:true,role:'countertop',opId:'countertop-'+hole.id,name:'Cutout '+hole.id,
           sign:['RECT',hole.id,hole.xMm,hole.frontMm,hole.widthMm,hole.depthMm,depth].join('-'),
           widthMm:hole.depthMm,depthMm:depth,rearOffsetMm:depthMm-z1,stopped:true,
           worldMinMm:[x,y,z],worldMaxMm:[x1,y+depth,z1]});
@@ -752,6 +761,28 @@ export function planCabinet(input: unknown) {
   const rearExtent=depthMm+Math.max(extraDepth,countertop?.rearMm??0);
   const totalDepth=roundMm(frontExtent+rearExtent);
   const totalWidth=widthMm+left+right, totalHeight=heightMm+(countertop?.thicknessMm??0);
+  // This tool has no installation frame. Preserve intent and check passport
+  // data here. Final machining and clearance require the measured compiler.
+  const rails=[...(wardrobeRails??[]).map(rail=>({rail,section:undefined})),
+    ...(sections??[]).flatMap(section=>(section.wardrobeRails??[]).map(rail=>({section,rail})))];
+  if (ledChannels || ledDrivers || rails.length) {
+    try {
+      validateLedIntent({ledChannels,ledDrivers});
+      for (const c of ledChannels??[]) {
+        if (!panels.some(p=>p.id===c.panelId && p.role!=='back')) invalid('Unknown LED host panel');
+      }
+      const ids=new Set();
+      for (const {rail,section} of rails) {
+        const scope=section??sections?.find(s=>[rail.lowerPanelId,rail.upperPanelId].some(id=>
+          typeof id==='string' && id.startsWith('section-'+s.id+'-shelf-')));
+        if ((sections && !scope) || ids.has(rail.id) ||
+          ![rail.lowerPanelId,rail.upperPanelId].every(id=>panels.some(p=>p.id===id)))
+          invalid('Missing or ambiguous wardrobe rail anchor');
+        ids.add(rail.id);
+        validateRailProfile(rail,scope?.openingWidthMm??innerWidth);
+      }
+    } catch (e) { invalid(e instanceof Error?e.message:'Invalid equipment'); }
+  }
   if (niche && (totalWidth+(niche.leftGapMm??0)+(niche.rightGapMm??0)!==niche.widthMm ||
       toUm(totalDepth+(niche.frontGapMm??0)+(niche.rearGapMm??0))!==toUm(niche.depthMm)))
     invalid('Niche width or depth does not close');
@@ -762,6 +793,11 @@ export function planCabinet(input: unknown) {
     units: 'mm',
     axes: { x: 'left-to-right', y: 'bottom-to-top', z: 'front-to-back' },
     ...(openings.length ? {countertopOpenings:openings} : {}),
+    ...(ledChannels || rails.length ? {equipmentIntent:{
+      ...(ledChannels?{ledChannels,ledDrivers}:{}),
+      wardrobeRails:rails.map(({rail,section})=>section?{...rail,sectionId:section.id}:rail),
+      status:'requires-measured-compile',engineeringApproved:false,productionApproved:false,
+      manufacturingBlankSizesVerified:false,attachmentVerified:false}}:{}),
     ...(gola ? {golaNotches} : {}),
     ...(stack ? {applianceLayout:{bays:applianceBays,shaftDepthMm:stack.shaftDepthMm,
       inletHeightMm:stack.inletHeightMm,minVentAreaMm2:stack.minVentAreaMm2,

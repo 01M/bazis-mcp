@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {installationSurvey,installationVariants,installationStock} from '../fixtures/installation.mjs';
+import {wardrobeExample} from '../fixtures/wardrobe.mjs';
 
 async function session(args,env,check) {
   const child=spawn(process.execPath,['dist/server.js',...args],{
@@ -36,6 +37,34 @@ async function session(args,env,check) {
 }
 
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
+
+test('stdio replays wardrobe equipment by handle across drawing, edit and variant tools',async()=>{
+  await session(['--profile=measured'],'measured',async (tools,call)=>{
+    const {design,options}=wardrobeExample();
+    const plan=await call('bazis_plan_measured_project',{measured:design,...options,compact:true});
+    const {draftHandle,revision,measuredSha256,summary,openQuestions}=plan.structuredContent;
+    assert.deepEqual(summary.lighting,{channels:3,drivers:1,loadW:7.2,verified:false});
+    assert.deepEqual(summary.wardrobe,{rails:3,pantographs:1,verified:false});
+    assert.ok(openQuestions.some(q=>q.code==='LED_EQUIPMENT_UNVERIFIED'));
+    const key={draftHandle,revision,measuredSha256};
+    const draw=await call('bazis_generate_measured_drawings',{...key,compact:true});
+    assert.equal(draw.structuredContent.summary.verification.expectedGroovesTotal,16);
+    const moduleId='long/body';
+    const operations=[{op:'setLedChannels',moduleId,ledChannels:null},{op:'setLedDrivers',moduleId,ledDrivers:null}];
+    const comparison=await call('bazis_compare_measured_variants',{...key,
+      variants:[{id:'lit',operations:[]},{id:'off',operations}]});
+    const [lit,off]=comparison.structuredContent.variants;
+    assert.equal(lit.metrics.lighting.drivers[0].loadW,7.2);
+    assert.equal(off.metrics.lighting,undefined);
+    assert.equal(off.metrics.wardrobe[2].kind,'pantograph');
+    const edited=await call('bazis_edit_measured_project',{...key,compact:true,operations:[
+      ...operations,{op:'setWardrobeRails',moduleId,wardrobeRails:null}
+    ]});
+    assert.equal(edited.structuredContent.summary.wardrobe.rails,2);
+    assert.equal(edited.structuredContent.summary.diff.grooves.removed,4);
+    assert.equal(edited.structuredContent.productionApproved,false);
+  });
+});
 
 test('stdio comparison is read-only, guard-bound and returns identical structured and text values',async()=>{
   await session(['--profile=measured'],'measured',async (tools,call)=>{

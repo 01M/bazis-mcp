@@ -7,7 +7,11 @@ function indexRecipe(recipe) {
   for (const assembly of recipe.assemblies) for (const p of assembly.panels) {
     const {designation,grooves:slots,...body}=p;
     panels.set(p.identity,body);
-    (slots??[]).forEach((g,i)=>grooves.set(p.identity+'/groove/'+i,g));
+    (slots??[]).forEach((g,i)=>{
+      const key=p.identity+'/groove/'+(g.opId??i);
+      if (grooves.has(key)) throw Error('Duplicate groove identity '+key);
+      grooves.set(key,g);
+    });
   }
   for (const fitting of recipe.fittings??[]) {
     const {bores,...body}=fitting;
@@ -23,9 +27,13 @@ export function diffMeasuredRecipes(before,after) {
   for (const [index,recipe] of [[a,before],[b,after]]) {
     index.construction=new Map();
     for (const {id,spec} of recipe.assemblies) {
-      const fields=['top','gola','dishwasher','applianceStack'].filter(k=>spec?.[k]!==undefined);
-      if (fields.length) {
+      const fields=['top','gola','dishwasher','applianceStack','ledChannels','ledDrivers','wardrobeRails']
+        .filter(k=>spec?.[k]!==undefined);
+      const sectionRails=(spec?.sections??[]).flatMap((s,i)=>s.wardrobeRails ?
+        [{section:s.id??i,wardrobeRails:s.wardrobeRails}] : []);
+      if (fields.length || sectionRails.length) {
         const construction=Object.fromEntries(fields.map(k=>[k,spec[k]]));
+        if (sectionRails.length) construction.sectionRails=sectionRails;
         const adapters=[spec,...(spec.sections??[])].flatMap(s=>s.drawers??[])
           .filter(d=>d.front?.adapter).map(d=>({drawerId:d.id,...d.front.adapter}));
         if (adapters.length) construction.adapters=adapters;

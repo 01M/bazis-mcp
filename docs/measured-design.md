@@ -1,5 +1,46 @@
 # Measured elevation to review geometry
 
+## C1 lighting and wardrobe equipment
+
+[The combined wardrobe](../fixtures/wardrobe.mjs) and [mechanical profiles](../fixtures/wardrobe-rail.mjs) are executable examples with synthetic articles. The three 800 mm cases share a 2480 × 2450 × 668 mm elevation with two reserved gaps. One top has a rear groove, two lower channels, one upper channel and a through entry. The opposed pair leaves 18 − 7 − 7 = 4 mm locally. Three 200 mm strips draw a calculated 7.2 W on one declared 24 V supply with a 12 W usable limit. The other bays exercise short clothes and a descending rail.
+
+### Machining identity and acceptance
+
+New `grooves[]` entries carry a stable `opId` and a `role` of `rear`, `led`, `gola`, `countertop`, `dishwasher` or `cable-entry`. Only rear machining can account for a back intersecting the carcass. Preserve historical roleless recipes and their original mark format. Compare edits by panel and operation identity. Native cut details can arrive in a different order. Consume each matching cut and XML row once. New multi-operation marks encode role, axis, side, centre, ends, width, depth and operation ID. A single zero XML dimension fails. In strict verification a zero pair needs corresponding FreeForm evidence and validated mesh coverage.
+
+Readback checks both stock faces outside the union of openings, each pocket floor exactly once, longitudinal walls and only the required closed ends. A triangle covering an existing patch twice cannot replace a gap. Interior surfaces in a void and extra cuts fail. Reject crossing slots on the same face. Where opposing projections overlap, retain `thickness − lowDepth − highDepth >= max(4, shopProfile.minWebMm)` in mm. Omit the profile minimum to use the 4 mm floor. Disjoint projections do not share a depth budget.
+
+### Cabinet lighting
+
+Supply both `cabinet.ledChannels` and `cabinet.ledDrivers`. Use distinct channel `opId` values and driver `id` values. Dimensions use the final panel basis in mm, including section shelves.
+
+- `panelId` identifies the actual host. `face` is `low` or `high` along its local normal. `axis` is 0 for local X or 1 for local Y. `startMm` and `endMm` are longitudinal coordinates, `centerMm` is transverse. Supply `widthMm`, `depthMm` (at least 2 mm), `endMode` (`stopped`, `open-start`, `open-end` or `open-both`), `profileRef`, `stripRef` and `driverId`. Open ends must reach their declared edges. Check the remaining substrate after `clipPanel` and the separation from back grooves, Gola, through cuts, cups, bores and fitting bodies, including blind drilling from the opposite face.
+- `stripRef` supplies `article`, `sourceRef`, `voltageV` and `wattsPerM`. Each driver has `article`, `sourceRef`, `positionMm`, `sizeMm`, `serviceClearanceMm` and `ventilationRef` with `sourceRef` and `clearanceMm`. Its `electricalProfileRef` supplies `sourceRef`, `voltageV`, `ratedW`, `maxUtilization`, `socketMm` and `plugSizeMm`. Voltage must match. Sum all strip loads before applying the declared supply limit. Check the reserved ventilation, access to the plug and forward withdrawal of the supply with the doors open. Match surveyed socket geometry when supplied.
+- Positions are minimum corners. Positions, sizes, clearances and `cable.routeMm` vertices use XYZ triples in cabinet coordinates, right, up and forward from the rear. Give `cable.exit` as `start` or `end`, `cableDiameterMm`, `connectorSizeMm`, `minBendRadiusMm` and `entryRef`. Use a string reference for surface routing or an object with `article`, `panelId`, `axis`, `centerMm`, `startMm`, `endMm` and `widthMm` for a through aperture. The route must actually traverse that opening.
+- Route the connector centre in 2–32 vertices with orthogonal legs. Start over the chosen end, offset outside the face by half the largest connector or cable dimension. End the same distance outside the driver, normal to a face. Allow tangent length on both legs of each bend. The clearance check encloses the full connector and its diagonal at turns. Length accounts for the circular bends. The conservative sweep can reject a tight passage.
+
+Curves, mitres, face coverings, backs and moving panels are excluded as channel hosts. A declared ventilation volume does not establish thermal performance. Wiring, power limits, actual routing and access require independent product and site review.
+
+### Clothing bays and motion
+
+Declare `wardrobeRails` on the cabinet or its individual sections. Give each rail an `id`, `kind` (`fixed` or `pantograph`), `use` (`long-clothing` or `short-clothing`), adjacent `lowerPanelId` and `upperPanelId`, `axisYmm` above the module base, `frontInsetMm` from the carcass front and `designLoadKg`.
+
+- `productRef` contains `article`, `sourceRef`, `kind`, `profileHeightMm`, `profileDepthMm`, `minWidthMm`, `maxWidthMm`, `minLoadKg` and `maxLoadKg`. Both limits are inclusive. `supportRefs` contains two articles with source references and `widthMm`, `heightMm` and `depthMm`. Use those same dimension keys for `hangingEnvelope`. Cut length is the finished opening between structural sides or partitions less both supports.
+- Only a pantograph takes `motionProfileRef`. Bind `productArticle` to the actual product and give `sourceRef`, `armLengthMm`, `armWidthMm`, `armDepthMm`, `sweepDeg`, `handleLengthMm` and `handleDiameterMm`. The compliance calculation derives the mechanism from validated evidence. An external `hasPantograph` flag cannot grant the height exception.
+- The ГОСТ 13025.1-85 checks use the top of the profile, finished lower and upper faces and the smallest depth from the back to the closed doors. Height uses the lowest measured floor less survey tolerance. With no survey the design datum is Y = 0. Check motion separately against the high floor. Open the bay's doors first and keep them at the resolved stops. Check the housings, both rotating arms, moving rail, pull and hanging load continuously against fixed and moving obstacles, lighting and room limits. The clothes remain vertical throughout travel. Delivery uses unloaded equipment.
+
+### Editing, output and replay
+
+`bazis_plan_cabinet` records equipment intent for measured compilation. `bazis_plan_measured_project` resolves it against final panels on the main run and both returns (`+Z`, `-Z`, `+X`, `-X`). In `bazis_edit_measured_project` use `setLedChannels`, `setLedDrivers` or `setWardrobeRails` with `moduleId` and the corresponding array key or `null`. Rails may also target a `sectionId`. Section edits rebind surviving shelf references. After changing `clearHeights` or `removableShelfSideGapMm`, include adjusted cable coordinates in the same edit if the connection moved. A stale endpoint fails. Variants report equipment separately.
+
+Inspect sheets 7–8 for supply and cable routing, 12–14 for the three clothing bays and 18–19 for cutters and local webs. The A3 and A4 `workshop.json` files must agree, including `machining`, `ledProfiles`, `ledStrips`, `ledDrivers`, `cables`, `wardrobeRails` and `pantographs`. Keep calculated equipment separate from `hardware`. Without verified catalog components these are unconfirmed items. No connector or door lift is fabricated. No engineering, production, blank or attachment approval follows.
+
+After build, set `$out` to a new private output directory outside Git and generate both albums.
+
+```powershell
+node --input-type=module -e "import {wardrobeExample} from './fixtures/wardrobe.mjs'; import {planMeasured} from './scripts/measured-design.mjs'; import {compileMeasuredDraftRecipe} from './scripts/measured-draft-plan.mjs'; import {generateMeasuredDrawingsDirectory} from './scripts/Generate-MeasuredDrawings.mjs'; const {design,options}=wardrobeExample(); const {recipe,kinematics}=compileMeasuredDraftRecipe(planMeasured(design,options),options); for(const paperFormat of ['A3','A4']) { const r=generateMeasuredDrawingsDirectory({recipe,kinematics,shopProfile:options.shopProfile,paperFormat,outDir:process.argv[1]+'/'+paperFormat,includePdf:true}); if (!r.ok) throw Error('Invalid drawings'); }" "$out"
+```
+
 ## Room, installation and delivery
 
 Use [the complete synthetic input](../fixtures/installation.mjs) for a reproducible survey, route, profile and four independent layouts. All lengths are mm on a 0.001 mm grid. Both top-level objects are optional. The earlier `site`, dimension-chain, shop and motion checks remain in force. A missing survey does not certify site fit. All four approvals remain false.

@@ -1,5 +1,6 @@
 import {analyzeOpeningKinematics} from './opening-kinematics.mjs';
 import {verifyKitchenHardware} from './kitchen-carcass.mjs';
+import {operationSign,usesOperationSigns} from './panel-finish-geometry.mjs';
 
 function requireBay(ok,reason) {
   if (!ok) throw Error('Dishwasher '+reason);
@@ -93,6 +94,7 @@ export function dishwasherViews(rows,plus,bounds,corner,pull=0) {
       if (!top) {
         const drop=d.plinthDropMm,g=holes[0];
         requireBay(holes.length===Number(drop>0) && (!drop || (g.through===true &&
+          (g.role===undefined || (g.role==='dishwasher' && g.opId==='dishwasher')) &&
           g.sign===['DW',x-l,W,drop,T].join('-') && g.name==='Dishwasher relief' &&
           g.stopped && g.highFace && g.axis===0 && g.startMm===x-l && g.endMm===x+W-l &&
           Math.abs(g.centerMm-(toe.heightMm-drop/2))<1e-7 && g.widthMm===drop && g.depthMm===T &&
@@ -112,10 +114,23 @@ export function dishwasherViews(rows,plus,bounds,corner,pull=0) {
         local.get(a.id).panels.push({...p,worldMinMm:[start,...p.worldMinMm.slice(1)],
           worldMaxMm:[end,...p.worldMaxMm.slice(1)],faceSizeMm:[end-start,...p.faceSizeMm.slice(1)],
           grooves:slots.map(g=>{
+            if (usesOperationSigns(holes)) {
+              requireBay(g.sign===operationSign(g) && g.role==='countertop' &&
+                (start===l || g.opId.startsWith('right-')),'shared cut identity');
+              const local={...g,opId:start===l?g.opId:g.opId.slice(6),
+                startMm:mm(g.startMm-start+l),endMm:mm(g.endMm-start+l)};
+              const hole=a.spec.countertop.cutouts?.find(h=>'countertop-'+h.id===local.opId);
+              requireBay(hole,'shared cut target');
+              local.sign=slots.length>1?operationSign(local):
+                ['RECT',hole.id,hole.xMm,hole.frontMm,hole.widthMm,hole.depthMm,g.depthMm].join('-');
+              return local;
+            }
             if (start===l) return g;
             const suffix='-X'+g.startMm;
             requireBay(g.sign.endsWith(suffix),'shared cut profile or position');
-            return {...g,sign:g.sign.slice(0,-suffix.length),startMm:g.startMm-(start-l),endMm:g.endMm-(start-l)};
+            if (g.opId!==undefined) requireBay(g.opId.startsWith('right-'),'shared cut identity');
+            return {...g,...(g.opId!==undefined?{opId:g.opId.slice(6)}:{}),
+              sign:g.sign.slice(0,-suffix.length),startMm:g.startMm-(start-l),endMm:g.endMm-(start-l)};
           })});
       }
       if (top) requireBay(assigned===holes.length,'unowned worktop cut');
@@ -128,6 +143,9 @@ export function dishwasherViews(rows,plus,bounds,corner,pull=0) {
 export function verifyDishwasherVolume(recipe,actual) {
   function reserve(a,min,max) {
     verifyKitchenHardware(recipe,[{id:a.id,min,max}],actual);
+    for (const box of [...(recipe.ledObstacles??[]),...(recipe.wardrobeRails??[]).flatMap(r=>r.parts)])
+      requireBay(min.some((v,k)=>box.maxMm[k]<=v+1e-6 || box.minMm[k]>=max[k]-1e-6),
+        'equipment in appliance bay '+box.id);
     for (const b of recipe.assemblies) for (const p of b.panels) requireBay(
       min.some((n,i)=>p.worldMaxMm[i]<=n+1e-6 || p.worldMinMm[i]>=max[i]-1e-6),'obstructed clear volume');
   }

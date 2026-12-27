@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {modernKitchen} from '../fixtures/modern-kitchen.mjs';
+import {grooveReceipt} from '../fixtures/groove-snapshot.mjs';
 import {property} from '../fixtures/property.mjs';
 import {planMeasured} from '../scripts/measured-design.mjs';
 import {compileMeasuredDraftRecipe,validateMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
@@ -74,7 +75,7 @@ test('a second sink on the far support keeps its machining datum on the spanning
   const top=part(recipe,'sink/base/countertop');
   const slot=top.grooves[1];
   assert.equal(slot.startMm,1920);
-  assert.equal(slot.sign,'RECT-bowl-80-160-400-300-38-X1920');
+  assert.equal(slot.sign,'countertop:0:H:310:1920:2320:300:38:right-countertop-bowl');
   slot.sign=slot.sign.replace('1920','80');
   assert.throws(()=>validateMeasuredDraftRecipe(recipe),/shared cut/);
 });
@@ -211,13 +212,15 @@ function document(recipe) {
 test('parsed kitchen XML binds numbered edges, one worktop, notches, appliance supports and overlay',()=>{
   for (const front of ['+Z','-Z']) {
     const {recipe}=compile(modernKitchen(),front),xml=document(recipe);
-    const inspect=text=>verifyMeasuredXmlAgainstRecipe(recipe,parseMeasuredBazisXml(text),{failOnZeroWidthProfiles:true});
+    const receipt=grooveReceipt(recipe);
+    assert.equal(verifyMeasuredXmlAgainstRecipe(recipe,parseMeasuredBazisXml(xml)).ok,false);
+    const inspect=text=>verifyMeasuredXmlAgainstRecipe(recipe,parseMeasuredBazisXml(text),{failOnZeroWidthProfiles:true,receipt});
     const result=inspect(xml);
     assert.deepEqual(result.issues,[]);
     assert.equal(result.edgeSideStatus,'verified');
     assert.equal(result.totals.matchedPanels,49);
     assert.equal(result.totals.xmlGrooves,8);
-    for (const value of ['GOLA-C-314-72-25-16','DW-600-600-24-16','RECT-sink-730','dishwasher-facade',
+    for (const value of ['GOLA-C-gola:0:H:350:','DW-600-600-24-16','RECT-sink-730','dishwasher-facade',
       'appliance-support-1','rail-upright','rail-front','rail-rear','stack-back-1']) {
       assert.ok(xml.includes(value),value);
       assert.equal(inspect(xml.replace(value,value+'X')).ok,false,value);

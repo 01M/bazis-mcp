@@ -133,6 +133,29 @@ export function evaluateDelivery(survey,recipe,siteCeilingYMm,handleProjectionMm
         for (const owner of p.sharedAssemblyIds??[]) blocked.add(owner);
       }
     }
+    // Transport the unloaded mechanism in its raised position. For knockdown,
+    // check each rigid part independently. A cable route, clothing volume
+    // and the approach for driver service are not rigid carried components.
+    const equipment=(recipe.wardrobeRails??[]).filter(r=>r.assemblyId===id)
+      .flatMap(r=>r.parts.filter(p=>p.kind!=='clothing'));
+    for (const item of recipe.ledObstacles??[]) if (item.assemblyId===id &&
+      ['led','driver'].includes(item.id.slice(id.length+1).split('/')[0])) equipment.push(item);
+    for (const item of equipment) {
+      const size=axes.map((axis,i)=>{
+        // Outward rounding also covers half-micron bracket centre lines.
+        const a=Math.floor(item.minMm[axis]*1000),b=Math.ceil(item.maxMm[axis]*1000);
+        check(Number.isSafeInteger(a) && Number.isSafeInteger(b) && a<b,'equipment extent '+item.id);
+        low[i]=Math.min(low[i],a);
+        high[i]=Math.max(high[i],b);
+        return b-a;
+      });
+      const route=passage(size,gates);
+      parts.push({id:item.id,sizeMm:size.map(mm),route});
+      if (!route.ok) {
+        issues.push({code:'DELIVERY_PART_BLOCKED',id:item.id});
+        blocked.add(id);
+      }
+    }
     if (spec.dishwasher) continue; // The only physical panel is its applied front.
     // Preserve nominal height through missing/shared toes. Include finished
     // door and rear projections in the union of the carried module panels.

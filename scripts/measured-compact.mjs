@@ -80,6 +80,10 @@ export function compactMeasuredResult(result) {
   // Imported drawing recipes have no sweep report. Keep the physical
   // inventory and open questions without inventing a floor clearance.
   const installed=recipe?.assemblies??[];
+  if (recipe?.ledChannels?.length) summary.lighting={channels:recipe.ledChannels.length,
+    drivers:recipe.ledDrivers.length,loadW:recipe.ledDrivers.reduce((w,d)=>w+d.loadW,0),verified:false};
+  if (recipe?.wardrobeRails?.length) summary.wardrobe={rails:recipe.wardrobeRails.length,
+    pantographs:recipe.wardrobeRails.filter(r=>r.hasPantograph).length,verified:false};
   const count=washers?.length??installed.filter(a=>a.spec?.dishwasher).length;
   const unverified=result.kinematics?.unverifiedApplianceDoors??unverifiedApplianceDoors(installed);
   if (unverified?.length) summary.unverifiedApplianceDoors=unverified.length;
@@ -137,6 +141,9 @@ export function compactMeasuredResult(result) {
   }
 
   const byId = new Map(constraints.map(c => [c.id, c]));
+  if (summary.lighting) add(openQuestions,'recipe.ledChannels','LED_EQUIPMENT_UNVERIFIED');
+  if (summary.wardrobe && !compliance?.unverified?.includes('WARDROBE_HARDWARE_NOT_VERIFIED'))
+    add(openQuestions,'recipe.wardrobeRails','WARDROBE_HARDWARE_NOT_VERIFIED');
   if (recipe?.liftMotion && recipe.liftMotion.ceilingYMm===undefined)
     add(openQuestions,'recipe.liftMotion.ceilingYMm','LIFT_CEILING_UNKNOWN');
   if (unverified?.length)

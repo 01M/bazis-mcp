@@ -39,11 +39,12 @@ export function spanDishwashers(row,boxes,anchor) {
       // A cut on the second support is signed from the actual stock edge.
       const grooves=pair.flatMap(p=>(p.grooves??[]).map(g=>{
         const shift=p.worldMinMm[0]-min[0];
-        return shift?{...g,sign:g.sign+'-X'+mm(g.worldMinMm[0]-min[0])}:g;
+        return shift?{...g,role:'countertop',opId:'right-'+(g.opId??'countertop-'+g.name.slice(7)),
+          sign:g.sign+'-X'+mm(g.worldMinMm[0]-min[0])}:g;
       }));
       if (id==='plinth' && d.plinthDropMm) {
         const h=d.plinthDropMm;
-        grooves.push({through:true,sign:['DW',x-min[0],w,h,a.faceSizeMm[2]].join('-'),
+        grooves.push({through:true,role:'dishwasher',opId:'dishwasher',sign:['DW',x-min[0],w,h,a.faceSizeMm[2]].join('-'),
           name:'Dishwasher relief',depthMm:a.faceSizeMm[2],widthMm:h,
           worldMinMm:[x,mm(max[1]-h),min[2]],worldMaxMm:[x+w,max[1],max[2]]});
       }

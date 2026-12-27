@@ -28,6 +28,9 @@ export function compareMeasuredVariants(measured,variants,options={},catalog) {
       if (!metrics.cutting && !metrics.cuttingIssue) missing.push('CUTTING_INPUTS_REQUIRED');
       if (metrics.storage.excluded.length) missing.push('PARTIAL_STORAGE_VOLUME');
       if (!metrics.hardware.length) missing.push('NO_HARDWARE_SPECIFIED');
+      if (metrics.lighting) missing.push('LED_EQUIPMENT_UNVERIFIED');
+      if (metrics.wardrobe && !missing.includes('WARDROBE_HARDWARE_NOT_VERIFIED'))
+        missing.push('WARDROBE_HARDWARE_NOT_VERIFIED');
       if (stock && !stock.materialCatalogVerified) missing.push('CATALOG_UNVERIFIED');
       const ok=verdict.ok && stock?.ok!==false && !metrics.cuttingIssue;
       return {id,ok,status:ok?'complete':verdict.status==='partial'?'partial':'blocked',

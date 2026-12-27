@@ -1,6 +1,7 @@
 import {kitchenKeepouts} from './kitchen-carcass.mjs';
 import {golaObstacles} from './kitchen-gola.mjs';
 import {movingEnvelope} from './opening-kinematics.mjs';
+import {socketForLed} from './led-channels.mjs';
 
 const um=n=>Math.round(n*1000);
 const mm=n=>um(n)/1000;
@@ -222,6 +223,17 @@ export function assessRoomEnvelope(room,recipe,siteCeilingYMm) {
     for (const g of golaObstacles(asm)) objects.push({id:g.id,lo:g.minMm,hi:g.maxMm,owner:asm.id});
   }
   for (const box of kitchenKeepouts(recipe)) objects.push({id:box.id,lo:box.min,hi:box.max,owner:box.owner,reserved:true});
+  for (const rail of recipe.wardrobeRails??[]) for (const part of rail.parts) {
+    objects.push({id:part.id,lo:part.minMm,hi:part.maxMm,owner:rail.assemblyId,reserved:part.kind==='clothing'});
+  }
+  // An inserted plug occupies its own surveyed socket. The LED constructor
+  // checks that connection, while the socket itself still blocks all movers.
+  for (const box of recipe.ledObstacles??[]) {
+    const {id,minMm:lo,maxMm:hi,assemblyId:owner}=box;
+    const kind=id.slice(owner.length+1).split('/')[0];
+    objects.push({id,lo,hi,owner,reserved:['vent','service','plug'].includes(kind),
+      socketId:socketForLed(recipe,room,box)});
+  }
   // The insertion space and finger approach can be obstructed even when
   // the thin metal webs and lips still clear the measured service zone.
   for (const asm of assemblies) for (const q of golaObstacles(asm,true)) {
@@ -234,6 +246,7 @@ export function assessRoomEnvelope(room,recipe,siteCeilingYMm) {
     if (lo[1]<limits.floorYMm) issues.push({code:'ROOM_FLOOR',id});
     if (hi[1]>limits.ceilingYMm) issues.push({code:'ROOM_CEILING',id});
     for (const z of limits.zones) if (lo.every((n,k)=>n<z.maxMm[k] && hi[k]>z.minMm[k])) {
+      if (z.id===part.socketId) continue;
       issues.push({code:'ROOM_ZONE',id,zoneId:z.id});
     }
     if (lo[1]<sections[0].yMm || hi[1]>sections[sections.length-1].yMm) {

@@ -1,5 +1,20 @@
 # Historical defect property coverage
 
+## C1 multi-operation panels and wardrobe equipment
+
+Use the [combined input and replay](measured-design.md#c1-lighting-and-wardrobe-equipment). Historical single cuts retain their old marks. The new synthetic cases deliberately separate cutter identity, physical stock, reported XML, motion and printed results.
+
+| Cases | Regression and generated invariant |
+| --- | --- |
+| X1–X3 | [Topology and XML](../tests/groove-topology.test.mjs) exercise shuffled readback and diff, repeated rows, shifted marks, incomplete dimensions and zero pairs without a proven FreeForm mesh. `groove-permutation` and `groove-xml-coordinates` vary order and coordinates. `groove-retessellation` covers subdivision, floor holes hidden by duplicates, sealed ends, missing walls and extra material removal. `groove-web` varies axis, depth and the local minimum. |
+| L1–L2 | [Lighting stock](../tests/led-channels.test.mjs) checks identity, open ends, clipped stock, cuts, opposing depths, hardware and blind holes. [Measured lighting](../tests/led-plan.test.mjs) recompiles section and kitchen hosts. |
+| L3–L6 | `led-route` changes connector passage and bend constraints. `led-socket` checks actual contact. Keep the blocked supply, ventilation, plug, aggregated power, incompatible voltage and signed return cases. |
+| W1–W2 | [Rail constraints](../tests/wardrobe-rails.test.mjs) bind two supports, width, load and mechanism. `rail-datum` varies finished levels and the lowest surveyed floor. `signed-frame` checks all four facings. |
+| W3–W5 | `rail-obstruction` checks continuous travel. Keep the thin obstruction between sampled angles, vertical garment, parked door, moving drawer, neighbouring equipment, wall, room and unloaded delivery cases. [Plan and edits](../tests/wardrobe-rail-plan.test.mjs) exercise rebinding and replay after changes. |
+| Both papers | [Drawing oracle](../tests/wardrobe-drawings.test.mjs) changes ink independently of schedule, exercises dense rotated cards and checks `paper-invariance`. [Album](../tests/wardrobe-album.test.mjs), [runtime](../tests/measured-draft-runtime.test.mjs) and [MCP](../tests/mcp-profile.test.mjs) cover the compiled project, two simulated reloads and revision-bound edits. |
+
+The source-only catalogs `groove-topology-mutations`, `led-channel-mutations`, `wardrobe-rail-mutations` and `wardrobe-drawing-mutations` add 143 faults. Native reproduction still requires a separately authorized fresh candidate and final reload of the combined top. Compare all five cut marks and full faces, floors, ends, walls and entry against closed XML. Reject reused rows, missing mesh evidence or a changed local web. Product attachment, actual motion, thermal clearance and paper output remain open.
+
 ## Room and installation audit after kitchen fixes
 
 The audit refers to `caf95eb`. Replay on the integrated kitchen baseline with [the installation tests](testing.md#installation-replay). Keep the concrete failures alongside the seeded cases.

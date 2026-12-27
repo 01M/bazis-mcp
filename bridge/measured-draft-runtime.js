@@ -687,12 +687,17 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
             const cut = child.Cuts.Cuts[c];
             cutDetails.push({
               cutType: cut.CutType,
+              freeForm: panelOperations.cutType.freeForm!==undefined &&
+                cut.CutType===panelOperations.cutType.freeForm,
               name: cut.Name,
               sign: cut.Sign,
               trajectorySegments: cut.Trajectory.Count,
               contourSegments: cut.Contour.Count
             });
           }
+          // Cuts are a collection. Native enumeration order can differ after
+          // numbering or reload. Preserve duplicates for the bijection check.
+          cutDetails.sort((a,b)=>a.sign<b.sign?-1:a.sign>b.sign?1:0);
         }
 
         panels.push({

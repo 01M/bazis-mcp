@@ -2,6 +2,7 @@
 // instances, never profile representatives. Units in the file are explicit.
 import {kitchenKeepouts} from './kitchen-carcass.mjs';
 import {areaUm2,areaM2,areaPercent} from './measured-cutting.mjs';
+import {grooveRole} from './panel-finish-geometry.mjs';
 
 export function workshopSchedule(bom,cutting,recipe) {
   const faces=new Map(), panels=[], banding=[];
@@ -67,13 +68,51 @@ export function workshopSchedule(bom,cutting,recipe) {
     manufacturingBlankSizesVerified:false,attachmentVerified:false,
     ...(recipe.roomEnvelope ? {roomEnvelope:structuredClone(recipe.roomEnvelope)} : {}),
     ...(recipe.deliveryAndErection ? {deliveryAndErection:structuredClone(recipe.deliveryAndErection)} : {}),
-    panels,banding,finish,sheets,total,...kitchenSchedule(bom,recipe),
+    panels,banding,finish,sheets,total,...kitchenSchedule(bom,recipe),...equipmentSchedule(bom,recipe),
     memberPatterns:Array.from(patterns,([pattern,qty])=>({pattern,qty})),
     boards:bom.materials.map(({material,code,coreThicknessMm,panelCount,cutAreaM2})=>
       ({material,code,coreThicknessMm,panelCount,cutAreaM2})),
     edges:bom.edgeBands.map(({material,code,thicknessMm,widthMm,count,lengthMm})=>
       ({material,code,thicknessMm,widthMm,count,lengthMm})),
     hardware:bom.hardware.map(({name,article,qty,boreCount})=>({name,article,qty,boreCount}))};
+}
+
+// Dimensions here stay in the panel's original coordinate system even when
+// the printed detail is turned. Only actual common ground has two cuts.
+function equipmentSchedule(bom,recipe) {
+  const machining=[],ledProfiles=[],ledStrips=[],cables=[];
+  for (const p of bom.panels) {
+    let blind=0;
+    const bounds=g=>{
+      const run=[g.startMm,g.endMm], width=[g.centerMm-g.widthMm/2,g.centerMm+g.widthMm/2];
+      return g.axis?[width,run]:[run,width];
+    };
+    for (const [i,g] of p.grooves.entries()) {
+      const opposing=[];
+      if(!g.through) for (const other of p.grooves) {
+        if (other.through || other.highFace===g.highFace) continue;
+        const a=bounds(g),b=bounds(other);
+        const overlap=a.map(([start,end],k)=>[Math.max(start,b[k][0]),Math.min(end,b[k][1])]);
+        if(overlap.every(([lo,hi])=>hi>lo)) opposing.push({opId:other.opId??other.sign,
+          overlapMm:overlap,webMm:Math.round((p.coreThicknessMm-g.depthMm-other.depthMm)*1000)/1000});
+      }
+      machining.push({identity:p.identity,mark:p.mark,code:g.through?'В'+(i+1):'П'+(++blind),
+        role:grooveRole(g),opId:g.opId??g.sign,face:g.through?'through':g.highFace?'high':'low',
+        axis:g.axis,startMm:g.startMm,endMm:g.endMm,centerMm:g.centerMm,widthMm:g.widthMm,
+        depthMm:g.depthMm,opposing});
+    }
+  }
+  for(const led of recipe.ledChannels??[]) {
+    const {assemblyId,panelId,opId,driverId,lengthMm,profileRef,stripRef,status}=led;
+    const {mark}=bom.panels.find(p=>p.assemblyId===assemblyId&&p.panelId===panelId);
+    const link={assemblyId,panelId,mark,opId,driverId,status};
+    ledProfiles.push({...link,profileRef,lengthMm});
+    ledStrips.push({...link,stripRef,lengthMm});
+    cables.push({...link,...structuredClone(led.cable)});
+  }
+  const rails=structuredClone(recipe.wardrobeRails??[]);
+  return {machining,ledProfiles,ledStrips,ledDrivers:structuredClone(recipe.ledDrivers??[]),cables,
+    wardrobeRails:rails.filter(r=>r.kind==='fixed'),pantographs:rails.filter(r=>r.kind==='pantograph')};
 }
 
 // Bare profiles are dimensioned stock, not catalog fittings. Group identical

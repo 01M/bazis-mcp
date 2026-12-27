@@ -2,7 +2,8 @@
 // (and optional live BAZIS receipt) against parsed native BAZIS specification XML.
 // Runs inside the source-only mutation sandbox (no external packages).
 
-import {validateMeasuredDraftRecipe} from './measured-draft-plan.mjs';
+import {validateMeasuredDraftRecipe,verifyMeasuredDraftReadback} from './measured-draft-plan.mjs';
+import {usesOperationSigns} from './panel-finish-geometry.mjs';
 import { parseNum as num } from './specification-xml.mjs';
 import { checkedReceiptPositions } from './measured-receipt-positions.mjs';
 
@@ -190,12 +191,13 @@ function matchVeneers(expectedPlastics, actualPlastics) {
   return { ok: true };
 }
 
-function matchGrooves(expectedGrooves, expectedMitreCuts, actualGrooves) {
+function matchGrooves(expectedGrooves, expectedMitreCuts, actualGrooves, meshVerified) {
   if (expectedGrooves.length === 0 && expectedMitreCuts.length === 0 && actualGrooves.length === 0) return { ok:true };
+  const strict=usesOperationSigns(expectedGrooves);
   const expanded = [];
   for (const row of actualGrooves ?? []) {
     const qty = row.quantity === undefined ? 1 : num(row.quantity);
-    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 64) {
+    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 64 || (strict && qty!==1)) {
       return { ok: false, reason: `invalid XML groove quantity ${row.quantity}` };
     }
     for (let k = 0; k < qty; k++) expanded.push(row);
@@ -219,6 +221,17 @@ function matchGrooves(expectedGrooves, expectedMitreCuts, actualGrooves) {
     const expLen = Math.round((exp.endMm - exp.startMm) * 1000) / 1000;
     const idx = remaining.findIndex((act, i) => {
       if (used[i]) return false;
+      if (strict) {
+        // Reconstruct the role and coordinates independently of the
+        // compiler. A FreeForm zero pair contains no geometry evidence.
+        const {role,opId,axis,highFace,centerMm,startMm,endMm,widthMm,depthMm}=exp;
+        const prefix=role==='gola'?(opId==='gola-L'?'GOLA-L-':'GOLA-C-'):'';
+        const mark=prefix+[role,axis,highFace?'H':'L',centerMm,startMm,endMm,widthMm,depthMm,opId].join(':');
+        const w=num(act.widthMm), d=num(act.depthMm);
+        return act.name===exp.name && act.sign===mark && exp.sign===mark &&
+          String(act.type).trim() === '0' && near(num(act.lengthMm),expLen) &&
+          (w===0 || d===0 ? w===0 && d===0 && meshVerified : near(w,widthMm) && near(d,depthMm));
+      }
       if (exp.through===true) {
         const width=act.widthMm, depth=act.depthMm;
         return String(act.type).trim()==='0' && act.sign===exp.sign && act.name===exp.name &&
@@ -276,7 +289,7 @@ function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false, i
   if (!veneerCheck.ok) mismatches.push(veneerCheck.reason);
   const boreCheck = matchBores(expected.bores, xmlPanel.holes ?? []);
   if (!boreCheck.ok) mismatches.push(boreCheck.reason);
-  const grooveCheck = matchGrooves(expected.grooves ?? [], expected.mitreCuts ?? [], xmlPanel.grooves ?? []);
+  const grooveCheck = matchGrooves(expected.grooves ?? [], expected.mitreCuts ?? [], xmlPanel.grooves ?? [],expected.meshVerified);
   if (!grooveCheck.ok) mismatches.push(grooveCheck.reason);
   return mismatches;
 }
@@ -325,8 +338,19 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   }
 
   const issues = [];
+  const signed=recipe.assemblies.some(a=>a.spec?.ledChannels || a.spec?.ledDrivers ||
+    a.panels.some(p=>usesOperationSigns(p.grooves)));
+  let meshVerified=false;
+  if (signed && options.receipt?.inspection) {
+    try {
+      meshVerified=verifyMeasuredDraftReadback(recipe,options.receipt.inspection).ok;
+      if (!meshVerified) issues.push({code:'GROOVE_RECEIPT_MISMATCH'});
+    } catch (err) { issues.push({code:'GROOVE_RECEIPT_MISMATCH',reason:err.message}); }
+  }
   // An export repeating a stale label is not evidence for a relocated notch.
-  if (recipe.rearGrooveIdentity!==undefined || recipe.kitchenMotion ||
+  if (signed || recipe.wardrobeRails ||
+      recipe.assemblies.some(a=>a.spec?.wardrobeRails || a.spec?.sections?.some(s=>s.wardrobeRails)) ||
+      recipe.rearGrooveIdentity!==undefined || recipe.kitchenMotion ||
       recipe.assemblies.some(a=>a.spec?.back?.mode==='grooved' || a.spec?.gola || a.spec?.top ||
       a.spec?.applianceStack || a.spec?.dishwasher || a.panels.some(p=>p.sharedAssemblyIds ||
         /^(rail-|appliance-support-|stack-back-|dishwasher-)/.test(p.panelId) ||
@@ -347,6 +371,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       const bands = p.bands ?? [];
       expectedPanels.push({
         identity: p.identity,
+        meshVerified,
         name: p.name,
         material: p.material,
         materialBase: baseMaterial(p.material),

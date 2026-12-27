@@ -1,4 +1,5 @@
 import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
+import { compileWardrobeRails } from './wardrobe-rails.mjs';
 // Pure bridge from a measured elevation plan to deterministic GOST and shop
 // ProductionProfile compliance checks (zero external dependencies).
 import { evaluateProductionCompliance } from './gost-rules.mjs';
@@ -41,6 +42,23 @@ function kitchenDimensions({id, kitchenUse, spec, layout}, slots, shared) {
     if (shelves.length) unit.upperShelfHeightMm = Math.max(...shelves.map(p => p.worldMaxMm[1]));
   }
   return unit;
+}
+
+// The highest admissible mounting height is measured from the LOW floor.
+// The installation check separately uses the high floor for foot clearance.
+function wardrobeMeasurements(plan,compiledShop) {
+  const room=plan.roomEnvelope;
+  const rails=compiledShop?.wardrobeRails??compileWardrobeRails(plan.transfer.map(({id,spec,layout})=>
+    ({id,spec,blockOriginMm:layout.blockOriginMm,panels:layout.placements})), '-Z',room);
+  const mm=n=>Math.round(n*1000)/1000;
+  return rails.map(r=>{
+    const top=mm(r.axisMm[1]+r.productRef.profileHeightMm/2);
+    const floor=room?mm(Math.min(...room.levels.map(s=>s.floorYMm))-room.toleranceMm):0;
+    const hasPantograph=r.kind==='pantograph' && r.productRef.kind===r.kind &&
+      r.motionProfileRef?.productArticle===r.productRef.article && r.motion?.sweepDeg>0;
+    return {id:r.identity,type:r.use,depthMm:r.depthMm,railTopYmm:top,railToBottomMm:mm(top-r.lowerYmm),
+      railToTopShelfMm:mm(r.upperYmm-top),railHeightFromFloorMm:mm(top-floor),hasPantograph};
+  });
 }
 
 export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = null, compiledShop = null } = {}) {
@@ -86,6 +104,11 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
   }
 
   const extra = extras && typeof extras === 'object' ? extras : {};
+  const wardrobe=wardrobeMeasurements(plan,compiledShop);
+  const manual=(extra.compartments??[]).map(c=>{
+    if (wardrobe.some(w=>w.id===c.id)) throw Error('Duplicate measured compartment '+c.id);
+    return c.hasPantograph?{...c,hasPantograph:false}:c;
+  });
   const payload = {
     overallDimensions: [...overallDimensions, ...(extra.overallDimensions ?? [])],
     kitchenMeasurements,
@@ -95,16 +118,21 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
     ...(extra.warpageChecks ? { warpageChecks: extra.warpageChecks } : {}),
     ...(extra.glassShelves ? { glassShelves: extra.glassShelves } : {}),
     ...(extra.shelfDeflections ? { shelfDeflections: extra.shelfDeflections } : {}),
-    ...(extra.compartments ? { compartments: extra.compartments } : {}),
+    compartments:[...wardrobe,...manual],
     ...(extra.drawingScales ? { drawingScales: extra.drawingScales } : {}),
     removableShelves: [...(compiledShop?.removableShelves ?? []), ...(extra.removableShelves ?? [])]
   };
 
   const result = evaluateProductionCompliance(payload, shopProfile);
+  if (wardrobe.length) {
+    result.unverified.push('WARDROBE_HARDWARE_NOT_VERIFIED');
+    if (!plan.roomEnvelope) result.unverified.push('WARDROBE_FLOOR_NOT_SURVEYED');
+  }
   return {
     source: typeof plan.source === 'string' ? plan.source : null,
     derivedPanels: panels.length,
     derivedShelves: shelves.length,
+    ...(wardrobe.length?{wardrobeMeasurements:wardrobe}:{}),
     kitchenMeasurements,
     ...result
   };

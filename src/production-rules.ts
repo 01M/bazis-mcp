@@ -106,6 +106,7 @@ const grain = z.enum(['x', 'y', 'none']);
 const sheetDimension = posMm.max(10000);
 const shopProfileSchema = z.strictObject({
   allowedCoreThicknessesMm: z.array(posMm).min(1).max(32).optional(),
+  minWebMm: posMm.optional(),
   maxSheetLengthMm: posMm.optional(),
   maxSheetWidthMm: posMm.optional(),
   sheetSizeMm: z.union([

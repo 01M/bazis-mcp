@@ -38,6 +38,8 @@ export const dishwasherSchema=z.strictObject({
 const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
   checks:unique(chain).optional(),
   cabinet:z.strictObject({shelfThicknessMm:cabinetSpecSchema.shape.shelfThicknessMm,
+    ledChannels:cabinetSpecSchema.shape.ledChannels,ledDrivers:cabinetSpecSchema.shape.ledDrivers,
+    wardrobeRails:cabinetSpecSchema.shape.wardrobeRails,
     top:cabinetSpecSchema.shape.top,gola:cabinetSpecSchema.shape.gola,
     applianceStack:cabinetSpecSchema.shape.applianceStack,dishwasher:dishwasherSchema.optional(),
     kitchenUse:z.enum(['base','wall']).optional(),

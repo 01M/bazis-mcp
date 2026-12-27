@@ -1,4 +1,5 @@
 import {kitchenKeepouts,roofDropMm,verifyKitchenHardware} from './kitchen-carcass.mjs';
+import {grooveRole,operationSign,usesOperationSigns} from './panel-finish-geometry.mjs';
 
 // Cabinet Y is measured from the floor of this module, Z inward from its
 // leading edge. minWebMm is a design constraint, not a load rating.
@@ -78,7 +79,8 @@ export function planGola(gola,panels,heightMm,widthMm) {
           'web between notches on '+part.id);
       }
       const kind=top?'L':'C';
-      cuts.push({panelId:part.id,through:true,name:'Gola '+kind,
+      const opId=top?'gola-L':'gola-C'+(gola.middle.indexOf(channel)+1);
+      cuts.push({panelId:part.id,role:'gola',opId,through:true,name:'Gola '+kind,
         sign:['GOLA',kind,mm(lo-o.y),w,d,t].join('-'),
         widthMm:w,depthMm:t,rearOffsetMm:mm(s.z-d),stopped:true,
         worldMinMm:[o.x,lo,0],worldMaxMm:[o.x+t,cutEnd,d]});
@@ -93,7 +95,7 @@ export function verifyGola(asm,frontPlusZ) {
   const s=asm.spec, g=s?.gola;
   const carriers=asm.panels.filter(host);
   const drawers=[s,...(s?.sections??[])].flatMap(sec=>sec?.drawers??[]);
-  const through=p=>(p.grooves??[]).filter(c=>c.through===true);
+  const through=p=>(p.grooves??[]).filter(c=>c.through===true && grooveRole(c)!=='cable-entry');
   if (g===undefined) {
     check(!drawers.some(d=>d.front?.adapter!==undefined),'unexpected drawer adapter');
     check(!carriers.some(p=>through(p).length),'unexpected notch');
@@ -148,7 +150,7 @@ export function verifyGola(asm,frontPlusZ) {
       'carrier frame '+p.panelId);
     const cuts=through(p).sort((a,b)=>a.worldMinMm[1]-b.worldMinMm[1]);
     check(cuts.length===expected.length,'notch inventory '+p.panelId);
-    const rear=(p.grooves??[]).filter(q=>!q.through);
+    const rear=(p.grooves??[]).filter(q=>!q.through && q.role!=='led' && q.role!=='cable-entry');
     check(rear.length===Number(p.role==='side' && back?.mode==='grooved'),'unexpected carrier machining');
     if (back?.mode==='grooved' && rear.length) {
       const slot=rear[0], width=back.grooveWidthMm??back.thicknessMm;
@@ -164,7 +166,10 @@ export function verifyGola(asm,frontPlusZ) {
       const lo=by+(top?H-spec.notchHeightMm:spec.centerYmm-spec.notchHeightMm/2);
       const hi=top?y1:lo+spec.notchHeightMm;
       const d=spec.notchDepthMm, a=frontPlusZ?depth-d:0, b=frontPlusZ?depth:d;
-      const sign=['GOLA',kind,mm(lo-y0),mm(hi-lo),d,t].join('-')+'-X'+mm(a);
+      const sign=usesOperationSigns(p.grooves) ? operationSign(c) :
+        ['GOLA',kind,mm(lo-y0),mm(hi-lo),d,t].join('-')+'-X'+mm(a);
+      check(grooveRole(c)==='gola' && (c.opId===undefined ||
+        c.opId===(top?'gola-L':'gola-C'+(g.middle.indexOf(spec)+1))),'notch identity '+p.panelId);
       check(mm(lo-last)>=g.minWebMm && mm(rearLimit-d)>=g.minWebMm &&
         (top || mm(y1-hi)>=g.minWebMm) && hi>lo && hi<=by+H+1e-7,'insufficient remaining web '+p.panelId);
       check(c.name==='Gola '+kind && c.sign===sign && c.axis===0 && c.highFace===true && c.stopped===true &&

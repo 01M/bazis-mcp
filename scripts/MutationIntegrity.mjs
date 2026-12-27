@@ -23,6 +23,10 @@ import {substrateEditMutations} from './substrate-edit-mutations.mjs';
 import {workshopAuditMutations} from './workshop-audit-mutations.mjs';
 import {motionAuditMutations} from './motion-audit-mutations.mjs';
 import {grooveAuditMutations} from './groove-audit-mutations.mjs';
+import {ledChannelMutations} from './led-channel-mutations.mjs';
+import {wardrobeRailMutations} from './wardrobe-rail-mutations.mjs';
+import {grooveTopologyMutations} from './groove-topology-mutations.mjs';
+import {wardrobeDrawingMutations} from './wardrobe-drawing-mutations.mjs';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
 const aperture='shared stock, pivot and explicit relief are required by the installed opening';
 const equipment='equipment keepout rejects foreign panels and mount datums while construction edits remain visible';
@@ -31,6 +35,7 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...ledChannelMutations,...wardrobeRailMutations,...grooveTopologyMutations,...wardrobeDrawingMutations,
  ...[
    ['option-cap',elevations,'options:options.kinematics?.ceilingYMm','options:undefined'],
    ['site-cap',elevations,'site:plan.ceilingYMm','site:undefined'],
@@ -815,7 +820,7 @@ const mutations=[
  ["joinery-parallel-waive-y-bounds","scripts/measured-joinery.mjs","tests/measured-joinery.test.mjs","parallel inter-module joinery and Z-normal plinth joinery compile exact coordinates and reject out-of-bounds/non-mating",[["req(bu - b.d / 2 >= frame.minU - EPS && bu + b.d / 2 <= frame.maxU + EPS,","req(true,"]]],
  ["joinery-parallel-waive-z-bounds","scripts/measured-joinery.mjs","tests/measured-joinery.test.mjs","parallel inter-module joinery and Z-normal plinth joinery compile exact coordinates and reject out-of-bounds/non-mating",[["req(bz - b.d / 2 >= frame.minZ - EPS && bz + b.d / 2 <= frame.maxZ + EPS,","req(true,"]]],
  ["draft-waive-groove-wall","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","plinth and grooved back enforce wall thickness, groove containment, bottom elevation and groove mesh readback",[["check(finishedMm - depthMm >= 4 - COORD_EPS,","check(true,"]]],
- ["draft-waive-groove-overlap-containment","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","plinth and grooved back enforce wall thickness, groove containment, bottom elevation and groove mesh readback",[["    return hostBox.grooves.some(g => !g.through &&\n      [0, 1, 2].every(k =>\n        interMin[k] >= g.worldMinMm[k] - COORD_EPS &&\n        interMax[k] <= g.worldMaxMm[k] + COORD_EPS\n      )\n    );","    return true;"]]],
+ ["draft-waive-groove-overlap-containment","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","plinth and grooved back enforce wall thickness, groove containment, bottom elevation and groove mesh readback",[["    return hostBox.grooves.some(g => grooveRole(g)==='rear' && !g.through &&\n      [0, 1, 2].every(k =>\n        interMin[k] >= g.worldMinMm[k] - COORD_EPS &&\n        interMax[k] <= g.worldMaxMm[k] + COORD_EPS\n      )\n    );","    return true;"]]],
  ["draft-waive-plinth-bottom-elevation","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","plinth and grooved back enforce wall thickness, groove containment, bottom elevation and groove mesh readback",[["check(bottom && near(bottom.worldMinMm[1], asm.blockOriginMm[1] + plinthH), 'Bottom panel not elevated above plinth');","check(true, 'Bottom panel not elevated above plinth');"]]],
  ["draft-waive-groove-readback-mesh","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","plinth and grooved back enforce wall thickness, groove containment, bottom elevation and groove mesh readback",[["if (!grooveVerdict.ok) {","if (false) {"]]],
  ["xml-waive-groove-dimensions","scripts/measured-xml-verify.mjs","tests/measured-xml-verify.test.mjs","XML verification validates panel grooves (count, sign, length, width, depth) and catches defects",[["return lenOk && wOk && dOk;","return true;"]]],

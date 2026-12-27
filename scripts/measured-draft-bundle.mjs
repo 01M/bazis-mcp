@@ -33,6 +33,8 @@ function stripEsmSyntax(source) {
 export function loadMeasuredDraftSources() {
   const read = rel => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
   return {
+    ledSource: read('./led-channels.mjs'),
+    railSource: read('./wardrobe-rails.mjs'),
     roomSource: read('./room-envelope.mjs'),
     deliverySource: read('./delivery-erection.mjs'),
     carcassSource: read('./kitchen-carcass.mjs'),
@@ -62,6 +64,7 @@ export function loadMeasuredDraftSources() {
 let cachedTemplate;
 
 function buildMeasuredDraftCore({
+  ledSource,railSource,
   roomSource, deliverySource,
   carcassSource, golaSource, dishwasherSource,
   cornerSource, semanticsSource, curveSource, curveSpecSource, bindingSource, runnerSource,
@@ -79,6 +82,7 @@ function buildMeasuredDraftCore({
   }
 
   const implementationSha256 = sha256(JSON.stringify([
+    ['led',toLf(ledSource)], ['rails',toLf(railSource)],
     ['room',toLf(roomSource)], ['delivery',toLf(deliverySource)],
     ['carcass',toLf(carcassSource)], ['gola',toLf(golaSource)], ['dishwasher',toLf(dishwasherSource)],
     ['corner',toLf(cornerSource)],
@@ -110,24 +114,25 @@ function buildMeasuredDraftCore({
     stripEsmSyntax(bindingSource),'return {MAX_HARDWARE_BINDINGS,compileHardwareBindings,bindingOwns}; })();',
     '  const {validateJoinerySpec,compileCarcassJoinery} = (() => {',
     stripEsmSyntax(joinerySource),'return {validateJoinerySpec,compileCarcassJoinery}; })();',
-    '  const {analyzeOpeningKinematics,resolveDoorAngleDeg,movingEnvelope} = (() => {',
-    stripEsmSyntax(kinematicsSource),'return {analyzeOpeningKinematics,resolveDoorAngleDeg,movingEnvelope}; })();',
+    '  const {analyzeOpeningKinematics,resolveDoorAngleDeg,movingEnvelope,analyzeWardrobeMotion,doorBlocksService} = (() => {',
+    stripEsmSyntax(kinematicsSource),'return {analyzeOpeningKinematics,resolveDoorAngleDeg,movingEnvelope,analyzeWardrobeMotion,doorBlocksService}; })();',
     '  const __finish = (() => {',
     stripEsmSyntax(finishSource),
-    '    return { computePanelCutSizeMm, resolveVeneeredThickness, rearGrooveSign, verifyRectangularFaces, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation };',
+    '    return { computePanelCutSizeMm, resolveVeneeredThickness, grooveRole, operationSign, usesOperationSigns, verifyGrooveLayout, rearGrooveSign, verifyRectangularFaces, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation };',
     '  })();',
     '  const __gost = (() => {',
     '    const { resolveVeneeredThickness } = __finish;',
     stripEsmSyntax(gostSource),
-    '    return { evaluateProductionCompliance };',
+    '    return { evaluateProductionCompliance, checkStorageCompartment };',
     '  })();',
     '  const __compliance = (() => {',
     '    const { evaluateProductionCompliance } = __gost;',
     stripEsmSyntax(complianceSource),
     '    return { evaluateMeasuredCompliance };',
     '  })();',
-    '  const { computePanelCutSizeMm, resolveVeneeredThickness, rearGrooveSign, verifyRectangularFaces, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation } = __finish;',
+    '  const { computePanelCutSizeMm, resolveVeneeredThickness, grooveRole, operationSign, usesOperationSigns, verifyGrooveLayout, rearGrooveSign, verifyRectangularFaces, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation } = __finish;',
     '  const { evaluateMeasuredCompliance } = __compliance;',
+    '  const { checkStorageCompartment } = __gost;',
     '  const {verifyKitchenHardware,roofDropMm,verifyKitchenCarcass,kitchenKeepouts,verifyKitchenClearances} = (() => {',
     stripEsmSyntax(carcassSource),'return {verifyKitchenHardware,roofDropMm,verifyKitchenCarcass,kitchenKeepouts,verifyKitchenClearances}; })();',
     '  const {verifyGola,golaObstacles,verifyGolaClearance} = (() => {',
@@ -138,6 +143,10 @@ function buildMeasuredDraftCore({
     stripEsmSyntax(roomSource),'return {roomMotionInputs,assessRoomEnvelope,verifyRoomEnvelope}; })();',
     '  const {evaluateDelivery,verifyDelivery} = (() => {',
     stripEsmSyntax(deliverySource),'return {evaluateDelivery,verifyDelivery}; })();',
+    '  const {compileLedChannels,verifyLedChannels,verifyLedClearance,socketForLed} = (() => {',
+    stripEsmSyntax(ledSource),'return {compileLedChannels,verifyLedChannels,verifyLedClearance,socketForLed}; })();',
+    '  const {compileWardrobeRails,verifyWardrobeRails,wardrobeObstacles,wardrobeMotion} = (() => {',
+    stripEsmSyntax(railSource),'return {compileWardrobeRails,verifyWardrobeRails,wardrobeObstacles,wardrobeMotion}; })();',
     stripEsmSyntax(planSource),
     '  return { buildCurvedPanel, inspectCurvedPanel, isLabRoundCommit, isRoundCommitTransition, resolveFittingMesh, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
     '})();'
