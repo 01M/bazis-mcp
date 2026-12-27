@@ -2,6 +2,8 @@
 
 ## Current verified baseline
 
+- **Workshop package 2 `b0f0464badb9452bcc1837268f91721997535e68`** passed Windows run `52116678844` on Node 22.14.0 and 26.15.1. Both raw logs match 1150/1150 tests, zero skips, 1816/1816 source-only mutation kills and both exits 0. Integrated on `2e24602` by fast-forward. Start with the workshop package 2 checks below. See `docs/status.md` for job IDs, the two four-sheet examples and the blocked rack. No native launch. All four approvals remain false.
+
 - **Workshop defaults and compact working drawings `7ca278569c87e84860b24c15c4a4ec41fd1784f7`** passed Windows run `52111633342` on Node 22.14.0 and 26.15.1. Both raw logs match 1120/1120 tests, zero skips, 1671/1671 source-only mutation kills and both exits 0. Integrated on `493f299` by fast-forward. Start with the compact drawing and hardware review below. See `docs/status.md` for the job IDs and offline limits. All four approvals remain false.
 
 - **Core audit `2b2538ddd3312a65e2c1baaf043c7dea167028e7`** passed [both Windows jobs](https://github.com/01M/bazis-mcp/actions/runs/52094525697) on Node 22.14.0 and 26.15.1. Both logs match the local 1090/1090 tests, zero skips, 1530/1530 source-only mutations killed and both exits 0. Integrated on C1 by fast-forward. See the [evidence](docs/status.md#verified-offline-revisions) and [11 findings and M01–M13](docs/historical-property-coverage.md#core-audit-after-c1). No BAZIS launch. All four approvals remain false.
