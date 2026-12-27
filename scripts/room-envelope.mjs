@@ -1,0 +1,202 @@
+import {kitchenKeepouts} from './kitchen-carcass.mjs';
+import {golaObstacles} from './kitchen-gola.mjs';
+
+const um=n=>Math.round(n*1000);
+const mm=n=>um(n)/1000;
+const coordinate=n=>Number.isFinite(n) && Math.abs(n)<=100000 && mm(n)===n;
+const distance=n=>coordinate(n) && n>=0;
+const angle=n=>coordinate(n) && n>0 && n<180;
+const strict=(o,keys)=>o && typeof o==='object' && !Array.isArray(o) && Object.keys(o).every(k=>keys.includes(k));
+const list=(rows,min)=>Array.isArray(rows) && rows.length>=min && rows.length<=64;
+const triple=v=>Array.isArray(v) && v.length===3 && [0,1,2].every(i=>coordinate(v[i]));
+function check(ok,what) {
+  if (!ok) throw Error('roomEnvelope: '+what);
+}
+
+// All samples use one world datum. Width alone cannot identify which wall
+// leans. Sections describe both edges at the rear of A, ordered bottom-up.
+export function validateRoomEnvelope(room) {
+  check(strict(room,['source','commonDatum','toleranceMm','sections','levels','leftAngleDeg','rightAngleDeg',
+    'zones','scribeReserveMm']) && room.commonDatum===true,'commonDatum must be true');
+  check(room.source===undefined || typeof room.source==='string' && room.source.trim() && room.source.length<=512,'source');
+  check(distance(room.toleranceMm),'toleranceMm');
+  check(distance(room.scribeReserveMm),'scribeReserveMm');
+  check(angle(room.leftAngleDeg) && angle(room.rightAngleDeg),'leftAngleDeg and rightAngleDeg');
+  check(list(room.sections,3),'sections need bottom, intermediate and top observations');
+  let last=-Infinity;
+  for (const s of room.sections) {
+    check(strict(s,['yMm','leftMm','widthMm']) && coordinate(s.yMm) && s.yMm>last &&
+      coordinate(s.leftMm) && distance(s.widthMm) && s.widthMm>2*room.toleranceMm,'sections need ordered yMm, leftMm and widthMm');
+    last=s.yMm;
+  }
+  check(list(room.levels,2),'levels');
+  const locations=new Set();
+  for (const s of room.levels) {
+    check(strict(s,['xMm','zMm','floorYMm','ceilingYMm']) && [s.xMm,s.zMm,s.floorYMm,s.ceilingYMm].every(coordinate) &&
+      um(s.ceilingYMm)>Math.max(0,um(s.floorYMm)+um(room.toleranceMm))+um(room.toleranceMm),
+    'levels need xMm, zMm, floorYMm and ceilingYMm');
+    locations.add(s.xMm+','+s.zMm);
+  }
+  check(locations.size===room.levels.length,'duplicate levels location');
+  check(list(room.zones,0),'zones');
+  const ids=new Set();
+  for (const z of room.zones) {
+    const socket=z?.kind==='socket';
+    check(strict(z,['id','kind','minMm','maxMm',...(socket?['plugProjectionMm','plugAxis']:[])]) &&
+      typeof z.id==='string' && /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/.test(z.id) && !ids.has(z.id) &&
+      ['sill','radiator','riser','pipe','socket','service','rail','other'].includes(z.kind) &&
+      triple(z.minMm) && triple(z.maxMm) && z.minMm.every((n,i)=>n<z.maxMm[i]),'zones need unique ids, kind and ordered XYZ bounds');
+    if (socket) check(distance(z.plugProjectionMm) && ['+X','-X','+Y','-Y','+Z','-Z'].includes(z.plugAxis),
+      'zones.'+z.id+' requires plugProjectionMm and plugAxis');
+    ids.add(z.id);
+  }
+  return room;
+}
+
+function roomLimits(room) {
+  const {toleranceMm:t}=room;
+  const floors=room.levels.map(s=>s.floorYMm),ceilings=room.levels.map(s=>s.ceilingYMm);
+  const zones=room.zones.map(({id,kind,minMm,maxMm,plugProjectionMm,plugAxis})=>{
+    const lo=minMm.map(n=>mm(n-t)),hi=maxMm.map(n=>mm(n+t));
+    if (kind==='socket') {
+      const i='XYZ'.indexOf(plugAxis[1]);
+      if (plugAxis[0]==='+') hi[i]=mm(hi[i]+plugProjectionMm);
+      else lo[i]=mm(lo[i]-plugProjectionMm);
+    }
+    return {id,kind,minMm:lo,maxMm:hi};
+  });
+  return {floorDeltaMm:mm(Math.max(...floors)-Math.min(...floors)),
+    ceilingDeltaMm:mm(Math.max(...ceilings)-Math.min(...ceilings)),
+    floorYMm:mm(Math.max(...floors)+t),ceilingYMm:mm(Math.min(...ceilings)-t),zones};
+}
+
+// The legacy straight motion frame always faces -Z. Corner motion and all
+// static engineering checks already use the final world coordinates.
+export function roomMotionInputs(room,depth,frontFacing,isCorner) {
+  const {zones,ceilingYMm}=roomLimits(validateRoomEnvelope(room));
+  const reflect=!isCorner && frontFacing==='+Z';
+  return {ceilingYMm,obstacles:zones.map(({id,minMm:lo,maxMm:hi})=>({id:'zone/'+id,
+    minMm:reflect?[lo[0],lo[1],mm(depth-hi[2])]:lo,
+    maxMm:reflect?[hi[0],hi[1],mm(depth-lo[2])]:hi}))};
+}
+
+// Piecewise-linear height, straight depth. One test at each cell vertex
+// bounds the whole rectangle. Subtract measured datums in microns before
+// converting to mm. Neither fractional interpolation nor tangent is rounded.
+function sectionAt(sections,yMm) {
+  const i=sections.findIndex(s=>s.yMm>=yMm);
+  const b=sections[i];
+  const edge=(s,right)=>um(s.leftMm)+(right?um(s.widthMm):0);
+  function at(right) {
+    if (b.yMm===yMm) return edge(b,right);
+    const a=sections[i-1],start=edge(a,right);
+    const delta=(edge(b,right)-start)*(um(yMm)-um(a.yMm));
+    check(Number.isSafeInteger(delta),'section interpolation exceeds exact range');
+    return start+delta/(um(b.yMm)-um(a.yMm));
+  }
+  return {yMm,leftUm:at(false),rightUm:at(true)};
+}
+
+function scribe(panel,rows,frontDepthMm,rearDepthMm,slope,room,issues) {
+  const {identity:id,worldMinMm:lo,worldMaxMm:hi}=panel;
+  const side=panel.panelId==='filler-left'?'left':'right',stockMm=mm(hi[0]-lo[0]);
+  const t=room.toleranceMm;
+  const points=rows.map(row=>{
+    const start=(side==='left'?um(hi[0])-row.leftUm:row.rightUm-um(lo[0]))/1000;
+    const keepMm=start+frontDepthMm*slope[side],rearKeepMm=start+rearDepthMm*slope[side];
+    return {yMm:row.yMm,keepMm,trimMm:stockMm-keepMm,rearKeepMm,rearTrimMm:stockMm-rearKeepMm};
+  });
+  const widths=points.flatMap(p=>[p.keepMm,p.rearKeepMm]);
+  if (Math.min(...widths)<=t) issues.push({code:'SCRIBE_NO_WIDTH',id});
+  const limit=(um(stockMm)-um(t)-um(room.scribeReserveMm))/1000;
+  if (Math.max(...widths)>limit) issues.push({code:'SCRIBE_STOCK_SHORT',id});
+  return {id,side,stockMm,frontDepthMm,rearDepthMm,points};
+}
+
+function clearance(asm,objects,zones,ceilingYMm,issues) {
+  const {id,shadowGap,liftOffClearanceMm}=asm;
+  if (shadowGap===undefined && liftOffClearanceMm===undefined && asm.kitchenUse!=='wall') return;
+  check([shadowGap,liftOffClearanceMm].every(v=>v===undefined || distance(v)),'invalid clearance on '+id);
+  // Translation straight up. A rail can catch a lower projecting part even
+  // when the crown itself clears. Contact at rest leaves zero travel.
+  let availableMm=Infinity,limitId='ceiling';
+  for (const part of asm.panels) {
+    const {worldMinMm:lo,worldMaxMm:hi}=part;
+    const gap=mm(ceilingYMm-hi[1]);
+    if (gap<availableMm) { availableMm=gap; limitId='ceiling'; }
+    function stop(key,min,max) {
+      if (min[1]<hi[1] || ![0,2].every(k=>lo[k]<max[k] && hi[k]>min[k])) return;
+      const gap=mm(min[1]-hi[1]);
+      if (gap<availableMm) { availableMm=gap; limitId=key; }
+    }
+    for (const q of objects) if (q.owner!==id) stop(q.id,q.lo,q.hi);
+    for (const z of zones) stop('zone/'+z.id,z.minMm,z.maxMm);
+  }
+  if (shadowGap!==undefined && availableMm<shadowGap) issues.push({code:'SHADOW_GAP',id});
+  if (liftOffClearanceMm===undefined) issues.push({code:'MISSING_LIFT_OFF_CLEARANCE',id});
+  else if (availableMm<liftOffClearanceMm) issues.push({code:'LIFT_OFF_CLEARANCE',id});
+  return {id,availableMm,limitId,...(shadowGap!==undefined?{shadowGap}:{}),
+    ...(liftOffClearanceMm!==undefined?{liftOffClearanceMm}:{})};
+}
+
+export function assessRoomEnvelope(room,recipe,siteCeilingYMm) {
+  const {sections,toleranceMm:t}=validateRoomEnvelope(room);
+  const limits=roomLimits(room);
+  if (siteCeilingYMm!==undefined) {
+    check(distance(siteCeilingYMm) && siteCeilingYMm>0,'site ceiling');
+    limits.ceilingYMm=Math.min(limits.ceilingYMm,siteCeilingYMm);
+  }
+  const {projectBoundsMm,frontFacing,corner,assemblies}=recipe;
+  const depthMm=corner?.A.depthMm??projectBoundsMm.depth;
+  const slope={left:Math.tan((room.leftAngleDeg-90)*Math.PI/180),right:Math.tan((room.rightAngleDeg-90)*Math.PI/180)};
+  const issues=[],scribes=[],clearances=[],objects=[];
+  if (corner && room[corner.turn+'AngleDeg']!==90) issues.push({code:'CORNER_ANGLE',id:corner.B.anchorId});
+  for (const asm of assemblies) {
+    for (const p of asm.panels) objects.push({id:p.identity,lo:p.worldMinMm,hi:p.worldMaxMm,owner:asm.id,p,wing:asm.wing});
+    for (const g of golaObstacles(asm)) objects.push({id:g.id,lo:g.minMm,hi:g.maxMm,owner:asm.id});
+  }
+  for (const box of kitchenKeepouts(recipe)) objects.push({id:box.id,lo:box.min,hi:box.max});
+  const plus=frontFacing==='+Z';
+  for (const {id,lo,hi,p,wing} of objects) {
+    if (lo[1]<limits.floorYMm) issues.push({code:'ROOM_FLOOR',id});
+    if (hi[1]>limits.ceilingYMm) issues.push({code:'ROOM_CEILING',id});
+    for (const z of limits.zones) if (lo.every((n,k)=>n<z.maxMm[k] && hi[k]>z.minMm[k])) {
+      issues.push({code:'ROOM_ZONE',id,zoneId:z.id});
+    }
+    if (lo[1]<sections[0].yMm || hi[1]>sections[sections.length-1].yMm) {
+      issues.push({code:'ROOM_SECTION_COVERAGE',id});
+      continue;
+    }
+    const rows=[lo[1],...sections.filter(s=>s.yMm>lo[1] && s.yMm<hi[1]).map(s=>s.yMm),hi[1]]
+      .map(y=>sectionAt(sections,y));
+    const rear=plus?lo[2]:mm(projectBoundsMm.depth-hi[2]);
+    const front=plus?hi[2]:mm(projectBoundsMm.depth-lo[2]);
+    if (p?.role==='filler' && wing==='B') issues.push({code:'SCRIBE_RETURN_UNMEASURED',id});
+    else if (p?.role==='filler') {
+      scribes.push(scribe(p,rows,front,rear,slope,room,issues));
+      continue;
+    }
+    for (const side of ['left','right']) {
+      const drift=Math.min(rear*slope[side],front*slope[side]);
+      const gapUm=Math.min(...rows.map(r=>side==='left'?um(lo[0])-r.leftUm:r.rightUm-um(hi[0])));
+      const gap=(gapUm-um(t))/1000+drift;
+      if (gap<0) issues.push({code:p?.role==='countertop'?'COUNTERTOP_WALL_CONFLICT':'ROOM_WALL',id,side,gapMm:gap});
+    }
+  }
+  for (const asm of assemblies) {
+    const row=clearance(asm,objects,limits.zones,limits.ceilingYMm,issues);
+    if (row) clearances.push(row);
+  }
+  return {ok:!issues.length,survey:room,...(siteCeilingYMm!==undefined?{siteCeilingYMm}:{}),...limits,
+    depthMm,leftDriftMm:depthMm*slope.left,rightDriftMm:depthMm*slope.right,clearances,scribes,issues};
+}
+
+export function verifyRoomEnvelope(recipe,same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)) {
+  const report=recipe.roomEnvelope;
+  if (report===undefined) {
+    check(!recipe.assemblies.some(a=>a.shadowGap!==undefined || a.liftOffClearanceMm!==undefined),'missing room report');
+    return;
+  }
+  const expected=assessRoomEnvelope(report.survey,recipe,report.siteCeilingYMm);
+  check(same(report,expected),'report differs from survey or installed panels');
+}

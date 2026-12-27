@@ -1,5 +1,12 @@
 # Historical defect property coverage
 
+## Room and installation
+
+* [Envelope](../tests/room-envelope.test.mjs) and [compiled placements](../tests/room-envelope-plan.test.mjs) vary signed depth, both corner hands, the centre reading, allowance, socket axis, service and drawer travel. Retain the 100 − 99.998 − 0.002 mm cancellation case. Use integer micrometres at the acceptance boundary and the full tangent for angular drift. Assert both faces of a scribe, including intermediate heights. A 0.001 mm shortfall at a rail or a plug past the back remains a failure.
+* [Route](../tests/delivery-erection.test.mjs) and [assembled bounds](../tests/delivery-erection-plan.test.mjs) compare squared integer diagonals with independent arithmetic, include signed handles, and generate incompatible consecutive gates. A large cabin cannot cancel an undersized door. Change the shared worktop length or the limiting dimension by one micrometre. Keep a failed whole-cabinet route separate from a blocked part and from the two lift axes.
+* [Installation sheets](../tests/installation-drawings.test.mjs) vary continuation length, paper size and exact decimal diagonals. Corrupt printed references, a rear trim, service access, opening conflicts, route blockers or JSON independently. A 2048.030 mm boundary must print exactly and a 0.001 mm change must flip the decision.
+* [Physical metrics](../tests/variant-metrics.test.mjs) and [compiled comparison](../tests/measured-variants.test.mjs) vary opening widths, backs, shelves, layers and orientation. Keep separate shelf bays above a drawer. Check area from every physical blank, withhold missing cutting inputs, and exclude changed reserves or moved and removed niches even at unchanged project width. A changed pull cannot inherit previous delivery evidence. [Stdio](../tests/mcp-profile.test.mjs) checks the structured answer, stale digest rejection, 2–5 bounds and reuse of the unchanged base.
+
 ## Modern kitchen
 
 - [Carcass admission](../tests/kitchen-carcass.test.mjs) and [compiled stock](../tests/kitchen-carcass-plan.test.mjs) vary rail dimensions, front orientation, rear groove and actual J10 seats. Reject clipping a rail, loss of the groove lip, a missing support, a shifted clear height, a blocked inlet or shaft and out-of-volume drilling. A measured ceiling at the tower top used to seal the outlet silently. Vary the required discharge area, lower the ceiling by 0.001 mm and insert a cap above the shaft. Reflect external obstacles independently of the article names.

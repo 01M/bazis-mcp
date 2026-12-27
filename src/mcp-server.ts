@@ -16,6 +16,8 @@ import {
   reviewOrder,
   measuredEditInputSchema,
   editMeasuredProject,
+  measuredVariantsInputSchema,
+  compareMeasuredVariants,
   measuredProjectPlanInputSchema,
   measuredDraftPrepareInputSchema,
   measuredXmlVerifyInputSchema,
@@ -54,10 +56,15 @@ const createPair = z.strictObject({
 });
 
 // Pass only the validated input. The SDK's second argument is not an internal override.
-function measuredHandler(run: (args: unknown) => Promise<unknown>) {
+function measuredHandler(run: (args: unknown) => Promise<unknown>, structured = false) {
   return async (args: object): Promise<CallToolResult> => {
     try {
-      return { content: [{ type: 'text', text: JSON.stringify(await run(args)) }] };
+      const result = await run(args);
+      const text = JSON.stringify(result);
+      // The same JSON value on both wires. Avoid duplicating full drawing albums.
+      return { content: [{ type: 'text', text }],
+        ...(structured || ('compact' in args && args.compact === true)
+          ? {structuredContent: JSON.parse(text)} : {}) };
     } catch (error) {
       if (!(error instanceof MeasuredToolError)) throw error;
       if ('compact' in args && args.compact === true) {
@@ -188,10 +195,15 @@ export function createServer(callBridge = createBridgeClient(), profile = 'full'
   const drafts = new MeasuredDraftStore();
   if (profile === 'full') registerFullTools(server, callBridge);
   server.registerTool('bazis_plan_measured_project', {
-    description: 'Offline measured plan for a linear row or two walls at 90 degrees (measured.corner with turn, width, depth, runs, fillerMm, handleMm, clearanceMm), with joinery, hardware bindings, GOST, shop, motion and catalog checks. Use compact=true for verdict and totals. Both modes return draftHandle, revision and measuredSha256 for edit, prepare, drawings and XML in this session. No approvals or BAZIS access.',
+    description: 'Offline measured plan with joinery, GOST, shop, motion and catalog checks. Optional roomEnvelope {commonDatum:true,toleranceMm,scribeReserveMm,leftAngleDeg,rightAngleDeg,sections:[{yMm,leftMm,widthMm}],levels:[{xMm,zMm,floorYMm,ceilingYMm}],zones:[{id,kind,minMm,maxMm}]} in world mm, cabinet.shadowGap and liftOffClearanceMm. Optional deliveryAndErection {doors,turns,elevator,minCeilingMm,clearanceMm}. Use compact=true for structured questions, verdict and totals. Returns draftHandle, revision and measuredSha256. No approvals or BAZIS access.',
     inputSchema: boundedInput(measuredProjectPlanInputSchema),
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
   }, measuredHandler(input => planMeasuredProject(input, drafts)));
+  server.registerTool('bazis_compare_measured_variants', {
+    description: 'Compare 2–5 independent edit batches on one measured input or draftHandle. Keep fixed reserves and room dimensions. Physical quantities, storage, issues and installation risks only. Supply shopProfile.sheetSizeMm, trimMm and kerfMm for sheet yield. No writes or approvals.',
+    inputSchema: boundedInput(measuredVariantsInputSchema),
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+  }, measuredHandler(input => compareMeasuredVariants(input, drafts), true));
   server.registerTool('bazis_check_order_revision', {
     description: 'Read-only freshness check of a private order passport against independently observed current inputs and byte pins. Returns per-artifact reasons and open question count. compact=true omits order identifiers, code revisions and question text. No file access, native execution or approvals.',
     inputSchema: boundedInput(orderRevisionInputSchema),

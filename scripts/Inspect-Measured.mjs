@@ -18,6 +18,8 @@ mkdirSync(out);
 writeFileSync(join(out, 'plan.json'), JSON.stringify(plan, null, 2), { flag: 'wx' });
 writeFileSync(join(out, 'transfer-review.json'), JSON.stringify({
   source: plan.source, verdict,
+  ...(compiled?.recipe.roomEnvelope ? {roomEnvelope:compiled.recipe.roomEnvelope} : {}),
+  ...(compiled?.recipe.deliveryAndErection ? {deliveryAndErection:compiled.recipe.deliveryAndErection} : {}),
   unresolved: plan.unresolved,
   constraints: plan.constraints,
   assemblies: plan.transfer,

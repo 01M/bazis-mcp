@@ -33,6 +33,8 @@ function stripEsmSyntax(source) {
 export function loadMeasuredDraftSources() {
   const read = rel => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
   return {
+    roomSource: read('./room-envelope.mjs'),
+    deliverySource: read('./delivery-erection.mjs'),
     carcassSource: read('./kitchen-carcass.mjs'),
     golaSource: read('./kitchen-gola.mjs'),
     dishwasherSource: read('./dishwasher.mjs'),
@@ -60,6 +62,7 @@ export function loadMeasuredDraftSources() {
 let cachedTemplate;
 
 function buildMeasuredDraftCore({
+  roomSource, deliverySource,
   carcassSource, golaSource, dishwasherSource,
   cornerSource, semanticsSource, curveSource, curveSpecSource, bindingSource, runnerSource,
   meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
@@ -76,6 +79,7 @@ function buildMeasuredDraftCore({
   }
 
   const implementationSha256 = sha256(JSON.stringify([
+    ['room',toLf(roomSource)], ['delivery',toLf(deliverySource)],
     ['carcass',toLf(carcassSource)], ['gola',toLf(golaSource)], ['dishwasher',toLf(dishwasherSource)],
     ['corner',toLf(cornerSource)],
     ['semantics',toLf(semanticsSource)],
@@ -130,6 +134,10 @@ function buildMeasuredDraftCore({
     stripEsmSyntax(golaSource),'return {verifyGola,golaObstacles,verifyGolaClearance}; })();',
     '  const {dishwasherDoor,dishwasherViews,verifyDishwasherVolume} = (() => {',
     stripEsmSyntax(dishwasherSource),'return {dishwasherDoor,dishwasherViews,verifyDishwasherVolume}; })();',
+    '  const {roomMotionInputs,assessRoomEnvelope,verifyRoomEnvelope} = (() => {',
+    stripEsmSyntax(roomSource),'return {roomMotionInputs,assessRoomEnvelope,verifyRoomEnvelope}; })();',
+    '  const {evaluateDelivery,verifyDelivery} = (() => {',
+    stripEsmSyntax(deliverySource),'return {evaluateDelivery,verifyDelivery}; })();',
     stripEsmSyntax(planSource),
     '  return { buildCurvedPanel, inspectCurvedPanel, isLabRoundCommit, isRoundCommitTransition, resolveFittingMesh, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
     '})();'

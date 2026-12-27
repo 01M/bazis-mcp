@@ -126,6 +126,14 @@ export const measuredEditInputSchema = z.strictObject({
 
 export const measuredProjectPlanInputSchema = z.strictObject({ ...baseMeasuredFields, compact });
 
+export const measuredVariantsInputSchema = z.strictObject({
+  ...sourceFields,
+  variants: z.array(z.strictObject({
+    id: z.string().trim().min(1).max(64),
+    operations: z.array(record).max(128).describe('Independent measured edit batch. Use [] for the original.')
+  })).min(2).max(5)
+}).refine(oneSource, sourceMessage);
+
 export const measuredDraftPrepareInputSchema = z.strictObject({
   ...sourceFields,
   authorizeLocalLabWrite: z.literal(true),
@@ -524,6 +532,17 @@ export async function planMeasuredProject(input: unknown, store = localDrafts) {
   }
 }
 
+export async function compareMeasuredVariants(input: unknown, store = localDrafts) {
+  const parsed = resolveDraft(measuredVariantsInputSchema.parse(input), store);
+  try {
+    const compare = await import(new URL('../scripts/measured-variants.mjs', import.meta.url).href);
+    return compare.compareMeasuredVariants(parsed.measured, parsed.variants,
+      compileOptions(parsed, parsed.projectId ?? 'measured-' + '0'.repeat(32)), parsed.materialCatalog);
+  } catch (error) {
+    throw new MeasuredToolError('INVALID_MEASURED_VARIANTS', detail(error));
+  }
+}
+
 export async function prepareMeasuredDraft(
   input: unknown,
   internalOverrides?: { expectedFixture?: FixturePin; revisionOverride?: string },
@@ -683,6 +702,7 @@ export async function generateMeasuredDrawings(input: unknown, store = localDraf
       projectId: pack.projectId,
       paperFormat: pack.paperFormat,
       cutting: pack.cutting,
+      ...(ok && (recipe.roomEnvelope || recipe.deliveryAndErection) ? {workshop:pack.workshop} : {}),
       bomTotals: pack.bom.totals,
       bom: {
         materials: pack.bom.materials,

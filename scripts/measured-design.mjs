@@ -1,5 +1,7 @@
 import {drawerSlots,decodePanelSlot} from './measured-panel-semantics.mjs';
 import {DEFAULT_FRONT_FACING} from './measured-draft-plan.mjs';
+import {validateRoomEnvelope} from './room-envelope.mjs';
+import {validateDelivery} from './delivery-erection.mjs';
 import {MAX_HARDWARE_BINDINGS,validateHardwareBindings} from './measured-hardware-bindings.mjs';
 import {MAX_FITTINGS,validateFittingIntent} from './measured-fittings.mjs';
 import {validateJoinerySpec} from './measured-joinery.mjs';
@@ -39,6 +41,7 @@ const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
     top:cabinetSpecSchema.shape.top,gola:cabinetSpecSchema.shape.gola,
     applianceStack:cabinetSpecSchema.shape.applianceStack,dishwasher:dishwasherSchema.optional(),
     kitchenUse:z.enum(['base','wall']).optional(),
+    shadowGap:mm.optional(),liftOffClearanceMm:mm.optional(),
     plinth:cabinetSpecSchema.shape.plinth,
     fillers:cabinetSpecSchema.shape.fillers,countertop:cabinetSpecSchema.shape.countertop,niche:cabinetSpecSchema.shape.niche,
     back:cabinetSpecSchema.shape.back,doors:cabinetSpecSchema.shape.doors,
@@ -81,6 +84,7 @@ const schema=z.strictObject({fittings:z.array(z.unknown()).max(MAX_FITTINGS).opt
   panelCurves:z.array(z.unknown()).max(64).optional(),
   kinematics:kinematicsSchema.optional(),
   width:length,height:length,depth:length,source:z.string().trim().min(1).max(2048),
+  roomEnvelope:z.unknown().optional(),deliveryAndErection:z.unknown().optional(),
   site:site.optional(),runs:rowSchema,corner:cornerSchema.optional()});
 const vec=(x,y,z)=>({x:x/1000,y:y/1000,z:z/1000});
 const check=(ok,message)=>{if(!ok)throw Error(message)};
@@ -176,6 +180,9 @@ function resolveCorner(input,frontFacing,constraints) {
 export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
   check(['+Z','-Z'].includes(frontFacing),'Invalid front orientation');
   const parsed=schema.parse(input);
+  const {roomEnvelope,deliveryAndErection}=parsed;
+  if(roomEnvelope!==undefined) validateRoomEnvelope(roomEnvelope);
+  if(deliveryAndErection!==undefined) validateDelivery(deliveryAndErection);
   const {width,height,source,site,fittings,hardwareBindings,joinery,mitreCuts,panelCurves,kinematics}=parsed;
   let depth=parsed.depth, wing='A';
   if(fittings)validateFittingIntent(fittings);
@@ -216,7 +223,9 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
         check(start===x+w,key+' module width residual mm '+(x+w-start)/1000);
       }else if(l.cabinet){
         check(l.cabinet.depthMm*1000<=depth,key+' exceeds available depth');
-        const {front,clearHeights,kitchenUse,...body}=l.cabinet;
+        const {front,clearHeights,kitchenUse,shadowGap,liftOffClearanceMm,...body}=l.cabinet;
+        check(roomEnvelope || (shadowGap===undefined && liftOffClearanceMm===undefined),
+          key+' shadowGap and liftOffClearanceMm require roomEnvelope');
         const joint=joints?.get(key);
         const setback=!tierDepth && ((y>0 && !front) || (!!corner && !joint));
         const offset=depth-available+measuredFrontOffsetUm(body,available,front,key,setback);
@@ -292,7 +301,10 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
             'Planner and measured role differ on ' + p.panelId);
           Object.assign(p, part);
         }
-        transfer.push({id:key,spec,...compare(nominal),layout,...(kitchenUse?{kitchenUse}:{}),...(corner?{wing}:{})});
+        transfer.push({id:key,spec,...compare(nominal),layout,...(kitchenUse?{kitchenUse}:{}),
+          ...(shadowGap!==undefined?{shadowGap:shadowGap/1000}:{}),
+          ...(liftOffClearanceMm!==undefined?{liftOffClearanceMm:liftOffClearanceMm/1000}:{}),
+          ...(corner?{wing}:{})});
       }else if(l.bays){
         // Horizontal members span the run. Uprights terminate at the adjacent rails.
         let bottom=0;
@@ -349,6 +361,7 @@ export function planMeasured(input,{frontFacing=DEFAULT_FRONT_FACING}={}){
     }
   }
   return {source,width:width/1000,height:height/1000,depth:corner?.B.lengthMm??depth/1000,
+    ...(roomEnvelope?{roomEnvelope}:{}),...(deliveryAndErection?{deliveryAndErection}:{}),
     ...(site?.commonDatum?{ceilingYMm:site.height/1000}:{}),
     ...(corner?{corner}:{}),frame:corner?'world mm, Y up, corner.datumMm at wall intersection':
       'mm, lower left rear, +Z toward viewer',frontFacing,zones,boxes,openings,unresolved,

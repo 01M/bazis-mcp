@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
+import {installationSurvey,installationVariants,installationStock} from '../fixtures/installation.mjs';
 
 async function session(args,env,check) {
   const child=spawn(process.execPath,['dist/server.js',...args],{
@@ -35,16 +36,48 @@ async function session(args,env,check) {
 }
 
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
+
+test('stdio comparison is read-only, guard-bound and returns identical structured and text values',async()=>{
+  await session(['--profile=measured'],'measured',async (tools,call)=>{
+    const name='bazis_compare_measured_variants';
+    assert.equal(tools.find(t=>t.name===name).annotations.readOnlyHint,true);
+    const measured=installationSurvey(),variants=installationVariants();
+    delete measured.runs[2].levels[2].cabinet.liftOffClearanceMm;
+    const plan=()=>call('bazis_plan_measured_project',{measured,shopProfile:installationStock,compact:true});
+    const missing=await plan();
+    assert.deepEqual(missing.structuredContent,JSON.parse(missing.content[0].text));
+    assert.equal(missing.structuredContent.ok,false);
+    const q=missing.structuredContent.openQuestions.find(q=>q.code==='MISSING_LIFT_OFF_CLEARANCE');
+    assert.equal(q.inputField,'cabinet.liftOffClearanceMm');
+    assert.equal(q.id,'work/upper');
+    measured.runs[2].levels[2].cabinet.liftOffClearanceMm=16;
+    const {draftHandle,revision,measuredSha256,summary}= (await plan()).structuredContent;
+    assert.equal(summary.deliveryAndErection.verdict,'assemble-upright-required');
+    const request={draftHandle,revision,measuredSha256,variants};
+    const first=await call(name,request);
+    assert.deepEqual(first.structuredContent,JSON.parse(first.content[0].text));
+    assert.deepEqual(first.structuredContent.variants.map(v=>v.status),['complete','complete','complete','blocked']);
+    assert.deepEqual(await call(name,request),first);
+    const stale=await call(name,{...request,measuredSha256:missing.structuredContent.measuredSha256});
+    assert.equal(JSON.parse(stale.content[0].text).code,'DRAFT_MISMATCH');
+    for (const bad of [[],variants.slice(0,1),[...variants,...variants],variants.map(v=>({...v,id:'x'}))])
+      assert.equal((await call(name,{...request,variants:bad})).isError,true);
+    const draw=await call('bazis_generate_measured_drawings',{draftHandle,revision,measuredSha256,compact:true});
+    assert.deepEqual(draw.structuredContent,JSON.parse(draw.content[0].text));
+    assert.equal(draw.structuredContent.summary.verification.panelCount,49);
+    assert.equal(draw.structuredContent.summary.roomEnvelope.scribeCount,1);
+  });
+});
 const measured = {width:9600,height:800,depth:400,source:'synthetic',
   runs:Array.from({length:16},(_,i)=>({id:'r'+i,width:600,levels:[{id:'body',height:800,
     cabinet:{depthMm:400,panelThicknessMm:16,shelfCount:1}}]}))};
 
 test('stdio profile confines discovery and dispatch and reuses compact drafts across tools',async t=>{
   const full=await session([],undefined,tools=>tools);
-  assert.equal(full.length,29);
+  assert.equal(full.length,30);
   const profile=await session([], 'measured',tools=>tools);
   const expected=full.filter(t=>t.name.includes('_measured_') || t.name.includes('_order'));
-  assert.equal(expected.length,7);
+  assert.equal(expected.length,8);
   assert.deepEqual(profile,expected);
   assert.ok(bytes(profile)<bytes(full)/2);
   t.diagnostic('tools/list bytes full='+bytes(full)+' measured='+bytes(profile));

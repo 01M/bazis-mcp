@@ -60,6 +60,8 @@ export function workshopSchedule(bom,cutting,recipe) {
   }
   return {version:1,engineeringApproved:false,productionApproved:false,
     manufacturingBlankSizesVerified:false,attachmentVerified:false,
+    ...(recipe.roomEnvelope ? {roomEnvelope:structuredClone(recipe.roomEnvelope)} : {}),
+    ...(recipe.deliveryAndErection ? {deliveryAndErection:structuredClone(recipe.deliveryAndErection)} : {}),
     panels,banding,finish,sheets,total,...kitchenSchedule(bom,recipe),
     memberPatterns:Array.from(patterns,([pattern,qty])=>({pattern,qty})),
     boards:bom.materials.map(({material,code,coreThicknessMm,panelCount,cutAreaM2})=>

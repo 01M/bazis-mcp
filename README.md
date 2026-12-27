@@ -35,7 +35,7 @@ See [docs/status.md](docs/status.md) for exact commit SHAs, CI runs, tested scop
 ```text
 Engineer / AI (drawings, surveys, ambiguity)
   -> Deterministic planners & verifiers (src/, scripts/)
-  -> TypeScript MCP server (stdio, 29 tools) -> loopback HTTP bridge (127.0.0.1:18765)
+  -> TypeScript MCP server (stdio, 30 tools) -> loopback HTTP bridge (127.0.0.1:18765)
   -> BAZIS Script API 9 native runtime (bridge/)
   -> Authorized private scratch models -> native save, reload, XML & independent checks
 ```
@@ -48,7 +48,7 @@ The ordinary bridge is strictly read-only. Native writes require a locally prepa
 
 | Directory | Responsibility |
 | --- | --- |
-| `src/` | TypeScript MCP server (`mcp-server.ts`, 29 tools), measured MCP adapters (`measured-tools.ts`), loopback bridge client, strict response contracts and offline cabinet/drawer/furniture planners |
+| `src/` | TypeScript MCP server (`mcp-server.ts`, 30 tools), measured MCP adapters (`measured-tools.ts`), loopback bridge client, strict response contracts and offline cabinet/drawer/furniture planners |
 | `bridge/` | Self-contained JS runtimes executed inside BAZIS Script API 9 (`bazis-bridge.js`, `measured-draft-runtime.js`, `resident-host.js`, `catalog-inspect-runtime.js`, `product-worker.js`, `cabinet-runtime.js`, `project-composition.js`, probes) |
 | `scripts/` | Deterministic planners & verifiers (`measured-design.mjs`, `measured-draft-plan.mjs`, `measured-fittings.mjs`, `measured-joinery.mjs`, `measured-xml-verify.mjs`, `workshop-catalog.mjs`, `panel-finish-geometry.mjs`, `opening-kinematics.mjs`, `gost-rules.mjs`, `mesh-collisions.mjs`, `catalog-fitting-check.mjs`), draft/host preparers & runners (`Prepare-MeasuredDraft.mjs`, `Prepare-ResidentHost.mjs`, `Run-ResidentBatch.mjs`, `Verify-MeasuredXml.mjs`, `Review-MeasuredBatch.mjs`), mutation runner (`MutationIntegrity.mjs`) and Windows operator helpers |
 | `tests/` | Automated unit tests, seeded property suites (`fixtures/property.mjs`) and synthetic runtime/transport regressions |
@@ -87,6 +87,8 @@ A draft receipt proves restoration of its start document. Resident review separa
 New CLI and MCP plans use `+Z` by default. Choose `--front-minus-z` or `frontFacing: "-Z"` for the older transfer view. Inspect `verdict.zones` for every module. Survey overruns, out-of-range allowances and motion conflicts block preparation. A planned subset with unresolved or preview-only zones needs `--allow-partial` or `allowPartial: true` and still reports `ok: false`.
 
 Use [panel-relative hardware bindings](docs/measured-design.md#panel-relative-hardware-bindings) to resize pinned 71B3550 or calibrated 70T3550 hinges, FLIPPER supports, TIP-ON 956A1002, MOVENTO 760H3500S / 760H4000S and bottom PAD / top TARGET J10 joints. Edits recalculate sites and drilling from the finished faces in both orientations. Unsupported thicknesses, uncalibrated runner depths and sprung hinges on magnetic doors fail closed. Keep manual placements explicit. The new combinations have offline coverage and still need native and engineering checks.
+
+Use [room and delivery measurements](docs/measured-design.md#room-installation-and-delivery) to check installation and compare 2–5 edit batches with `bazis_compare_measured_variants`. The tool returns physical quantities and unresolved checks.
 
 Set `compact: true` for a [summary](docs/measured-design.md#compact-mcp-results) from `bazis_plan_measured_project`, `bazis_edit_measured_project` or `bazis_generate_measured_drawings`. Read the verdict, outstanding questions, discrepancies and truncation flag. Plan and edit also return `draftHandle`, `revision` and `measuredSha256`. Pass the latest handle to edit, prepare, drawings or XML verification in the same session. Keep a full copy for use after restart or eviction. Rendering drawing files requires the full response.
 
@@ -166,15 +168,15 @@ Run `node scripts/Review-Order.mjs COPY.b3d reference.json --compact` for a thir
 
 Use [OrderRevision.mjs](docs/order-revision.md) to issue a private passport into a new directory. After edits, check the same passport against the current inputs and saved copy. Keep the original package intact. Both new MCP tools accept in-memory objects and support `compact: true`. Only the local CLI checks actual file bytes.
 
-## MCP tool groups (29 tools)
+## MCP tool groups (30 tools)
 
-The default stdio command `node dist/server.js` registers all 29 tools. Use `node dist/server.js --profile=measured` or set `BAZIS_MCP_PROFILE=measured` for seven measured and order tools. A command-line profile overrides the environment. Use `--profile=full` to select all tools explicitly. The smaller profile includes scoped preparation and still requires `authorizeLocalLabWrite: true` on every write.
+The default stdio command `node dist/server.js` registers all 30 tools. Use `node dist/server.js --profile=measured` or set `BAZIS_MCP_PROFILE=measured` for eight measured and order tools. A command-line profile overrides the environment. Use `--profile=full` to select all tools explicitly. The smaller profile includes scoped preparation and still requires `authorizeLocalLabWrite: true` on every write.
 
 | Group | Tools |
 | --- | --- |
 | Offline planning & checks | `bazis_plan_cabinet`, `bazis_plan_drawer`, `bazis_plan_furniture`, `bazis_check_production_rules` |
 | Read-only order review | `bazis_review_order`, `bazis_check_order_revision` |
-| Measured draft, drawings & XML | `bazis_edit_measured_project`, `bazis_plan_measured_project`, `bazis_prepare_measured_draft`, `bazis_verify_measured_xml`, `bazis_generate_measured_drawings` |
+| Measured draft, drawings & XML | `bazis_compare_measured_variants`, `bazis_edit_measured_project`, `bazis_plan_measured_project`, `bazis_prepare_measured_draft`, `bazis_verify_measured_xml`, `bazis_generate_measured_drawings` |
 | Read-only inspection | `bazis_ping`, `bazis_get_environment`, `bazis_get_model_info`, `bazis_get_model_tree`, `bazis_get_object`, `bazis_list_panels` |
 | Scoped laboratory (legacy) | `bazis_create_panel_in_block`, `bazis_save_lab_model`, `bazis_build_prepared_cabinet`, `bazis_save_prepared_cabinet` |
 | Product worker | `bazis_product_worker`, `bazis_plan_product`, `bazis_submit_product`, `bazis_product_job`, `bazis_shutdown_product_worker` |

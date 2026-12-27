@@ -6,6 +6,7 @@
 import { isStandardDrawingScale } from './gost-rules.mjs';
 import { isDeepStrictEqual as same } from 'node:util';
 import { verifyDrawingInventory } from './drawing-inventory.mjs';
+import { verifyInstallationReports } from './measured-draft-plan.mjs';
 import { checkedReceiptPositions } from './measured-receipt-positions.mjs';
 import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
 
@@ -1577,6 +1578,169 @@ function verifyRegister(cuts,index,map,pack,issue) {
       !arrows.some(a=>a.x2-a.x1===38 && a.y1===a.y2)) issue('CUT_GRAIN',{index});
 }
 
+// Reconstruct every visible row from the checked recipe and actual assembly
+// order, not from the exported schedule. A continuation needs its own heading.
+function verifyInstallation(recipe,sheets,expected,issue) {
+  try { verifyInstallationReports(recipe); }
+  catch { return issue('INSTALLATION_SOURCE'); }
+  const site=sheets.filter(s=>s.kind==='installation');
+  if(sheets.some(s=>s.kind!=='installation' && s.tables.some(t=>t.id.startsWith('site-'))))
+    issue('INSTALLATION_EXTRA');
+  const r=recipe.roomEnvelope,d=recipe.deliveryAndErection;
+  const groups=[...(r?['room']:[]),...(d?['delivery']:[])];
+  if(!same(groups,[...new Set(site.map(s=>s.sourceCoverage?.group))])) issue('INSTALLATION_PAGES');
+  if(!groups.length) return;
+  const names=new Map(recipe.assemblies.map(a=>[a.id,expected.get(a.panels[0].identity).assemblyName]));
+  const name=id=>expected.get(id)?.mark??names.get(id)??id;
+  const pair=(a,b)=>[a,b].map(mmText).join(' / ');
+  const mmOrDash=v=>v===undefined?'—':mmText(v);
+  const dims=values=>values.map(mmText).join('×');
+  const rows=[];
+  let group;
+  function pages(key,title,notes) {
+    group=key;
+    for(const sheet of site.filter(s=>s.sourceCoverage?.group===key)) {
+      const labels=sheet.labels.filter(l=>l.kind==='site-note');
+      if(!sheet.tables.length || sheet.sourceCoverage.kind!=='installation' || sheet.title!==title ||
+          sheet.subtitle!=='Размеры в мм' || !same(labels.map(l=>l.text),notes) ||
+          labels.some(l=>l.x+l.w>=sheet.titleBlockMm.x || l.fontMm<2.5))
+        issue('INSTALLATION_NOTES',{sheet:sheet.sheetNumber});
+      for(const t of sheet.tables) {
+        if(t.y<17 || t.y+t.h>sheet.titleBlockMm.y-3 || t.fontMm<2.7 ||
+            t.fontMm*1.5>Math.min(t.rowH,t.headerH) || t.colWidths.some(w=>w<20))
+          issue('INSTALLATION_LAYOUT',{id:t.id});
+        rows.push({group,t});
+      }
+    }
+  }
+  function check(key,title,headers,values) {
+    const prefix='site-'+key+'-',printed=[];
+    let part=0;
+    while(rows.length && rows[0].t.id.startsWith(prefix)) {
+      const {group:actual,t}=rows.shift();
+      if(t.id!==prefix+(++part) || actual!==group || !t.rows.length ||
+          !same(headers,t.headers) || t.title!==title) issue('INSTALLATION_HEADER',{key});
+      printed.push(...t.rows);
+    }
+    if(!same(printed,values)) issue('INSTALLATION_ROWS',{key});
+  }
+  if(r) {
+    const s=r.survey;
+    const isZone=id=>s.zones.some(z=>'zone/'+z.id===id);
+    const stops=[];
+    for(const {ids,code} of recipe.verdict.issues) {
+      if(code==='door-vs-ceiling') stops.push([name(ids[0]),'Открывание фасада','Потолок']);
+      if((code==='door-vs-obstacle' || code==='drawer-vs-obstacle') && isZone(ids[1]))
+        stops.push([name(ids[0]),code.startsWith('door')?'Открывание фасада':'Выдвижение ящика',ids[1].slice(5)]);
+    }
+    pages('room','Обмер помещения и подрезка доборов',[
+      r.issues.length+stops.length?'СТОП   /   Есть конфликты на объекте':'Проверить на объекте перед подрезкой',
+      'Единый ноль. Y вверх. Координаты зон по осям проекта.',
+      'Положительный уход расширяет нишу. Сечение на задней стене.',
+      'Подрезать у стены. Глубину считать от задней стены.']);
+    const floor=s.levels.map(p=>p.floorYMm),ceiling=s.levels.map(p=>p.ceilingYMm);
+    const spread=values=>mmText(Math.max(...values)-Math.min(...values));
+    const offset=angle=>r.depthMm*Math.tan((angle-90)*Math.PI/180);
+    check('survey','Ограничения   /   отметки пола и потолка с учётом допуска',
+      ['Допуск ±','Пол, макс.','Перепад пола','Потолок, мин.','Перепад потолка','Глубина','Угол Л / П, °','Уход Л / П'],
+      [[mmText(s.toleranceMm),mmText(Math.max(...floor)+s.toleranceMm),spread(floor),
+        mmText(Math.min(Math.min(...ceiling)-s.toleranceMm,r.siteCeilingYMm??Infinity)),spread(ceiling),
+        mmText(r.depthMm),pair(s.leftAngleDeg,s.rightAngleDeg),pair(offset(s.leftAngleDeg),offset(s.rightAngleDeg))]]);
+    check('walls','Ниша   /   контрольные сечения',['Высота Y','Левая стена X','Правая стена X','Ширина в свету'],
+      s.sections.map(({yMm,leftMm,widthMm})=>[mmText(yMm),mmText(leftMm),mmText(widthMm+leftMm),mmText(widthMm)]));
+    const kind={other:'Препятствие',service:'Доступ',socket:'Розетка',rail:'Планка',pipe:'Труба',
+      sill:'Подоконник',riser:'Стояк',radiator:'Радиатор'};
+    check('zones','Препятствия и сервисный доступ   /   границы с допуском и выступом вилки',
+      ['Зона','Назначение','X от / до','Y от / до','Z от / до','Вилка'],s.zones.map(z=>{
+        const a=z.minMm.map(v=>v-s.toleranceMm),b=z.maxMm.map(v=>v+s.toleranceMm);
+        if(z.kind==='socket') {
+          const i='XYZ'.indexOf(z.plugAxis.at(-1));
+          if(z.plugAxis.startsWith('+')) b[i]+=z.plugProjectionMm;
+          else a[i]-=z.plugProjectionMm;
+        }
+        return [z.id,kind[z.kind],pair(a[0],b[0]),pair(a[1],b[1]),pair(a[2],b[2]),
+          !z.plugAxis?'—':[z.plugAxis,mmText(z.plugProjectionMm)].join(' ')];
+      }));
+    check('clearance','Просвет над модулем   /   для навешивания и снятия',
+      ['Модуль','Ограничение','Просвет, мин.','Теневой шов','На съём'],r.clearances.map(c=>{
+        const ref=c.limitId;
+        const limit=ref==='ceiling'?'Потолок':isZone(ref)?'Зона '+ref.slice(5):name(ref);
+        return [names.get(c.id),limit,mmText(c.availableMm),mmOrDash(c.shadowGap),mmOrDash(c.liftOffClearanceMm)];
+      }));
+    // Reconstruct both widths at the installed panel faces. A width
+    // reading alone cannot locate a leaning wall, so retain left X.
+    const cuts=[];
+    const um=v=>Math.round(v*1000);
+    for(const asm of recipe.assemblies) for(const p of asm.panels) {
+      if(asm.wing==='B' || p.role!=='filler') continue;
+      const [x,y,z]=p.worldMinMm,[X,Y,Z]=p.worldMaxMm;
+      if(y<s.sections[0].yMm || Y>s.sections.at(-1).yMm) continue;
+      const left=p.panelId==='filler-left',D=recipe.projectBoundsMm.depth;
+      const [front,back]=recipe.frontFacing==='+Z'?[Z,z]:[round3(D-z),round3(D-Z)];
+      const slope=Math.tan(((left?s.leftAngleDeg:s.rightAngleDeg)-90)*Math.PI/180);
+      const stock=round3(X-x);
+      const datum=m=>um(m.leftMm)+(left?0:um(m.widthMm));
+      for(const h of [y,...s.sections.map(v=>v.yMm).filter(v=>v>y && v<Y),Y]) {
+        const upper=s.sections.findIndex(v=>v.yMm>=h);
+        const b=s.sections[upper],a=s.sections[Math.max(upper-1,0)];
+        const edge=b.yMm===h?datum(b):
+          datum(a)+(um(h)-um(a.yMm))*(datum(b)-datum(a))/(um(b.yMm)-um(a.yMm));
+        const zero=(left?um(X)-edge:edge-um(x))/1000,face=zero+slope*front,rear=zero+slope*back;
+        cuts.push([expected.get(p.identity).mark,left?'Левая':'Правая',mmText(h),mmText(stock),
+          pair(front,back),pair(face,rear),pair(stock-face,stock-rear)]);
+      }
+    }
+    check('scribe','Карта подрезки доборов   /   лицо и тыл   ·   запас от '+mmText(s.scribeReserveMm)+' мм',
+      ['Добор','Стена','Y','Ширина','Глубина лиц. / тыл','Оставить лиц. / тыл','Снять лиц. / тыл'],cuts);
+    const causes={ROOM_SECTION_COVERAGE:'Недостаточно сечений',ROOM_FLOOR:'Пол',ROOM_CEILING:'Потолок',
+      ROOM_WALL:'Стена',COUNTERTOP_WALL_CONFLICT:'Столешница у стены',CORNER_ANGLE:'Угол стыка',
+      ROOM_ZONE:'Зона препятствия или доступа',SCRIBE_RETURN_UNMEASURED:'Домерьте стену крыла Б',
+      SCRIBE_STOCK_SHORT:'Не хватает ширины добора',SCRIBE_NO_WIDTH:'Нет места для добора',
+      MISSING_LIFT_OFF_CLEARANCE:'Уточните зазор съёма',SHADOW_GAP:'Теневой шов',LIFT_OFF_CLEARANCE:'Зазор съёма'};
+    check('stop','Блокирующие расхождения   /   монтаж и подрезка запрещены',
+      ['Объект','Причина','Зона'],r.issues.map(e=>[name(e.id),causes[e.code]??e.code,e.zoneId??'—']).concat(stops));
+  }
+  if(d) {
+    const verdict=v=>v==='lift-ok'?'Можно поднять':v==='assemble-upright-required'?'Сборка стоя':'Разделить или перепланировать';
+    const parts=d.parts.filter(p=>p.route.ok===false);
+    pages('delivery','Пронос и подъём корпусов',[verdict(d.verdict),
+      'Деталей проверено '+expected.size+'   ·   не проходят '+parts.length,
+      'Без упаковки. Габарит при проносе дан поперёк, вверх, вдоль.',
+      'Диагонали без запаса. Сверить маршрут и место для поворота.']);
+    const {doors,turns,elevator}=d.survey;
+    const gate=(label,g)=>[label,mmText(g.widthMm),mmText(g.heightMm),mmOrDash(g.depthMm),
+      mmOrDash(g.entryWidthMm),mmOrDash(g.exitWidthMm)];
+    const gates=doors.map((g,i)=>gate('Проём '+(i+1),g));
+    for(const [i,t] of (turns??[]).entries()) gates.push(gate('Поворот '+(1+i),t));
+    if(elevator) gates.push(gate('Дверь лифта',elevator.door),gate('Кабина лифта',elevator));
+    gates.push(['Зона сборки, минимум','—',mmText(d.clearHeightMm),'—','—','—']);
+    check('route','Маршрут   /   запас по каждой оси '+mmText(d.survey.clearanceMm)+' мм',
+      ['Участок','Ширина','Высота','Глубина','Вход','Выход'],gates);
+    const um=v=>Math.round(v*1000);
+    check('lift','Подъём с пола   /   диагонали по глубине и ширине   ·   запас учтён в решении',
+      ['Модуль','Ш×В×Г','Пронос','По глубине','По ширине','Решение на объекте'],d.modules.map(m=>{
+        const [w,h,z]=m.sizeMm.map(um);
+        const free=um(d.clearHeightMm)-um(d.clearanceMm);
+        const diagonal=n=>{
+          const square=h*h+n*n;
+          return mmText(Math.ceil(Math.sqrt(square))/1000)+(free>=0 && square<=free*free?' да':' нет');
+        };
+        const route=m.route.orientation?dims(m.route.orientation):m.verdict==='split-or-replan-required'?'Нет':'По деталям';
+        return [names.get(m.id),dims(m.sizeMm),route,diagonal(z),diagonal(w),verdict(m.verdict)];
+      }));
+    const blocked=[];
+    for(const p of d.modules.concat(d.parts)) for(const b of p.route.blockers) {
+      const [key,index]=b.split('-');
+      const label=key==='turn'?'Поворот '+index:key==='door'?'Проём '+index:
+        b==='elevator-door'?'Дверь лифта':b==='elevator'?'Кабина':'Ориентация';
+      blocked.push([name(p.id),dims(p.sizeMm),label]);
+    }
+    check('blocked','Не проходят целиком   /   проверить разборку или сменить маршрут',
+      ['Модуль или деталь','Габарит Ш×В×Г','Препятствие'],blocked);
+  }
+  if(rows.length) issue('INSTALLATION_EXTRA');
+}
+
 function verifyContents(pack,recipe,bores,bandMm,profiles,issue) {
   const {sheets}=pack, cover=sheets[0];
   if(cover?.kind!=='title') return issue('COVER_MISSING');
@@ -1587,7 +1751,7 @@ function verifyContents(pack,recipe,bores,bandMm,profiles,issue) {
   if (!same(cover.labels.filter(l=>l.kind==='metric').map(l=>l.text),metrics)) issue('COVER_METRICS');
   const index=cover.tables.filter(t=>t.id==='album-index');
   const groups={spec:'Спецификация',views:'Аксонометрия',overview:'Фасады и план',
-    sections:'Разрезы',module:'Сборочные чертежи',panel:'Детали и присадка',cutting:'Карты раскроя'};
+    sections:'Разрезы',installation:'Монтаж и пронос',module:'Сборочные чертежи',panel:'Детали и присадка',cutting:'Карты раскроя'};
   const entries=[];
   let i=1;
   const normalize=kind=>({'cut-list':'cutting',drilling:'panel',return:'overview',windows:'overview'})[kind]??kind;
@@ -1758,6 +1922,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   }
   verifySchedules(pack,profiles,expectedByIdentity,addIssue);
   verifyContents(pack,recipe,expectedBoresTotal,expectedBandLengthMm,profiles,addIssue);
+  verifyInstallation(recipe,pack.sheets,expectedByIdentity,addIssue);
   const bands = verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentity);
   verifyDoorSymbols(recipe, pack.sheets, options.kinematics, addIssue, bands);
   verifySpatialSheets(recipe,pack.sheets,expectedByIdentity,options.kinematics,addIssue);

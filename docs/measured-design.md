@@ -1,5 +1,82 @@
 # Measured elevation to review geometry
 
+## Room, installation and delivery
+
+Use [the complete synthetic input](../fixtures/installation.mjs) for a reproducible survey, route, profile and four independent layouts. All lengths are mm on a 0.001 mm grid. Both top-level objects are optional. The earlier `site`, dimension-chain, shop and motion checks remain in force. A missing survey does not certify site fit. All four approvals remain false.
+
+### Measured room
+
+`roomEnvelope` uses the **installed world frame** of the recipe. Y increases upward. Section X increases along wing A. Depth into the room is world Z for `+Z`, or project depth minus world Z for `-Z`. For a corner the project depth is the length of B. Enter world coordinates even for a rotated return. Apply this minimal example to a straight 600 mm wide cabinet with its floor at Y = 0.
+
+```json
+{
+  "commonDatum": true, "source": "synthetic survey",
+  "toleranceMm": 1, "scribeReserveMm": 4,
+  "leftAngleDeg": 88.5, "rightAngleDeg": 90,
+  "sections": [
+    {"yMm":0,    "leftMm":-25, "widthMm":650},
+    {"yMm":1200, "leftMm":-20, "widthMm":645},
+    {"yMm":2450, "leftMm":-23, "widthMm":648}
+  ],
+  "levels": [
+    {"xMm":0,   "zMm":0,   "floorYMm":-1, "ceilingYMm":2455},
+    {"xMm":600, "zMm":500, "floorYMm":-6, "ceilingYMm":2449}
+  ],
+  "zones": [
+    {"id":"E1","kind":"socket","minMm":[650,1060,0],"maxMm":[730,1140,12],
+     "plugAxis":"+Z","plugProjectionMm":53}
+  ]
+}
+```
+
+* Confirm a common datum. Give at least three strictly increasing sections on the rear wall of A. Both edges matter. Interpolate left X and left X plus width independently between readings. No extrapolation beyond the measured heights. At depth `d` the signed outward shift of each side is `d × tan((angleDeg − 90) × π / 180)`. An acute angle narrows the space. Check the endpoints and every intervening section at both extremes of each installed panel. A non-square inside corner blocks a flush orthogonal return. It does not rotate the native cabinets or invent a mitre.
+* Give at least two distinct floor/ceiling stations. The entire surveyed footprint uses the highest floor plus tolerance and the lowest ceiling minus tolerance. Existing common-datum site and measured motion ceilings can further reduce headroom. The sample floor is referenced to its conservative high point. No assumption about adjustable feet or irregularities between readings.
+* `zones` is an explicit array, possibly empty. Use filled world-aligned XYZ boxes for `sill`, `radiator`, `riser`, `pipe`, `socket`, `service`, `rail` or `other`. A socket needs the full plug projection and one of ±X, ±Y, ±Z. Enlarge each face by the survey tolerance. Reserve the complete service path, including the hand, tool or removable device. A rail is treated as fixed. Floor and ceiling obstacles use the same coordinates. Static checks use finished panel envelopes, Gola and kitchen keepouts. The motion solver receives the expanded boxes in its own frame. See both `recipe.roomEnvelope.issues` (static) and `verdict.issues` (including moving fronts and drawers). Conservative boxes cannot certify passage through an opening in a panel.
+* Set `cabinet.shadowGap` for the minimum visible top seam and `cabinet.liftOffClearanceMm` for the required upward translation. Use the actual mounting instructions. With a room survey, `kitchenUse:"wall"` or a specified seam requires an explicit removal stroke. Both independent minima must fit above the installed parts, including stops from other modules, a fixed strip or a service zone. A missing value is a blocking question. Replan with the confirmed input.
+* A side `fillers` entry in a surveyed run is a scribe blank. For each end and intermediate Y, the map gives the nominal width to keep and the cut from the wall edge at **both** faces. The required width must stay above tolerance and fit the stock with tolerance and `scribeReserveMm` left over. Check the smallest remaining strip and the largest demand separately. A filler at the distant end of B needs a separate survey of that wall. The present three-wall model blocks it. The installer must verify actual finished surfaces and transfer marks before cutting.
+
+### Delivery and erection
+
+Supply `deliveryAndErection` with clear dimensions after handles, rails and obstructions along the route. The clearance is a total allowance on each axis, also applied to raising and standing height. Omit a turn or elevator only when it is outside the declared route.
+
+```json
+{
+  "minCeilingMm":2450, "clearanceMm":5,
+  "doors":[{"widthMm":890,"heightMm":2100}],
+  "turns":[{"entryWidthMm":1000,"exitWidthMm":1100,"widthMm":2600,"depthMm":2550,"heightMm":2500}],
+  "elevator":{"door":{"widthMm":900,"heightMm":2100},"widthMm":1100,"depthMm":2500,"heightMm":2300}
+}
+```
+
+Check every loose panel before attaching handles, then each cabinet including installed fronts, backs and declared pulls. Worktops, fillers, shared plinths and corner accessories travel separately. A dishwasher opening contributes a front. Bent stock needs other transport evidence. One permutation (transverse, vertical, longitudinal) must work for all straight approaches, doors, cabin and turns. A 90° turn needs a clear rectangular landing for a centred rotation with both horizontal spans at least the plan diagonal plus allowance. This is a sufficient path test. Other manoeuvres, packaging, hand space and obstacles outside the declared clear route require a separate review.
+
+The free height is the minimum of the direct assembly-zone height and available ceiling elevations above the high floor. For height H compare H² + D² and H² + W² against the square of the free height less allowance in integer micrometres. Compare before rounding. The album rounds required diagonals upward. A failed whole-module route with passing parts requires disassembled transport. Keep this separate from the lift decision.
+
+| Verdict | Decision under the stated assumptions |
+| --- | --- |
+| `lift-ok` | At least one tested plane has sufficient height. Check which one and verify the remaining floor sweep. |
+| `assemble-upright-required` | Neither diagonal fits. Standing height fits. Confirm tools, fastening sequence and access for upright assembly. |
+| `split-or-replan-required` | A loose part lacks a proven route or a cabinet cannot stand with the required reserve. Revise the plan or route before preparation. |
+
+Both reports travel with the compiled recipe. Admission checks reconstruct them from installed parts and survey data. The [installation sheets](../scripts/measured-drawings-verify.mjs) reconcile displayed rows with installed designations, signed dimensions and blockers. The drawing CLI retains diagnostic albums on blocked designs and withholds `workshop.json`. A successful album contains both reports when requested. No approval or dispatch follows from a drawing.
+
+### Physical variant comparison
+
+Use `bazis_compare_measured_variants` in either stdio profile. Supply one `measured` and its compiler options or a session `draftHandle` with optional `revision` and `measuredSha256`. Add 2–5 uniquely named variants. Each uses the same [edit operations](#editing-by-handle) from the same starting state. An empty list means the original. For the example fixture, the additional field can be
+
+```json
+{"variants":[
+  {"id":"base","operations":[]},
+  {"id":"shelves","operations":[{"op":"addShelf","moduleId":"tower/full"}]}
+]}
+```
+
+No writes or new handles. Changing a wall span, a named reserve, a measured niche or its location yields `different-site`. Invalid edits retain an explanation and null metrics. Blocked variants retain diagnostic quantities. Read each row's `ok`, motion conflicts, room issues, delivery warnings, shop warnings and missing inputs. Check shelf count, function and kit coverage before selecting a variant. No ranking, tariffs or monetary fields.
+
+Storage is rectangular clear volume in litres. Deduct partitions, shelves, plinth, roof, captured backs and setbacks. Count only drawer interiors in occupied bays and include separate empty shelf bays. Appliance bays and ventilation shafts contribute no storage. Ambiguous cutout, curved or mitred modules are listed as excluded. This estimate does not include hardware displacement or rate a usable load. The workshop schedule supplies board blanks, ordered gross finish layers, edge length, L/C Gola and hardware kits with separate member patterns. Sheet count and utilization require explicit `shopProfile.sheetSizeMm`, `trimMm` and `kerfMm`. Utilization divides all blank area by the full area of all sheets. A missing profile leaves utilization null.
+
+Compact measured replies and comparisons include `structuredContent` alongside the same text JSON. Existing full plans and rendered albums keep their text transport. Compact measurement questions add `inputField`, `unit` and `prompt` beside the evidence path and affected ID. Treat the enclosing handle, revision and digest as the question's snapshot. Never apply an answer to another draft. A fresh measurement needs a fresh plan.
+
 ## Modern kitchen construction
 
 Use [the dimensioned corner example](../fixtures/modern-kitchen.mjs) for the complete measured input. All dimensions are millimetres, areas are square millimetres. These synthetic choices carry no appliance or fitting certification. Generate both variants without any CAD session, choosing fresh output directories.

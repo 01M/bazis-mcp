@@ -46,9 +46,14 @@ const edits=z.array(z.discriminatedUnion('op',[
 // The batch has no side effects. Validate the original, then compile the final
 // state once so related edits can move anchors and fittings together.
 export function editMeasuredProject(measured,operations,options={}) {
+  const original=planMeasured(measured,options);
+  const before=compileMeasuredDraftRecipe(original,options).recipe;
+  return compileMeasuredEdit(measured,operations,options,original,before).result;
+}
+
+// Each alternative starts from a private copy of the same compiled baseline.
+export function compileMeasuredEdit(measured,operations,options,original,before) {
   const project=structuredClone(measured), config=structuredClone(options);
-  const original=planMeasured(project,config);
-  const before=compileMeasuredDraftRecipe(original,config).recipe;
   const targets=modules(project,original);
   const bindings=new Map();
   for (const op of edits.parse(operations)) {
@@ -113,7 +118,7 @@ export function editMeasuredProject(measured,operations,options={}) {
   }
   if (config.materialByPanel) reconcilePanelMaterials(plan,config,bindings);
   const {recipe,compliance,kinematics,verdict}=compileMeasuredDraftRecipe(plan,config);
-  return {ok:verdict.ok,verdict,constraints:plan.constraints,measured:project,options:config,recipe,compliance,kinematics,
+  return {plan,result:{ok:verdict.ok,verdict,constraints:plan.constraints,measured:project,options:config,recipe,compliance,kinematics,
     diff:diffMeasuredRecipes(before,recipe),engineeringApproved:false,productionApproved:false,
-    manufacturingBlankSizesVerified:false,attachmentVerified:false};
+    manufacturingBlankSizesVerified:false,attachmentVerified:false}};
 }

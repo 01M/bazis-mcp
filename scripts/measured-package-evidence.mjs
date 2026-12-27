@@ -2,7 +2,7 @@
 // The native builder neither imports these predicates nor vouches for host reuse.
 import {isDeepStrictEqual as equal} from 'node:util';
 import {check,hash} from './local-preparation.mjs';
-import {isRoundCommitTransition,measuredVerdict,MEASURED_IDENTITY_KEY} from './measured-draft-plan.mjs';
+import {isRoundCommitTransition,measuredVerdict,installationRequirements,surveyCeiling,MEASURED_IDENTITY_KEY} from './measured-draft-plan.mjs';
 import {isVerifiedResidentReceipt} from './resident-batch.mjs';
 
 export const noApproval=Object.freeze({engineeringApproved:false,productionApproved:false,
@@ -22,6 +22,20 @@ export function parseMeasuredGrant(text,manifest,recipe){
 }
 
 export function verifyPackagePolicy(m,recipe,plan,compliance,kinematics,materials){
+  for (const key of ['roomEnvelope','deliveryAndErection']) {
+    check(equal(plan[key],recipe[key]?.survey) && (!recipe[key] || recipe[key].siteCeilingYMm===surveyCeiling(plan)),
+      'Installation survey differs.');
+  }
+  if (plan.roomEnvelope || plan.deliveryAndErection) {
+    const pull=plan.kinematics?.handleProjectionMm??0;
+    const motion=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion;
+    check(equal(plan.corner?.handleMm,recipe.corner?.handleMm) &&
+      (!plan.roomEnvelope || motion?.handleProjectionMm>=pull) &&
+      (!plan.deliveryAndErection || (recipe.deliveryAndErection.handleProjectionMm??0)>=pull),
+      'Installation handle projections differ.');
+  }
+  if (plan.roomEnvelope) check(equal(plan.transfer.map(a=>[a.id,installationRequirements(a)]),
+    recipe.assemblies.map(a=>[a.id,installationRequirements(a)])),'Installation requirements differ.');
   check(equal(m.totals,recipe.totals)&&equal(m.unresolved,recipe.unresolved)&&
     plan.source===recipe.source&&equal(plan.unresolved??[],recipe.unresolved)&&
     equal({width:plan.width,height:plan.height,depth:plan.depth},recipe.projectBoundsMm),
@@ -44,7 +58,7 @@ export function verifyPackagePolicy(m,recipe,plan,compliance,kinematics,material
   const v=recipe.verdict;
   check(equal(m.verdict,v),'Verdict differs.');
   if(v){
-    check(equal(v,measuredVerdict(plan,compliance,kinematics??{ok:v.kinematicsOk}))&&
+    check(equal(v,measuredVerdict(plan,compliance,kinematics??{ok:v.kinematicsOk},recipe))&&
       !v.issues.length&&v.kinematicsOk!==false&&m.ok===(v.ok&&compliance.ok)&&
       m.partialAccepted===v.partial,'Measured verdict or explicit partial acceptance differs.');
   }

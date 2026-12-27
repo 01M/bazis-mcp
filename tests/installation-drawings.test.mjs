@@ -1,0 +1,153 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {property} from '../fixtures/property.mjs';
+import {golaSurvey} from '../fixtures/kitchen-gola.mjs';
+import {compileMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
+import {buildMeasuredDrawingPack as build} from '../scripts/measured-drawings-model.mjs';
+import {verifyMeasuredDrawingPack as verify} from '../scripts/measured-drawings-verify.mjs';
+import {renderDrawingSheetSvg,renderDrawingSheetDxf} from '../scripts/measured-drawings-render.mjs';
+
+// A hand-measured tall cabinet with 50 mm of scribe stock. The rail over
+// the cabinet restricts removal even though the ceiling itself clears it.
+function survey(angle=88.5,ceiling=2441,H=2400,D=560) {
+  const placements=[];
+  function panel(panelId,x,y,w,h,d,type) {
+    const side=type==='side',flat=type==='flat';
+    placements.push({panelId,faceSizeMm:side?[d,h,w]:flat?[w,d,h]:[w,h,d],
+      ownerOriginMm:[x+(side?w:0),y,flat?d:0],
+      localX:side?[0,0,1]:[1,0,0],localY:flat?[0,0,-1]:[0,1,0],
+      localZ:side?[-1,0,0]:flat?[0,1,0]:[0,0,1],
+      worldMinMm:[x+50,y,0],worldMaxMm:[x+50+w,y+h,d],frontPlaneZ:0});
+  }
+  panel('side-left',0,0,16,H,D,'side');
+  panel('side-right',584,0,16,H,D,'side');
+  panel('bottom',16,0,568,16,D,'flat');
+  panel('top',16,H-16,568,16,D,'flat');
+  panel('filler-left',-50,0,50,H,16);
+  const spec={widthMm:600,heightMm:H,depthMm:D,panelThicknessMm:16,
+    shelfCount:0,fillers:[{side:'left',widthMm:50}]};
+  return {source:'Synthetic installation',width:650,height:H,depth:D,
+    transfer:[{id:'run/tall',spec,layout:{blockOriginMm:[50,0,0],placements},shadowGap:12,liftOffClearanceMm:25}],
+    roomEnvelope:{commonDatum:true,toleranceMm:1,leftAngleDeg:angle,rightAngleDeg:90,scribeReserveMm:2,
+      levels:[{xMm:0,zMm:0,floorYMm:-1,ceilingYMm:2501},{xMm:650,zMm:0,floorYMm:-5,ceilingYMm:ceiling}],
+      sections:[{yMm:0,leftMm:3,widthMm:650},{yMm:1200,leftMm:8,widthMm:645},{yMm:2400,leftMm:5,widthMm:648}],
+      zones:[{id:'tap',kind:'service',minMm:[700,100,50],maxMm:[800,300,300]},
+        {id:'feed',kind:'socket',minMm:[710,502,0],maxMm:[760,542,4],plugAxis:'+Z',plugProjectionMm:42},
+        {id:'cap',kind:'rail',minMm:[50,2430,120],maxMm:[650,2440,150]}]},
+    deliveryAndErection:{minCeilingMm:2500,clearanceMm:5,doors:[{widthMm:900,heightMm:2100}],
+      elevator:{widthMm:1250,depthMm:2600,heightMm:2400,door:{widthMm:850,heightMm:2100}},
+      turns:[{entryWidthMm:950,exitWidthMm:920,widthMm:2700,depthMm:2650,heightMm:2500}]}};
+}
+
+const pages=p=>p.sheets.filter(s=>s.kind==='installation');
+const tables=(p,id)=>pages(p).flatMap(s=>s.tables).filter(t=>t.id.startsWith('site-'+id+'-'));
+const rows=(p,id)=>tables(p,id).flatMap(t=>t.rows);
+function review(input,paperFormat='A4',frontFacing='+Z') {
+  const {recipe}=compileMeasuredDraftRecipe(input,{frontFacing});
+  const pack=build(recipe,{paperFormat});
+  assert.deepEqual(verify(recipe,pack).issues,[]);
+  function reject(code,change) {
+    const copy=structuredClone(pack),source=structuredClone(recipe);
+    change(copy,source);
+    assert.ok(verify(source,copy).issues.some(i=>i.code===code),code);
+  }
+  return {recipe,pack,reject};
+}
+
+test('installation maps preserve the two scribe faces, protected zones and erection instructions',()=>{
+  const {recipe,pack,reject}=review(survey());
+  assert.equal(recipe.verdict.ok,true);
+  assert.equal(pack.workshop.deliveryAndErection.verdict,'assemble-upright-required');
+  assert.deepEqual(pack.workshop.roomEnvelope,recipe.roomEnvelope);
+  assert.notEqual(pack.workshop.roomEnvelope.scribes,recipe.roomEnvelope.scribes);
+  assert.deepEqual(rows(pack,'survey'),[['1','0','4','2440','60','560','88,5 / 90','-14,664 / 0']]);
+  assert.deepEqual(rows(pack,'zones')[1],['feed','Розетка','709 / 761','501 / 543','-1 / 47','+Z 42']);
+  assert.deepEqual(rows(pack,'clearance'),[['М01','Зона cap','29','12','25']]);
+  assert.deepEqual(rows(pack,'scribe')[1],['М01.05','Левая','1200','50','560 / 544','27,336 / 27,755','22,664 / 22,245']);
+  assert.deepEqual(rows(pack,'lift'),[['М01','600×2400×560','600×560×2400','2464,468 нет','2473,864 нет','Сборка стоя']]);
+  const page=pages(pack).find(s=>s.sourceCoverage.group==='delivery');
+  assert.match(renderDrawingSheetSvg(page),/Сборка стоя/);
+  assert.match(renderDrawingSheetDxf(page),/Сборка стоя/);
+  assert.ok(pack.sheets[0].tables.find(t=>t.id==='album-index').rows.some(row=>row[0]==='Монтаж и пронос'));
+  reject('WORKSHOP_EXPORT',p=>p.workshop.roomEnvelope.scribes[0].points[1].keepMm++);
+  reject('WORKSHOP_EXPORT',p=>delete p.workshop.deliveryAndErection);
+  reject('INSTALLATION_SOURCE',(p,r)=>{p.workshop.roomEnvelope.leftDriftMm=r.roomEnvelope.leftDriftMm=0;});
+  reject('INSTALLATION_SOURCE',(p,r)=>{delete r.roomEnvelope;delete r.deliveryAndErection;});
+  reject('INSTALLATION_PAGES',p=>{p.sheets=p.sheets.filter(s=>s.kind!=='installation');});
+  reject('INSTALLATION_NOTES',p=>{pages(p).at(-1).labels.find(l=>l.kind==='site-note').text='Можно поднять';});
+  reject('INSTALLATION_HEADER',p=>{tables(p,'scribe')[0].headers[6]='Оставить';});
+  reject('INSTALLATION_LAYOUT',p=>{tables(p,'walls')[0].fontMm=1;});
+  for(const id of ['survey','walls','zones','clearance','scribe','route','lift'])
+    reject('INSTALLATION_ROWS',p=>{rows(p,id)[0][0]='—';});
+  reject('INSTALLATION_EXTRA',p=>pages(p).at(-1).tables.push({...tables(p,'lift')[0],id:'site-extra'}));
+});
+
+test('an exact decimal lift peak never acquires one micron when printed',()=>{
+  const input=survey(90,2441,1638.424,1228.818);
+  delete input.roomEnvelope;
+  delete input.transfer[0].shadowGap;
+  delete input.transfer[0].liftOffClearanceMm;
+  const d=input.deliveryAndErection;
+  d.minCeilingMm=2053.03;
+  assert.equal(rows(review(input).pack,'lift')[0][3],'2048,03 да');
+  d.minCeilingMm=2053.029;
+  assert.equal(rows(review(input).pack,'lift')[0][3],'2048,03 нет');
+  property('exact 3-4-5 label',5,({int,pick})=>{
+    const x=int(409600,430000),allow=pick([true,false]);
+    const plan=survey(90,2441,x*4/1000,x*3/1000);
+    plan.deliveryAndErection.minCeilingMm=(5*x+5000-(allow?0:1))/1000;
+    const text=String(x*5/1000).replace('.',',')+(allow?' да':' нет');
+    assert.equal(rows(review(plan).pack,'lift')[0][3],text);
+  });
+});
+
+test('blocked parts, failed scribe and opening into a service zone cannot lose the stop rows',()=>{
+  const input=survey(91);
+  input.deliveryAndErection.elevator.depthMm=1850;
+  input.roomEnvelope.zones[2].minMm[1]=2420;
+  const {recipe,pack,reject}=review(input,'A3');
+  assert.equal(recipe.verdict.status,'blocked');
+  assert.equal(rows(pack,'lift')[0].at(-1),'Разделить или перепланировать');
+  assert.deepEqual(rows(pack,'stop'),[['М01.05','Не хватает ширины добора','—'],['М01','Зазор съёма','—']]);
+  assert.ok(rows(pack,'blocked').some(row=>row[0]==='М01.01' && row[2]==='Кабина'));
+  reject('INSTALLATION_ROWS',p=>tables(p,'stop')[0].rows.pop());
+  reject('INSTALLATION_ROWS',p=>tables(p,'blocked')[0].rows.shift());
+  const drawer=golaSurvey();
+  drawer.roomEnvelope=survey(90).roomEnvelope;
+  for(const s of drawer.roomEnvelope.sections) s.leftMm=-1;
+  drawer.roomEnvelope.zones=[{id:'valve',kind:'service',minMm:[50,100,550],maxMm:[80,120,560]}];
+  const motion=review(drawer);
+  assert.equal(motion.recipe.roomEnvelope.ok,true);
+  assert.equal(motion.recipe.verdict.ok,false);
+  assert.deepEqual(rows(motion.pack,'stop'),[
+    ['М01.11','Выдвижение ящика','valve'],['М01.09','Выдвижение ящика','valve']]);
+  assert.equal(motion.pack.workshop.deliveryAndErection,undefined);
+  assert.match(pages(motion.pack)[0].labels.find(l=>l.kind==='site-note').text,/СТОП/);
+  motion.reject('INSTALLATION_ROWS',p=>tables(p,'stop')[0].rows.pop());
+});
+
+test('property: wall and route continuations preserve every measurement and decision across formats',()=>{
+  property('installation pagination',8,({int,pick})=>{
+    const angle=int(88000,90000)/1000,ceiling=int(2440,2490);
+    const input=survey(angle,ceiling),r=input.roomEnvelope,d=input.deliveryAndErection;
+    const extra=int(32,59);
+    for(let i=0;i<extra;i++) {
+      const x=800+i*80;
+      r.zones.push({id:'pipe'+i,kind:'pipe',minMm:[x,0,0],maxMm:[x+25,2450,50]});
+      d.doors.push({widthMm:int(800,1000),heightMm:int(2000,2300)});
+    }
+    const facing=pick(['-Z','+Z']);
+    const a=review(input,'A3',facing),b=review(input,'A4',facing);
+    assert.deepEqual(a.pack.workshop,b.pack.workshop);
+    for(const p of [a.pack,b.pack]) {
+      assert.ok(tables(p,'zones').length>=2);
+      assert.equal(rows(p,'zones').length,r.zones.length);
+      assert.equal(rows(p,'route').length,d.doors.length+4);
+      const keep=42-560*Math.tan((90-angle)*Math.PI/180);
+      assert.ok(Math.abs(Number(rows(p,'scribe')[1][5].split(' / ')[0].replace(',','.'))-keep)<=.0005);
+      assert.equal(rows(p,'lift')[0].at(-1),ceiling-6>=Math.hypot(2400,560)?'Можно поднять':'Сборка стоя');
+    }
+    b.reject('INSTALLATION_ROWS',p=>{tables(p,'route').at(-1).rows.at(-1)[2]='2500';});
+    a.reject('INSTALLATION_HEADER',p=>{tables(p,'zones')[1].id='site-zones-1';});
+  });
+});

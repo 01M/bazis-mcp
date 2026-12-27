@@ -135,6 +135,9 @@ function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe)
     boards:boards.map(({panels,finishedAreaM2,...r})=>r),edges:edges.map(({lengthM,...r})=>r),
     hardware:hardware.map(({catalogId,kind,fittingIds,...r})=>r)};
   checkKitchen(schedule,recipe,expected,check);
+  for(const key of ['roomEnvelope','deliveryAndErection']) {
+    if(Object.hasOwn(recipe,key)) schedule[key]=recipe[key];
+  }
   if(!same(schedule,pack.workshop)) issue('WORKSHOP_EXPORT');
 
   function check(prefix,headers,rows) {

@@ -2,6 +2,8 @@
 // universal measured-carcass native BAZIS drafts (suitable for source-only
 // mutation sandboxes). Never approves manufacturing blanks, hardware or site fit.
 import {dishwasherDoor,dishwasherViews,verifyDishwasherVolume} from './dishwasher.mjs';
+import {roomMotionInputs,assessRoomEnvelope,verifyRoomEnvelope} from './room-envelope.mjs';
+import {evaluateDelivery,verifyDelivery} from './delivery-erection.mjs';
 import {verifyGola,golaObstacles,verifyGolaClearance} from './kitchen-gola.mjs';
 import {roofDropMm,verifyKitchenCarcass,kitchenKeepouts,verifyKitchenClearances} from './kitchen-carcass.mjs';
 import { drawerSlots, decodePanelSlot, panelSemantics } from './measured-panel-semantics.mjs';
@@ -477,8 +479,9 @@ function hasLift({spec}) {
 // surveyed pull envelope. Retain these inputs for readback even without playback.
 function liftMotionInputs(plan, cfg, animated) {
   const measured = plan.kinematics;
+  const room = plan.roomEnvelope && roomMotionInputs(plan.roomEnvelope,plan.depth,plan.frontFacing,!!plan.corner);
   const settings = {...measured, ...cfg};
-  const ceilings = [plan.ceilingYMm, measured?.ceilingYMm, cfg.ceilingYMm].filter(n => n !== undefined);
+  const ceilings = [plan.ceilingYMm, measured?.ceilingYMm, cfg.ceilingYMm, room?.ceilingYMm].filter(n => n !== undefined);
   const projections = [measured?.handleProjectionMm, cfg.handleProjectionMm].filter(n => n !== undefined);
   const maxima = [measured?.doorMaxAngleDeg, cfg.doorMaxAngleDeg].filter(n => n !== undefined);
   check(ceilings.every(n => Number.isFinite(n) && n > 0) &&
@@ -509,7 +512,7 @@ function liftMotionInputs(plan, cfg, animated) {
   // entry may be repeated, but never replaced by another box with its ID.
   for (const key of ['extraDoors','drawers','obstacles']) {
     const items = new Map();
-    for (const source of [measured,cfg]) {
+    for (const source of [measured,cfg,room]) {
       const rows = source?.[key];
       if (rows === undefined) continue;
       check(Array.isArray(rows) && rows.length <= 50000, 'Invalid lift ' + key);
@@ -527,7 +530,7 @@ function liftMotionInputs(plan, cfg, animated) {
 }
 
 // Coverage, design conflicts and shop compliance are distinct from native acceptance.
-export function measuredVerdict(plan, compliance, kinematics) {
+export function measuredVerdict(plan, compliance, kinematics, recipe) {
   const zones = (plan.zones ?? [
     ...(plan.transfer ?? []).map(({id}) => ({id, status:'planned'})),
     ...(plan.unresolved ?? []).map(id => ({id, status:'unresolved'}))
@@ -570,11 +573,39 @@ export function measuredVerdict(plan, compliance, kinematics) {
       if (ids.some(id => id.startsWith(zone.id + '/'))) zone.issues.push(issue);
     }
   }
+  const installation=installationSummary(recipe);
+  for (const issue of installationIssues(recipe)) {
+    issues.push(issue);
+    for (const zone of zones) if (issue.id===zone.id || issue.id?.startsWith(zone.id+'/')) zone.issues.push(issue);
+  }
   const partial = zones.some(z => z.status === 'previewOnly' || z.status === 'unresolved');
   const blocked = issues.length > 0 || kinematics?.ok === false;
   const ok = !blocked && !partial && compliance.ok === true;
   return {ok, status:blocked || !compliance.ok ? 'blocked' : partial ? 'partial' : 'complete',
-    partial, zones, issues, complianceOk:compliance.ok, kinematicsOk:kinematics?.ok ?? null};
+    partial, zones, issues, ...(installation?{installation}:{}),
+    complianceOk:compliance.ok, kinematicsOk:kinematics?.ok ?? null};
+}
+
+function installationSummary(recipe) {
+  const room=recipe?.roomEnvelope, delivery=recipe?.deliveryAndErection;
+  if (room || delivery) return {roomOk:room?.ok??null,deliveryVerdict:delivery?.verdict??null,
+    warningCount:delivery?.warnings.length??0};
+}
+
+function installationIssues(recipe) {
+  return ['roomEnvelope','deliveryAndErection'].flatMap(check=>
+    (recipe?.[check]?.issues??[]).map(i=>({...i,check})));
+}
+
+export function installationRequirements(entry) {
+  return {...(entry.kitchenUse==='wall'?{kitchenUse:'wall'}:{}),
+    ...(entry.shadowGap!==undefined?{shadowGap:entry.shadowGap}:{}),
+    ...(entry.liftOffClearanceMm!==undefined?{liftOffClearanceMm:entry.liftOffClearanceMm}:{})};
+}
+
+export function surveyCeiling(plan) {
+  const values=[plan.ceilingYMm,plan.kinematics?.ceilingYMm].filter(n=>n!==undefined);
+  return values.length ? Math.min(...values) : undefined;
 }
 
 export function compileMeasuredDraftRecipe(plan, options = {}) {
@@ -615,9 +646,11 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const kitchen=plan.transfer.some(hasKitchenMotion);
   const animateOpenings = options.animateOpenings === true || kCfg?.nativeAnimation === true ||
     ((lifts || kitchen) && plan.kinematics?.nativeAnimation === true);
-  const motionInputs = lifts || kitchen ? liftMotionInputs(plan,kCfg,animateOpenings) : kCfg;
   const frontFacing = options.frontFacing ?? plan.frontFacing ?? DEFAULT_FRONT_FACING;
   check(frontFacing === '-Z' || frontFacing === '+Z', 'frontFacing must be "-Z" or "+Z"');
+  if (plan.roomEnvelope) check(!plan.frontFacing || frontFacing===plan.frontFacing,'Room orientation differs from survey');
+  const motionInputs = lifts || kitchen || plan.roomEnvelope
+    ? liftMotionInputs({...plan,frontFacing},kCfg,animateOpenings) : kCfg;
   const frontPlusZ = frontFacing === '+Z';
   const corner=plan.corner;
   if (corner) check(frontFacing===plan.frontFacing && !plan.fittings?.length,
@@ -1120,6 +1153,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       blockName,
       blockOriginMm,
       spec: entry.spec,
+      ...(plan.roomEnvelope?installationRequirements(entry):{}),
       panels,
       ...(animatedBlocks.length ? { animatedBlocks } : {})
     };
@@ -1185,7 +1219,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const calculatedHoles = validateFittingLayout(fittings, assemblies, { frontFacing });
   const recipe = {
     ...(corner?{corner}:{}),
-    ...(lifts ? {liftMotion:motionInputs} : kitchen?{kitchenMotion:motionInputs}:{}),
+    ...(lifts ? {liftMotion:motionInputs} : kitchen?{kitchenMotion:motionInputs}:
+      plan.roomEnvelope?{roomMotion:motionInputs}:{}),
     ...(fittings.length ? {fittings} : {}),
     ...(bindings.length ? {hardwareBindings:bindings} : {}),
     ...(mirroredBevelPairs.length ? { mirroredBevelPairs } : {}),
@@ -1222,8 +1257,12 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     nativeVerified: false
   };
 
+  if (plan.roomEnvelope!==undefined) recipe.roomEnvelope=assessRoomEnvelope(plan.roomEnvelope,recipe,surveyCeiling(plan));
+  if (plan.deliveryAndErection!==undefined)
+    recipe.deliveryAndErection=evaluateDelivery(plan.deliveryAndErection,recipe,surveyCeiling(plan),
+      Math.max(motionInputs.handleProjectionMm??0,plan.kinematics?.handleProjectionMm??0));
   const kinematics = analyzeMeasuredMotion(recipe,motionInputs);
-  const verdict = measuredVerdict(plan, compliance, kinematics);
+  const verdict = measuredVerdict(plan, compliance, kinematics, recipe);
   recipe.verdict = verdict;
   validateMeasuredDraftRecipe(recipe);
   return { ok:verdict.ok, verdict, recipe, compliance, kinematics };
@@ -1669,7 +1708,7 @@ function verifyLiftRotation(asm, leaf, block, facing) {
 }
 
 function verifyLiftClearance(recipe) {
-  const {liftMotion:cfg=recipe.kitchenMotion,verdict} = recipe;
+  const {liftMotion:cfg=recipe.kitchenMotion??recipe.roomMotion,verdict} = recipe;
   const motion = analyzeMeasuredMotion(recipe,cfg);
   check(verdict?.kinematicsOk === motion.ok && (motion.ok ||
     (verdict.ok === false && verdict.status === 'blocked')), 'Lift motion verdict mismatch');
@@ -1688,6 +1727,28 @@ function verifyLiftClearance(recipe) {
     const sweep = sweeps.get(p.identity);
     check(near(sweep?.maxMm[1],peak,1e-6) && (cfg.ceilingYMm === undefined ||
       near(sweep.ceilingClearanceMm,cfg.ceilingYMm-peak,1e-6)), 'Lift sweep does not match the finished panel');
+  }
+}
+
+// An edited album or imported recipe must retain the same physical blockers.
+export function verifyInstallationReports(recipe) {
+  const {roomEnvelope:room,deliveryAndErection:delivery,verdict}=recipe;
+  if (room!==undefined) {
+    verifyRoomEnvelope(recipe,sameRecordValue);
+    const cfg=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion;
+    const bounds=roomMotionInputs(room.survey,recipe.projectBoundsMm.depth,recipe.frontFacing,!!recipe.corner);
+    check(cfg && Number.isFinite(cfg.ceilingYMm) && cfg.ceilingYMm<=room.ceilingYMm &&
+      bounds.obstacles.every(box=>cfg.obstacles?.some(o=>sameRecordValue(o,box))),
+      'Room motion constraints missing or weakened');
+    verifyLiftClearance(recipe);
+  } else check(!recipe.roomMotion && !recipe.assemblies.some(a=>a.shadowGap!==undefined ||
+    a.liftOffClearanceMm!==undefined || a.kitchenUse==='wall'),'Missing room survey');
+  if (delivery!==undefined) verifyDelivery(recipe,sameRecordValue);
+  check(sameRecordValue(verdict?.installation,installationSummary(recipe)),'Installation summary mismatch');
+  if (room || delivery) {
+    const issues=installationIssues(recipe);
+    check(sameRecordValue(verdict.issues.filter(i=>i.check),issues) &&
+      (!issues.length || (verdict.ok===false && verdict.status==='blocked')),'Installation verdict mismatch');
   }
 }
 
@@ -2101,7 +2162,8 @@ export function validateMeasuredDraftRecipe(recipe) {
     recipe.totals.calculatedHoles === holeCount,
     'Recipe totals mismatch');
 
-  if (lifts || kitchen) verifyLiftClearance(recipe);
+  verifyInstallationReports(recipe);
+  if (!recipe.roomEnvelope && (lifts || kitchen)) verifyLiftClearance(recipe);
   return true;
 }
 

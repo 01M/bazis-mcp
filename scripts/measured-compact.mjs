@@ -7,6 +7,20 @@ const zoneKinds = ['planned', 'reserved', 'unresolved', 'previewOnly'];
 const optionalCounts = ['assemblies','panels','bands','totalBandLengthMm','veneers',
   'mitreCuts','grooves','curvedPanels','animatedBlocks','fittings','calculatedHoles'];
 
+// Paths still address full evidence. A prompt identifies the input to
+// remeasure, never a write or an implicit edit of the current draft.
+const questions = new Map([
+  ['MISSING_LIFT_OFF_CLEARANCE',['cabinet.liftOffClearanceMm','mm','Какой ход вверх нужен для снятия навеса?']],
+  ['LIFT_CEILING_UNKNOWN',['kinematics.ceilingYMm','mm','На какой отметке находится нижняя точка потолка?']],
+  ['ROOM_SECTION_COVERAGE',['roomEnvelope.sections','mm','Уточните сечение ниши на высоте детали.']],
+  ['SCRIBE_RETURN_UNMEASURED',['corner','mm','Нужен отдельный обмер с торцом второго крыла у боковой стены.']],
+  ['datumUnknown',['site.commonDatum','boolean','Высота помещения и проект измерены от одной отметки?']],
+  ['assumed',['checks.terms','mm','Подтвердите предполагаемые длины в цепочке.']],
+  ['frontUnknown',['cabinet.front','mm','Нужен ли фасад и каковы его толщина и зазор?']],
+  ['ROUTE_NOT_MEASURED',['deliveryAndErection','mm','Каковы проёмы, лифт, повороты и высота для сборки?']],
+  ['ROOM_NOT_MEASURED',['roomEnvelope','mm','Уточните сечения ниши, отметки пола и потолка, препятствия.']]
+]);
+
 export function compactMeasuredResult(result) {
   const {recipe, verdict, compliance, materialCatalogReport: catalog, verification, diff} = result;
   const constraints = result.plan?.constraints ?? result.constraints ?? [];
@@ -26,6 +40,11 @@ export function compactMeasuredResult(result) {
       materialCatalogVerified:catalog.materialCatalogVerified, provisional:catalog.provisionalMatches.length} : null
   };
   const sweeps=result.kinematics?.liftSweeps?.filter(s=>!s.dishwasher);
+  const room=recipe?.roomEnvelope, delivery=recipe?.deliveryAndErection;
+  if (room) summary.roomEnvelope={ok:room.ok===true,scribeCount:room.scribes.length,
+    ...numbers(room,['floorDeltaMm','ceilingDeltaMm','ceilingYMm','floorYMm','leftDriftMm','rightDriftMm'])};
+  if (delivery) summary.deliveryAndErection={verdict:delivery.verdict,clearHeightMm:delivery.clearHeightMm,
+    warnings:delivery.warnings.slice(0,8).map(({id,code})=>({id,code})),warningCount:delivery.warnings.length};
   const washers=result.kinematics?.liftSweeps?.filter(s=>s.dishwasher);
   if (washers?.length) summary.dishwashers={count:washers.length,
     minFloorClearanceMm:Math.min(...washers.map(s=>s.minMm[1]))};
@@ -56,8 +75,12 @@ export function compactMeasuredResult(result) {
       return;
     }
     const row = {path, code};
-    for (const k of ['id','identity','targetId','assemblyId','field','axis','liftDoorId']) {
+    for (const k of ['id','identity','targetId','assemblyId','field','axis','liftDoorId','zoneId']) {
       if (typeof item[k] === 'string') row[k] = item[k];
+    }
+    if (target===openQuestions && questions.has(code)) {
+      const [inputField,unit,prompt]=questions.get(code);
+      Object.assign(row,{inputField,unit,prompt});
     }
     for (const k of ['ids','reasons','sizeMm','sheetLimitMm','allowedCoreThicknessesMm']) {
       if (Array.isArray(item[k])) {
@@ -79,9 +102,11 @@ export function compactMeasuredResult(result) {
   if (recipe?.liftMotion && recipe.liftMotion.ceilingYMm===undefined)
     add(openQuestions,'recipe.liftMotion.ceilingYMm','LIFT_CEILING_UNKNOWN');
   issues.forEach((issue, i) => {
-    const target = ['assumed','datumUnknown'].includes(issue.code) ? openQuestions : discrepancies;
+    const target = questions.has(issue.code) ? openQuestions : discrepancies;
     add(target, 'verdict.issues[' + i + ']', issue.code, byId.get(issue.id) ?? issue);
   });
+  if (room && !delivery) add(openQuestions,'recipe.deliveryAndErection','ROUTE_NOT_MEASURED');
+  if (delivery && !room) add(openQuestions,'recipe.roomEnvelope','ROOM_NOT_MEASURED');
   zones.forEach((zone, i) => {
     if (zone.status === 'unresolved' || zone.status === 'previewOnly') {
       add(openQuestions, 'verdict.zones[' + i + ']', zone.status, zone);

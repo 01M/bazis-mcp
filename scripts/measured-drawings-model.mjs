@@ -879,7 +879,7 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
       const c2 = frame.x + Math.round(frame.w * 0.72);
       const folio = String(sheetNumber).padStart(2,'0')+' / '+totalSheets;
       const code = {spec:'ВЕДОМОСТЬ',views:'ВИДЫ',overview:'ОБЩИЙ ВИД',sections:'РАЗРЕЗЫ',return:'КРЫЛО Б',windows:'ВЫРЕЗЫ',
-        module:'СБОРКА',panel:'ДЕТАЛЬ',drilling:'ПРИСАДКА',cutting:'РАСКРОЙ','cut-list':'ЗАГОТОВКИ'}[kind];
+        installation:'МОНТАЖ',module:'СБОРКА',panel:'ДЕТАЛЬ',drilling:'ПРИСАДКА',cutting:'РАСКРОЙ','cut-list':'ЗАГОТОВКИ'}[kind];
       cell(folio+'     '+code,c1-frame.x-5,frame.x+2.6,frame.y+2.7,3.4,{layer:'ACCENT',kind:'folio'});
       cell(title,c2-c1-7,c1+3,frame.y+2.2,4.0,{kind:'header'});
       const end = frame.x+frame.w;
@@ -924,7 +924,7 @@ function createSheetBuilder({ kind, title, subtitle, paper, titleBlockCfg }) {
     const stampTitle=({panel:title.split(' — ')[0].replace('Деталировка: ',''),
       drilling:title.split('   ·   ')[0],spec:'Спецификация',
       module:title.split('   /   ').at(-1),cutting:title.split('    ·    ')[0],
-      return:'Крыло Б',sections:'Вертикальные разрезы'})[kind]??title;
+      return:'Крыло Б',installation:'Монтаж',sections:'Вертикальные разрезы'})[kind]??title;
     const stampNote=({panel:subtitle?.split(' · ').at(-1),overview:'Фасад и план',
       drilling:'Без отражения, мм'})[kind]??subtitle;
     cell(stampTitle, midCellW, rightX + 2.2, midY + 1.4, 2.7, { layer: 'TITLEBLOCK', kind: 'stamp' });
@@ -1057,7 +1057,7 @@ function buildTitleSheet(recipe, bom, paper, titleBlockCfg) {
 
 function fillAlbumIndex(drafts) {
   const names={spec:'Спецификация',views:'Аксонометрия',overview:'Фасады и план',
-    sections:'Разрезы',module:'Сборочные чертежи',panel:'Детали и присадка',cutting:'Карты раскроя'};
+    sections:'Разрезы',installation:'Монтаж и пронос',module:'Сборочные чертежи',panel:'Детали и присадка',cutting:'Карты раскроя'};
   const index=drafts[0].builder.tables.find(t=>t.id==='album-index');
   for(const [kind,label] of Object.entries(names)){
     const pages=drafts.flatMap((d,i)=>d.meta.sourceCoverage.kind===kind ||
@@ -1259,6 +1259,131 @@ function buildSpecSheets(bom, paper, titleBlockCfg, usages, workshop) {
         ['Итого',total.sheetCount+' л.','—',...values(total)]]);
   }
   return sheets;
+}
+
+// Installation uses the same physical marks as the specification. Keep the
+// as-measured surfaces distinct from the clearances and the scribe stock.
+function buildInstallationSheets(workshop, bom, verdict, paper, titleBlockCfg) {
+  const {roomEnvelope:room,deliveryAndErection:delivery}=workshop;
+  const pages=[];
+  if(!room && !delivery) return pages;
+  const parts=new Map(bom.panels.map(p=>[p.identity,p.mark]));
+  const modules=new Map(bom.panels.map(p=>[p.assemblyId,p.assemblyName]));
+  const ref=id=>parts.get(id)??modules.get(id)??id;
+  const wide=paper.name==='A3',rowH=wide?7:5.6,headerH=wide?7.4:6;
+  const optional=v=>v===undefined?'—':fmtMm(v);
+  const pair=(a,b)=>fmtMm(a)+' / '+fmtMm(b);
+  const size=values=>values.map(fmtMm).join('×');
+  let page,top,group,title,notes;
+  function table(id,caption,headers,widths,rows) {
+    for(let i=0,part=1;i<rows.length;part++) {
+      const head=4.6+headerH;
+      // Avoid splitting a short table or leaving a lone continuation row.
+      if(!page || top+head+Math.min(3,rows.length-i)*rowH>page.tb.y-4) {
+        page=createSheetBuilder({kind:'installation',title,subtitle:'Размеры в мм',paper,titleBlockCfg});
+        pages.push({builder:page,meta:{sourceCoverage:{kind:'installation',group}}});
+        notes.forEach((text,j)=>page.addLabel(text,25,page.tb.y+2+7.5*j,
+          (wide?3.1:2.55)+(j?0:.55),{kind:'site-note',layer:j?'TEXT':'ACCENT'}));
+        top=20;
+      }
+      let count=Math.floor((page.tb.y-4-top-head)/rowH);
+      if(i+count===rows.length-1) count--;
+      const chunk=rows.slice(i,i+count);
+      const box=page.addTable({id:'site-'+id+'-'+part,x:25,y:top,title:caption,headers,
+        colWidths:widths.map(w=>round2(w*(paper.widthMm-35)/262)),rows:chunk,
+        rowH,headerH,fontMm:wide?3.3:2.75});
+      top=round2(box.y+box.h+(wide?5:3));
+      i+=chunk.length;
+    }
+  }
+  if(room) {
+    group='room';
+    title='Обмер помещения и подрезка доборов';
+    const s=room.survey;
+    const obstacles=new Set(s.zones.map(z=>'zone/'+z.id));
+    const motion=(verdict.issues??[]).filter(e=>e.code==='door-vs-ceiling' ||
+      ['drawer-vs-obstacle','door-vs-obstacle'].includes(e.code) && obstacles.has(e.ids[1]));
+    notes=[room.issues.length || motion.length?'СТОП   /   Есть конфликты на объекте':'Проверить на объекте перед подрезкой',
+      'Единый ноль. Y вверх. Координаты зон по осям проекта.',
+      'Положительный уход расширяет нишу. Сечение на задней стене.',
+      'Подрезать у стены. Глубину считать от задней стены.'];
+    table('survey','Ограничения   /   отметки пола и потолка с учётом допуска',
+      ['Допуск ±','Пол, макс.','Перепад пола','Потолок, мин.','Перепад потолка','Глубина','Угол Л / П, °','Уход Л / П'],
+      [24,28,31,32,35,22,40,50],[[...[s.toleranceMm,room.floorYMm,room.floorDeltaMm,
+        room.ceilingYMm,room.ceilingDeltaMm,room.depthMm].map(fmtMm),
+        pair(s.leftAngleDeg,s.rightAngleDeg),pair(room.leftDriftMm,room.rightDriftMm)]]);
+    table('walls','Ниша   /   контрольные сечения',
+      ['Высота Y','Левая стена X','Правая стена X','Ширина в свету'],[52,70,70,70],
+      s.sections.map(p=>[p.yMm,p.leftMm,p.leftMm+p.widthMm,p.widthMm].map(fmtMm)));
+    const kinds={sill:'Подоконник',radiator:'Радиатор',riser:'Стояк',pipe:'Труба',socket:'Розетка',
+      service:'Доступ',rail:'Планка',other:'Препятствие'};
+    table('zones','Препятствия и сервисный доступ   /   границы с допуском и выступом вилки',
+      ['Зона','Назначение','X от / до','Y от / до','Z от / до','Вилка'],[58,36,45,45,45,33],
+      room.zones.map(z=>{
+        const input=s.zones.find(a=>a.id===z.id);
+        return [z.id,kinds[z.kind],...[0,1,2].map(i=>pair(z.minMm[i],z.maxMm[i])),
+          input.plugAxis?input.plugAxis+' '+fmtMm(input.plugProjectionMm):'—'];
+      }));
+    table('clearance','Просвет над модулем   /   для навешивания и снятия',
+      ['Модуль','Ограничение','Просвет, мин.','Теневой шов','На съём'],[55,83,46,42,36],
+      room.clearances.map(c=>[ref(c.id),c.limitId==='ceiling'?'Потолок':
+        obstacles.has(c.limitId)?'Зона '+c.limitId.slice(5):ref(c.limitId),
+        fmtMm(c.availableMm),optional(c.shadowGap),optional(c.liftOffClearanceMm)]));
+    table('scribe','Карта подрезки доборов   /   лицо и тыл   ·   запас от '+fmtMm(s.scribeReserveMm)+' мм',
+      ['Добор','Стена','Y','Ширина','Глубина лиц. / тыл','Оставить лиц. / тыл','Снять лиц. / тыл'],
+      [40,23,23,24,48,54,50],room.scribes.flatMap(f=>f.points.map(p=>[
+        ref(f.id),f.side==='left'?'Левая':'Правая',fmtMm(p.yMm),fmtMm(f.stockMm),
+        pair(f.frontDepthMm,f.rearDepthMm),pair(p.keepMm,p.rearKeepMm),pair(p.trimMm,p.rearTrimMm)])));
+    const causes={ROOM_SECTION_COVERAGE:'Недостаточно сечений',ROOM_FLOOR:'Пол',ROOM_CEILING:'Потолок',
+      ROOM_WALL:'Стена',COUNTERTOP_WALL_CONFLICT:'Столешница у стены',CORNER_ANGLE:'Угол стыка',
+      ROOM_ZONE:'Зона препятствия или доступа',SCRIBE_RETURN_UNMEASURED:'Домерьте стену крыла Б',
+      SCRIBE_STOCK_SHORT:'Не хватает ширины добора',SCRIBE_NO_WIDTH:'Нет места для добора',
+      MISSING_LIFT_OFF_CLEARANCE:'Уточните зазор съёма',SHADOW_GAP:'Теневой шов',LIFT_OFF_CLEARANCE:'Зазор съёма'};
+    table('stop','Блокирующие расхождения   /   монтаж и подрезка запрещены',
+      ['Объект','Причина','Зона'],[86,108,68],
+      [...room.issues.map(e=>[ref(e.id),causes[e.code]??e.code,e.zoneId??'—']),
+        ...motion.map(e=>[ref(e.ids[0]),e.code==='drawer-vs-obstacle'?'Выдвижение ящика':'Открывание фасада',
+          e.code==='door-vs-ceiling'?'Потолок':e.ids[1].slice(5)])]);
+  }
+  if(delivery) {
+    page=null;
+    group='delivery';
+    title='Пронос и подъём корпусов';
+    const d=delivery, {doors,turns,elevator:e}=d.survey;
+    const verdict={'lift-ok':'Можно поднять','assemble-upright-required':'Сборка стоя',
+      'split-or-replan-required':'Разделить или перепланировать'};
+    const failed=d.parts.filter(p=>!p.route.ok);
+    notes=[verdict[d.verdict],'Деталей проверено '+d.parts.length+'   ·   не проходят '+failed.length,
+      'Без упаковки. Габарит при проносе дан поперёк, вверх, вдоль.',
+      'Диагонали без запаса. Сверить маршрут и место для поворота.'];
+    const gate=(name,g)=>[name,...[g.widthMm,g.heightMm,g.depthMm,g.entryWidthMm,g.exitWidthMm].map(optional)];
+    table('route','Маршрут   /   запас по каждой оси '+fmtMm(d.clearanceMm)+' мм',
+      ['Участок','Ширина','Высота','Глубина','Вход','Выход'],[72,38,38,38,38,38],[
+        ...doors.map((g,i)=>gate('Проём '+(i+1),g)),
+        ...(turns??[]).map((g,i)=>gate('Поворот '+(i+1),g)),
+        ...(e?[gate('Дверь лифта',e.door),gate('Кабина лифта',e)]:[]),
+        gate('Зона сборки, минимум',{heightMm:d.clearHeightMm})]);
+    // A decimal peak may round slightly above a whole micron, even
+    // before multiplying by 1000. Use exact squares for the last digit.
+    const diagonal=(value,ok,h,span)=>{
+      const um=n=>Math.round(n*1000);
+      const shown=um(value);
+      const up=shown**2<um(h)**2+um(span)**2;
+      return fmtMm((shown+Number(up))/1000)+(ok?' да':' нет');
+    };
+    const obstruction=b=>({'elevator-door':'Дверь лифта',elevator:'Кабина',orientation:'Ориентация'})[b]??
+      b.replace('turn-','Поворот ').replace('door-','Проём ');
+    table('lift','Подъём с пола   /   диагонали по глубине и ширине   ·   запас учтён в решении',
+      ['Модуль','Ш×В×Г','Пронос','По глубине','По ширине','Решение на объекте'],
+      [42,41,48,34,34,63],d.modules.map(m=>[ref(m.id),size(m.sizeMm),
+        m.route.ok?size(m.route.orientation):m.verdict==='split-or-replan-required'?'Нет':'По деталям',
+        diagonal(m.depthDiagonalMm,m.depthLiftOk,m.sizeMm[1],m.sizeMm[2]),
+        diagonal(m.widthDiagonalMm,m.widthLiftOk,m.sizeMm[1],m.sizeMm[0]),verdict[m.verdict]]));
+    table('blocked','Не проходят целиком   /   проверить разборку или сменить маршрут',
+      ['Модуль или деталь','Габарит Ш×В×Г','Препятствие'],[72,70,120],
+      [...d.modules,...failed].flatMap(p=>p.route.blockers.map(b=>[ref(p.id),size(p.sizeMm),obstruction(b)])));
+  }
+  return pages;
 }
 
 // A lift has no horizontal swing arc. Mark the horizontal hinge on the
@@ -2834,6 +2959,7 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
     buildViews(recipe,bom,paper,titleBlockCfg),
     ...buildOverviewSheets(recipe, bom, paper, titleBlockCfg, sectionCuts),
     buildSectionsSheet(recipe, bom, paper, titleBlockCfg, sectionCuts),
+    ...buildInstallationSheets(workshop, bom, recipe.verdict, paper, titleBlockCfg),
     ...recipe.assemblies.map(asm => buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg))
   ];
   if (includePanelSheets) {

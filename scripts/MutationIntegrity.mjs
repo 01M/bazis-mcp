@@ -14,11 +14,16 @@ const adapterSuccess='real worker adapters route the exact authorized job to eac
 const queueSuccess='depth and exact recipe reach builder; all transitions persisted before verified status';
 const depthSuccess='depth oracle shrinks both local contour axes, preserves thickness, rigid fitting pose and drilling';
 import {kitchenDrawingMutations} from './kitchen-drawing-mutations.mjs';
+import {roomEnvelopeMutations} from './room-envelope-mutations.mjs';
+import {variantMutations} from './variant-mutations.mjs';
+import {installationDrawingMutations} from './installation-drawing-mutations.mjs';
+import {deliveryMutations} from './delivery-erection-mutations.mjs';
 import {golaMutations} from './kitchen-gola-mutations.mjs';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
 const aperture='shared stock, pivot and explicit relief are required by the installed opening';
 const equipment='equipment keepout rejects foreign panels and mount datums while construction edits remain visible';
 const mutations=[
+ ...roomEnvelopeMutations, ...deliveryMutations, ...installationDrawingMutations, ...variantMutations,
  ...golaMutations, ...kitchenDrawingMutations,
  ...[
    ['pivot',swing,'d.facade.gapMm+d.pivotInsetMm','d.pivotInsetMm'],
@@ -234,7 +239,7 @@ const mutations=[
  ["lift-animation-salon","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","lift admission rejects altered top axes, signs, metadata, opening limits and missing four-edge finishes",[["block.salonType === 'doorLift' &&",""]]],
  ["lift-four-edges","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","lift admission rejects altered top axes, signs, metadata, opening limits and missing four-edge finishes",[["p.bands.length > 0 || p.hingeSide === 'top'","p.bands.length > 0"]]],
  ["lift-drop-ceiling","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","lift clearances retain the tighter ceiling and survive disabling animation or overriding compiler options",[["ceilingYMm: kCfg.ceilingYMm,",""]]],
- ["lift-skip-review","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","lift clearances retain the tighter ceiling and survive disabling animation or overriding compiler options",[["if (lifts || kitchen) verifyLiftClearance(recipe);",""]]],
+ ["lift-skip-review","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","lift clearances retain the tighter ceiling and survive disabling animation or overriding compiler options",[["if (!recipe.roomEnvelope && (lifts || kitchen)) verifyLiftClearance(recipe);",""]]],
  ["lift-runtime-block","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","lift clearances retain the tighter ceiling and survive disabling animation or overriding compiler options",[["check(grant.recipe.verdict.kinematicsOk === true,","check(true,"]]],
  ["lift-runtime-angle","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","lift axes and signs survive both reloads for whole and section fronts on all four normals",[["anim.DoorAngle = ab.animation.doorAngleDeg;","anim.DoorAngle = Math.abs(ab.animation.doorAngleDeg);"]]],
  ["lift-override-limit","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","lift overrides cannot erase a surveyed lamp or increase an individual stop",[["Math.min(limits.get(id) ?? 180,stop)","stop"]]],
