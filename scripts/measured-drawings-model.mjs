@@ -1043,7 +1043,8 @@ function buildTitleSheet(recipe, bom, paper, titleBlockCfg) {
     headers:['Состав альбома','Листы'],rows:[],rowH:7.1*k,headerH:7.5*k,fontMm:a3?3.2:2.5});
   rule(inset,end,s.tb.y-2.5,'ACCENT');
   const baseline=s.frame.y+s.frame.h-8;
-  print('ДЛЯ ПРОВЕРКИ    /    НЕ В ПРОИЗВОДСТВО',inset,s.tb.y+2,4.0,'status','CALLOUT');
+  print((recipe.verdict?.ok===false?'ЗАБЛОКИРОВАНО':'ДЛЯ ПРОВЕРКИ')+'    /    НЕ В ПРОИЗВОДСТВО',
+    inset,s.tb.y+2,4.0,'status','CALLOUT');
   print(titleBlockCfg.notes,inset,s.tb.y+10*k,3.2,'note','TEXT',s.tb.x-inset-4);
   print('Печать 100 %   ·   контрольный отрезок 100 мм',inset,baseline-8,3.25,'note','REGISTER');
   rule(inset,inset+100,baseline,'ACCENT');
@@ -2015,17 +2016,18 @@ function deriveSectionCuts(recipe) {
   return kept;
 }
 
-// Subdivide at through-cut elevations first. A plinth relief removes only
-// the top of the board, while a worktop opening crosses its entire height.
-function sectionRuns(p,x,D,plus) {
+// A vertical cut fixes X and subdivides by Y. A horizontal cut fixes Y
+// and subdivides by X. Subtract the union of open Z intervals per strip.
+function sectionRuns(p,station,D,plus,fixed=0) {
   const [start,end]=panelDepthInterval(p,D,plus);
-  const holes=p.grooves.filter(g=>g.through && g.worldMinMm[0]<x && x<g.worldMaxMm[0]);
-  const levels=[...new Set([p.worldMinMm[1],p.worldMaxMm[1],
-    ...holes.flatMap(g=>[g.worldMinMm[1],g.worldMaxMm[1]])])].sort((a,b)=>a-b);
+  const across=1-fixed;
+  const holes=p.grooves.filter(g=>g.through && g.worldMinMm[fixed]<station && station<g.worldMaxMm[fixed]);
+  const levels=[...new Set([p.worldMinMm[across],p.worldMaxMm[across],
+    ...holes.flatMap(g=>[g.worldMinMm[across],g.worldMaxMm[across]])])].sort((a,b)=>a-b);
   const runs=[];
   for(let i=1;i<levels.length;i++) {
     const bottom=levels[i-1],top=levels[i];
-    const slots=holes.filter(g=>g.worldMinMm[1]<top && g.worldMaxMm[1]>bottom)
+    const slots=holes.filter(g=>g.worldMinMm[across]<top && g.worldMaxMm[across]>bottom)
       .map(g=>panelDepthInterval(g,D,plus)).sort((a,b)=>a[0]-b[0]);
     let cursor=start;
     for(const [lo,hi] of slots) {
@@ -3292,6 +3294,30 @@ function compactReveals(s,depths,depth) {
     lengths.map(v=>v===undefined?'—':fmtMm(v)).join(' / ')];
 }
 
+function conflictMark(sheet,identity,cx,cy) {
+  for(const sign of [-1,1]) sheet.primitives.lines.push({view:'conflict',identity,layer:'CALLOUT',
+    style:'tick',x1:cx-2,x2:cx+2,y1:cy-sign*2,y2:cy+sign*2});
+}
+
+// Cells partition the hatch, not the board. On the X boundaries keep
+// only actual end faces and the sides of an opening that meet this strip.
+function horizontalOutline(p,Y,D,plus,left,right,lo,hi,x,y,sc) {
+  const holes=p.grooves.filter(g=>g.through && g.worldMinMm[1]<Y && Y<g.worldMaxMm[1]);
+  if(!holes.length) return;
+  const u=t=>round3(x+sc*t),v=t=>round3(y+sc*t);
+  const edges=[lo,hi].map(t=>[u(left),v(t),u(right),v(t)]);
+  for(const end of [left,right]) {
+    const side=(a,b)=>edges.push([u(end),v(a),u(end),v(b)]);
+    if(end===p.worldMinMm[0] || end===p.worldMaxMm[0]) side(lo,hi);
+    else for(const g of holes) {
+      if(end!==(end===left?g.worldMaxMm:g.worldMinMm)[0]) continue;
+      const [a,b]=panelDepthInterval(g,D,plus);
+      if(a<hi && b>lo) side(Math.max(a,lo),Math.min(b,hi));
+    }
+  }
+  return edges;
+}
+
 function compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts) {
   const kind='rd-assembly';
   const s=createSheetBuilder({kind,title:'Сборка и ниша',subtitle:'Размеры в мм',paper,titleBlockCfg});
@@ -3299,8 +3325,11 @@ function compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts) {
   const {label:scale,ratio:sc}=pickStandardScale(Math.max(W,2.2*D),H,110,132);
   const x=99-W*sc/2, bottom=105+H*sc/2, top=bottom-H*sc, plan=214-D*sc/2;
   const side=190-D*sc/2, cut=256-D*sc/2, horizontal=240-W*sc/2;
-  const axes=ejectorAxes(recipe);
-  const X=(sectionCuts.find(c=>axes.some(a=>a.point[0]===c.cutXMm))??sectionCuts[0]).cutXMm;
+  // Detailed section cuts collapse identical stacks. Preserve a real
+  // actuator station even if another tier was kept for the same stack.
+  const target=ejectorAxes(recipe).find(a=>bom.panels.some(p=>p.identity===a.identity &&
+    p.role==='door' && p.worldMinMm[0]<a.point[0] && a.point[0]<p.worldMaxMm[0]));
+  const X=target?.point[0]??sectionCuts[0].cutXMm;
   const Y=round3(H*0.45);
   const n=recipe.assemblies[0].spec.niche;
   if(n) s.primitives.rects.push({view:'niche',layer:'HIDDEN',x,y:top,w:W*sc,h:H*sc,style:'dashed'});
@@ -3317,6 +3346,7 @@ function compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts) {
       layer:'CONTOUR',style:'thin',fill:section?'section':isFacade(p)?'facade':'panel'};
     s.primitives.rects.push(r);
     if(section) hatchSection(s,r,false);
+    return r;
   };
   for(const p of elevationOrder(bom.panels)) {
     const [a,b]=p.worldMinMm,[A,B]=p.worldMaxMm;
@@ -3325,14 +3355,22 @@ function compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts) {
     if(p.role==='door') {
       const left=p.hingeSide==='left';
       if(p.hingeSide==='top') drawLiftSymbol(s,p,x+a*sc,x+A*sc,bottom-B*sc,bottom-b*sc);
-      else for(const y of [b,B]) s.primitives.lines.push({layer:'KINEMATICS',style:'dashed',
+      else for(const y of [b,B]) s.primitives.lines.push({doorId:p.identity,layer:'KINEMATICS',style:'dashed',
         x1:x+(left?A:a)*sc,y1:bottom-y*sc,x2:x+(left?a:A)*sc,y2:bottom-(b+B)*sc/2});
     }
     rect('side',p,side+z*sc,bottom-B*sc,(Z-z)*sc,(B-b)*sc);
     rect('plan',p,x+a*sc,plan+z*sc,(A-a)*sc,(Z-z)*sc);
     if(a<X && X<A) for(const [lo,hi,low,high] of sectionRuns(p,X,D,plus))
       rect('vertical',p,cut+lo*sc,bottom-high*sc,(hi-lo)*sc,(high-low)*sc,true);
-    if(b<Y && Y<B) rect('horizontal',p,horizontal+a*sc,plan+z*sc,(A-a)*sc,(Z-z)*sc,true);
+    if(b<Y && Y<B) for(const [lo,hi,left,right] of sectionRuns(p,Y,D,plus,1)) {
+      const cell=rect('horizontal',p,horizontal+left*sc,plan+lo*sc,(right-left)*sc,(hi-lo)*sc,true);
+      const edges=horizontalOutline(p,Y,D,plus,left,right,lo,hi,horizontal,plan,sc);
+      if(edges) cell.segments=edges;
+    }
+  }
+  for(const q of recipe.verdict?.issues??[]) {
+    if(q.atMm && bom.panels.some(p=>p.identity===q.id && isFacade(p)))
+      conflictMark(s,q.id,x+q.atMm[0]*sc,bottom-q.atMm[1]*sc);
   }
   const station=x+X*sc, level=bottom-Y*sc;
   s.primitives.lines.push({layer:'SECTION_LINE',cut:'А',x1:station,x2:station,y1:top-2,y2:bottom+2},
@@ -3342,7 +3380,6 @@ function compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts) {
   s.addVerticalChain({coordsMm:[0,H],scaleRatio:sc,originYBottom:bottom,refX:x,chainId:'rd-height'});
   s.addHorizontalChain({coordsMm:[0,W],scaleRatio:sc,originX:x,refY:plan+D*sc,side:'bottom',chainId:'rd-width'});
   s.addHorizontalChain({coordsMm:[0,D],scaleRatio:sc,originX:side,refY:bottom,side:'bottom',chainId:'rd-depth'});
-  const target=axes.find(a=>a.point[0]===X);
   if(target) {
     const [,y,z]=target.point,cx=cut+(plus?z:D-z)*sc,cy=bottom-y*sc;
     s.primitives.circles.push({layer:'CALLOUT',view:'vertical',identity:target.identity,cx,cy,r:1.75});
@@ -3354,19 +3391,24 @@ function compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts) {
   const dim=vals=>vals.map(v=>Number.isFinite(v)?fmtMm(v):'—');
   const lines=n?['Ниша    Ш × В × Г    '+dim([n.widthMm,n.heightMm,n.depthMm]).join(' × '),
     'Запас Л / П / В / Н    '+dim([n.leftGapMm,n.rightGapMm,n.topGapMm,n.bottomGapMm]).join(' / ')]:['Ниша не задана'];
-  const asm=recipe.assemblies[0];
+  // The cut traverses all tiers. The indicated actuator belongs to one
+  // particular leaf, even when both tiers share the same X limits.
+  const leaf=bom.panels.find(p=>p.role==='door' && p.worldMinMm[0]<X && X<p.worldMaxMm[0] &&
+    (!target || p.identity===target.identity));
+  const asm=recipe.assemblies.find(a=>a.id===leaf?.assemblyId)??recipe.assemblies[0];
   const doors=bom.panels.filter(p=>p.assemblyId===asm.id && p.role==='door').sort((a,b)=>a.worldMinMm[0]-b.worldMinMm[0]);
   if(doors.length===2 && asm.spec.doors?.mode==='overlay-double') {
     const [l,r]=doors,[ox,oy]=asm.blockOriginMm;
     const {widthMm:w,heightMm:h}=asm.spec;
-    const leaf=X>r.worldMinMm[0]?r:l;
-    const base=asm.panels.find(p=>p.panelId==='bottom');
-    const air=base && (plus?leaf.worldMinMm[2]-base.worldMaxMm[2]:base.worldMinMm[2]-leaf.worldMaxMm[2]);
     lines.push('Шов между створками    '+fmtMm(r.worldMinMm[0]-l.worldMaxMm[0]),
       'Створки Ш × В    '+dim([l.worldMaxMm[0]-l.worldMinMm[0],r.worldMaxMm[0]-r.worldMinMm[0]]).join(' / ')+
         ' × '+fmtMm(l.worldMaxMm[1]-l.worldMinMm[1]),
-      'Отступ Л / П / В / Н    '+dim([l.worldMinMm[0]-ox,ox+w-r.worldMaxMm[0],oy+h-l.worldMaxMm[1],l.worldMinMm[1]-oy]).join(' / '),
-      'А–А    Воздух за фасадом по Z    '+dim([air])[0]);
+      'Отступ Л / П / В / Н    '+dim([l.worldMinMm[0]-ox,ox+w-r.worldMaxMm[0],oy+h-l.worldMaxMm[1],l.worldMinMm[1]-oy]).join(' / '));
+  }
+  if(leaf) {
+    const base=asm.panels.find(p=>p.panelId==='bottom');
+    const air=base && (plus?leaf.worldMinMm[2]-base.worldMaxMm[2]:base.worldMinMm[2]-leaf.worldMaxMm[2]);
+    lines.push('А–А    Воздух за фасадом по Z    '+dim([air])[0]);
   }
   const controls=recipe.roomEnvelope?.survey.sections.filter(p=>p.interpolated)??[];
   if(controls.length) lines.push('Интерполированных сечений    '+controls.length);
@@ -3380,8 +3422,12 @@ function compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts) {
     const unknown=checks.filter(q=>q.clearanceMm==null).length;
     extra.push('F факт / минимум / запас    ·    расчёт, проверить');
     for(const q of selected) {
-      const pos=bom.panels.find(p=>p.identity===q.doorId).articlePosition;
-      extra.push((limiting?'Худший запас    ':'')+'Поз. '+pos+'    '+
+      const door=bom.panels.find(p=>p.identity===q.doorId),pos=door.articlePosition;
+      const peers=bom.panels.filter(p=>p.role==='door' && p.articlePosition===pos);
+      const hand={left:'Л',right:'П',top:'В'}[door.hingeSide];
+      const twins=peers.filter(p=>p.hingeSide===door.hingeSide);
+      const suffix=peers.length>1?' ('+hand+(twins.length>1?twins.indexOf(door)+1:'')+')':'';
+      extra.push((limiting?'Худший запас    ':'')+'Поз. '+pos+suffix+'    '+
         dim([q.gapMm,q.minGapMm,q.clearanceMm]).join(' / ')+(q.clearanceMm<0?'    Дефицит':''));
     }
     if(limiting) extra.push('Всего створок    '+checks.length+'    Без оценки    '+unknown);
@@ -3429,7 +3475,7 @@ function compactBody(recipe,bom,paper,titleBlockCfg) {
   s.addHorizontalChain({coordsMm:[0,w],scaleRatio:sc,originX:x,refY:bot,side:'bottom',explicitLineY:235,chainId:'rd-body-width'});
   s.addVerticalChain({coordsMm:[0,h],scaleRatio:sc,originYBottom:bot,refX:53,explicitLineX:45,chainId:'rd-body-height'});
   s.addLabel('Привязки от левого нижнего угла корпуса',25,255,3.8,{kind:'view-title',layer:'ACCENT'});
-  const byId=new Map(panels.map(p=>[p.identity,p]));
+  const byId=new Map(bom.panels.map(p=>[p.identity,p]));
   const supportSites=Map.groupBy((recipe.craft?.layout?.sites??[]).filter(f=>
     f.kind==='shelfSupport' || f.kind==='reserve'),f=>f.panelIds[1]);
   const rows=(recipe.craft?.layout?.rows??[]).map(row=>{
@@ -3453,19 +3499,22 @@ function compactBody(recipe,bom,paper,titleBlockCfg) {
   });
   const conflicts=(recipe.verdict?.issues??[]).filter(q=>byId.has(q.id) && q.atMm).map(q=>{
     const [a,b,z]=q.atMm,cx=x+(a-x0)*sc,cy=bot-(b-y0)*sc;
-    for(const sign of [-1,1]) s.primitives.lines.push({view:'conflict',identity:q.id,layer:'CALLOUT',
-      style:'tick',x1:cx-2,x2:cx+2,y1:cy-sign*2,y2:cy+sign*2});
+    if(!isFacade(byId.get(q.id))) conflictMark(s,q.id,cx,cy);
     const reason=({
       MACHINING_INTERSECTION:'Пересечение',MACHINING_WEB_BELOW_MIN:'Тонкая перемычка',
       MACHINING_BREAKTHROUGH:'Сквозное сверление',SHELF_ROW_OCCUPIED:'Уровень занят',
       EJECTOR_FLANGE_OVERHANG:'Выступ фланца',SHELF_ROW_EDGE:'Ряд у края',
       VISIBLE_CONFIRMAT:'Видимый конфирмат',HINGE_RESERVE_CLEARANCE:'Петля и запасной ряд',
       HINGE_SHELF_CLEARANCE:'Петля и полка',HINGE_PLATE_CLEARANCE:'Помеха планке',
-      WORKSHOP_BORE_OUTSIDE:'Выход сверления'
+      WORKSHOP_BORE_OUTSIDE:'Выход сверления',BORE_WALL_BELOW_MIN:'Тонкая стенка',
+      BORE_BREAKTHROUGH:'Пробой стенки'
     })[q.code]??q.code;
-    return [byId.get(q.id).articlePosition,reason,
+    const bore=q.code==='BORE_WALL_BELOW_MIN' || q.code==='BORE_BREAKTHROUGH';
+    const article=bore && (recipe.craft?.layout?.sites??[]).find(f=>f.id===q.site)?.article;
+    const wall=bore?[q.remainingMm,q.minWallMm]:[q.webMm,q.minWebMm];
+    return [byId.get(q.id).articlePosition,article?reason+' · '+article:reason,
       [a-x0,b-y0,recipe.frontFacing==='+Z'?z-z0:z0+d-z].map(fmtMm).join(' / '),
-      [q.webMm,q.minWebMm].map(v=>Number.isFinite(v)?fmtMm(v):'—').join(' / ')];
+      wall.map(v=>Number.isFinite(v)?fmtMm(v):'—').join(' / ')];
   });
   if(conflicts.length) s.addLabel('Крестом отмечены конфликты. Сверление запрещено.',25,262,3.2,
     {kind:'conflict',layer:'CALLOUT'});

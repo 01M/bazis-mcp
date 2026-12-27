@@ -367,8 +367,11 @@ export function compileHardwareBindings(assemblies,bindings,{frontFacing,manual=
           check(v>=panel.worldMinMm[free] && v<=panel.worldMaxMm[free],'manual ejector misses door');
         } else verifyMount(fitting,replacement);
       }
-      for (const bore of (replacement??fitting).bores)
-        checkBoreSubstrate(asm.panels.find(p=>p.identity===bore.panelId),bore);
+      for (const bore of (replacement??fitting).bores) {
+        const mateId=bore.edgeOpen && fitting.panelIds.find(id=>id!==bore.panelId);
+        const mate=mateId && asm.panels.find(p=>p.identity===mateId);
+        checkBoreSubstrate(asm.panels.find(p=>p.identity===bore.panelId),bore,mate);
+      }
     }
     check(!overrides.size,'unknown manual site on '+b.panelId);
     if (kind==='connector' && supplied.length) {

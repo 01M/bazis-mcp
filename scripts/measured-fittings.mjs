@@ -139,8 +139,7 @@ function validateEjectorPair(f, panels) {
 export function requireNativeCalibration(fittings,actual=[]) {
   for (const f of fittings) {
     const observed=actual.find(item=>item?.id===f.id);
-    const labels=[f.catalogId,...(f.requiredMemberPatterns??[]).map(p=>typeof p==='string'?p:p.pattern),
-      observed?.name,...(Array.isArray(observed?.members)?observed.members.map(m=>m?.name):[])];
+    const labels=fittingLabels(f,observed);
     if (f.kind==='connector' && f.bores.some(b=>b.d===8 && (b.calculatedDrillMode??b.drillMode)===1))
       requireFit(!f.bores.some(b=>b.d===5 && (b.calculatedDrillMode??b.drillMode)===2),
         'catalogCalibrationRequired '+f.id);
@@ -152,9 +151,31 @@ export function requireNativeCalibration(fittings,actual=[]) {
   }
 }
 
-function doorMechanism(f) {
-  const patterns = (f.requiredMemberPatterns ?? []).map(entry => typeof entry === 'string' ? entry : entry.pattern);
-  const articles = new Set(patterns.flatMap(p => p.toUpperCase().split(' ')));
+function fittingLabels(f,observed) {
+  return [f.catalogId,f.article,f.plateArticle,...(f.requiredMemberPatterns??[]).map(p=>p.pattern??p),
+    observed?.name,...(Array.isArray(observed?.members)?observed.members.map(m=>m?.name):[])]
+    .filter(label=>typeof label==='string');
+}
+
+// Keep variant suffixes intact. 70T3550.OTHER cannot establish the return
+// mechanism of a calibrated TL, even when both labels have a BLUM/ prefix.
+export function fittingArticles(f,observed) {
+  return fittingLabels(f,observed).flatMap(label=>label.toUpperCase()
+    .split(/[^A-Z0-9.]+|[.](?=[0-9]{2,3}[A-Z][0-9]|955[.]1008)/));
+}
+
+export function shelfBearing(f,observed) {
+  return f.kind==='shelfSupport' || fittingLabels(f,observed).some(label=>
+    /(?:^|[^A-Z0-9])(?:2574[\s._/-]*(?:20|36|50)|FLIPPER(?:2574(?:20|36|50)?)?|SHELF[\s._/-]*(?:SUPPORT|PIN|PEG))(?![A-Z0-9])|полкодерж/i.test(label)) ||
+    // The open underside housing and transverse stud distinguish a masked
+    // FLIPPER mount even when its file and member names are generic.
+    f.bores?.some(h=>h.d===15 && h.axis[1]===1 && h.edgeOpen &&
+      f.bores.some(pin=>pin.panelId!==h.panelId && pin.d===5 && pin.axis[1]===0 &&
+        [6,7].some(y=>near(pin.at[1]-h.at[1],y))));
+}
+
+function doorMechanism(f,observed) {
+  const articles = new Set(fittingArticles(f,observed));
   const known = f.kind === 'hinge'
     ? [['71B3550', 'sprung'], ['71T3550','sprung'], ['70T3550', 'unsprung'],
       ['70T3550.TL','unsprung'], ['70T3550.TLMB', 'unsprung']]
@@ -166,26 +187,35 @@ function doorMechanism(f) {
     mechanism = expected;
   }
   // Preserve the conservative 71B family fallback for other unlabelled variants.
-  if (!mechanism && f.kind === 'hinge' && patterns.some(p => /^71B\d/i.test(p))) return 'sprung';
+  if (f.kind === 'hinge' && [...articles].some(p => /^71B\d/.test(p))) {
+    requireFit(mechanism !== 'unsprung','mechanism conflicts with 71B family');
+    return 'sprung';
+  }
   return mechanism;
 }
 
-function validateHardwareCompatibility(fittings, panels) {
-  const magneticDoors = new Set();
+function validateHardwareCompatibility(fittings, panels, observed = new Map()) {
+  const magneticDoors = new Set(), bufferDoors = new Set();
   for (const f of fittings) {
-    if (f.kind === 'ejector' && doorMechanism(f) === 'magnetic') {
-      magneticDoors.add(f.panelIds[1]);
+    requireFit(f.kind==='shelfSupport' || !shelfBearing(f,observed.get(f.id)), 'shelf support kind conflicts with article or pocket');
+    if (f.kind === 'ejector') {
+      const type=doorMechanism(f,observed.get(f.id));
+      if (type==='magnetic') magneticDoors.add(f.panelIds[1]);
+      if (type==='buffer') bufferDoors.add(f.panelIds[1]);
     }
   }
   for (const f of fittings) {
     if (f.kind === 'hinge') {
-      const mechanism = doorMechanism(f);
+      const mechanism = doorMechanism(f,observed.get(f.id));
+      if (bufferDoors.has(f.panelIds[1]))
+        requireFit(mechanism!=='unsprung' && !fittingArticles(f,observed.get(f.id)).some(a=>a.startsWith('70T3550')),
+          'buffer ejector conflicts with unsprung hinge on ' + f.panelIds[1]);
       if (magneticDoors.has(f.panelIds[1])) {
         requireFit(mechanism !== undefined, 'unknown hinge mechanism on magnetic door ' + f.panelIds[1]);
         requireFit(mechanism !== 'sprung', 'magnetic ejector conflicts with sprung hinge on ' + f.panelIds[1]);
       }
     }
-    if (f.kind === 'runner') {
+    if (f.kind === 'runner' && !observed.size) {
       const isMovento = (f.requiredMemberPatterns ?? []).some(entry => {
         const pat = typeof entry === 'string' ? entry : entry.pattern;
         return /^760H/i.test(pat);
@@ -202,10 +232,44 @@ function validateHardwareCompatibility(fittings, panels) {
   }
 }
 
+// Test the signed entry datums and complete screw pair in cabinet space.
+// The calibrated legacy composite uses 37 from the door rear at a 2 mm
+// gap. Calculated plates use setbacks from the carcass front.
+export function hingeDrillingError(f,side,door,front,observed) {
+  const left=panelSemantics(door).hingeSide==='left';
+  const x=left?side.worldMaxMm[0]:side.worldMinMm[0];
+  const rear=front?door.worldMinMm[2]:door.worldMaxMm[2];
+  const z=front?side.worldMaxMm[2]:side.worldMinMm[2], sign=front?1:-1;
+  const cups=f.bores.filter(b=>b.panelId===door.identity && b.d===35);
+  const holes=f.bores.filter(b=>b.panelId===side.identity);
+  const blind=b=>(b.calculatedDrillMode??b.drillMode)===2;
+  if (!cups.every(blind)) return 'hinge cup must be blind';
+  if (f.bores.some(b=>b.panelId===door.identity && (b.axis[2]!==sign || !near(b.at[2],rear))))
+    return 'incorrect hinge cup face';
+  if (holes.some(b=>b.axis[0] !== (left?-1:1) || !near(b.at[0],x))) return 'incorrect hinge plate face';
+  const codes=fittingArticles(f,observed);
+  const cross=codes.includes('173L6100'), straight=codes.includes('175H3100');
+  if (!cross && !straight) return;
+  if (!holes.every(blind)) return 'hinge plate must use blind holes';
+  if (cups.length!==1 || holes.length!==2 || cross===straight) return 'incomplete or conflicting hinge plate pattern';
+  const y=cups[0].at[1];
+  const pair=(base,offsets)=>offsets.every(([dy,dz])=>holes.some(b=>
+    near(b.at[1],y+dy) && near(b.at[2],base-sign*dz)));
+  if (straight) {
+    if (!pair(z,[[0,20],[0,52]])) return 'incorrect 175H3100 plate pattern';
+  } else {
+    const pattern=[[-16,37],[16,37]];
+    const legacy=near((rear-z)*sign,2) && codes.some(c=>['71B3550','70T3550','70T3550.TLMB'].includes(c));
+    if (!pair(z,pattern) && !(legacy && pair(rear,pattern))) return 'incorrect 173L6100 plate pattern';
+  }
+}
+
 function validateHingePair(f, panels, assemblies) {
   const [side, door] = f.panelIds.map(id => panels.get(id));
   const {role, hingeSide, sectionId} = panelSemantics(door);
-  requireFit(role === 'door' && panelSemantics(side).role !== 'door', 'invalid hinge panels');
+  requireFit(role === 'door' && ['left','right'].includes(hingeSide) &&
+    ['side','partition'].includes(panelSemantics(side).role), 'invalid hinge panels');
+  if (!sectionId) requireFit(side.panelId==='side-'+hingeSide,'incorrect hinge carrier');
   if (sectionId) {
     const asm = assemblies.find(a=>a.panels.includes(door));
     const sections = asm.spec?.sections ?? [];
@@ -214,15 +278,14 @@ function validateHingePair(f, panels, assemblies) {
     const boundary = index + (left ? 0 : 1);
     const carrier = boundary === 0 ? 'side-left' : boundary === sections.length ? 'side-right' : 'partition-'+boundary;
     requireFit(index >= 0 && asm.panels.includes(side) && side.panelId === carrier, 'incorrect section hinge carrier');
-    requireFit(f.bores.filter(b=>b.panelId===side.identity).every(b=>
-      b.axis[0] === (left ? -1 : 1) && near(b.at[0], left ? side.worldMaxMm[0] : side.worldMinMm[0])),
-      'incorrect section plate face');
   }
   const doorOnPlusZ = door.worldMinMm[2] >= side.worldMaxMm[2] - eps;
   const standOff = doorOnPlusZ
     ? door.worldMinMm[2] - side.worldMaxMm[2]
     : side.worldMinMm[2] - door.worldMaxMm[2];
   requireFit(standOff >= -eps && standOff <= 10 + eps, 'invalid hinge front clearance');
+  const drilling=hingeDrillingError(f,side,door,doorOnPlusZ);
+  requireFit(!drilling,drilling);
   const yOverlap = Math.min(side.worldMaxMm[1], door.worldMaxMm[1]) - Math.max(side.worldMinMm[1], door.worldMinMm[1]);
   requireFit(yOverlap > eps, 'hinge panels do not overlap vertically');
   const xGap = Math.max(side.worldMinMm[0] - door.worldMaxMm[0], door.worldMinMm[0] - side.worldMaxMm[0]);
@@ -255,10 +318,37 @@ function validateRunnerBox(f, panels, frontPlusZ = false) {
     'runner box exceeds side height');
 }
 
+// An open pocket has one exception: the signed edge facing its mate.
+// The optional 1 mm clearance belongs to a sliding shelf pin only.
+function pocketEdge({worldMinMm:min,worldMaxMm:max},b,mate,clearance) {
+  const end=b.at.map((v,i)=>v+b.t*b.axis[i]);
+  requireFit(inside(b.at,min,max) && inside(end,min,max) &&
+    b.at.every((v,k)=>b.axis[k] || (v>min[k] && v<max[k])), 'edgeOpen bore center outside panel');
+  let crossedAxes=0,axis,high;
+  for (let k=0;k<3;k++) {
+    if (b.axis[k]) continue;
+    const below=b.at[k]-b.d/2 < min[k]-1e-7,above=b.at[k]+b.d/2 > max[k]+1e-7;
+    requireFit(!(below && above), 'edgeOpen bore crosses opposite panel edges');
+    if (below || above) {
+      crossedAxes++;
+      axis=k;
+      high=above;
+    }
+  }
+  requireFit(crossedAxes === 1, 'edgeOpen bore must open exactly one lateral panel edge');
+  const margin=high?max[axis]-b.at[axis]:b.at[axis]-min[axis];
+  requireFit(margin<b.d/2-eps,'edgeOpen bore opening below tolerance');
+  const gap=mate && (high?mate.worldMinMm[axis]-max[axis]:min[axis]-mate.worldMaxMm[axis]);
+  requireFit(mate && gap>=-eps && gap<=clearance+eps &&
+    b.at.every((v,i)=>i===axis || (v>=mate.worldMinMm[i]-eps && v<=mate.worldMaxMm[i]+eps)),
+    'edgeOpen bore must face the mating panel');
+  return {axis,high};
+}
+
 // Drill entry is measured from the finished plane. Across the drill axis
 // the entire closed circle must fit the substrate, including on a return.
-export function checkBoreSubstrate(panel,bore) {
-  if (bore.edgeOpen) return;
+export function checkBoreSubstrate(panel,bore,mate,clearance=0) {
+  const open=bore.edgeOpen?pocketEdge(panel,bore,mate,clearance):null;
   for (const {edge,clipPanel,thicknessMm} of panel.bands??[]) {
     if (!clipPanel) continue;
     let k, high;
@@ -271,7 +361,7 @@ export function checkBoreSubstrate(panel,bore) {
       k=direction.findIndex(v=>v!==0);
       high=(edge==='right' || edge==='top') === (direction[k]>0);
     }
-    if (bore.axis[k]!==0) continue;
+    if (bore.axis[k]!==0 || (open?.axis===k && open.high===high)) continue;
     const margin=high ? panel.worldMaxMm[k]-bore.at[k] : bore.at[k]-panel.worldMinMm[k];
     requireFit(margin+1e-7>=thicknessMm+bore.d/2,'closed bore crosses clipped substrate on '+panel.identity);
   }
@@ -325,21 +415,9 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
           requireFit(!hitsGroove, 'bore intersects panel groove on ' + b.panelId);
         }
       }
-      if (b.edgeOpen === true) {
-        requireFit(inside(b.at, min, max) && inside(end, min, max), 'edgeOpen bore center outside panel');
-        let crossedAxes = 0;
-        for (let k = 0; k < 3; k++) {
-          if (k === axis) continue;
-          const below = lo[k] < min[k] - eps;
-          const above = hi[k] > max[k] + eps;
-          requireFit(!(below && above), 'edgeOpen bore crosses opposite panel edges');
-          if (below || above) crossedAxes++;
-        }
-        requireFit(crossedAxes === 1, 'edgeOpen bore must open exactly one lateral panel edge');
-      } else {
-        requireFit(inside(lo,min,max) && inside(hi,min,max), 'bore outside panel');
-        checkBoreSubstrate(targetPanel,b);
-      }
+      if (!b.edgeOpen) requireFit(inside(lo,min,max) && inside(hi,min,max), 'bore outside panel');
+      const mate=b.edgeOpen && panels.get(f.panelIds.find(id=>id!==b.panelId));
+      checkBoreSubstrate(targetPanel,b,mate);
       if ((b.calculatedDrillMode ?? b.drillMode) === 2) {
         requireFit(b.t < max[axis] - min[axis] - eps, 'blind bore penetrates opposite face');
       } else if ((b.calculatedDrillMode ?? b.drillMode) === 1) {
@@ -421,12 +499,25 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated, 
   requireFit(Array.isArray(actual) && actual.length===fittings.length && Array.isArray(calculated), 'inventory mismatch');
   requireNativeCalibration(fittings,actual);
   const panels = new Map(assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
+  validateHardwareCompatibility(fittings,panels,new Map(actual.map(item=>[item.id,item])));
   const remaining = calculated.slice();
   const results = fittings.map(f=>{
     const item = actual.find(o=>o.id===f.id);
     const composite = f.assembly === 'composite';
     requireFit(item && item.datumMode===f.datumMode && Array.isArray(item.definitions) &&
       item.definitions.length===f.bores.length, 'missing fitting or native definitions');
+    // A generic pin may first expose the actual plate in a native member
+    // name. Check its pattern against the individually matched bore plan.
+    if (f.kind==='hinge' && !fittingArticles(f).includes('173L6100') &&
+        fittingArticles(f,item).includes('173L6100')) {
+      const owner=assemblies.find(a=>a.panels.includes(panels.get(f.panelIds[1])));
+      const local=linearAssembly(owner);
+      const [side,door]=f.panelIds.map(id=>local.panels.find(p=>p.identity===id));
+      requireFit(side && door,'missing hinge carrier');
+      const drilling=hingeDrillingError(rotateFitting(f,-(owner.quarterTurn??0)),side,door,
+        door.worldMinMm[2]>=side.worldMaxMm[2]-eps,item);
+      requireFit(!drilling,drilling);
+    }
     if (composite) {
       const maxMembers = f.kind === 'runner' ? 128 : 64;
       requireFit(item.assembly === 'composite' && Array.isArray(item.members) &&

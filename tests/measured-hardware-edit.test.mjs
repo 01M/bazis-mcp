@@ -176,13 +176,23 @@ test('one existing pinned unsprung hinge supplies the local offsets across edits
     const operations=[{op:'removeFitting',id:legacy.id},{...add(binding),calibrateFromFittingId:legacy.id},
       resize({width:920,height:1120})];
     const result=await editTool({measured,frontFacing,operations});
-    assert.equal(result.ok,true);
+    // Calibration survives the edit. The measured offsets exhaust both
+    // adjustment millimetres and the middle hinge meets the centre shelf.
+    assert.equal(result.ok,false);
+    assert.deepEqual(result.recipe.verdict.issues.map(i=>i.code),[
+      'HINGE_ADJUSTMENT_EXHAUSTED','HINGE_ADJUSTMENT_EXHAUSTED','HINGE_ADJUSTMENT_EXHAUSTED','HINGE_SHELF_CLEARANCE']);
     assert.deepEqual(result.measured.hardwareBindings[0].calibration,
       {cupOffsetMm:8.5,pilotOffsetMm:18,pilotPitchMm:45,platePitchMm:32});
     assert.equal(result.recipe.totals.calculatedHoles,15);
     assert.deepEqual(site(result,'right-middle').bores[0].at,[895.5,560,frontFacing==='+Z'?428:22]);
     const replay=await planMeasuredProject({measured:result.measured,...result.options});
     assert.deepEqual(replay.recipe,result.recipe);
+    const clear=structuredClone(measured);
+    clear.runs[0].levels[0].cabinet.shelfCount=0;
+    for (const bore of clear.fittings[0].bores.filter(h=>h.panelId===binding.panelId)) bore.at[0]+=2;
+    const aligned=await editTool({measured:clear,frontFacing,operations});
+    assert.equal(aligned.ok,true);
+    assert.equal(aligned.measured.hardwareBindings[0].calibration.cupOffsetMm,6.5);
     for(const bad of [{sha256:'f'.repeat(64)},{requiredMemberPatterns:['71B3550','173L6100']}]) {
       await assert.rejects(editTool({measured:{...measured,fittings:[{...legacy,...bad}]},frontFacing,operations}));
     }

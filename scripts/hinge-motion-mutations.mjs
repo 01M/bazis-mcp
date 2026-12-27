@@ -4,8 +4,17 @@ const pins='H3 four-bar motion closes both link equations in both hands and reje
 const sill='H4 finite lintel and sill clip the rotating leaf without overriding an external ceiling';
 const stock='H5 finite survey clips stationary parts, moving depth and tolerance in signed coordinates';
 const room='scripts/room-envelope.mjs';
+const endFace='S02 terminal faces of finite reveals bound F on either X-facing wing';
+const cells='M10 every factory F cell binds plate family, thickness and cup distance to the micron';
 
 export const hingeMotionMutations=[
+  ['M10-clip-cell',cells,'21:[1.5,1.4,1.4,1.3,1.3]','21:[1.5,1.4,1.3,1.3,1.3]'],
+  ['M10-sensys-cell',cells,'21:[1.4,1.3,1.3,1.3,1.2,1.2]','21:[1.4,1.3,1.2,1.3,1.2,1.2]'],
+  ['end-axis',endFace,'stop?.sign!==hand','true'],
+  ['end-hand',endFace,'stop?.sign!==hand','!stop'],
+  ['end-overlap',endFace,'slope*stop.zMm>=span','slope*stop.zMm>span'],
+  ['end-slope',endFace,'Math.min(stop.zMm,span/slope)','stop.zMm'],
+  ['end-tolerance',endFace,'end+allowanceMm-','end-',room],
   ['radius',chart,'h.edgeRadiusMm===1','true'],
   ['family',chart,'hingeGapTables[h.table]',"hingeGapTables['clip-110']"],
   ['thickness',chart,'rows[thicknessMm]?.','rows[18]?.'],
@@ -26,7 +35,7 @@ export const hingeMotionMutations=[
   ['clip-height',sill,'s*(p[1]-reveal.yMm)>OVERLAP_EPS','false'],
   ['positive',stock,'distance(d) && d>0','distance(d)',room],
   ['signed',stock,'sign:plus?1:-1','sign:-1',room],
-  ['tolerance',stock,'end+room.toleranceMm-','end-',room],
+  ['tolerance',stock,'end+allowanceMm-','end-',room],
   ['static-depth',stock,'[k,mm(v+t)]','[k,v]',room],
   ['drawer',stock,'if (!span.door) return true;','if (!span.door) return false;']
 ].map(([key,title,from,to,file='scripts/opening-kinematics.mjs'])=>

@@ -36,7 +36,7 @@ test('physical metrics use box interiors, every blank, explicit sheet parameters
   const plan=golaSurvey();
   plan.hardwareBindings=[runnerBinding(350)];
   const fitted=variantMetrics(compileMeasuredDraftRecipe(plan,{frontFacing:'-Z'}),installationStock);
-  assert.deepEqual(fitted.hardware,[{name:'Направляющие',article:'760H3500S + T51.7601 ×2',qty:1,boreCount:4}]);
+  assert.deepEqual(fitted.hardware,[{name:'Направляющие',article:'760H3500S + T51.7601 ×2',qty:1,boreCount:4,source:'native'}]);
   assert.deepEqual(fitted.memberPatterns,[{pattern:'760H3500S',qty:1},{pattern:'T51.7601',qty:2}]);
 });
 
@@ -197,12 +197,13 @@ test('installation blockers and structured questions survive compact output and 
   assert.match(compact.openQuestions[0].prompt,/навеса/);
   assert.ok(pending.verdict.zones[0].issues.some(i=>i.code==='MISSING_LIFT_OFF_CLEARANCE'));
   plan.transfer[0].liftOffClearanceMm=7.5;
-  const {ok,recipe,compliance}=compileMeasuredDraftRecipe(plan);
+  const {ok,recipe,compliance,kinematics}=compileMeasuredDraftRecipe(plan);
   assert.equal(ok,true);
   const manifest={ok,totals:recipe.totals,unresolved:[],verdict:recipe.verdict,partialAccepted:false,
-    complianceOk:true,complianceOverride:false,gostIssueCount:0,shopIssueCount:0};
-  const verify=p=>verifyPackagePolicy(manifest,recipe,p,compliance);
+    complianceOk:true,complianceOverride:false,gostIssueCount:0,shopIssueCount:0,kinematicsOk:true,kinematicsConflictCount:0};
+  const verify=p=>verifyPackagePolicy(manifest,recipe,p,compliance,kinematics);
   verify(plan);
+  assert.throws(()=>verifyPackagePolicy(manifest,recipe,plan,compliance),/Kinematics/);
   for (const change of [p=>p.transfer[0].shadowGap++,p=>p.roomEnvelope.leftAngleDeg--,
     p=>p.deliveryAndErection.minCeilingMm++,p=>p.kinematics.ceilingYMm++,p=>p.kinematics.handleProjectionMm=450]) {
     const p=structuredClone(plan);

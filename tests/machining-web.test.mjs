@@ -129,8 +129,10 @@ test('single blind tips and observed residual walls cannot pass through a planne
   };
   const conflict=build(15.5,1);
   assert.equal(conflict.ok,false);
-  assert.equal(conflict.verdict.issues[0].code,'MACHINING_BREAKTHROUGH');
-  assert.equal(conflict.verdict.issues[0].webMm,-.5);
+  assert.equal(conflict.verdict.issues.find(i=>i.code==='MACHINING_BREAKTHROUGH')?.webMm,-.5);
+  const failedWall=conflict.verdict.issues.find(i=>i.code==='BORE_BREAKTHROUGH');
+  assert.equal(failedWall.remainingMm,-.5);
+  assert.deepEqual(failedWall.atMm,[16,8,55]);
   assert.throws(()=>validateMeasuredDraftRecipe(conflict.recipe,{native:true}),/Blocked machining/);
   const good=build(10,.5,[55,67]);
   assert.equal(good.ok,true);

@@ -168,6 +168,7 @@ export function craftPanel(craft,id,part,raw,coreMm,options,log) {
 
 export function wetZoneIssues(assemblies,policies,missing=new Set()) {
   const issues=[];
+  if (policies===null) return issues; // Explicit engineering without any finish defaults.
   for (const {id} of assemblies) {
     const policy=policies[id];
     if (policy.wetZone) for (const key of ['moistureRated','sealedCuts','steamProtected']) {
@@ -180,10 +181,10 @@ export function wetZoneIssues(assemblies,policies,missing=new Set()) {
 
 export function craftEvidence(recipe,craft,options,log) {
   const paintedEdges=[], missing=new Set();
-  const {profile,policies}=craft;
-  const issues=wetZoneIssues(recipe.assemblies,policies,missing);
+  const {profile,policies}=craft??{profile:options.shopProfile??{}};
+  const issues=craft?wetZoneIssues(recipe.assemblies,policies,missing):[];
   if (!Object.keys(profile).some(key=>key!=='preset')) missing.add('SHOP_PROFILE_NOT_CONFIGURED');
-  for (const {id,panels} of recipe.assemblies) {
+  for (const {id,panels} of craft?recipe.assemblies:[]) {
     const policy=policies[id];
     for (const p of panels) {
       const role=finishRole(p.role);
@@ -200,19 +201,27 @@ export function craftEvidence(recipe,craft,options,log) {
   if (paintedEdges.length) recipe.paintedEdges=paintedEdges;
   if (recipe.accessories || recipe.doorHardware) missing.add('PURCHASE_LIST_UNVERIFIED');
   if (recipe.doorHardware) missing.add('DOOR_HARDWARE_NOT_MOUNTED');
-  for (const [key,what] of [['jointPreferences','joint'],['openingPreferences','opening']]) {
+  if (craft) for (const [key,what] of [['jointPreferences','joint'],['openingPreferences','opening']]) {
     const kind=profile[key]?.kind;
     if (kind) decision(log,'project',what+'Preference',kind,true,['article','calibration','compatibility']);
   }
-  if (options.removableShelfSideGapMm===undefined && recipe.assemblies.some(a=>a.panels.some(p=>p.role==='shelf'))) {
+  if (craft && options.removableShelfSideGapMm===undefined && recipe.assemblies.some(a=>a.panels.some(p=>p.role==='shelf'))) {
     const side=profile.shelfPolicy?.sideGapMm;
     decision(log,'project','removableShelfSideGapMm',side??0,side!==undefined,['supportContact']);
   }
   const {densityKgM3,extraMassKg,doorMaterial,bodyMaterial}=profile.stockPolicy??{};
   const {minWallMm,driftMm,tipMm}=profile.machiningPolicy??{};
   const hingeTable=profile.hingePreferences?.table;
-  if (recipe.assemblies.some(a=>a.panels.some(p=>p.role==='door')))
-    decision(log,'project','hingeTable',hingeTable??'clip-110',hingeTable!==undefined,['finishedWeight','exactArticle']);
+  if (craft) {
+    const motion=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion??recipe.hingeMotion;
+    const families=new Map(motion?.hingeKinematics?.map(h=>[h.identity,h.table]));
+    const doors=recipe.assemblies.flatMap(a=>a.panels).filter(p=>p.role==='door' && p.hingeSide!=='top');
+    const pending=['finishedWeight','exactArticle'];
+    if (doors.length && (hingeTable || !families.size))
+      decision(log,'project','hingeTable',hingeTable??'clip-110',hingeTable!==undefined,pending);
+    else for (const p of doors) if (!families.has(p.identity))
+      decision(log,p.identity,'hingeTable','clip-110',false,pending);
+  }
   const engineering={densityKgM3,extraMassKg,doorMaterial,bodyMaterial,minWallMm,driftMm,tipMm,hingeTable,
     openingKind:profile.openingPreferences?.kind,shelfBeam:profile.shelfPolicy?.beam};
   return {issues,missing:[...missing],engineering:Object.fromEntries(Object.entries(engineering).filter(([,v])=>v!==undefined))};
@@ -226,7 +235,8 @@ export function validateCraftInventory(recipe) {
     for (const item of accessories) {
       fields('accessory',item,{assemblyId:label,name:label,article:label,qty:Number.isSafeInteger,scope:oneOf('door','body')});
       requireValue(assemblies.some(a=>a.id===item.assemblyId) && label(item.name) && label(item.article) &&
-        !/сверл|присадк|отверсти|drill|bore/i.test(item.name+' '+item.article) &&
+        !/сверл|присадк|отверсти|drill|bore|\bholes?(?![a-z])|[Ø⌀∅]\s*\d|(?:^|[^\p{L}\d])[dtдт]\s*[=:]?\s*\d/iu.test(
+          (item.name+' '+item.article).normalize('NFKC').replaceAll('_',' ')) &&
         item.scope!==undefined && item.qty>0 && item.qty<=100000,'accessory');
     }
   }
@@ -239,7 +249,8 @@ export function validateCraftInventory(recipe) {
       panels.delete(e.identity);
     }
   }
-  if (recipe.craft!==undefined) {
+  if (recipe.craft?.policies===null) requireValue(paintedEdges===undefined,'painted edges without finish policy');
+  else if (recipe.craft!==undefined) {
     const expected=assemblies.flatMap(a=>a.panels.filter(p=>{
       const role=finishRole(p.role);
       const surface=recipe.craft?.policies?.[a.id]?.[role];

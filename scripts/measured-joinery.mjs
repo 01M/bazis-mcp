@@ -482,7 +482,9 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
     });
   }
 
-  for (const site of sites) for (const bore of site.bores)
-    checkBoreSubstrate(panels.get(bore.panelId).panel,bore);
+  for (const site of sites) for (const bore of site.bores) {
+    const mate=bore.edgeOpen && panels.get(site.panelIds.find(id=>id!==bore.panelId)).panel;
+    checkBoreSubstrate(panels.get(bore.panelId).panel,bore,mate);
+  }
   return sites;
 }

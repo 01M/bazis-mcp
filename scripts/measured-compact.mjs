@@ -172,10 +172,19 @@ export function compactMeasuredResult(result) {
     ['materialCatalogReport.issues', catalog?.issues],
     ['verification.issues', verification?.issues]
   ]) list?.forEach((issue, i) => add(discrepancies, path + '[' + i + ']', issue.code, issue));
+  // Surface calibration and unmounted hardware before repeated per-bore
+  // warnings exhaust the bounded preview. Keep original paths in both forms.
+  const priority=new Set(['catalogCalibrationRequired','DOOR_HARDWARE_NOT_MOUNTED']);
+  const pending=compliance?.unverified??recipe?.unverified??[];
+  pending.forEach((code,i) => {
+    if (priority.has(code)) add(openQuestions, 'compliance.unverified[' + i + ']', code);
+  });
   compliance?.gostWarnings?.forEach((item,i) => add(openQuestions, 'compliance.gostWarnings[' + i + ']', item.code, item));
   compliance?.craftEngineering?.warnings.forEach((item,i) =>
     add(openQuestions,'compliance.craftEngineering.warnings['+i+']',item.code,item));
-  compliance?.unverified?.forEach((code,i) => add(openQuestions, 'compliance.unverified[' + i + ']', code));
+  pending.forEach((code,i) => {
+    if (!priority.has(code)) add(openQuestions, 'compliance.unverified[' + i + ']', code);
+  });
   catalog?.provisionalMatches.forEach((m,i) =>
     add(openQuestions, 'materialCatalogReport.provisionalMatches[' + i + ']', 'PROVISIONAL_MATERIAL', m));
   constraints.forEach((c,i) => {

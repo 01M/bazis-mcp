@@ -311,3 +311,166 @@ test('uncalibrated manual articles cannot acquire native status through a local 
   manual.mechanism='sprung';
   assert.throws(run,/conflicts with 70T3550.TL/);
 });
+
+test('H05 open pockets cross only the mating edge and still need stock at every other edge',()=>{
+  function exercise(turn,front,left,gauge,gap) {
+    const r=scene({turn,front,shelfY:400,gap});
+    const p=r.assemblies[0].panels.find(p=>p.panelId==='shelf-1');
+    const row=shelf({reserve:undefined,frontInsetMm:7.5+gauge});
+    r.workshopHardware={shelves:[row]};
+    const band={edge:'front',thicknessMm:gauge,clipPanel:true};
+    p.bands=[band];
+    const report=audit(r);
+    assert.deepEqual(report.issues,[]);
+    row.frontInsetMm-=.001;
+    assert.throws(()=>audit(r),/clipped substrate/);
+    band.clipPanel=false;
+    assert.deepEqual(audit(r).issues,[]);
+    if (!gap) {
+      const {panelIds,bores,position}=report.layout.sites[left?0:2];
+      const fitting={id:'pin',catalogId:'support',sha256:'c'.repeat(64),meshPolicy:'required',
+        kind:'shelfSupport',assembly:'composite',datumMode:'faceFace',panelIds,position,bores};
+      const run=()=>validateFittingLayout([fitting],r.assemblies,{frontFacing:r.frontFacing});
+      assert.equal(run(),2);
+      band.clipPanel=true;
+      band.thicknessMm+=.001;
+      assert.throws(run,/clipped substrate/);
+      band.thicknessMm=gauge;
+      const u=rotateVector(bores[1].at,-turn);
+      u[0]=left?900-22.5:22.5;
+      bores[1].at=rotateVector(u,turn);
+      assert.throws(run,/mating panel/);
+      u[0]=100;
+      u[2]=front>0?297:3;
+      bores[1].at=rotateVector(u,turn);
+      assert.throws(run,/mating panel/);
+    }
+
+    // The VB mouth at 9.5 mm needs 19.5 mm up to the other edge.
+    const narrow=scene({front,shelfY:400});
+    const panel=narrow.assemblies[0].panels.find(p=>p.panelId==='shelf-1');
+    const j=joint({identity:panel.identity,receiverId:left?side:'m/side-right',
+      article:'VB',offsetsMm:[100],dowelOffsetsMm:undefined,
+      cam:{studDiameterMm:5,studDepthMm:12,pocketDiameterMm:20,pocketDepthMm:13,setbackMm:9.5}});
+    narrow.workshopHardware={joints:[j]};
+    const fit=width=>{
+      if (left) panel.worldMaxMm[0]=16+width;
+      else panel.worldMinMm[0]=884-width;
+      return audit({...narrow,assemblies:[rotateAssembly(narrow.assemblies[0],turn)]});
+    };
+    assert.deepEqual(fit(19.5).issues,[]);
+    assert.throws(()=>fit(19.499),/opposite panel edges/);
+    panel.bands=[{edge:left?'right':'left',clipPanel:true,thicknessMm:gauge}];
+    assert.throws(()=>fit(19.5+gauge-.001),/clipped substrate/);
+    assert.deepEqual(fit(19.5+gauge).issues,[]);
+  }
+  exercise(0,1,true,2,0);
+  exercise(-1,-1,false,1,1);
+  property('single mating edge and signed clipped stock',36,({pick,int})=>
+    exercise(int(-1,1),pick([-1,1]),pick([true,false]),int(1,3),pick([0,1])));
+});
+
+test('H06 screw concealment uses the world exit plane and the matching signed return',()=>{
+  function exercise(front,turn,left,offset,toleranceMm,exposure) {
+    const r=scene({front});
+    const shift=[500,0,turn===1?950:27];
+    r.assemblies=[rotateAssembly(r.assemblies[0],turn,shift)];
+    const identity=left?side:'m/side-right';
+    const row={identity,exposure};
+    r.workshopHardware={joints:[joint({receiverId:identity,offsetsMm:[offset],dowelOffsetsMm:[offset+32]})],
+      sideVisibility:[row]};
+    const depth=1200;
+    r.projectBoundsMm={depth};
+    const at=rotateVector([left?0:900,8,front>0?300-offset:offset],turn).map((v,i)=>v+shift[i]);
+    const hand=left?'left':'right';
+    const revealDepthMm={left:5,right:5};
+    const limit=(front>0?at[2]:depth-at[2])+4+toleranceMm;
+    revealDepthMm[hand]=turn?2000:limit;
+    r.roomEnvelope={survey:{revealDepthMm,toleranceMm}};
+    const exposed=()=>audit(r).issues.filter(i=>i.code==='VISIBLE_CONFIRMAT').map(i=>i.atMm);
+    assert.deepEqual(exposed(),turn?[at]:[]);
+    const [through]=audit(r).layout.sites;
+    assert.deepEqual(through.bores[0].at,at);
+    revealDepthMm[hand]=limit-.001;
+    assert.deepEqual(exposed(),[at]);
+    row.exposure='adjacent';
+    assert.deepEqual(exposed(),[]);
+    assert.ok(audit(r).unverified.some(i=>i.code==='SIDE_CONCEALMENT_UNVERIFIED'));
+    // A manual through bore starts at the other face and names the
+    // horizontal panel first. The same screw head is exposed.
+    delete r.workshopHardware.joints;
+    row.exposure=exposure;
+    through.panelIds.reverse();
+    const b=through.bores[0];
+    b.at=b.at.map((v,i)=>v+b.t*b.axis[i]);
+    b.axis=b.axis.map(v=>-v);
+    b.drillMode=0;
+    b.calculatedDrillMode=1;
+    r.fittings=[through];
+    assert.deepEqual(exposed(),[at]);
+    revealDepthMm[hand]=2000;
+    assert.deepEqual(exposed(),turn?[at]:[]);
+    if (turn) {
+      const backward=turn*(left?1:-1)===-front;
+      const plane=(front>0?at[2]:depth-at[2])-toleranceMm;
+      const leftMm=at[0]+4+toleranceMm;
+      const room=r.roomEnvelope.survey;
+      room.leftAngleDeg=room.rightAngleDeg=90;
+      room.sections=[0,8,1200].map(yMm=>({leftMm,widthMm:1000,yMm}));
+      room.revealDepthMm={left:plane};
+      assert.deepEqual(exposed(),backward?[]:[at]);
+      room.sections[1].leftMm-=.001;
+      assert.deepEqual(exposed(),[at]);
+      room.sections[1].leftMm=leftMm;
+      room.revealDepthMm={right:plane};
+      assert.deepEqual(exposed(),[at]);
+      for (const s of room.sections) s.leftMm=at[0]-4-toleranceMm-1000;
+      assert.deepEqual(exposed(),backward?[]:[at]);
+      room.revealDepthMm.right-=.001;
+      assert.deepEqual(exposed(),[at]);
+    }
+  }
+  for (const front of [1,-1]) for (const turn of [-1,0,1]) for (const left of [true,false])
+    exercise(front,turn,left,40,1,'wall');
+  property('KON world outlet and return stop',42,({int,pick})=>
+    exercise(pick([-1,1]),int(-1,1),pick([true,false]),int(30,90),int(0,4),pick(['wall','niche'])));
+});
+
+test('M03 to M07 hinge limits, both plate axes and the complete flange use physical dimensions',()=>{
+  const check=(input,fields,code)=>{
+    const r=scene(input);
+    r.doorHardware=[hinge(fields)];
+    const result=audit(r);
+    if (code) assert.ok(issue(result,code),code);
+    else assert.deepEqual(result.issues,[]);
+    return result.layout.sites[0];
+  };
+  check({fa:15.5},{tbMm:4.5},'HINGE_ARTICLE_DATUM');
+  const shared=scene({partition:true});
+  const a=shared.assemblies[0],d=a.panels.find(p=>p.identity===leaf);
+  a.spec={sections:[{id:'one'},{id:'two'}]};
+  Object.assign(d,{role:'door',hingeSide:'left',sectionId:'two'});
+  d.worldMinMm[0]=441;
+  d.worldMaxMm[0]=899;
+  shared.doorHardware=[hinge()];
+  assert.ok(issue(audit(shared),'HINGE_ARTICLE_DATUM'));
+  for (const t of [16,17,18,19,20,21,22,23])
+    check({t},{},[16,18,19,22].includes(t)?null:'HINGE_FRONT_THICKNESS');
+  const levels=levelsMm=>({levelsMm,endOffsetMm:undefined});
+  check({},levels([60,140,1138]));
+  check({},levels([60,140,1138.001]),'HINGE_LEVEL_SPACING');
+  check({},levels([60,139.999,1138]),'HINGE_LEVEL_SPACING');
+  for (const hand of [-1,1]) for (const front of [-1,1]) for (const turn of [-1,0,1]) {
+    const identity=hand===1?leaf:'m/door-right';
+    const h=check({front,turn,hand},{identity});
+    for (const [i,b] of h.bores.slice(3).entries()) {
+      assert.deepEqual(b.at,rotateVector([hand===1?16:884,83+32*i,front>0?263:37],turn));
+      assert.deepEqual([b.axis,b.d,b.t,b.drillMode],[rotateVector([-hand,0,0],turn),2,10,2]);
+    }
+    for (const y of [10,10.001]) {
+      const ejector={type:'buffer',article:'K-PUSH TECH',depthMm:70,
+        centerMm:rotateVector([hand===1?400:500,y,front>0?303:-3],turn)};
+      check({front,turn,hand},{identity,ejector},y>10?'EJECTOR_FLANGE_OVERHANG':null);
+    }
+  }
+});

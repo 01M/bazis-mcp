@@ -457,7 +457,7 @@ const makeDoorScene = ({ standOff = 2, hingeMechanism, hingePattern = '70T3550',
     position: [16, 100, 198 + standOff],
     bores: [
       { panelId: 'a/door-left', at: [24.5, 100, 198 + standOff], axis: [0, 0, 1], d: 35, t: 13, drillMode: 2 },
-      { panelId: 'a/side-left', at: [16, 100, 161], axis: [-1, 0, 0], d: 3, t: 2, drillMode: 2 }
+      ...[84,116].map(y=>({ panelId: 'a/side-left', at: [16, y, 161], axis: [-1, 0, 0], d: 3, t: 2, drillMode: 2 }))
     ]
   };
   const ejector = {
@@ -493,9 +493,9 @@ test('pinned door articles reject contradictory declarations and unresolved magn
   assert.throws(() => check(scene), /magnetic ejector conflicts with sprung hinge/);
 
   assert.throws(() => check(makeDoorScene({ hingePattern: 'CUSTOM' })), /unknown hinge mechanism/);
-  assert.equal(check(makeDoorScene({ hingePattern: 'CUSTOM', hingeMechanism: 'unsprung' })), 3);
-  assert.equal(check(makeDoorScene({ hingePattern: 'CUSTOM', ejectorMechanism: 'buffer' })), 3);
-  assert.equal(check(makeDoorScene({ hingePattern: '70T3550.TLMB' })), 3);
+  assert.equal(check(makeDoorScene({ hingePattern: 'CUSTOM', hingeMechanism: 'unsprung' })), 4);
+  assert.equal(check(makeDoorScene({ hingePattern: 'CUSTOM', ejectorMechanism: 'buffer' })), 4);
+  assert.equal(check(makeDoorScene({ hingePattern: '70T3550.TLMB' })), 4);
   assert.throws(() => check(makeDoorScene({ hingePattern: '70T3550.OTHER' })), /unknown hinge mechanism/);
   assert.throws(() => check(makeDoorScene({ hingePattern: '71B3550 MB', hingeMechanism: 'unsprung' })),
     /mechanism conflicts with 71B3550/);
@@ -516,7 +516,7 @@ test('property: article evidence and declared mechanisms vary independently on t
     if (r.pick([true, false])) delete ejector.mechanism;
     const run = () => validateFittingLayout(r.shuffle(fittings), assemblies, { frontFacing: '+Z' });
     if (expected && declared && expected !== declared) assert.throws(run, /mechanism conflicts with/);
-    else if ((expected ?? declared) === 'unsprung') assert.equal(run(), 3);
+    else if ((expected ?? declared) === 'unsprung') assert.equal(run(), 4);
     else assert.throws(run, /unknown hinge mechanism|magnetic ejector conflicts with sprung hinge/);
   });
 });
@@ -524,11 +524,11 @@ test('property: article evidence and declared mechanisms vary independently on t
 test('door ejector and hardware compatibility gate block sprung-hinge magnet conflicts, zero actuation gap and thick MOVENTO sides', () => {
   // Valid BLUM TIP-ON pairing: unsprung hinge + magnetic ejector + 2 mm standoff gap.
   const ok = makeDoorScene({ standOff: 2, hingeMechanism: 'unsprung', hingePattern: '70T3550', ejectorMechanism: 'magnetic' });
-  assert.equal(validateFittingLayout(ok.fittings, ok.assemblies, { frontFacing: '+Z' }), 3);
+  assert.equal(validateFittingLayout(ok.fittings, ok.assemblies, { frontFacing: '+Z' }), 4);
 
   // Buffer ejector (e.g. K-PUSH TECH rubber buffer) + sprung hinge + 2 mm gap is compatible.
   const okBuffer = makeDoorScene({ standOff: 2, hingeMechanism: 'sprung', hingePattern: '71B3550', ejectorMechanism: 'buffer' });
-  assert.equal(validateFittingLayout(okBuffer.fittings, okBuffer.assemblies, { frontFacing: '+Z' }), 3);
+  assert.equal(validateFittingLayout(okBuffer.fittings, okBuffer.assemblies, { frontFacing: '+Z' }), 4);
 
   // Magnetic TIP-ON + 71B3550 sprung hinge (even with mechanism omitted) must fail closed!
   const badSprungAuto = makeDoorScene({ standOff: 2, hingePattern: '71B3550', ejectorMechanism: 'magnetic' });
@@ -565,8 +565,8 @@ test('property: hardware compatibility gate enforces actuation gap, magnet-sprin
       standOff: gap, hingeMechanism: sprung ? 'sprung' : 'unsprung',
       hingePattern: sprung ? '71B3550' : '70T3550', ejectorMechanism: magnetic ? 'magnetic' : 'buffer'
     });
-    const shouldPass = gap >= 1.5 && !(magnetic && sprung);
-    if (shouldPass) assert.equal(validateFittingLayout(fittings, assemblies, { frontFacing: '+Z' }), 3);
+    const shouldPass = gap >= 1.5 && magnetic!==sprung;
+    if (shouldPass) assert.equal(validateFittingLayout(fittings, assemblies, { frontFacing: '+Z' }), 4);
     else assert.throws(() => validateFittingLayout(fittings, assemblies, { frontFacing: '+Z' }));
   });
 });

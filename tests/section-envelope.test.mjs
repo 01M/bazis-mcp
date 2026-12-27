@@ -25,11 +25,12 @@ test('opposite partition plates need distinct drilling and correct faces',()=>{
       requiredMemberPatterns:[i?'71B3550':'70T3550','173L6100'],meshPolicy:'required',datumMode:'faceFace',
       panelIds:[panels[0].identity,door],position:[x,y,402],bores:[
         {panelId:door,at:[i?432.5:383.5,y,402],axis:[0,0,1],d:35,t:13,drillMode:2},
-        {panelId:panels[0].identity,at:[x,y,363],axis:[sign,0,0],d:3,t:10,drillMode:2}]};
+        ...[-16,16].map(dy=>({panelId:panels[0].identity,at:[x,y+dy,363],axis:[sign,0,0],d:3,t:10,drillMode:2}))]};
   };
   property('opposing plates',20,({int})=>{
     const y=int(50,650);
-    assert.equal(validateFittingLayout([hinge(0,y),hinge(1,y+32)],[asm]),4);
+    assert.equal(validateFittingLayout([hinge(0,y),hinge(1,y+64)],[asm]),6);
+    assert.throws(()=>validateFittingLayout([hinge(0,y),hinge(1,y+32)],[asm]),/overlapping bores/);
     assert.throws(()=>validateFittingLayout([hinge(0,y),hinge(1,y)],[asm]),/overlapping bores/);
     const wrong=hinge(0,y);
     wrong.bores[1]=hinge(1,y).bores[1];

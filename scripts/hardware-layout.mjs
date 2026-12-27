@@ -4,6 +4,7 @@ import {linearAssembly,rotateFitting,rotateVector} from './measured-corner.mjs';
 import {panelSemantics} from './measured-panel-semantics.mjs';
 import {checkBoreSubstrate,requireNativeCalibration} from './measured-fittings.mjs';
 import {resolveSeamFrame} from './measured-joinery.mjs';
+import {coversReturnOutlet,revealStop} from './room-envelope.mjs';
 
 const mm=n=>Math.round(n*1e6)/1e6;
 const positive=n=>Number.isFinite(n) && n>0 && n<=100000 && n===mm(n);
@@ -221,6 +222,43 @@ function hingeClearance(assembly,sites,rows,front,issue) {
   }
 }
 
+// A through screw is visible on the face opposite the mating panel.
+// Either end may have been used as the drilling datum. Use the actual
+// world joint, even if a different assembly owns the first fitting panel.
+function checkExposure(recipe,sites,exposure,report) {
+  const panels=new Map(recipe.assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
+  const room=recipe.roomEnvelope?.survey;
+  for (const f of sites) {
+    if (f.kind!=='connector') continue;
+    for (const b of f.bores) {
+      if ((b.calculatedDrillMode??b.drillMode)!==1) continue;
+      const p=panels.get(b.panelId);
+      if (!['side','partition'].includes(role(p))) continue;
+      const k=p.localZ.findIndex(v=>v!==0);
+      if (!b.axis[k]) continue;
+      const mate=panels.get(f.panelIds.find(id=>id!==p.identity));
+      const low=Math.abs(p.worldMaxMm[k]-mate.worldMinMm[k])<=.001;
+      const high=Math.abs(p.worldMinMm[k]-mate.worldMaxMm[k])<=.001;
+      // Paired through drills on two parallel sides form a cabinet tie.
+      if (f.datumMode==='parallelFaces' && low!==high && mate.localZ[k] &&
+          role(mate)==='side' && role(p)==='side' && f.bores.length===2 &&
+          f.bores.every(h=>h.d===5 && h.axis[k] && (h.calculatedDrillMode??h.drillMode)===1 &&
+            h.at.every((v,i)=>i===k || v===b.at[i]))) continue;
+      const atMm=[...b.at],cover=exposure.get(p.identity);
+      if (low!==high) atMm[k]=(low?p.worldMinMm:p.worldMaxMm)[k];
+      const hand=low?'left':'right';
+      const plus=recipe.frontFacing==='+Z',length=recipe.projectBoundsMm?.depth;
+      const stop=room && k===0 && revealStop(room,hand,plus,length,-room.toleranceMm);
+      const depth=stop && stop.sign*atMm[2];
+      if (low===high || !['wall','niche','adjacent'].includes(cover) || cover!=='adjacent' && room &&
+          (k===2 ? !coversReturnOutlet(room,plus,length,atMm,low?-1:1,b.d/2) :
+            stop && !(mm(depth+b.d/2)<=stop.zMm)))
+        report.issues.push({id:p.identity,code:'VISIBLE_CONFIRMAT',atMm});
+      else report.unverified.push({id:p.identity,code:'SIDE_CONCEALMENT_UNVERIFIED'});
+    }
+  }
+}
+
 export function workshopLayout(recipe,options,report,geometry) {
   const spec=recipe.workshopHardware;
   const doors=(recipe.doorHardware??[]).filter(d=>d.hingeArticle);
@@ -229,6 +267,7 @@ export function workshopLayout(recipe,options,report,geometry) {
     try { requireNativeCalibration([f]); }
     catch { report.unverified.push({id:f.id,code:'catalogCalibrationRequired'}); }
   }
+  if (recipe.doorHardware && !doors.length) report.unverified.push({code:'catalogCalibrationRequired'});
   if (spec===undefined && !doors.length && !physical.length) return;
   if (spec!==undefined) {
     fields(spec,['shelves','joints','sideVisibility']);
@@ -256,10 +295,11 @@ export function workshopLayout(recipe,options,report,geometry) {
       for (const b of f.bores) {
         const p=owners.get(b.panelId)[1];
         const k=b.axis.findIndex(v=>v!==0);
-        const bad=b.at.some((v,i)=>i!==k && !(b.edgeOpen && i===0) &&
+        const bad=!b.edgeOpen && b.at.some((v,i)=>i!==k &&
           (mm(v-b.d/2)<p.worldMinMm[i] || mm(v+b.d/2)>p.worldMaxMm[i]));
         if (bad || b.drillMode!==1 && b.t>=span(p,k)) issue(p,'WORKSHOP_BORE_OUTSIDE',b.at);
-        checkBoreSubstrate(p,b);
+        const mate=b.edgeOpen && owners.get(f.panelIds[0])[1];
+        checkBoreSubstrate(p,b,mate,f.article==='2574 50'?1:0);
       }
       allSites.get(assembly).push(f);
       layout.sites.push(rotateFitting(f,assembly.quarterTurn));
@@ -285,26 +325,8 @@ export function workshopLayout(recipe,options,report,geometry) {
       else jointSites(context(a),p,row);
     }
   }
-  for (const [a,sites] of allSites) {
-    const {issue}=context(a);
-    hingeClearance(a,sites,layout.rows,front,issue);
-    for (const f of sites) {
-      if (f.kind!=='connector') continue;
-      for (const b of f.bores) {
-        const p=owners.get(b.panelId)[1];
-        if (!['side','partition'].includes(role(p)) || !b.axis[0] || (b.calculatedDrillMode??b.drillMode)!==1) continue;
-        const cover=exposure.get(p.identity);
-        const hand=p.panelId==='side-left'?'left':'right';
-        const room=recipe.roomEnvelope?.survey;
-        const end=room?.revealDepthMm?.[hand];
-        const depth=front>0?b.at[2]:recipe.projectBoundsMm?.depth-b.at[2];
-        if (!['wall','niche','adjacent'].includes(cover) || cover!=='adjacent' &&
-            end!==undefined && (!Number.isFinite(depth) || depth+b.d/2>mm(end-room.toleranceMm)))
-          issue(p,'VISIBLE_CONFIRMAT',b.at);
-        else report.unverified.push({id:p.identity,code:'SIDE_CONCEALMENT_UNVERIFIED'});
-      }
-    }
-  }
+  for (const [a,sites] of allSites) hingeClearance(a,sites,layout.rows,front,context(a).issue);
+  checkExposure(recipe,[...physical,...layout.sites],exposure,report);
   if (layout.sites.length) {
     report.unverified.push({code:'catalogCalibrationRequired'});
     return layout;

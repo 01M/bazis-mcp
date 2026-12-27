@@ -6,7 +6,33 @@ const rows='property: extra shelf rows follow both partition faces without multi
 const kon='through screws require concealed sides and paired dowels, concealed joints keep their cam contract';
 const hand='property: through machining follows the actual receiving hand and explicit exposure';
 const native='uncalibrated manual articles cannot acquire native status through a local digest';
+const limits='M03 to M07 hinge limits, both plate axes and the complete flange use physical dimensions';
+const pocket='H05 open pockets cross only the mating edge and still need stock at every other edge';
+const outlet='H06 screw concealment uses the world exit plane and the matching signed return';
 export const hardwareLayoutMutations=[
+  ['M03-half',limits,'half || mdMm!==0','mdMm!==0'],
+  ['M03-fractional',limits,'!Number.isInteger(tbMm) ||',''],
+  ['M04-thickness',limits,'![16,18,19,22].includes(span(door,2))','false'],
+  ['M05-end',limits,'v>h-60','v>h-59'],
+  ['M05-spacing',limits,'mm(v-levels[i-1])<80','mm(v-levels[i-1])<79'],
+  ['M06-plate-axis',limits,'[-s,0,0],2,10','[s,0,0],2,10'],
+  ['M06-plate-depth',limits,'[-s,0,0],2,10','[-s,0,0],2,9'],
+  ['M07-flange-high',limits,'v+6>body.worldMaxMm[i]','v+5>body.worldMaxMm[i]'],
+  ['M08-reveal-hand',outlet,"low?'left':'right'","'left'"],
+  ['M09-reveal-depth',outlet,'stop.sign*atMm[2]','atMm[2]'],
+  ['open-opposite',pocket,'!(below && above)','true','measured-fittings'],
+  ['open-clip',pocket,'if (!clipPanel) continue;','if (!clipPanel || open) continue;','measured-fittings'],
+  ['open-opposite-clip',pocket,'open?.axis===k && open.high===high','open?.axis===k','measured-fittings'],
+  ['open-mate',pocket,'gap>=-eps && gap<=clearance+eps','true','measured-fittings'],
+  ['open-handoff',pocket,"checkBoreSubstrate(p,b,mate,f.article==='2574 50'?1:0);",'if (!b.edgeOpen) checkBoreSubstrate(p,b);'],
+  ['outlet-normal',outlet,'k===2 ? !coversReturnOutlet','false ? !coversReturnOutlet'],
+  ['outlet-face',outlet,'if (low!==high) atMm[k]','if (false) atMm[k]'],
+  ['outlet-manual',outlet,'checkExposure(recipe,[...physical,...layout.sites]','checkExposure(recipe,layout.sites'],
+  ['outlet-tolerance',outlet,'length,-room.toleranceMm','length,room.toleranceMm'],
+  ['outlet-direction',outlet,'normalZ!==(plus?-1:1) ||','', 'room-envelope'],
+  ['outlet-plane',outlet,'stop.sign*z!==stop.zMm','false','room-envelope'],
+  ['outlet-coverage',outlet,'overlap>=radius+t+drift','overlap>=t+drift','room-envelope'],
+  ['outlet-datum',outlet,'end+allowanceMm-(plus?0:depth)','end+allowanceMm','room-envelope'],
   ['article-md',hinge,'half || mdMm!==0 ||','half ||'],
   ['overlay',hinge,'faMm!==11+tbMm-mdMm','false'],
   ['spacing',hinge,'v<60 ||',''],

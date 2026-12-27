@@ -761,18 +761,33 @@ function hingeClearance(door,others,walls,conflicts) {
     const g=left?edge-other.maxMm[w]:other.minMm[w]-edge;
     if (g>=0) consider(g,other.id);
   }
-  if (axis===2 && walls.length) {
-    const wall=walls[left?0:1],{rows,normal,stop}=wall;
-    const z=[Math.min(rear,outer),Math.max(rear,outer)];
-    if (stop?.sign===1) z[1]=Math.min(z[1],stop.zMm);
-    if (stop?.sign===-1) z[0]=Math.max(z[0],-stop.zMm);
-    if (z[1]>z[0]) for (let j=1;j<rows.length;j++) {
+  for (const wall of walls) {
+    const {rows,normal,stop}=wall;
+    const hand=left?1:-1;
+    // On the return wing, width runs along world Z. Either side wall
+    // can end next to that hinge, but only on the matching signed end.
+    if (axis===2 ? wall!==walls[left?0:1] : stop?.sign!==hand) continue;
+    const band=[Math.min(rear,outer),Math.max(rear,outer)];
+    if (axis===2 && stop?.sign===1) band[1]=Math.min(band[1],stop.zMm);
+    if (axis===2 && stop?.sign===-1) band[0]=Math.max(band[0],-stop.zMm);
+    if (band[1]<=band[0]) continue;
+    const near=Math.min(...band.map(v=>v*normal[axis]));
+    for (let j=1;j<rows.length;j++) {
       const a=rows[j-1],b=rows[j];
       const lo=Math.max(a.y,door.minMm[1]),hi=Math.min(b.y,door.maxMm[1]);
       if (hi<=lo) continue;
       const y=b.limit>a.limit?hi:lo;
       const limit=a.limit+(b.limit-a.limit)*(y-a.y)/(b.y-a.y);
-      consider(edge*normal[0]+Math.min(...z.map(v=>v*normal[2]))-limit,wall.id);
+      if (axis===2) consider(edge*normal[0]+near-limit,wall.id);
+      else {
+        // In u = hand * Z, wall stock ends at u <= stop.zMm.
+        // Intersect that ray with the sloping wall over the actual
+        // thickness (excluding the handle), not the full project width.
+        const slope=hand*normal[2],span=limit-near;
+        if (slope<=0 && slope*stop.zMm>=span) continue;
+        const end=slope>0?Math.min(stop.zMm,span/slope):stop.zMm;
+        consider(hand*edge-end,wall.id);
+      }
     }
   }
   const round=x=>Math.round(x*1e9)/1e9;

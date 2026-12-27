@@ -81,6 +81,14 @@ function wallSlopes(room) {
   return {left:tangent(room.leftAngleDeg-90),right:tangent(room.rightAngleDeg-90)};
 }
 
+// A return ends at sign * worldZ = zMm. Obstacle clearance expands it,
+// while proof of screw concealment requires the shorter surveyed extent.
+export function revealStop(room,side,plus,depth,allowanceMm=room.toleranceMm) {
+  const end=room.revealDepthMm?.[side];
+  if (end===undefined) return;
+  return {sign:plus?1:-1,zMm:mm(end+allowanceMm-(plus?0:depth))};
+}
+
 // The legacy straight motion frame always faces -Z. Corner motion and all
 // static engineering checks already use the final world coordinates.
 export function roomMotionInputs(room,depth,frontFacing,isCorner) {
@@ -92,9 +100,8 @@ export function roomMotionInputs(room,depth,frontFacing,isCorner) {
   // Signed penetration from the rear of A. The survey error enlarges
   // the solid return both along its normal and at the depth stop.
   const stop=side=>{
-    const end=room.revealDepthMm?.[side];
-    if (end===undefined) return {};
-    return {stop:{sign:plus?1:-1,zMm:mm(end+room.toleranceMm-(plus?0:depth))}};
+    const plane=revealStop(room,side,plus,depth);
+    return plane?{stop:plane}:{};
   };
   const sideWalls=['left','right'].map(side=>{
     const nx=side==='left'?1:-1, nz=plus?slope[side]:-slope[side];
@@ -149,6 +156,28 @@ function scribe(panel,rows,frontDepthMm,rearDepthMm,slope,room,issues) {
 function stations(sections,low,high) {
   return [low,...sections.filter(s=>s.yMm>low && s.yMm<high).map(s=>s.yMm),high]
     .map(y=>sectionAt(sections,y));
+}
+
+// On wing B only the terminal face of a finite return can cover the
+// screw. Require the outward normal to point at that face, the outlet
+// plane to coincide with the surveyed front limit, and the full bounding
+// square of the hole to fit stock even at intermediate survey stations.
+export function coversReturnOutlet(room,plus,depth,[x,y,z],normalZ,radius) {
+  const {sections,toleranceMm:t}=room;
+  const low=y-radius,high=y+radius;
+  if (normalZ!==(plus?-1:1) || !sections?.length ||
+      low<sections[0].yMm || high>sections[sections.length-1].yMm) return false;
+  const slopes=wallSlopes(room);
+  return ['left','right'].some(side=>{
+    const stop=revealStop(room,side,plus,depth);
+    if (!stop || stop.sign*z!==stop.zMm) return false;
+    const end=room.revealDepthMm[side],slope=slopes[side];
+    const drift=end*slope+t*Math.abs(slope);
+    return stations(sections,low,high).every(row=>{
+      const overlap=side==='left'?row.leftUm/1000-x:x-row.rightUm/1000;
+      return overlap>=radius+t+drift;
+    });
+  });
 }
 
 function gapAt({lo,hi,rear,front,ends},row,side,slope,t) {

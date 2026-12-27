@@ -6,7 +6,43 @@ const measured='single blind tips and observed residual walls cannot pass throug
 const beam='beam loads use core depth and thickness and separate the two service limits';
 const basis='reference moduli never certify an unspecified board or a missing load';
 const installed='compiled spans preserve restraint per shelf and carry the block into compact and replay';
+const cup='H01 cup, carrier and both screw datums follow the signed hand and plate article';
+const returns='H02 physical names, prefixed articles and buffer returns cannot contradict the mounted door';
+const supports='H03 support housings cannot acquire fivefold stiffness by relabelling a connector';
+const net='M11 a groove alone makes the nominal full shelf section unverified';
+const layers='M02 H10 asymmetric coatings shift the face depth and identify every blocked wall';
+const single='S01 observed single walls include the actual entry, tip, tilt, drift and barrel depth';
+const tilt='M01 measured axis tilt consumes the web between two nominally tangent clearance envelopes';
 export const machiningWebMutations=[
+  ...[
+    ['M01-tilt-pad',tilt,'(actual.t+(tipMm??0)+actual.d/2)*tilt','0','machining-web'],
+    ['M02-face-finish',layers,'plan.axis[k]>0?lowLayer:mm(span(p,k)-coreThicknessMm-lowLayer)','0','craft-engineering'],
+    ['M11-net-groove',net,'p.grooves?.length || p.mitreCuts?.length','p.mitreCuts?.length','shelf-deflection'],
+    ['H01-cup-face',cup,'b.panelId===door.identity && (b.axis[2]!==sign','false && (b.axis[2]!==sign'],
+    ['H01-plate-face',cup,'if (holes.some(b=>b.axis[0] !== (left?-1:1)','if (false && holes.some(b=>b.axis[0] !== (left?-1:1)'],
+    ['H01-straight',cup,'!pair(z,[[0,20],[0,52]])','false'],
+    ['H01-cross',cup,'!pair(z,pattern)','false'],
+    ['H01-overlay',cup,'hingeDrillingError(f,g.carrier,door,front)','null','craft-engineering'],
+    ['H01-blind-cup',cup,'!cups.every(blind)','false'],
+    ['H01-blind-plate',cup,'!holes.every(blind)','false'],
+    ['H01-member-plate',returns,"fittingArticles(f,item).includes('173L6100')","false"],
+    ['H02-prefixed',returns,'split(/[^A-Z0-9.]+|[.](?=[0-9]{2,3}[A-Z][0-9]|955[.]1008)/)',"split(' ')"],
+    ['H02-dotted',returns,'|[.](?=[0-9]{2,3}[A-Z][0-9]|955[.]1008)',''],
+    ['H02-buffer',returns,'if (bufferDoors.has(f.panelIds[1]))','if (false)'],
+    ['H02-observed',returns,'validateHardwareCompatibility(fittings,panels,new Map(actual.map(item=>[item.id,item])));',''],
+    ['H02-engineering',returns,"(buffer || kind==='buffer')","kind==='buffer'",'craft-engineering'],
+    ['H03-pins',supports,'2574[\\s._/-]*(?:20|36|50)','2574[\\s._/-]*(?:36|50)'],
+    ['H03-kind',supports,"f.kind==='shelfSupport' || !shelfBearing(f,observed.get(f.id))","true"],
+    ['H03-beam',supports,'!shelfBearing(site)',"site.kind!=='shelfSupport'",'shelf-deflection'],
+    ['H10-wall-location',layers,'{atMm:b.at,remainingMm:wall.remainingMm','{remainingMm:wall.remainingMm','craft-engineering'],
+    ['S01-actual-wall',single,'audit.issues.push(...observedBoreIssues(recipe,observedBores,snapshot));','','measured-draft-plan'],
+    ['S01-core',single,'observedBores?actual.coreThicknessMm:p.coreThicknessMm','p.coreThicknessMm','craft-engineering'],
+    ['S01-edge-tip',single,'n*(b.t+(options.tipMm??0))','n*b.t','craft-engineering'],
+    ['S01-through-edge',single,'face && (plan.calculatedDrillMode??plan.drillMode)===1','(plan.calculatedDrillMode??plan.drillMode)===1','craft-engineering'],
+    ['S01-tilted-rim',single,'b.d/2*Math.sqrt(Math.max(0,1-n*n))','0','craft-engineering'],
+    ['S01-face-entry',single,'(plan.axis[k]>0?axisMm:coreThicknessMm-axisMm)','0','craft-engineering']
+  ].map(([name,title,before,after,file='measured-fittings'])=>['drilling-audit-'+name,'scripts/'+file+'.mjs',
+    'tests/workshop-drilling-audit.test.mjs',title,[[before,after]]]),
   ...[
     ['tip',web,'through?0:tip','0'],
     ['through',slots,'through?0:tip','tip'],

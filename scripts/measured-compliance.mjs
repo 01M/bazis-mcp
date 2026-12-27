@@ -236,6 +236,11 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
   };
 
   const result = evaluateProductionCompliance(payload, shopProfile);
+  if (doorGaps.length && result.gostIssues.length) {
+    const installed=new Set(doorGaps.map(g=>g.id));
+    const issues=result.gostIssues.filter(g=>installed.has(g.id) && (g.kind==='door' || g.kind==='free-seam'));
+    if (issues.length) result.doorGapIssues=issues;
+  }
   result.unverified.push(...missingGaps);
   if (halfOverlayChecks.length) {
     result.halfOverlayChecks = halfOverlayChecks;

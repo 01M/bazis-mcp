@@ -1,3 +1,4 @@
+import {shelfBearing} from './measured-fittings.mjs';
 // Instantaneous Euler-Bernoulli estimate, rectangular core only. The
 // supplied service load includes self weight. No load or fixity is inferred
 // from door density, a matching finish name or the absence of a side gap.
@@ -54,8 +55,15 @@ export function assessShelves(recipe,options,report) {
   validateBeamPolicy(policy);
   const {loadKgM2,modulusMPa,fixedShelfIds}=policy;
   const fixed=new Set(fixedShelfIds);
-  const removable=new Set([...(recipe.fittings??[]),...(report.layout?.sites??[])]
-    .filter(s=>s.kind==='shelfSupport').flatMap(s=>s.panelIds));
+  const shelfIds=new Set(recipe.assemblies.flatMap(a=>a.panels.filter(p=>p.role==='shelf').map(p=>p.identity)));
+  const removable=new Set();
+  for (const site of [...(recipe.fittings??[]),...(report.layout?.sites??[])]) {
+    if (site.kind==='reserve' || !shelfBearing(site)) continue;
+    for (const id of site.panelIds) if (shelfIds.has(id)) {
+      removable.add(id);
+      if (site.kind!=='shelfSupport') report.issues.push({id,code:'SHELF_SUPPORT_KIND_CONFLICT',site:site.id});
+    }
+  }
   const shelves=[];
   for (const a of recipe.assemblies) for (const p of a.panels) {
     if (p.role!=='shelf') continue;

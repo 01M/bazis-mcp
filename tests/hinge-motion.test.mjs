@@ -161,3 +161,74 @@ test('H5 finite survey clips stationary parts, moving depth and tolerance in sig
   taper.revealDepthMm.left=700;
   assert.ok(hits(stroke(),'wall/left'));
 });
+
+test('S02 terminal faces of finite reveals bound F on either X-facing wing',()=>{
+  function exercise(plus,frontFacing,side,toleranceMm,gapMm,tbMm,thickness) {
+    const depth=1200,stop=200+toleranceMm;
+    const edge=plus?stop+gapMm:depth-stop-gapMm;
+    const r={...room,toleranceMm,revealDepthMm:{[side]:200}};
+    const x=side==='left'?-thickness:600;
+    const d={id:'return',hingeSide:plus?'left':'right',frontFacing,
+      minMm:[x,50,plus?edge:edge-300],maxMm:[x+thickness,750,plus?edge+300:edge],
+      maxAngleDeg:1,hingeKinematics:{...hardware,tbMm}};
+    const run=()=>opening({doors:[d],...roomMotionInputs(r,depth,plus?'+Z':'-Z',true)});
+    const result=run(),[clearance]=result.hingeClearances;
+    assert.equal(clearance.gapMm,gapMm);
+    assert.equal(clearance.obstacleId,'wall/'+side);
+    assert.equal(result.conflicts.some(c=>c.kind==='hinge-gap-insufficient'),gapMm<clearance.minGapMm);
+    d.hingeSide=plus?'right':'left';
+    assert.equal(run().hingeClearances[0].gapMm,null);
+    d.hingeSide=plus?'left':'right';
+    // Neither overlap solely at a Y outside the door nor a protruding
+    // handle should create an adjacent physical edge along its thickness.
+    d.minMm[0]=side==='left'?toleranceMm:600-thickness-toleranceMm;
+    d.maxMm[0]=d.minMm[0]+thickness;
+    d.handleProjectionMm=25;
+    assert.equal(run().hingeClearances[0].gapMm,null);
+    r.sections=[{yMm:-500,leftMm:50,widthMm:500},{yMm:50,leftMm:0,widthMm:600},
+      {yMm:1300,leftMm:0,widthMm:600}];
+    assert.equal(run().hingeClearances[0].gapMm,null);
+  }
+  for (const front of ['+X','-X']) for (const side of ['left','right']) for (const plus of [true,false]) {
+    exercise(plus,front,side,0,.799,4,18);
+    exercise(plus,front,side,1,.8,4,18);
+  }
+  property('reveal end, signed X hinge and measured uncertainty',36,({pick,int})=>
+    exercise(pick([true,false]),pick(['+X','-X']),pick(['left','right']),int(0,3),
+      int(300,2200)/1000,int(3,7),pick([16,18,19,20,21,22])));
+  // An outward 45 degree return ends at Z=202, but the X range occupied
+  // by this door only overlaps the wall below Z=200.
+  const sloped={...room,leftAngleDeg:135,revealDepthMm:{left:202}};
+  const d={...leaf,frontFacing:'+X',maxAngleDeg:1,minMm:[-200,50,200.8],maxMm:[-182,750,500.8]};
+  const result=opening({doors:[d],...roomMotionInputs(sloped,1200,'+Z',true)});
+  assert.equal(result.hingeClearances[0].gapMm,.8);
+});
+
+test('M10 every factory F cell binds plate family, thickness and cup distance to the micron',()=>{
+  // Independent column transcription, in tenths of a millimetre.
+  const columns=[
+    ['clip-110',[16,18,19,20,21,22],[
+      [3,5,8,10,12,15,18],[4,5,8,10,12,14,17],[5,5,8,9,12,14,17],
+      [6,5,8,9,12,13,16],[7,5,8,9,11,13,16]]],
+    ['sensys-110',[16,17,18,19,20,21,22],[
+      [3,3,4,6,8,11,14,22],[4,3,4,6,8,10,13,18],[4.5,3,4,6,8,10,13,17],
+      [5,3,4,6,8,10,13,16],[6,3,4,6,7,10,12,16],[7,3,4,5,7,9,12,15]]]
+  ];
+  const cells=columns.flatMap(([table,sizes,rows])=>rows.flatMap(([tbMm,...gaps])=>
+    sizes.map((t,i)=>({table,tbMm,t,minimum:gaps[i]/10}))));
+  assert.equal(cells.length,72);
+  const check=({table,tbMm,t,minimum},delta,frontFacing,hingeSide)=>{
+    const left=hingeSide==='left',x=frontFacing[1]==='X',gap=minimum+delta;
+    const point=(u,y,v)=>x?[v,y,u]:[u,y,v];
+    const d={...leaf,frontFacing,hingeSide,maxAngleDeg:1,hingeKinematics:{...hardware,table,tbMm},
+      minMm:point(left?gap:0,50,0),maxMm:point(left?600:600-gap,750,t)};
+    const obstacle={id:'neighbour',minMm:point(left?-16:600,0,0),maxMm:point(left?0:616,800,t)};
+    const result=opening({doors:[d],obstacles:[obstacle]}),[c]=result.hingeClearances;
+    assert.deepEqual([c.minGapMm,c.clearanceMm,c.obstacleId],[minimum,delta,obstacle.id],
+      JSON.stringify({table,tbMm,t,delta,frontFacing,hingeSide}));
+    assert.equal(result.conflicts.some(i=>i.kind==='hinge-gap-insufficient'),delta<0);
+  };
+  for (const cell of cells) for (const delta of [-.001,0,.001]) check(cell,delta,'+Z','left');
+  property('complete hinge charts at signed micron boundaries',72,({pick})=>
+    check(pick(cells),pick([-.001,0,.001]),pick(['+Z','-Z','+X','-X']),pick(['left','right'])));
+});

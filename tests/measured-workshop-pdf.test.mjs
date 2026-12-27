@@ -11,6 +11,7 @@ import PDFDocument from 'pdfkit';
 import { makeAssemblyTransfer } from '../fixtures/measured-transfer.mjs';
 import { installationSurvey } from '../fixtures/installation.mjs';
 import { compactRdExample } from '../fixtures/compact-rd.mjs';
+import { compactAuditCases } from '../fixtures/compact-audit.mjs';
 import { partitionRack } from '../fixtures/partition-rack.mjs';
 import { assertInstallationCells } from '../fixtures/installation-cells.mjs';
 import { property } from '../fixtures/property.mjs';
@@ -207,6 +208,40 @@ test('compact PDF preserves shelf rows, physical axes and the niche clearance in
   }
   check(32,1,1);
   property('compact printed shelf datums',3,({int,pick})=>check(pick([30,32]),int(1,2),int(1,2)));
+});
+
+test('compact A3 audit preserves blocked drilling, actual cutout edges and the selected tier in PDF',()=>{
+  const examples=compactAuditCases();
+  const cases={};
+  for(const [name,opts] of Object.entries(examples)) {
+    const pack=buildMeasuredDrawingPack(opts.recipe,opts);
+    assert.equal(opts.recipe.verdict.ok,name!=='blocked');
+    assert.deepEqual(verifyMeasuredDrawingPack(opts.recipe,pack,opts).issues,[]);
+    const pdf=renderDrawingAlbumPdf(pack);
+    const pages=inspectPdf(pdf,4,420,297);
+    cases[name]={pdf,pages,sheets:pack.sheets};
+  }
+  const {control,blocked,tiers}=cases;
+  assert.ok(!control.pdf.equals(blocked.pdf));
+  const crosses=blocked.sheets[3].primitives.lines.filter(l=>l.view==='conflict');
+  assert.equal(crosses.length,4);
+  const line=values=>values.map(v=>Math.round(v*1e6)/1e6);
+  function printed(page,segment) {
+    const [x,y,a,b]=line(segment);
+    assert.ok(page.includes(x+' '+y+' m\n'+a+' '+b+' l\n'));
+  }
+  for(const l of crosses) printed(blocked.pages[3],[l.x1,l.y1,l.x2,l.y2]);
+  const ink=pdfCells(blocked.pdf);
+  assertInstallationCells(blocked.sheets[3],ink[3].filter(p=>p.x>=224),'PDF');
+  assert.ok(ink[0].map(p=>p.text).join('').includes('ЗАБЛОКИРОВАНО'));
+  for(const sample of [cases.sink,cases.reverse]) {
+    const section=sample.sheets[2].primitives.rects.filter(r=>r.view==='horizontal');
+    assert.deepEqual(section.map(r=>r.segments.length),[4,2,2,4]);
+    for(const cell of section) for(const edge of cell.segments) printed(sample.pages[2],edge);
+  }
+  const labels=pdfCells(tiers.pdf)[2].map(p=>p.text).join('');
+  for(const text of ['Воздух за фасадом по Z 4','Поз. 13 (Л) 20 / 0,8 / 19,2','Поз. 13 (П) 21 / 0,8 / 20,2'])
+    assert.ok(labels.includes(text),text);
 });
 
 test('compact partition PDF separates opposed drilling by Z and retains all blocked levels on continuation',()=>{

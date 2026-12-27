@@ -321,7 +321,7 @@ interface LoadedModules {
     measuredVerdict(plan: unknown, compliance: {ok:boolean}, kinematics: null): DraftVerdict;
     PINNED_SYNTHETIC_FIXTURE: FixturePin;
     compileMeasuredDraftRecipe(plan: unknown, options: Record<string, unknown>): CompiledDraft;
-    validateMeasuredDraftRecipe(recipe: unknown): unknown;
+    validateMeasuredDraftRecipe(recipe: unknown, options?: {review: ComplianceSummary}): unknown;
   };
   measuredBundle: {
     requireMeasuredMaterials(options: Record<string, unknown>): void;
@@ -665,7 +665,8 @@ export async function generateMeasuredDrawings(input: unknown, store = localDraf
     let compliance: ComplianceSummary | undefined;
     let appliedDefaults: unknown[] | undefined;
     if (parsed.recipe !== undefined) {
-      measuredPlan.validateMeasuredDraftRecipe(parsed.recipe);
+      compliance = {ok: false};
+      measuredPlan.validateMeasuredDraftRecipe(parsed.recipe, {review: compliance});
       if (parsed.kinematics !== undefined) throw new Error('A recipe already binds its ceiling inputs.');
       recipe = parsed.recipe;
     } else {

@@ -1,5 +1,6 @@
 import {linearAssembly,rotateFitting,rotateVector} from './measured-corner.mjs';
 import {panelSemantics} from './measured-panel-semantics.mjs';
+import {fittingArticles,hingeDrillingError} from './measured-fittings.mjs';
 import {auditPanelMachining} from './machining-web.mjs';
 import {assessShelves,validateBeamPolicy} from './shelf-deflection.mjs';
 import {workshopLayout} from './hardware-layout.mjs';
@@ -124,7 +125,7 @@ export function validateDoorHardware(recipe) {
 
 const tokens=f=>(f.requiredMemberPatterns??[]).map(p=>typeof p==='string'?p:p.pattern)
   .map(p=>p.toUpperCase());
-const articles=f=>tokens(f).flatMap(p=>p.split(' '));
+const articles=f=>fittingArticles(f);
 const hasClip=f=>articles(f).some(a=>['70T3550','70T3550.TL','70T3550.TLMB','71T3550','71B3550'].includes(a));
 
 function geometry(assembly,door) {
@@ -142,12 +143,17 @@ function geometry(assembly,door) {
   return {edge,faMm,half,left,carrier};
 }
 
-function checkOverlay(d,hinges,intent,g,table,report) {
+function checkOverlay(d,door,front,hinges,intent,g,table,report) {
   const id=d.id;
   const sites=[];
   if (intent) sites.push({tbMm:intent.tbMm,mdMm:intent.mdMm});
   for (const f of hinges) {
-    const cups=f.bores.filter(b=>b.panelId===id && b.d===35 && Math.abs(b.axis[2])===1);
+    const invalid=hingeDrillingError(f,g.carrier,door,front);
+    if (invalid) {
+      report.issues.push({id,code:'HINGE_DRILLING_CONFLICT',site:f.id,reason:invalid});
+      continue;
+    }
+    const cups=f.bores.filter(b=>b.panelId===id && b.d===35);
     const knownPlate=articles(f).some(a=>a==='173L6100' || a==='175H3100');
     if (f.panelIds[0]!==g.carrier.identity || g.half && hasClip(f))
       report.issues.push({id,code:'HINGE_CARRIER_MISMATCH',site:f.id});
@@ -209,32 +215,39 @@ function checkOpening(d,door,carrier,front,kind,hinges,mounted,report) {
   // different return mechanisms. Never substitute one strike for another.
   if (kind==='buffer' && d.ejectors.some(e=>e.type!=='buffer'))
     report.issues.push({id,code:'EJECTOR_TYPE_CONFLICT',expected:kind,actual:d.ejectors[0].type});
+  const pushes=mounted.filter(f=>f.kind==='ejector');
+  const buffer=pushes.some(f=>f.mechanism==='buffer');
+  const magnet=pushes.some(f=>f.mechanism==='magnetic' || articles(f).includes('956A1002'));
+  for (const f of hinges) {
+    const codes=articles(f);
+    const sprung=codes.some(a=>/^71B\d/.test(a) || a==='71T3550');
+    const unsprung=codes.some(a=>['70T3550','70T3550.TL','70T3550.TLMB'].includes(a));
+    if ((buffer || kind==='buffer') && (f.mechanism==='unsprung' || codes.some(a=>a.startsWith('70T3550'))))
+      report.issues.push({id,code:'BUFFER_UNSPRUNG_HINGE',site:f.id});
+    if (!magnet && !Object.hasOwn(plateAir,kind)) continue;
+    if (sprung || f.mechanism==='sprung')
+      report.issues.push({id,code:'MAGNET_SPRUNG_HINGE',site:f.id});
+    else if (!unsprung && f.mechanism!=='unsprung')
+      report.issues.push({id,code:'MAGNET_HINGE_UNKNOWN',site:f.id});
+  }
   if (!Object.hasOwn(plateAir,kind)) return;
   for (const e of d.ejectors) if (e.type!==kind)
     report.issues.push({id,code:'EJECTOR_TYPE_CONFLICT',expected:kind,actual:e.type});
-  if (mounted.some(f=>f.kind==='ejector' && f.mechanism==='buffer'))
+  if (buffer)
     report.issues.push({id,code:'EJECTOR_TYPE_CONFLICT',expected:kind,actual:'buffer'});
   if (d.ejectors.length) return;
   // No characterized mount. Only the gap to the carcass front is known.
   // Leave the actual strike envelope and drill placement open.
   d.requiredEjector={...airClearance(door,carrier,kind,front,report),overhangMm:null};
   report.unverified.push({id,code:'STRIKE_PLATE_DATUM_UNVERIFIED'});
-  for (const f of hinges) {
-    const sprung=articles(f).some(a=>a==='71B3550' || a==='71T3550');
-    const unsprung=articles(f).some(a=>['70T3550','70T3550.TL','70T3550.TLMB'].includes(a));
-    if (sprung || f.mechanism==='sprung')
-      report.issues.push({id,code:'MAGNET_SPRUNG_HINGE',site:f.id});
-    else if (!unsprung && f.mechanism!=='unsprung')
-      report.issues.push({id,code:'MAGNET_HINGE_UNKNOWN',site:f.id});
-  }
 }
 
-function checkBores(recipe,options,report) {
+function checkBores(recipe,options,report,observedBores,observedPanels) {
   const panels=new Map(recipe.assemblies.flatMap(a=>a.panels).map(p=>[p.identity,p]));
   const sites=[...(recipe.fittings??[]),...(report.layout?.sites??[])];
   // An axis on the bottom implies a 10 mm transverse envelope. The depth
   // stays unknown until a specific body is selected and calibrated.
-  for (const {identity,ejector} of recipe.doorHardware??[]) {
+  for (const {identity,ejector} of observedBores?[]:recipe.doorHardware??[]) {
     if (!ejector) continue;
     if (ejector.article) continue;
     const asm=recipe.assemblies.find(a=>a.panels.includes(panels.get(identity)));
@@ -246,33 +259,68 @@ function checkBores(recipe,options,report) {
     report.unverified.push({id:identity,code:'EJECTOR_BORE_DEPTH_UNVERIFIED'});
   }
   for (const f of sites) {
-    for (const b of f.bores) {
-      if ((b.calculatedDrillMode??b.drillMode)===1) continue;
+    for (const plan of f.bores) {
+      const b=observedBores?observedBores.get(plan):plan;
       const id=b.panelId,p=panels.get(id);
       const material=panelSemantics(p).role==='door'?options.doorMaterial:options.bodyMaterial;
       const k=p.localZ.findIndex(v=>v!==0);
       const fromLow=p.localZ[k]===1;
-      const lowLayer=fromLow?p.coreOffsetZMm:mm(span(p,k)-p.coreThicknessMm-p.coreOffsetZMm);
-      const face=b.axis[k]!==0;
-      const entryLayer=b.axis[k]>0?lowLayer:mm(span(p,k)-p.coreThicknessMm-lowLayer);
-      if (face && b.t<=entryLayer) {
+      const actual=observedPanels?.get(id);
+      const coreThicknessMm=observedBores?actual.coreThicknessMm:p.coreThicknessMm;
+      const lowLayer=fromLow?p.coreOffsetZMm:mm(span(p,k)-coreThicknessMm-p.coreOffsetZMm);
+      const face=plan.axis[k]!==0;
+      // A through bore may exit opposite its entry, never through an adjacent face.
+      if (face && (plan.calculatedDrillMode??plan.drillMode)===1) continue;
+      const entryLayer=plan.axis[k]>0?lowLayer:mm(span(p,k)-coreThicknessMm-lowLayer);
+      let depth=face?mm(b.t-entryLayer):b.t,axisMm=mm(b.at[k]-p.worldMinMm[k]-lowLayer);
+      if (observedBores) {
+        // The observed frame starts at local core Z=0, after the back finish.
+        const low=actual.frameMm[0][k]-(fromLow?0:coreThicknessMm);
+        axisMm=mm(b.at[k]-low);
+        // Project both ends of the measured barrel on the core normal.
+        // The tip extends its length. A transverse drift reduces either wall.
+        const n=b.axis[k]/Math.hypot(...b.axis);
+        if (face) {
+          const rim=b.d/2*Math.sqrt(Math.max(0,1-n*n));
+          depth=mm((plan.axis[k]>0?axisMm:coreThicknessMm-axisMm)+b.t*Math.abs(n)+rim);
+        } else {
+          const end=axisMm+n*(b.t+(options.tipMm??0));
+          axisMm=mm(Math.min(axisMm,end,coreThicknessMm-axisMm,coreThicknessMm-end));
+        }
+      }
+      if (face && depth<=0) {
         report.unverified.push({id,code:'BORE_ONLY_IN_FINISH',site:f.id});
         continue;
       }
+      const limits=options.minWallMm;
+      let minWallMm=limits?.[material];
+      if (!material && limits && Object.keys(limits).length) {
+        minWallMm=Math.max(...Object.values(limits));
+        report.unverified.push({id,code:'BORE_MATERIAL_UNVERIFIED',site:f.id});
+      }
       const {issues,warnings,unverified,...wall}=assessBoreWall({
-        entry:face?'face':'edge',coreThicknessMm:p.coreThicknessMm,diameterMm:b.d,
-        depthMm:face?mm(b.t-entryLayer):b.t,axisMm:mm(b.at[k]-p.worldMinMm[k]-lowLayer),
-        material,minWallMm:options.minWallMm?.[material],driftMm:options.driftMm,tipMm:options.tipMm,
+        entry:face?'face':'edge',coreThicknessMm,diameterMm:b.d,
+        depthMm:depth,axisMm,
+        material,minWallMm,driftMm:options.driftMm,tipMm:options.tipMm,
         pad88:tokens(f).includes('2 16230 10 BL')
       });
       const bore=report.bores.push({id,site:f.id,at:b.at,...wall})-1;
       for (const [source,items] of Object.entries({issues,warnings,unverified}))
-        for (const code of items) report[source].push({id,site:f.id,bore,code});
+        for (const code of items) report[source].push({id,site:f.id,bore,code,
+          ...(['BORE_WALL_BELOW_MIN','BORE_BREAKTHROUGH'].includes(code)?
+            {atMm:b.at,remainingMm:wall.remainingMm??wall.nominalMm,minWallMm:minWallMm??null}:{})});
     }
   }
 }
 
-// Called only for opt-in planning, after validating native fitting layouts.
+export function observedBoreIssues(recipe,observedBores,snapshot) {
+  const report={issues:[],warnings:[],unverified:[],bores:[]};
+  const panels=new Map(snapshot.assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
+  checkBores(recipe,recipe.craft?.engineering??{tipMm:recipe.tipMm},report,observedBores,panels);
+  return report.issues;
+}
+
+// Run for explicit machining and fittings as well as preset planning.
 // Keep the signed world frame for bores and undo quarter-turns for door datums.
 export function evaluateCraftEngineering(recipe,options={}) {
   validateEngineeringOptions(options);
@@ -280,6 +328,8 @@ export function evaluateCraftEngineering(recipe,options={}) {
   requireData(['+Z','-Z'].includes(recipe.frontFacing),'front orientation');
   const report={issues:[],warnings:[],unverified:[],doors:[],bores:[],seams:[]};
   const intents=new Map((recipe.doorHardware??[]).map(row=>[row.identity,row]));
+  const motion=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion??recipe.hingeMotion;
+  const families=new Map(motion?.hingeKinematics?.map(h=>[h.identity,h.table]));
   const front=recipe.frontFacing==='+Z';
   for (const a of recipe.assemblies) {
     const asm=linearAssembly(a),turn=-(a.quarterTurn??0);
@@ -290,8 +340,9 @@ export function evaluateCraftEngineering(recipe,options={}) {
       const id=door.identity,intent=intents.get(id);
       const mounted=(recipe.fittings??[]).filter(f=>f.panelIds[1]===id).map(f=>rotateFitting(f,turn));
       const hinges=mounted.filter(f=>f.kind==='hinge');
-      const table=intent?.hingeArticle || hinges.some(hasClip)?'clip-110':options.hingeTable??'clip-110';
-      if (options.hingeTable && table!==options.hingeTable)
+      const family=families.get(id);
+      const table=intent?.hingeArticle || hinges.some(hasClip)?'clip-110':options.hingeTable??family??'clip-110';
+      if (options.hingeTable && table!==options.hingeTable || family && family!==table)
         report.issues.push({id,code:'HINGE_TABLE_CONFLICT'});
       const d={id,widthMm:span(door,0),heightMm:span(door,1),coreThicknessMm:door.coreThicknessMm,
         hingeCount:intent?.hingeCount??hinges.length,hingeTable:table,load:null,ejectors:[]};
@@ -305,7 +356,7 @@ export function evaluateCraftEngineering(recipe,options={}) {
           report.warnings.push({id,code:'HINGE_COUNT_LOW',count:d.hingeCount,recommendedCount});
       } else report.unverified.push({id,code:'DOOR_MASS_UNVERIFIED'});
       const g=geometry(asm,door);
-      checkOverlay(d,hinges,intent,g,table,report);
+      checkOverlay(d,door,front,hinges,intent,g,table,report);
       const pair=pairs.get(sectionId)??{};
       pair[hingeSide]={d,door};
       pairs.set(sectionId,pair);

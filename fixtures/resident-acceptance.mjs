@@ -7,7 +7,7 @@ export function syntheticCatalogBytes(catalogId) {
   return Buffer.from('synthetic acceptance fragment ' + catalogId);
 }
 
-export function syntheticAcceptancePins() {
+export function legacyAcceptancePins() {
   const pin=({article,catalogId,calibration,frontInsetMm,rearInsetMm})=>({
     article,catalogId,sha256:createHash('sha256').update(syntheticCatalogBytes(catalogId)).digest('hex'),
     ...(calibration ? {calibration} : {}),...(frontInsetMm ? {frontInsetMm,rearInsetMm} : {})
@@ -21,4 +21,12 @@ export function syntheticAcceptancePins() {
     runner350:pin(runnerBinding(350)),runner400:pin(runnerBinding(400)),
     pad:pin(autoConnector()),target:pin(autoConnector(false))
   };
+}
+
+// Keep the full historical calibration as a negative control. The synthetic
+// preparation may only contain pins admitted by current engineering checks.
+export function syntheticAcceptancePins() {
+  const {tipBottom,tipSide,...pins}=legacyAcceptancePins();
+  Object.assign(pins.hinge70.calibration,{cupOffsetMm:6.5,pilotOffsetMm:16});
+  return pins;
 }

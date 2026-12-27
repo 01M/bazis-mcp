@@ -25,7 +25,9 @@ function prepare(t,id){
   t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
   const dir=path.join(tmp,'case');
   const plan=planMeasured(batchInput());
-  const {recipe,compliance}=compileMeasuredDraftRecipe(plan,{projectId:'measured-'+id.repeat(32)});
+  // The passport below supplies an explicit empty profile. An absent profile
+  // would bind a different list of outstanding checks to the recipe.
+  const {recipe,compliance}=compileMeasuredDraftRecipe(plan,{projectId:'measured-'+id.repeat(32),shopProfile:{}});
   const m=prepareMeasuredDraftDirectory({outDir:dir,plan,recipe,compliance,fixtureBytes,expectedFixture:fixture});
   const write=(name,value)=>fs.writeFileSync(path.join(dir,name),typeof value==='string'?value:JSON.stringify(value));
   const inspect=()=>reviewMeasuredBatch([dir],{fixture}).results[0];

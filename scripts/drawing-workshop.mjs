@@ -143,7 +143,9 @@ export function workshopSchedule(bom,cutting,recipe) {
       ({material,code,coreThicknessMm,panelCount,cutAreaM2})),
     edges:bom.edgeBands.map(({material,code,thicknessMm,widthMm,count,lengthMm})=>
       ({material,code,thicknessMm,widthMm,count,lengthMm})),
-    hardware:bom.hardware.map(({name,article,qty,boreCount})=>({name,article,qty,boreCount}))};
+    hardware:bom.hardware.map(({name,article,qty,boreCount,kind,scope,assemblyId})=>({
+      name,article,qty,boreCount,source:kind==='accessory'?'accessory':scope?'calculated':'native',
+      ...(assemblyId?{assemblyId}:{})}))};
 }
 
 // Dimensions here stay in the panel's original coordinate system even when

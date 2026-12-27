@@ -1,5 +1,21 @@
 # Historical defect property coverage
 
+## Workshop audit after d87a566
+
+Audit range `493f299..d87a566`. After `npm run build`, run `node --test tests/workshop-drilling-audit.test.mjs tests/workshop-policy-audit.test.mjs tests/workshop-policy-mcp.test.mjs tests/hardware-layout.test.mjs tests/hinge-motion.test.mjs tests/compact-audit.test.mjs tests/measured-workshop-pdf.test.mjs tests/resident-acceptance-recipes.test.mjs`. The additional replay with `BAZIS_PROPERTY_SEED=89137051` passed 51/51. Use the same seed to reproduce generated cases. The source-only catalog adds 103 edits to 1816. The MCP and PDF replays run separately from the source-only tests.
+
+| Witnesses | Checks and targeted mutations |
+| --- | --- |
+| H01–H03, S01, H10 · `workshop-drilling-audit` | Reverse the Ø35 entrance and plate axes on both hands, exchange the two mounting patterns, prefix or substitute a hinge article, and relabel a pin support as fixed. Vary actual tilt, depth, finish, drift and tip at a single wall and between bores. Require coordinates and both wall values. M01 removes tilt padding, M02 drops the entry finish, M11 drops the groove from the net section check. |
+| H04, H07, H08, S03, S05, L01–L02 · `workshop-policy-audit`, `workshop-policy-mcp` | Omit the preset, move a door against each declared gap, disagree on hinge family, exchange persisted reports or omit a warning on recipe import. Check operation words, diameter tokens and identical articles of different origins. M12 removes the handle projection bound. Other edits sever report, warning, purchasing and workshop links. |
+| H05–H06 · `hardware-layout` | Vary the open edge, clipped stock, opposing end and full flange. Rotate the exit, hand, depth and finite reveal through all four horizontal normals. M03–M07 cover hinge layout limits, door thickness, end offsets, plate drilling and flange. M08–M09 exchange the jamb hand and signed depth. |
+| S02–S03 · `hinge-motion`, `workshop-policy-audit` | Check finite returns for X-facing leaves and table agreement from load through FA. M10 changes interior cells. The independent fixture exercises all 72 CLIP and Sensys cells and the 0.001 mm boundaries. |
+| H09–H10, S04, S06, L03 · `compact-audit`, `measured-workshop-pdf` | Reverse the sink, fill or hatch its void, displace the actuator, exchange tier air, reuse a facade position and delete individual lines or outlines. Compare the blocked and successful albums. M13–M17 change header height, niche presence and extent, hatch and opening hand. M18–M20 remove the verifier's guide, station and ejector checks. |
+
+Additional controls reject a dotted brand prefix on an incompatible hinge, a tilted 568 mm through channel escaping a face, an observed 3.4995 mm wall against 3.5 mm, and an exchange of 0 and 40 mm corner pulls without a motion override. The original `kinematics-ignore-plan-config` edit now drops the survey at the single merge point. It must still fail the original door and drawer limiter test.
+
+`resident-acceptance-recipes` retains the historical resize coordinates and expects refusal for exhausted hinge adjustment and insufficient magnetic clearance separately. See the [synthetic A3 replay](measured-design.md#workshop-audit-replay) and [admission limits](status.md#admission-and-evidence-scope).
+
 ## Workshop package 2
 
 After `npm run build`, replay with `node --test tests/hardware-layout.test.mjs tests/machining-web.test.mjs tests/partition-rack.test.mjs tests/hinge-motion.test.mjs tests/hinge-motion-plan.test.mjs tests/shelf-deflection.test.mjs tests/compact-levels.test.mjs tests/measured-workshop-pdf.test.mjs`. The additional run with `BAZIS_PROPERTY_SEED=89137051` passed 34/34 including existing PDF checks. The four new mutation groups add 145 source-only edits. Compiled plans and PDF dependencies stay outside that sandbox.

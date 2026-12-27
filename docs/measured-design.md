@@ -56,6 +56,22 @@ For measured pin coordinates add `linkage: {fixedMm: [[u1,v1],[u2,v2]], doorMm: 
 
 **Shelf loading.** Under `shopProfile.shelfPolicy` supply e.g. `beam: {loadKgM2: 30, modulusMPa: {particleboard: 2500}, fixedShelfIds: []}`. Supply the body material in `stockPolicy.bodyMaterial`. The load is total uniformly distributed service mass including the shelf. Only explicitly named restrained shelves keep full width when the removable shelves have a fitting gap. A removable support contradicts fixity. Check `deflectionMm`, `criticalSpanMm`, `simplySupportedMm`, `basis` and `unverified`. Missing loads remain open. The shop span limits and separate measured deflection checks still apply.
 
+### Workshop audit replay
+
+Explicit `machiningPolicy`, manual fittings and calculated sites trigger drilling and calibration checks even without a preset. With an unknown substrate, an explicit material wall table uses the strictest supplied value and records `BORE_MATERIAL_UNVERIFIED`. Readback checks actual rays and residual walls. Only one proven mating edge may be open. The reveal check conservatively covers the complete exit footprint in world coordinates.
+
+Use the same hinge family for load, overlay and opening. Preserve the measured motion survey, effective inputs and full report together. Recompile older recipes from the measured input and original options when required evidence is absent. Imported recipes retain the same warnings as measured requests. In `workshop.hardware` keep `source` (`native`, `calculated` or `accessory`) and assembly scope with the article.
+
+From the repository root after build, generate the five synthetic comparisons outside Git.
+
+```powershell
+$out = Join-Path $env:TEMP ('audit-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $out
+node --input-type=module -e "import {compactAuditCases} from './fixtures/compact-audit.mjs';import {generateMeasuredDrawingsDirectory as draw} from './scripts/Generate-MeasuredDrawings.mjs';for(const [id,o] of Object.entries(compactAuditCases())) { const r=draw({...o,titleBlock:{orderNumber:'A3-'+id.toUpperCase()},outDir:process.argv[1]+'/'+id,includePdf:true});console.log(id,r.ok,o.recipe.verdict.status,r.verification.issues); }" "$out"
+```
+
+Compare sheet 4 of `blocked` with `control`. Require both red K-PUSH marks and the wall conflict rows only in the blocked case. There must be no workshop export for that case. Inspect sheet 3 of `sink` and `reverse` for clear 400 × 350 mm openings and of `tiers` for the upper 4 mm gap and separate left and right position 13 rows.
+
 ### Reproduce the A3 review
 
 Run in PowerShell from the repository root with the usual dependencies installed.

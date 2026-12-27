@@ -18,7 +18,17 @@ test('bound magnetic and carcass sites round trip through measured edits without
   const run=(frame,size)=>{
     const before=edit(magneticProject(),all(),opts(frame));
     const after=edit(before.measured,[resize(size)],before.options);
-    assert.equal(after.ok,true);
+    // Both calibrated mounts retain a 2 mm air gap, below the 2.6 mm
+    // minimum for the actual adhesive strike, even after resizing.
+    for (const result of [before,after]) {
+      assert.equal(result.ok,false);
+      assert.deepEqual(result.recipe.verdict.issues,['left','right'].map(side=>({
+        id:'one/cab/door-'+side,code:'EJECTOR_GAP_TOO_SMALL',gapMm:2,minGapMm:2.6})));
+      assert.throws(()=>validateMeasuredDraftRecipe(result.recipe,{native:true}),/Blocked/);
+    }
+    const carcass=edit(magneticProject(),[add(autoConnector()),add(autoConnector(false)),resize(size)],opts(frame));
+    assert.equal(carcass.ok,true);
+    assert.equal(carcass.recipe.totals.calculatedHoles,20);
     assert.equal(after.recipe.totals.calculatedHoles,22);
     for(const key of ['engineeringApproved','productionApproved','manufacturingBlankSizesVerified','attachmentVerified'])
       assert.equal(after[key],false);

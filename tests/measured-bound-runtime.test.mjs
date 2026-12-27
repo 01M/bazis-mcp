@@ -21,13 +21,13 @@ const add=binding=>({op:'addHardwareBinding',binding});
 const resize=(moduleId,width)=>({op:'resize',moduleId,width});
 const config=frontFacing=>({frontFacing,frontEdgeBand:null,materialName:'LAB'});
 
-// The intact recipe must reach catalog admission. Untrusted pinned coordinates
-// must be refused earlier, even if the supplied drilling still fits the panel.
-function preflight(recipe,id){
+// Untrusted pinned coordinates must be refused before engineering or
+// catalog admission, even when the supplied drilling fits the panel.
+function preflight(recipe,id,expected){
   const dir='C:\\synthetic';
   const grant={runDirectory:dir,startModelPath:dir+'\\start.b3d',outputPath:dir+'\\export\\out.b3d',
     expiresAt:Date.now()+60000,fixture:{bytes:20,sha256:'0'.repeat(64)},recipe};
-  assert.throws(()=>run(grant),/Invalid catalog inventory/);
+  assert.throws(()=>run(grant),expected);
   const stale=structuredClone(recipe);
   stale.fittings.find(f=>f.id===id).bores[0].at[id==='tipleft'?0:2]+=1;
   assert.throws(()=>run({...grant,recipe:stale}),/Resolved hardware differs from binding/);
@@ -36,7 +36,7 @@ function preflight(recipe,id){
 
 // Reuse the panel fixture only. Fitting definitions, calculated bores, member
 // labels and placement evidence below are independent of recipe.fittings.
-function checkReadback(recipe,observations,oldX){
+function checkReadback(recipe,observations,oldX,expected=/Invalid catalog inventory/){
   const snapshot=exactSnapshotFromRecipe(recipe);
   snapshot.rootCount+=observations.length;
   snapshot.bores=observations.flatMap(({id,bores})=>bores.map(h=>({...h,fittingId:id})));
@@ -58,7 +58,7 @@ function checkReadback(recipe,observations,oldX){
     assert.equal(failed.ok,false);
     assert.equal(failed.issues[0].code,'FITTING_READBACK_MISMATCH');
     assert.match(failed.issues[0].message,new RegExp('calculated bore mismatch '+id));
-    preflight(recipe,id);
+    preflight(recipe,id,expected);
   }
 }
 
@@ -82,7 +82,16 @@ test('bundled worker verifies resized TIP-ON, PAD and TARGET J10 drilling and re
           name:pad?'2 16230 10 BL':'TARGETJ10/P16/M6',frame:'none',vertices:[],
           bores:pad?[side,edge]:[edge,hole('top',[x-20*s,884,z(depth)],[0,1,0],10,8),side]});
       }
-    checkReadback(recipe,data,{tipleft:399,'pad-right-front':884,'j10-right-front':884});
+    // The pinned 76/74 mm magnetic definition leaves only 2 mm air.
+    // Matching the drilling is independent of permission to build.
+    assert.deepEqual(recipe.verdict.issues,[{id:'one/cab/door-left',code:'EJECTOR_GAP_TOO_SMALL',gapMm:2,minGapMm:2.6}]);
+    const carcass={'pad-right-front':884,'j10-right-front':884};
+    checkReadback(recipe,data,{tipleft:399,...carcass},/Blocked machining or shelf design/);
+    const clear=editMeasuredProject(magneticProject(),[
+      add(autoConnector()),add(autoConnector(false)),resize('one/cab',920)
+    ],config(frontFacing));
+    assert.equal(clear.ok,true);
+    checkReadback(clear.recipe,data.slice(1),carcass);
   }
 });
 

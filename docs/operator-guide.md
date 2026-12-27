@@ -6,7 +6,9 @@ Use [NEXT_SESSION.md](../NEXT_SESSION.md) to decide **whether** a native run is 
 
 Use PowerShell 7 in the clean, CI-verified checkout with dependencies installed. Both modes only prepare files. Neither starts BAZIS or dispatches a request. All four approvals stay false.
 
-Rehearse with `npm run build && node scripts/Prepare-ResidentAcceptance.mjs --dry-run`. Expect `SyntheticPreflightOnly`, eight scenarios and nine script checks. The temporary host and packages are removed. The command preview uses placeholders.
+Rehearse with `npm run build && node scripts/Prepare-ResidentAcceptance.mjs --dry-run`. Expect `SyntheticPreflightOnly`, seven scenarios and eight script checks. The temporary host and packages are removed. The command preview uses placeholders.
+
+The synthetic rehearsal omits `tipBottom` and `tipSide`. The current 956A1002 binding requires a 2 mm gap while the adhesive plate check requires at least 2.6 mm. Supplied conflicting pins block preparation. Keep the magnetic cases open until the actual mount and clearance have been verified. Also check the remaining overlay adjustment for 70T3550. Never transfer synthetic calibration to the shop.
 
 ### Private inputs
 

@@ -2,7 +2,7 @@
 // The native builder neither imports these predicates nor vouches for host reuse.
 import {isDeepStrictEqual as equal} from 'node:util';
 import {check,hash} from './local-preparation.mjs';
-import {isRoundCommitTransition,measuredVerdict,installationRequirements,verifyInstallationReports,MEASURED_IDENTITY_KEY} from './measured-draft-plan.mjs';
+import {isRoundCommitTransition,measuredVerdict,installationRequirements,verifyInstallationReports,analyzeMeasuredMotion,MEASURED_IDENTITY_KEY} from './measured-draft-plan.mjs';
 import {isVerifiedResidentReceipt} from './resident-batch.mjs';
 
 export const noApproval=Object.freeze({engineeringApproved:false,productionApproved:false,
@@ -28,19 +28,31 @@ export function verifyPackagePolicy(m,recipe,plan,compliance,kinematics,material
     check(equal(plan[key],recipe[key]?.survey),
       'Installation survey differs.');
   }
-  if (plan.roomEnvelope || plan.deliveryAndErection || plan.kinematics?.hingeKinematics || recipe.hingeClearances) {
+  const survey=plan.kinematics;
+  check(equal(plan.corner?.handleMm,recipe.corner?.handleMm),'Corner handle projections differ.');
+  const motion=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion??recipe.hingeMotion??recipe.openingMotion;
+  if (plan.roomEnvelope || plan.deliveryAndErection || survey || motion || recipe.hingeClearances) {
     verifyInstallationReports(recipe);
-    const pull=plan.kinematics?.handleProjectionMm??0;
-    const motion=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion??recipe.hingeMotion;
+    const pull=survey?.handleProjectionMm??0;
     check((!plan.kinematics?.hingeKinematics || equal(plan.kinematics.hingeKinematics,motion?.hingeKinematics)) &&
       equal(kinematics?.hingeClearances,recipe.hingeClearances),'Hinge kinematics evidence differs.');
-    check(equal(plan.corner?.handleMm,recipe.corner?.handleMm) &&
-      (!(plan.roomEnvelope || recipe.hingeClearances) || motion?.handleProjectionMm>=pull) &&
+    check((survey?.handleProjectionMm===undefined || motion?.handleProjectionMm>=pull) &&
       (!plan.deliveryAndErection || (recipe.deliveryAndErection.handleProjectionMm??0)>=pull),
       'Installation handle projections differ.');
+    for (const key of ['obstacles','extraDoors','drawers']) {
+      const entries=survey?.[key]??[];
+      const actual=new Map((motion?.[key]??[]).map(row=>[row.id,row]));
+      check(new Set(entries.map(row=>row.id)).size===entries.length &&
+        entries.every(row=>equal(row,actual.get(row.id))),'Installation motion inputs differ.');
+    }
+    check((survey?.doorMaxAngleDeg===undefined || motion?.doorMaxAngleDeg<=survey.doorMaxAngleDeg) &&
+      Object.entries(survey?.doorLimiters??{}).every(([id,max])=>motion?.doorLimiters?.[id]<=max) &&
+      (!survey?.nativeAnimation || motion?.animated) && (!survey?.enforce || motion?.enforce),
+      'Installation motion limits differ.');
   }
   if (plan.roomEnvelope) check(equal(plan.transfer.map(a=>[a.id,installationRequirements(a)]),
     recipe.assemblies.map(a=>[a.id,installationRequirements(a)])),'Installation requirements differ.');
+  check(equal(survey,recipe.motionSurvey),'Installation motion survey differs.');
   check(equal(m.totals,recipe.totals)&&equal(m.unresolved,recipe.unresolved)&&
     plan.source===recipe.source&&equal(plan.unresolved??[],recipe.unresolved)&&
     equal({width:plan.width,height:plan.height,depth:plan.depth},recipe.projectBoundsMm),
@@ -50,9 +62,16 @@ export function verifyPackagePolicy(m,recipe,plan,compliance,kinematics,material
     (compliance.ok||m.complianceOverride===true)&&m.gostIssueCount===compliance.gostIssues.length&&
     m.shopIssueCount===compliance.shopIssues.length&&compliance.ok===(m.gostIssueCount+m.shopIssueCount===0),
     'Compliance evidence mismatch.');
-  if(kinematics!==undefined||Object.hasOwn(m,'kinematicsOk')){
+  check(equal(recipe.unverified,compliance.unverified) && (!recipe.hingeClearances ||
+    (compliance.unverified?.includes('HINGE_TRAJECTORY_UNVERIFIED') &&
+     (!recipe.hingeClearances.some(h=>h.minGapMm===null || h.gapMm===null) ||
+       compliance.unverified.includes('HINGE_GAP_UNVERIFIED')))), 'Unverified compliance evidence differs.');
+  if(motion||survey||kinematics!==undefined||Object.hasOwn(m,'kinematicsOk')){
     check(kinematics?.ok===true&&m.kinematicsOk===true&&Array.isArray(kinematics.conflicts)&&
-      kinematics.conflicts.length===0&&m.kinematicsConflictCount===0,'Kinematics evidence differs.');
+      kinematics.conflicts.length===0&&m.kinematicsConflictCount===0 &&
+      kinematics.nativeKinematicsVerified===false &&
+      equal(kinematics,JSON.parse(JSON.stringify(analyzeMeasuredMotion(recipe,motion??{})))),
+      'Kinematics evidence differs.');
   }
   if(materials!==undefined||Object.hasOwn(m,'materialCatalogOk')){
     check(materials?.ok===true&&m.materialCatalogOk===true&&

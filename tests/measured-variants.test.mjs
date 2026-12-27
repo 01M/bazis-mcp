@@ -19,7 +19,7 @@ test('the fitted 350 runner and incomplete stock agree in comparison and drawing
     const album=await draw({measured,shopProfile});
     assert.equal(album.ok,true);
     assert.equal(row.ok,true);
-    assert.deepEqual(row.metrics.hardware,[{name:'Направляющие',article:'760H3500S + T51.7601 ×2',qty:1,boreCount:4}]);
+    assert.deepEqual(row.metrics.hardware,[{name:'Направляющие',article:'760H3500S + T51.7601 ×2',qty:1,boreCount:4,source:'native'}]);
     assert.deepEqual(row.metrics.hardware,album.workshop.hardware);
     assert.equal(row.missing.includes('NO_HARDWARE_SPECIFIED'),false);
     assert.equal(row.missing.includes('CUTTING_INPUTS_REQUIRED'),!!key);

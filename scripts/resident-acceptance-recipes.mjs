@@ -44,7 +44,11 @@ const size=({width,height,depth})=>({width,height,depth});
 function resized(id,survey,dimensions,frontFacing) {
   const result=editMeasuredProject(survey,[{op:'resize',moduleId:'one/base',...dimensions}],{frontFacing});
   const {hardware,holes}=result.diff;
-  if (!result.ok || ![hardware,holes].every(d=>d.changed.length && !d.added.length && !d.removed.length))
+  if (!result.ok) {
+    const codes=[...new Set(result.recipe.verdict.issues.map(i=>i.code))];
+    throw Error('Acceptance resize blocked: '+id+' '+codes.join(', '));
+  }
+  if (![hardware,holes].every(d=>d.changed.length && !d.added.length && !d.removed.length))
     throw Error('Acceptance resize did not retain and move calibrated sites and bores: '+id);
   return {id,measured:result.measured,frontFacing,resize:{from:size(survey),to:size(result.measured),
     movedSites:hardware.changed.map(v=>v.id),movedBores:holes.changed.map(v=>v.id)}};

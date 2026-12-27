@@ -2745,8 +2745,23 @@ test('composite FLIPPER (edgeOpen + auto drillMode) and faceEdge TIP-ON ejector 
       ]
     }
   ];
+  const project={ source: 'synthetic bath flipper + faceEdge tipon', width: 1106, height: 1205, depth: 212, transfer: [bath], fittings };
+  const blocked=compileMeasuredDraftRecipe(project,{frontEdgeBand:null,frontFacing:'+Z'});
+  assert.equal(blocked.ok,false);
+  for (const code of ['EJECTOR_GAP_TOO_SMALL','STRIKE_PLATE_OVERHANG'])
+    assert.ok(blocked.verdict.issues.some(issue=>issue.code===code),code);
+  // Keep the 76 mm definition and move the strike into the actual leaf.
+  const clear=makeAssemblyTransfer({id:'a/b',originMm:[0,0,25],widthMm:1106,heightMm:1205,
+    depthMm:188,panelThicknessMm:16,clearHeights:[441,716],doors:{...bath.spec.doors,gapMm:3}});
+  const adjusted=structuredClone(fittings);
+  for (const f of adjusted) {
+    f.position[2]++;
+    for (const h of f.bores) h.at[2]++;
+  }
+  adjusted[1].position[1]=9;
+  Object.assign(adjusted[1].bores[0],{t:73,definitionStandoffMm:3});
   const { recipe } = compileMeasuredDraftRecipe(
-    { source: 'synthetic bath flipper + faceEdge tipon', width: 1106, height: 1205, depth: 212, transfer: [bath], fittings },
+    {...project,depth:213,transfer:[clear],fittings:adjusted},
     { frontEdgeBand: null, frontFacing: '+Z' }
   );
   assert.equal(recipe.totals.calculatedHoles, 3);

@@ -2141,7 +2141,16 @@ function verifyCompactClearance(recipe,s,expected,issue) {
       if(panelSemantics(expected.get(door.doorId).panel).role!=='door' ||
         (Number.isFinite(g) && Number.isFinite(m)?!(Math.abs(g-m-c)<=0.001 && Number.isFinite(c)):c!=null))
         issue('RD_CLEARANCE');
-      extra.push((many?'Худший запас    ':'')+'Поз. '+expected.get(door.doorId).artPos+
+      const {artPos,panel}=expected.get(door.doorId);
+      const group=[...expected.values()].filter(r=>r.artPos===artPos && panelSemantics(r.panel).role==='door');
+      let tag='';
+      if(group.length>1) {
+        const side=panelSemantics(panel).hingeSide;
+        const sameHand=group.filter(r=>panelSemantics(r.panel).hingeSide===side);
+        const ordinal=sameHand.length>1?String(1+sameHand.findIndex(r=>r.panel.identity===door.doorId)):'';
+        tag=' ('+(side==='left'?'Л':side==='right'?'П':'В')+ordinal+')';
+      }
+      extra.push((many?'Худший запас    ':'')+'Поз. '+artPos+tag+
         '    '+printed(g)+' / '+printed(m)+' / '+printed(c)+(c<0?'    Дефицит':''));
     }
     if(many) extra.push('Всего створок    '+hinges.length+'    Без оценки    '+
@@ -2152,11 +2161,12 @@ function verifyCompactClearance(recipe,s,expected,issue) {
     l.layer!==(l.text.endsWith('Дефицит')?'CALLOUT':'ACCENT'))) issue('RD_CLEARANCE');
 }
 
-function verifyCompactRows(recipe,b,body,min,span,check,issue) {
+function verifyCompactRows(recipe,b,front,expected,body,min,span,check,issue) {
   const {x,bot}=b.sourceCoverage,sc=b.scaleRatio;
   const records=new Map(body.map(row=>[row.panel.identity,row]));
   const levels=b.primitives.lines.filter(l=>l.view==='shelf-level');
   const crosses=b.primitives.lines.filter(l=>l.view==='conflict');
+  const faces=front.primitives.lines.filter(l=>l.view==='conflict');
   const near=(a,b)=>Math.abs(a-b)<0.00051;
   const shelves=new Map((recipe.workshopHardware?.shelves??[]).map(r=>[r.identity,r]));
   const pins=Map.groupBy((recipe.craft?.layout?.sites??[]).filter(f=>
@@ -2203,12 +2213,21 @@ function verifyCompactRows(recipe,b,body,min,span,check,issue) {
     legend[0].text!=='Пунктиром показаны запасные ряды. Дополнительных полок в ведомости нет.')) issue('RD_RESERVE');
   const conflicts=[];
   for(const q of recipe.verdict?.issues??[]) {
-    if(!q.atMm || !records.has(q.id)) continue;
+    const bore=['BORE_WALL_BELOW_MIN','BORE_BREAKTHROUGH'].includes(q.code);
+    if(bore && (!expected.has(q.id) || !Array.isArray(q.atMm) || q.atMm.length!==3 ||
+      !q.atMm.every(Number.isFinite) || !Number.isFinite(q.remainingMm) ||
+      (q.code==='BORE_WALL_BELOW_MIN' && !Number.isFinite(q.minWallMm)))) {
+      issue('RD_CONFLICT');
+      continue;
+    }
+    if(!q.atMm || !expected.has(q.id)) continue;
     const xyz=q.atMm.map((v,i)=>v-min[i]);
     if(recipe.frontFacing==='-Z') xyz[2]=span[2]-xyz[2];
-    const u=x+xyz[0]*sc,v=bot-xyz[1]*sc;
+    const bodyPart=records.has(q.id);
+    const u=bodyPart?x+xyz[0]*sc:front.sourceCoverage.x+q.atMm[0]*front.scaleRatio;
+    const v=bodyPart?bot-xyz[1]*sc:front.sourceCoverage.bottom-q.atMm[1]*front.scaleRatio;
     for(const dy of [2,-2]) {
-      const l=crosses.shift();
+      const l=(bodyPart?crosses:faces).shift();
       if(!l || l.identity!==q.id || l.layer!=='CALLOUT' || l.style!=='tick' || !near(l.x1,u-2) ||
         !near(l.x2,u+2) || !near(l.y1,v+dy) || !near(l.y2,v-dy)) issue('RD_CONFLICT');
     }
@@ -2218,15 +2237,81 @@ function verifyCompactRows(recipe,b,body,min,span,check,issue) {
       HINGE_PLATE_CLEARANCE:'Помеха планке',HINGE_SHELF_CLEARANCE:'Петля и полка',
       HINGE_RESERVE_CLEARANCE:'Петля и запасной ряд',VISIBLE_CONFIRMAT:'Видимый конфирмат',
       SHELF_ROW_EDGE:'Ряд у края',EJECTOR_FLANGE_OVERHANG:'Выступ фланца',
-      WORKSHOP_BORE_OUTSIDE:'Выход сверления'
+      WORKSHOP_BORE_OUTSIDE:'Выход сверления',BORE_WALL_BELOW_MIN:'Тонкая стенка',
+      BORE_BREAKTHROUGH:'Пробой стенки'
     })[q.code]??q.code;
     const wall=n=>Number.isFinite(n)?mmText(n):'—';
-    conflicts.push([records.get(q.id).artPos,reason,xyz.map(mmText).join(' / '),wall(q.webMm)+' / '+wall(q.minWebMm)]);
+    const site=bore && recipe.craft?.layout?.sites.find(site=>site.id===q.site);
+    const value=bore?wall(q.remainingMm)+' / '+wall(q.minWallMm):wall(q.webMm)+' / '+wall(q.minWebMm);
+    conflicts.push([expected.get(q.id).artPos,site?.article?reason+' · '+site.article:reason,
+      xyz.map(mmText).join(' / '),value]);
   }
   check('conflicts',['Поз.','Причина','X / Y / Z','Стенка / мин.'],conflicts,'rd-body','Конфликты   /   Z от тыла корпуса, мм');
   const stop=b.labels.filter(l=>l.kind==='conflict');
-  if(crosses.length || stop.length!==Number(!!conflicts.length) || conflicts.length &&
+  if(crosses.length || faces.length || stop.length!==Number(!!conflicts.length) || conflicts.length &&
     (stop[0].layer!=='CALLOUT' || stop[0].text!=='Крестом отмечены конфликты. Сверление запрещено.')) issue('RD_CONFLICT');
+}
+
+// Three outside dimensions on the assembly and two on the open body.
+// Check every segment against the view it measures, including both witnesses.
+function verifyCompactDimensions(sheet,chains,issue) {
+  const ink=sheet.primitives.lines.filter(l=>l.layer==='DIMENSION');
+  const round=n=>Math.round(n*100)/100;
+  const take=(x1,y1,x2,y2,style)=>{
+    const i=ink.findIndex(l=>l.style===style && [l.x1,l.y1,l.x2,l.y2]
+      .every((v,k)=>Math.abs(v-round([x1,y1,x2,y2][k]))<0.00001));
+    if(i===-1) issue('RD_DIMENSION_INK');
+    else ink.splice(i,1);
+  };
+  for(const [vertical,start,end,datum,offset] of chains) {
+    const a=round(start),b=round(end),v=round(offset);
+    if(vertical) take(v,a,v,b);
+    else take(a,v,b,v);
+    for(const n of [a,b]) {
+      if(vertical) take(datum-1,n,v-1.5,n,'thin');
+      else take(n,datum+1,n,v+1.5,'thin');
+      const [x,y]=vertical?[v,n]:[n,v];
+      take(x-.9,y+.9,x+.9,y-.9,'tick');
+    }
+  }
+  if(ink.length) issue('RD_DIMENSION_INK');
+}
+
+// Each diagonal is clipped by two opposing sides of one material cell.
+// Remove it exactly once so extra ink, even inside a void, is detectable.
+function verifyCompactHatch(r,lines,issue) {
+  const width=r.w,height=r.h;
+  const steps=Math.max(1,Math.ceil((width+height)/3.2));
+  const seen=new Set();
+  for(let i=lines.length-1;i>=0;i--) {
+    const l=lines[i],u=l.x1-r.x,v=l.y1-r.y,x=l.x2-r.x,y=l.y2-r.y;
+    const step=Math.floor((u+v)*steps/(width+height));
+    if(step<0 || step>=steps || seen.has(step)) continue;
+    const diagonal=(step+.5)*(width+height)/steps;
+    if(!(Math.abs(u+v-diagonal)<.00101 && Math.abs(x+y-diagonal)<.00101 &&
+      Math.abs(Math.min(u,height-v))<.00051 && Math.abs(Math.min(width-x,y))<.00051)) continue;
+    lines.splice(i,1);
+    seen.add(step);
+  }
+  if(seen.size!==steps) issue('RD_HATCH',{identity:r.identity,view:r.view});
+}
+
+// Subtract neighbouring stock from both X boundaries of every strip.
+// Shared seams must not appear as joints in the projected opening.
+function verifyHorizontalOutline(cells,x,y,sc,issue) {
+  const X=u=>round3(x+u*sc),Y=v=>round3(y+v*sc);
+  for(const {left,right,lo,hi,segments} of cells) {
+    const edges=[lo,hi].map(d=>[X(left),Y(d),X(right),Y(d)]);
+    for(const side of [left,right]) {
+      let spans=[[lo,hi]];
+      for(const row of cells) if((side===left?row.right:row.left)===side) {
+        spans=spans.flatMap(([a,b])=>[[a,Math.min(b,row.lo)],[Math.max(a,row.hi),b]])
+          .filter(([a,b])=>a<b);
+      }
+      for(const [a,b] of spans) edges.push([X(side),Y(a),X(side),Y(b)]);
+    }
+    if(!Array.isArray(segments) || !same(edges.sort(),segments.slice().sort())) issue('RD_SECTION_OUTLINE');
+  }
 }
 
 function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
@@ -2235,6 +2320,10 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   if(pack.paperFormat!=='A3' || pack.includePanelSheets!==false || recipe.corner || cover?.kind!=='title' ||
     stock.length===0 || assembly.length!==1 || !open.length) return issue('RD_PAGES');
   const revision=options.titleBlock?.revision===undefined?pack.titleBlock.revision:String(options.titleBlock.revision).trim()||'01';
+  const status=cover.labels.filter(l=>l.kind==='status');
+  if(status.length!==1 || status[0].layer!=='CALLOUT' ||
+    status[0].text!==(recipe.verdict?.ok===false?'ЗАБЛОКИРОВАНО':'ДЛЯ ПРОВЕРКИ')+'    /    НЕ В ПРОИЗВОДСТВО')
+    issue('RD_STATUS');
   if(!revision || revision!==pack.titleBlock.revision ||
     !cover.labels.some(l=>l.kind==='revision' && l.text==='Ревизия    '+revision) ||
     !same(cover.labels.filter(l=>l.kind==='appendix').map(l=>l.text),[
@@ -2258,7 +2347,7 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
     if(!s.tables.length || s.sourceCoverage.part!==index+1 ||
       (index && !s.title.includes('продолжение '+(index+1)))) issue('RD_CONTINUATION');
     for(const t of s.tables) {
-      if(t.x<(pages===open?224:25) || t.y<20 || t.y+t.h>246.01 || t.fontMm<3 || t.rowH<6 ||
+      if(t.x<(pages===open?224:25) || t.y<20 || t.y+t.h>246.01 || t.fontMm<3 || t.rowH<6 || t.headerH!==8 ||
         !t.rows.length || [t.headers,...t.rows].some((row,i)=>row.length!==t.headers.length ||
           row.some((value,j)=>typeof value!=='string' || textWidthMm(value,t.fontMm,!i||!j)>t.colWidths[j]-3.1)))
         issue('RD_READABILITY',{id:t.id});
@@ -2306,7 +2395,7 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   const span=min.map((v,i)=>round3(Math.max(...body.map(r=>r.panel.worldMaxMm[i]))-v));
   check('body',['Поз.','Деталь','X от – до','Y от – до'],body.map(r=>[r.artPos,r.caption,
     ...[0,1].map(i=>mmText(r.panel.worldMinMm[i]-min[i])+' – '+mmText(r.panel.worldMaxMm[i]-min[i]))]),'rd-body');
-  verifyCompactRows(recipe,open[0],body,min,span,check,issue);
+  verifyCompactRows(recipe,open[0],assembly[0],expected,body,min,span,check,issue);
   const local=purchases.flatMap((row,i)=>{
     const h=hardware[i];
     return h.scope==='door'||h.kind==='hinge'||h.kind==='ejector'?[]:[row.slice(0,4)];
@@ -2320,6 +2409,8 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   const b=open[0],c=b.sourceCoverage,scale=b.scaleRatio;
   checkDimension(b,'rd-body-width',span[0]);
   checkDimension(b,'rd-body-height',span[1]);
+  verifyCompactDimensions(b,[[false,c.x,c.x+span[0]*scale,c.bot,235],
+    [true,c.bot,c.bot-span[1]*scale,53,45]],issue);
   if(!b.labels.some(l=>l.kind==='view-title' && l.text==='Корпус    /    '+span.map(mmText).join(' × ')+' мм'))
     issue('RD_DIMENSION');
   const near=(a,b)=>Math.abs(a-b)<0.00051;
@@ -2338,15 +2429,20 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   const {iso,x,bottom,side,plan,cut,horizontal}=s.sourceCoverage;
   verifyAxonometry(recipe,s,iso,'front',null,issue);
   for(const [axis,value] of [['height',H],['width',W],['depth',D]]) checkDimension(s,'rd-'+axis,value);
-  const axes=expectedAxes(recipe),stations=expectedStations(recipe);
-  const X=stations.find(x=>axes.some(a=>a.point[0]===x))??stations[0],Y=round3(H*0.45);
+  verifyCompactDimensions(s,[[true,bottom,bottom-H*sc,x,x-6.5],
+    [false,x,x+W*sc,plan+D*sc,plan+D*sc+6],[false,side,side+D*sc,bottom,bottom+6]],issue);
+  const axis=expectedAxes(recipe).find(({id,point})=>{
+    const leaf=expected.get(id)?.panel;
+    return leaf && panelSemantics(leaf).role==='door' && point[0]>leaf.worldMinMm[0] && point[0]<leaf.worldMaxMm[0];
+  });
+  const X=axis?axis.point[0]:expectedStations(recipe)[0],Y=round3(H*0.45);
   const A=s.primitives.lines.find(l=>l.layer==='SECTION_LINE' && l.cut==='А');
   const B=s.primitives.lines.find(l=>l.layer==='SECTION_LINE' && l.cut==='Б');
   if(X!==s.sourceCoverage.X || Y!==s.sourceCoverage.Y || A?.x1!==x+X*sc || A?.x2!==A?.x1 ||
+    A?.y1!==bottom-H*sc-2 || A?.y2!==bottom+2 || B?.x1!==x-2 || B?.x2!==x+W*sc+2 ||
     B?.y1!==bottom-Y*sc || B?.y2!==B?.y1 || !s.labels.some(l=>l.text==='А–А    X = '+mmText(X)) ||
     !s.labels.some(l=>l.text==='Б–Б    Y = '+mmText(Y))) issue('RD_STATION');
   const plus=recipe.frontFacing==='+Z',marks=s.primitives.circles.filter(p=>p.view==='vertical');
-  const axis=axes.find(a=>a.point[0]===X);
   if(marks.length!==Number(!!axis) || axis && (marks[0].identity!==axis.id || marks[0].layer!=='CALLOUT' ||
     !near(marks[0].cx,cut+sc*(plus?axis.point[2]:D-axis.point[2])) || !near(marks[0].cy,bottom-sc*axis.point[1]) ||
     !s.labels.some(l=>l.kind==='ejector' && l.text==='Ось толкателя    Y = '+mmText(axis.point[1])))) issue('RD_EJECTOR');
@@ -2354,54 +2450,96 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   if(axis ? leaders.length!==2 || leaders[0].x1!==marks[0]?.cx || leaders[0].y1!==marks[0]?.cy ||
     leaders[0].x2!==leaders[1].x1 || leaders[0].y2!==leaders[1].y1 || leaders[1].x2<=leaders[1].x1 :
     leaders.length || s.labels.some(l=>l.kind==='ejector')) issue('RD_EJECTOR');
-  const asm=recipe.assemblies[0],n=asm.spec.niche;
+  const n=recipe.assemblies[0].spec.niche;
+  const outline=s.primitives.rects.filter(r=>r.view==='niche');
+  if(outline.length!==Number(!!n) || n && !outline.some(r=>r.style==='dashed' && r.layer==='HIDDEN' &&
+    near(r.x,x) && near(r.y,bottom-H*sc) && near(r.w,W*sc) && near(r.h,H*sc))) issue('RD_NICHE');
+  const leaf=axis?expected.get(axis.id):panels.find(({panel:p})=>panelSemantics(p).role==='door' &&
+    p.worldMinMm[0]<X && X<p.worldMaxMm[0]);
+  const asm=leaf?recipe.assemblies.find(a=>a.id===leaf.assemblyId):recipe.assemblies[0];
   const number=v=>Number.isFinite(v)?mmText(v):'—';
   const niche=n?['Ниша    Ш × В × Г    '+[n.widthMm,n.heightMm,n.depthMm].map(number).join(' × '),
     'Запас Л / П / В / Н    '+[n.leftGapMm,n.rightGapMm,n.topGapMm,n.bottomGapMm].map(number).join(' / ')]:['Ниша не задана'];
   const leaves=asm.panels.filter(p=>panelSemantics(p).role==='door').sort((a,b)=>a.worldMinMm[0]-b.worldMinMm[0]);
   if(asm.spec.doors?.mode==='overlay-double' && leaves.length===2) {
-    const [l,r]=leaves,base=asm.panels.find(p=>p.panelId==='bottom'),[ox,oy]=asm.blockOriginMm;
-    const gap=leaves.find(p=>p.worldMinMm[0]<X && p.worldMaxMm[0]>X);
-    const air=gap && base && (plus?gap.worldMinMm[2]-base.worldMaxMm[2]:base.worldMinMm[2]-gap.worldMaxMm[2]);
+    const [l,r]=leaves,[ox,oy]=asm.blockOriginMm;
     niche.push('Шов между створками    '+mmText(r.worldMinMm[0]-l.worldMaxMm[0]),
       'Створки Ш × В    '+leaves.map(p=>mmText(p.worldMaxMm[0]-p.worldMinMm[0])).join(' / ')+
         ' × '+mmText(l.worldMaxMm[1]-l.worldMinMm[1]),
       'Отступ Л / П / В / Н    '+[l.worldMinMm[0]-ox,asm.spec.widthMm+ox-r.worldMaxMm[0],
-        asm.spec.heightMm+oy-l.worldMaxMm[1],l.worldMinMm[1]-oy].map(number).join(' / '),
-      'А–А    Воздух за фасадом по Z    '+number(air));
+        asm.spec.heightMm+oy-l.worldMaxMm[1],l.worldMinMm[1]-oy].map(number).join(' / '));
+  }
+  if(leaf) {
+    const base=asm.panels.find(p=>p.panelId==='bottom');
+    const gap=base && (plus?leaf.panel.worldMinMm[2]-base.worldMaxMm[2]:base.worldMinMm[2]-leaf.panel.worldMaxMm[2]);
+    niche.push('А–А    Воздух за фасадом по Z    '+number(gap));
   }
   const samples=recipe.roomEnvelope?.survey.sections.filter(p=>p.interpolated).length??0;
   if(samples) niche.push('Интерполированных сечений    '+samples);
   if(!same(s.labels.filter(l=>l.kind==='niche').map(l=>l.text),niche))
     issue('RD_NICHE');
   verifyCompactClearance(recipe,s,expected,issue);
-  const rects=s.primitives.rects.filter(r=>r.layer==='CONTOUR');
+  const rects=s.primitives.rects.filter(r=>r.layer==='CONTOUR' || r.fill==='section' ||
+    r.view==='horizontal' || r.view==='vertical');
+  const hatch=Map.groupBy(s.primitives.lines.filter(l=>l.layer==='HATCH'),l=>l.identity);
+  const hinges=s.primitives.lines.filter(l=>l.layer==='KINEMATICS');
+  let symbols=0;
   for(const {panel:p} of panels) {
     const [a,b,z]=p.worldMinMm,[A,B,Z]=p.worldMaxMm;
     const rear=plus?z:D-Z;
-    function consume(view,l,t,w,h,section=false) {
-      const at=rects.findIndex(r=>r.identity===p.identity && r.view===view && near(r.x,l) && near(r.y,t) &&
+    function consume(view,l,t,w,h,section=false,outline=false) {
+      const at=rects.findIndex(r=>r.layer==='CONTOUR' && r.identity===p.identity && r.view===view && near(r.x,l) && near(r.y,t) &&
         near(r.w,w*sc) && near(r.h,h*sc) && (!section || r.fill==='section'));
       if(at<0) issue('RD_GEOMETRY',{view,identity:p.identity});
-      else rects.splice(at,1);
+      else {
+        const [r]=rects.splice(at,1);
+        if(section) verifyCompactHatch(r,hatch.get(p.identity)??[],issue);
+        if(!outline && r.segments!==undefined) issue('RD_SECTION_OUTLINE');
+        return r;
+      }
     }
     consume('front',x+a*sc,bottom-B*sc,A-a,B-b);
     consume('side',side+rear*sc,bottom-B*sc,Z-z,B-b);
     consume('plan',x+a*sc,plan+rear*sc,A-a,Z-z);
-    if(b<Y && Y<B) consume('horizontal',horizontal+a*sc,plan+rear*sc,A-a,Z-z,true);
-    if(!(a<X && X<A)) continue;
-    const voids=(p.grooves??[]).filter(g=>g.through && g.worldMinMm[0]<X && X<g.worldMaxMm[0]);
+    const {role,hingeSide}=panelSemantics(p);
+    if(role==='door') {
+      symbols+=2;
+      const pair=hinges.filter(l=>l.doorId===p.identity).sort((a,b)=>a.y1-b.y1);
+      const latch=hingeSide==='left'?A:a,hinge=hingeSide==='left'?a:A;
+      if(hingeSide==='top'?!liftSymbolMatches(pair,p.identity,x+a*sc,bottom-B*sc,(A-a)*sc,(B-b)*sc):
+        pair.length!==2 || pair.some((l,i)=>l.style!=='dashed' || !near(l.x1,x+latch*sc) ||
+          !near(l.x2,x+hinge*sc) || !near(l.y1,bottom-(i?b:B)*sc) || !near(l.y2,bottom-(b+B)*sc/2)))
+        issue('RD_KINEMATICS',{identity:p.identity});
+    }
     const spans=(holes,i)=>[p.worldMinMm[i],...holes.flatMap(g=>[g.worldMinMm[i],g.worldMaxMm[i]]),
       p.worldMaxMm[i]].sort((u,v)=>u-v);
-    const ys=spans(voids,1);
-    for(let i=1;i<ys.length;i++) if(ys[i]>ys[i-1]) {
-      const holes=voids.filter(g=>g.worldMinMm[1]<ys[i] && g.worldMaxMm[1]>ys[i-1]);
-      const zs=spans(holes,2);
-      for(let j=1;j<zs.length;j++) if(zs[j]>zs[j-1] && !holes.some(g=>
-        g.worldMinMm[2]<zs[j] && g.worldMaxMm[2]>zs[j-1]))
-        consume('vertical',cut+sc*(plus?zs[j-1]:D-zs[j]),bottom-ys[i]*sc,zs[j]-zs[j-1],ys[i]-ys[i-1],true);
+    for(const [k,plane] of [X,Y].entries()) {
+      const inside=(obj,i,t)=>obj.worldMinMm[i]<t && t<obj.worldMaxMm[i];
+      if(!inside(p,k,plane)) continue;
+      const voids=(p.grooves??[]).filter(g=>g.through && inside(g,k,plane));
+      const bounds=spans(voids,1-k);
+      const cells=[];
+      for(let i=1;i<bounds.length;i++) {
+        const lo=bounds[i-1],hi=bounds[i];
+        if(lo===hi) continue;
+        const holes=voids.filter(g=>inside(g,1-k,(lo+hi)/2));
+        const zs=spans(holes,2);
+        for(let j=1;j<zs.length;j++) {
+          const start=zs[j-1],end=zs[j];
+          if(end===start || holes.some(g=>inside(g,2,(start+end)/2))) continue;
+          const offset=sc*(plus?start:D-end);
+          if(k===0) consume('vertical',cut+offset,bottom-hi*sc,end-start,hi-lo,true);
+          else {
+            const r=consume('horizontal',horizontal+lo*sc,plan+offset,hi-lo,end-start,true,voids.length>0);
+            if(voids.length) cells.push({left:lo,right:hi,lo:plus?start:D-end,hi:plus?end:D-start,segments:r?.segments});
+          }
+        }
+      }
+      if(cells.length) verifyHorizontalOutline(cells,horizontal,plan,sc,issue);
     }
   }
+  if(hinges.length!==symbols || s.primitives.arcs.some(a=>a.layer==='KINEMATICS')) issue('RD_KINEMATICS');
+  if([...hatch.values()].some(lines=>lines.length)) issue('RD_HATCH');
   if(rects.length) issue('RD_GEOMETRY');
 }
 
@@ -2700,7 +2838,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
         const card=sheet.kind==='panel'&&r.layer==='CONTOUR';
         const relief=['overview','return'].includes(sheet.kind) && (r.kitchen==='plinth-drop' ||
           (r.view==='elevation'&&expectedByIdentity.get(r.identity)?.panel.panelId==='plinth'));
-        if(!card&&!relief || !Array.isArray(r.segments) || !r.segments.length ||
+        const aperture=sheet.kind==='rd-assembly' && r.view==='horizontal' && r.fill==='section' && r.layer==='CONTOUR';
+        if(!card&&!relief&&!aperture || !Array.isArray(r.segments) || !r.segments.length ||
             r.segments.some(l=>!Array.isArray(l)||l.length!==4||!l.every(Number.isFinite))) addIssue('NOTCH_OUTLINE');
       }
       checkPt(r.x, r.y, 'rect');

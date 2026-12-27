@@ -162,7 +162,7 @@ export const craftMutations=[
   ["compact-rd-cover-verifier",...verification,stock,[["!cover.labels.some(l=>l.kind==='revision' && l.text==='Ревизия    '+revision) ||",""]]],
   ["compact-rd-projections",...verification,stock,[["near(r.w,w*sc) && near(r.h,h*sc)","near(r.h,h*sc)"]]],
   ["compact-rd-dimension-verifier",...verification,stock,[["checkDimension(b,'rd-body-height',span[1]);",""]]],
-  ["compact-rd-omit-horizontal",...drawings,stock,[["if(b<Y && Y<B) rect('horizontal'","if(false) rect('horizontal'"]]],
+  ["compact-rd-omit-horizontal",...drawings,stock,[["if(b<Y && Y<B) for(const [lo,hi,left,right]","if(false) for(const [lo,hi,left,right]"]]],
   ["compact-rd-position",...drawings,stock,[["choices[right].push(anchor);",""]]],
   ["compact-rd-printed-data",...verification,stock,[["if(!same(observed,data)) issue('RD_DATA',{key});",""]]],
   ["compact-rd-continuation",...drawings,pages,[["const chunk=rows.slice(i,i+space());","const chunk=rows.slice(i,i+space()+1);"]]],

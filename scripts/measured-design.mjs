@@ -190,7 +190,6 @@ export function planMeasured(input,options={}){
   const resolved=resolveCraftDefaults(input,options);
   const parsed=schema.parse(resolved.input);
   const {craft,appliedDefaults}=resolved;
-  check(craft || !(parsed.doorHardware || parsed.accessories || parsed.workshopHardware),'Calculated equipment requires a craft preset');
   check(craft || options.shopProfile?.shelfPolicy?.beam===undefined,'Shelf beam policy requires a craft preset');
   const {roomEnvelope,deliveryAndErection}=parsed;
   if(roomEnvelope!==undefined) validateRoomEnvelope(roomEnvelope);

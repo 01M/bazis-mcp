@@ -197,7 +197,9 @@ function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe)
     banding,memberPatterns,
     manufacturingBlankSizesVerified:false,attachmentVerified:false,panels,finish,sheets,total,
     boards:boards.map(({panels,finishedAreaM2,...r})=>r),edges:edges.map(({lengthM,...r})=>r),
-    hardware:hardware.map(({article,name,qty,boreCount})=>({article,name,qty,boreCount}))};
+    hardware:hardware.map(({article,name,qty,boreCount,fittingIds,assemblyId})=>({
+      article,name,qty,boreCount,source:fittingIds.length?'native':assemblyId?'accessory':'calculated',
+      ...(assemblyId?{assemblyId}:{})}))};
   if(recipe.paintedEdges?.length) schedule.paintedEdges=recipe.paintedEdges.flatMap(({identity,edges})=>{
     const rec=expected.get(identity);
     return edges.map(edge=>({identity,mark:rec.mark,edge,material:'Эмаль',thicknessMm:0,deduct:false,
