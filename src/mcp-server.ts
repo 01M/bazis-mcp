@@ -67,15 +67,8 @@ function measuredHandler(run: (args: unknown) => Promise<unknown>, structured = 
           ? {structuredContent: JSON.parse(text)} : {}) };
     } catch (error) {
       if (!(error instanceof MeasuredToolError)) throw error;
-      if ('compact' in args && args.compact === true) {
-        return { isError: true, content: [{ type: 'text', text: JSON.stringify({
-          compact: true, ok: false, code: error.code, message: error.message.slice(0, 512),
-          truncated: error.message.length > 512, engineeringApproved: false, productionApproved: false,
-          manufacturingBlankSizesVerified: false, attachmentVerified: false
-        }) }] };
-      }
-      return { isError: true, content: [{ type: 'text',
-        text: JSON.stringify({ code: error.code, message: error.message }) }] };
+      const { measuredToolErrorResult } = await import(new URL('../scripts/measured-compact.mjs', import.meta.url).href);
+      return measuredToolErrorResult(error, 'compact' in args && args.compact === true);
     }
   };
 }

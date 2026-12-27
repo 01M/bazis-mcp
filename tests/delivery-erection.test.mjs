@@ -66,6 +66,12 @@ test('erection compares both exact peaks to the lowest site, room and assembly h
   const low=evaluateDelivery(survey(3000),room,2409.999);
   assert.equal(low.clearHeightMm,2399.999);
   assert.equal(low.ok,false);
+  for (const key of ['kitchenMotion','liftMotion','roomMotion']) {
+    const fromMotion=evaluateDelivery(survey(3000),{...room,[key]:{ceilingYMm:2409.999}},2470);
+    assert.equal(fromMotion.ceilingYMm,2409.999);
+    assert.equal(fromMotion.clearHeightMm,2399.999);
+    assert.equal(fromMotion.verdict,split);
+  }
   room.roomEnvelope.floorYMm=-20;
   room.roomMotion={ceilingYMm:2480};
   assert.equal(evaluateDelivery(survey(2460),room).clearHeightMm,2460);
@@ -121,13 +127,19 @@ test('carcass uses finished faces in both corner axes while spanning stock trave
     part('one/door','door',[678,798,518],[2,2,502]),
     part('one/filler','filler',[800,800,500],[680,0,484]));
   const span=role=>({...part('two/'+role,role,[2400,38,600]),sharedAssemblyIds:['one','gap','two']});
+  // Only the shared plinth reaches the floor, and it travels separately.
+  for (const p of last.panels) {
+    p.worldMinMm[1]+=100;
+    p.worldMaxMm[1]+=100;
+  }
+  last.spec.heightMm=900;
   last.panels.push(span('countertop'),span('plinth'));
   const gap={id:'gap',spec:{dishwasher:{}},panels:[part('gap/dishwasher-facade','dishwasher-facade',[596,700,16])]};
   const r={assemblies:[first,gap,last]}, s={...survey(),elevator:elevator()};
   const a=evaluateDelivery(s,r);
   assert.equal(a.parts.length,14);
   assert.equal(a.modules.length,2);
-  assert.deepEqual(a.modules.map(m=>m.sizeMm),[[680,800,524],[680,800,500]]);
+  assert.deepEqual(a.modules.map(m=>m.sizeMm),[[680,800,524],[680,900,500]]);
   assert.deepEqual(a.modules.map(m=>m.verdict),[split,split]);
   assert.deepEqual(a.issues,['countertop','plinth'].map(role=>({code:'DELIVERY_PART_BLOCKED',id:'two/'+role})));
   assert.equal(a.verdict,split);
@@ -173,6 +185,13 @@ test('knockdown remains conditional on every part and stale delivery evidence is
 });
 
 test('assembled pulls follow the signed front of each wing without enlarging loose boards',()=>{
+  for (const frontFacing of ['+Z','-Z']) {
+    const asm=unit(750,1200,400);
+    const z=frontFacing==='+Z'?402:-18;
+    asm.panels.push(part('one/front','door',[748,1198,z+16],[2,2,z]));
+    const r={frontFacing,assemblies:[asm]};
+    assert.deepEqual(evaluateDelivery(survey(),r,undefined,35).modules[0].sizeMm,[750,1200,453]);
+  }
   for (const role of ['drawer-facade','door']) for (const q of [-1,1]) {
     const asm=unit(750,1200,400);
     asm.quarterTurn=q;

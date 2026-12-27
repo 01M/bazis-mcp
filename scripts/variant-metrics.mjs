@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {computeDrawingBom} from './measured-drawings-model.mjs';
-import {planSheetCuts} from './measured-cutting.mjs';
+import {planSheetCuts,areaUm2,areaM2} from './measured-cutting.mjs';
 import {workshopSchedule} from './drawing-workshop.mjs';
 import {roofDropMm} from './kitchen-carcass.mjs';
 import {cornerFrame,rotateVector} from './measured-corner.mjs';
@@ -76,21 +76,23 @@ export function storageVolume(assemblies) {
   return {litres:Math.round(volume/1000)/1000,excluded};
 }
 
+export function checkedBlankAreaM2(panels,total,partCount) {
+  const blankAreaM2=areaM2(panels.reduce((sum,p)=>sum+areaUm2(p.cutLengthMm,p.cutWidthMm),0n));
+  if (total && (total.partCount!==partCount || blankAreaM2!==total.blankAreaM2))
+    throw Error('Sheet inventory mismatch');
+  return blankAreaM2;
+}
+
 export function variantMetrics({recipe,kinematics},profile) {
   const bom=computeDrawingBom(recipe,null,kinematics);
-  const complete=profile?.sheetSizeMm && Number.isFinite(profile.kerfMm) && Number.isFinite(profile.trimMm);
   let cuts=null, cuttingIssue=null;
-  if (complete) {
-    try { cuts=planSheetCuts(bom.panels,profile); }
-    catch (error) { cuttingIssue=error.message.slice(0,256); }
-  }
+  try { cuts=planSheetCuts(bom.panels,profile); }
+  catch (error) { cuttingIssue=error.message.slice(0,256); }
   const {boards,finish,edges,hardware,memberPatterns,golaProfiles=[],total,sheets}=workshopSchedule(bom,cuts,recipe);
-  const area=bom.panels.reduce((sum,p)=>sum+p.cutLengthMm*p.cutWidthMm,0);
-  if (total && (total.partCount!==recipe.totals.panels ||
-      Math.round(area*1000)/1e9!==total.blankAreaM2)) throw Error('Sheet inventory mismatch');
+  const blankAreaM2=checkedBlankAreaM2(bom.panels,total,recipe.totals.panels);
   const storage=storageVolume(recipe.assemblies);
   return {storage,partCount:bom.panels.length,shelfCount:bom.panels.filter(p=>p.role==='shelf').length,
-    cutting:total,cuttingIssue,sheets,boards,blankAreaM2:Math.round(area*1000)/1e9,
+    cutting:total,cuttingIssue,sheets,boards,blankAreaM2,
     finish:finish.map(({marks,...layer})=>({...layer,count:marks.length})),
     edges,edgeLengthM:recipe.totals.totalBandLengthMm/1000,
     gola:golaProfiles.map(({pieces,...profile})=>({...profile,count:pieces.length})),

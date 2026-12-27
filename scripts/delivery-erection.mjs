@@ -94,10 +94,12 @@ export function evaluateDelivery(survey,recipe,siteCeilingYMm,handleProjectionMm
   const floor=room===undefined ? 0 : um(room?.floorYMm,'floorYMm',-100000);
   // minCeilingMm is already clear height. All Y coordinates are elevations
   // on the common datum, including a floor entirely below zero.
-  if (room!==undefined) clear=Math.min(clear,um(room.ceilingYMm,'ceilingYMm')-floor);
-  for (const ceiling of [siteCeilingYMm,motion?.ceilingYMm]) {
-    if (ceiling!==undefined) clear=Math.min(clear,um(ceiling,'siteCeilingYMm')-floor);
-  }
+  const elevations=[];
+  if (room!==undefined) elevations.push(um(room.ceilingYMm,'ceilingYMm'));
+  if (siteCeilingYMm!==undefined) elevations.push(um(siteCeilingYMm,'siteCeilingYMm'));
+  if (motion?.ceilingYMm!==undefined) elevations.push(um(motion.ceilingYMm,'motion.ceilingYMm'));
+  const ceiling=elevations.length ? Math.min(...elevations) : undefined;
+  if (ceiling!==undefined) clear=Math.min(clear,ceiling-floor);
   const headroom=clear-reserve;
   const parts=[], modules=[], issues=[], warnings=[], blocked=new Set();
   check(Array.isArray(recipe.assemblies) && recipe.assemblies.length,'assemblies');
@@ -153,6 +155,7 @@ export function evaluateDelivery(survey,recipe,siteCeilingYMm,handleProjectionMm
   const ok=!issues.length;
   const verdict=!ok ? split : modules.some(m=>m.verdict===standing) ? standing : lift;
   return {survey,...(siteCeilingYMm===undefined ? {} : {siteCeilingYMm}),
+    ...(ceiling===undefined ? {} : {ceilingYMm:mm(ceiling)}),
     ...(projection ? {handleProjectionMm:mm(projection)} : {}),ok,verdict,
     clearHeightMm:mm(clear),clearanceMm:survey.clearanceMm,parts,modules,issues,warnings};
 }

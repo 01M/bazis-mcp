@@ -7,6 +7,16 @@ const mm = n => String(Math.round(n * 1000) / 1000).replace('.', ',');
 const title = m => m.code ? m.code + ' · ' + m.material : m.material;
 const sum3 = values => values.reduce((sum, n) => sum + Math.round(n * 1000), 0) / 1000;
 
+// Independent replay from dimensions on the measured grid. Missing or
+// non-finite dimensions are diagnosed by the blank and sheet checks.
+export function expectedAreaUm2(x,y) {
+  if (![x,y].every(v=>Number.isFinite(v) && Number.isSafeInteger(Math.round(v*1000)))) return 0n;
+  return BigInt(Math.round(x*1000))*BigInt(Math.round(y*1000));
+}
+export const expectedBoardM2=area=>Number((area+500000000n)/1000000000n)/1000;
+export const expectedPercent=(part,whole)=>whole>0n?Number((20000n*part+whole)/(2n*whole))/100:NaN;
+const used=items=>items.reduce((s,r)=>s+expectedAreaUm2(r?.cutLengthMm,r?.cutWidthMm),0n);
+
 function stock(raw) {
   const [material, code = ''] = String(raw ?? '').split(/\r\n?|\n/);
   return { material:material.trim() || 'Не задан', code:code.trim() };
@@ -29,8 +39,8 @@ export function verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentit
     const records = group.map(p => expectedByIdentity.get(p.identity));
     return {
       ...stock(first.material), coreThicknessMm:first.coreThicknessMm, panelCount:group.length,
-      cutAreaM2:Math.round(records.reduce((a,p)=>a+p.cutLengthMm*p.cutWidthMm,0)/1000)/1000,
-      finishedAreaM2:Math.round(records.reduce((a,p)=>a+p.finishedLengthMm*p.finishedWidthMm,0)/1000)/1000,
+      cutAreaM2:expectedBoardM2(used(records)),
+      finishedAreaM2:expectedBoardM2(records.reduce((a,p)=>a+expectedAreaUm2(p.finishedLengthMm,p.finishedWidthMm),0n)),
       panels:group.map(p => p.identity)
     };
   });
@@ -112,20 +122,19 @@ function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe)
     return {r,group:{material,face:['Z+','Z−'][pl.side],order,textureOrientation,thicknessMm}};
   }));
   const groups=Map.groupBy(layers,l=>JSON.stringify(l.group));
-  const m2=mm2=>Math.round(mm2*1000)/1e9;
+  const m2=um2=>Number((um2+500n)/1000n)/1e9;
   const finish=Array.from(groups.values(),g=>({...g[0].group,marks:g.map(v=>v.r.mark),
-    grossAreaM2:m2(g.reduce((s,{r})=>s+r.panel.faceSizeMm[0]*r.panel.faceSizeMm[1],0))}));
+    grossAreaM2:m2(g.reduce((s,{r})=>s+expectedAreaUm2(...r.panel.faceSizeMm),0n))}));
   const cuts=pack.cutting;
-  const area=cuts?cuts.lengthMm*cuts.widthMm:0;
-  const yieldOf=(used,count)=>Math.round(used*10000/(area*count))/100;
-  const used=items=>items.reduce((s,r)=>s+(r?.cutLengthMm*r?.cutWidthMm),0);
+  const area=cuts?expectedAreaUm2(cuts.lengthMm,cuts.widthMm):0n;
   const sheets=(cuts?.sheets??[]).map(({parts,material,thicknessMm},i)=>{
     const sum=used(parts.map(b=>expected.get(b.identity)));
     return {sheet:i+1,material,coreMm:thicknessMm,lengthMm:cuts.lengthMm,widthMm:cuts.widthMm,
-      partCount:parts.length,blankAreaM2:m2(sum),stockAreaM2:m2(area),utilizationPct:yieldOf(sum,1)};
+      partCount:parts.length,blankAreaM2:m2(sum),stockAreaM2:m2(area),utilizationPct:expectedPercent(sum,area)};
   });
+  const blanks=used(records),stockArea=area*BigInt(sheets.length);
   const total=sheets.length?{sheetCount:sheets.length,partCount:records.length,
-    blankAreaM2:m2(used(records)),stockAreaM2:m2(area*sheets.length),utilizationPct:yieldOf(used(records),sheets.length)}:null;
+    blankAreaM2:m2(blanks),stockAreaM2:m2(stockArea),utilizationPct:expectedPercent(blanks,stockArea)}:null;
   const banding=records.flatMap(r=>r.edges.map(([edge,b])=>({edge,mark:r.mark,material:b.material,
     widthMm:b.widthMm,thicknessMm:b.thicknessMm,lengthMm:b.lengthMm,deduct:!!b.clipPanel})));
   const members=Map.groupBy((recipe.fittings??[]).flatMap(f=>f.requiredMemberPatterns??[]),v=>v.pattern??v);

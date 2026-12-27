@@ -14,7 +14,29 @@ function escXml(s) {
 }
 
 function round3(v) {
-  return Math.round(v * 1000) / 1000;
+  const scaled = v * 1000;
+  if (!Number.isFinite(v) || !Number.isFinite(scaled)) throw Error('Non-finite drawing coordinate.');
+  return Math.round(scaled) / 1000;
+}
+
+// Diagnostic albums may be rendered for a blocked project. Reject invalid
+// geometry even there, before arithmetic can coerce a string into a number.
+function checkDrawingCoordinates(sheet) {
+  function check(...values) {
+    if (!values.every(Number.isFinite)) throw Error('Non-finite drawing coordinate.');
+  }
+  check(sheet.paperMm[0],sheet.paperMm[1]);
+  const {rects,lines,polygons,circles,arcs}=sheet.primitives;
+  for(const r of rects) {
+    check(r.x,r.y,r.w,r.h,r.x+r.w,r.y+r.h);
+    for(const [a,b,c,d] of r.segments??[]) check(a,b,c,d);
+  }
+  for(const l of lines) check(l.x1,l.y1,l.x2,l.y2);
+  for(const p of polygons) for(const [x,y] of p.points) check(x,y);
+  for(const c of [...circles,...arcs]) check(c.cx,c.cy,c.r,c.cx+c.r,c.cy+c.r,c.cx-c.r,c.cy-c.r);
+  for(const a of arcs) check(a.startDeg,a.endDeg);
+  for(const l of sheet.labels) check(l.x,l.y,l.w,l.h,l.fontMm);
+  for(const t of sheet.tables) check(t.x,t.y,t.w,t.h,t.headerH,t.rowH,t.fontMm,...t.colWidths);
 }
 
 const LAYER_STYLE = Object.freeze({
@@ -147,6 +169,7 @@ function labelText(lbl) {
 }
 
 export function renderDrawingSheetSvg(sheet) {
+  checkDrawingCoordinates(sheet);
   const [W, H] = sheet.paperMm;
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}" font-family="Roboto, Arial, Liberation Sans, sans-serif">`,
@@ -229,6 +252,7 @@ ${pages}
 
 // ASCII DXF R12 (AC1009) writer with Y-up coordinate flip (dxfY = paperH - svgY).
 export function renderDrawingSheetDxf(sheet, {ascii=false}={}) {
+  checkDrawingCoordinates(sheet);
   const [W, H] = sheet.paperMm;
   const flipY = y => round3(H - y);
   const out = [];

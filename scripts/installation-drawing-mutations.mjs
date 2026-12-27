@@ -1,8 +1,29 @@
 const model='scripts/measured-drawings-model.mjs',verify='scripts/measured-drawings-verify.mjs';
+const render='scripts/measured-drawings-render.mjs';
 const printed='installation maps preserve the two scribe faces, protected zones and erection instructions';
 const blocked='blocked parts, failed scribe and opening into a service zone cannot lose the stop rows';
 const continued='property: wall and route continuations preserve every measurement and decision across formats';
+const notes='installation labels exclude foreign instructions and preserve readable note widths';
+const grid='installation tables reject numeric strings and non-finite computed coordinates before rendering';
+const vector='printed installation cells retain table row and column in SVG and ASCII DXF';
 export const installationDrawingMutations=[
+  ['foreign-label',verify,notes,'!installationFrameLabels(sheet,title,titleBlock) ||',''],
+  ['compressed-note',verify,notes,'l.w<textWidthMm(l.text,l.fontMm)','false'],
+  ['numeric-grid',verify,grid,'t.x,t.y,t.w,t.h,t.headerH,t.rowH,t.fontMm','t.x,t.y,t.w,t.h,t.fontMm'],
+  ['coerced-grid',render,grid,'for(const t of sheet.tables) check(t.x',
+    'for(const t of sheet.tables) { t.headerH=Number(t.headerH); t.rowH=Number(t.rowH); } for(const t of sheet.tables) check(t.x'],
+  ['overflow',render,grid,' || !Number.isFinite(scaled)',''],
+  ['zones-z',verify,printed,'pair(a[2],b[2])','pair(a[0],b[0])'],
+  ['lift-verdict',verify,printed,'verdict(m.verdict)',"'Можно поднять'"],
+  ['door-stop',model,blocked,"['drawer-vs-obstacle','door-vs-obstacle']","['drawer-vs-obstacle']"],
+  ['door-oracle',verify,blocked,"code==='door-vs-obstacle' || code==='drawer-vs-obstacle'","code==='drawer-vs-obstacle'"],
+  ['svg-lift',render,vector,'out.push(svgText(c));',
+    "out.push(svgText(t.id.startsWith('site-lift-') && c.text==='Сборка стоя'?{...c,text:'Можно поднять'}:c));"],
+  ['dxf-lift',render,vector,"addText(cell,'TABLE');",
+    "addText(t.id.startsWith('site-lift-') && cell.text==='Сборка стоя'?{...cell,text:'Можно поднять'}:cell,'TABLE');"],
+  ...[['scribe',5,6],['clearance',2,3],['survey',3,1],['zones',4,3]].map(([key,a,b])=>
+    ['swapped-'+key,render,vector,"const text = String(value ?? '');",
+      "const text = String(i && t.id.startsWith('site-"+key+"-') && (j==="+a+" || j==="+b+") ? row["+(a+b)+"-j] : value ?? '');"]),
   ['rounding',model,'an exact decimal lift peak never acquires one micron when printed',
     'shown+Number(up)','Math.ceil(value*1000)'],
   ['scribe-oracle',verify,printed,'rear=zero+slope*back','rear=zero+slope*front'],

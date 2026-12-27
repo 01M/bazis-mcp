@@ -169,7 +169,7 @@ export function kitchenKeepouts(recipe) {
       .map((v,i)=>Math.round((v+asm.blockOriginMm[i])*1000)/1000);
     function reserve(id,x0,y0,z0,x1,y1,z1) {
       const a=point(x0,y0,z0), b=point(x1,y1,z1);
-      const box={id:asm.id+'/'+id,min:a.map((v,i)=>Math.min(v,b[i])),max:a.map((v,i)=>Math.max(v,b[i]))};
+      const box={owner:asm.id,id:asm.id+'/'+id,min:a.map((v,i)=>Math.min(v,b[i])),max:a.map((v,i)=>Math.max(v,b[i]))};
       boxes.push(box);
       return box;
     }
@@ -217,7 +217,7 @@ export function verifyKitchenClearances(recipe,actual) {
   }
 }
 
-export function verifyKitchenHardware(recipe,boxes,actual) {
+export function verifyKitchenHardware(recipe,boxes,actual,diagnosedRoom) {
   if (!boxes.length) return;
   if (actual!==undefined) {
     for (const mesh of actual) {
@@ -230,8 +230,14 @@ export function verifyKitchenHardware(recipe,boxes,actual) {
   }
   for (const o of kitchenObstacles(recipe)) {
     const {min:lo,max:hi}=o;
+    // Only a measured Gola conflict already blocking the room report can
+    // remain diagnostic. Match world bounds too, including the +Z reflection.
+    const zone=diagnosedRoom?.zones.find(z=>o.id==='zone/'+z.id &&
+      z.minMm.every((v,k)=>Math.abs(v-lo[k])<1e-7 && Math.abs(z.maxMm[k]-hi[k])<1e-7));
     for (const {id,min,max} of boxes) kitchenCheck(
-      min.some((v,k)=>hi[k]<=v+1e-7 || lo[k]>=max[k]-1e-7),'obstacle '+o.id+' obstructs '+id);
+      min.some((v,k)=>hi[k]<=v+1e-7 || lo[k]>=max[k]-1e-7) ||
+      (zone && diagnosedRoom.ok===false && diagnosedRoom.issues.some(i=>
+        i.code==='ROOM_ZONE' && i.id===id && i.zoneId===zone.id)),'obstacle '+o.id+' obstructs '+id);
   }
   const turns=new Map(recipe.assemblies.flatMap(a=>a.panels.map(p=>[p.identity,a.quarterTurn])));
   for (const f of recipe.fittings??[]) {

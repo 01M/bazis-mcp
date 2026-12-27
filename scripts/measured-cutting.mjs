@@ -1,5 +1,19 @@
+export function hasCuttingInputs(profile) {
+  return !!profile?.sheetSizeMm && Number.isFinite(profile.kerfMm) && Number.isFinite(profile.trimMm);
+}
+
+// Keep exact µm² until the final conversion. The board legend uses three
+// decimals in m² and the detailed inventory uses nine.
+export function areaUm2(lengthMm,widthMm) {
+  return BigInt(Math.round(lengthMm*1000))*BigInt(Math.round(widthMm*1000));
+}
+export const areaM2=um2=>Number((um2+500n)/1000n)/1e9;
+export const boardAreaM2=um2=>Number((um2+500000000n)/1000000000n)/1000;
+export const areaPercent=(part,whole)=>Number((part*10000n+whole/2n)/whole)/100;
+
 // Guillotine best short side fit, decreasing area. Coordinates in micrometres.
 export function planSheetCuts(panels, profile) {
+  if (!hasCuttingInputs(profile)) return null;
   function um(mm) {
     const n = Math.round(mm*1000);
     if (!Number.isFinite(mm) || n < 0 || n > 10000000 || n/1000 !== mm)
@@ -8,10 +22,10 @@ export function planSheetCuts(panels, profile) {
   }
   const size = profile.sheetSizeMm;
   const length = um(size.lengthMm ?? size[0]), width = um(size.widthMm ?? size[1]);
-  const trim = um(profile.trimMm ?? 0), kerf = um(profile.kerfMm ?? 0);
+  const trim = um(profile.trimMm), kerf = um(profile.kerfMm);
   if (Math.min(length,width) <= 2*trim) throw Error('No usable sheet after trim');
   const sheets = [];
-  let used = 0;
+  let used = 0n;
   const sorted = [...panels].sort((a,b)=>b.cutLengthMm*b.cutWidthMm-a.cutLengthMm*a.cutWidthMm);
   for (const p of sorted) {
     const l=um(p.cutLengthMm), w=um(p.cutWidthMm);
@@ -46,9 +60,10 @@ export function planSheetCuts(panels, profile) {
     if (dy>0) sheet.free.push({x:r.x,y:r.y+b+kerf,w:vertical?a:r.w,h:dy});
     sheet.parts.push({identity:p.identity,position:p.articlePosition,rotate,
       x:r.x/1000,y:r.y/1000,w:a/1000,h:b/1000});
-    used+=a*b;
+    used+=BigInt(a)*BigInt(b);
   }
+  const stock=BigInt(sheets.length)*BigInt(length)*BigInt(width);
   return {lengthMm:length/1000,widthMm:width/1000,kerfMm:kerf/1000,trimMm:trim/1000,
-    sheetCount:sheets.length,wastePercent:sheets.length?Math.round(10000*(1-used/(sheets.length*length*width)))/100:0,
+    sheetCount:sheets.length,wastePercent:sheets.length?areaPercent(stock-used,stock):0,
     sheets:sheets.map(({free,...sheet})=>sheet)};
 }

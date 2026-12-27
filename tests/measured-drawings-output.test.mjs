@@ -36,7 +36,7 @@ test('drawing CLI keeps negative project and sheet results distinct in JSON and 
   const title = path.join(root, 'long-title.json');
   const shop = path.join(root, 'profile.json');
   fs.writeFileSync(title, JSON.stringify({ productName: 'W'.repeat(500) }));
-  fs.writeFileSync(shop, JSON.stringify({ sheetSizeMm: [2750,1830] }));
+  fs.writeFileSync(shop, JSON.stringify({ sheetSizeMm: [2750,1830], trimMm:0, kerfMm:0 }));
   for (const [status, badTitle] of [['partial',false],['blocked',false],['complete',true],['complete',false]]) {
     const recipe = compile(status);
     const target = path.join(root, status + badTitle);
@@ -68,6 +68,19 @@ test('drawing CLI keeps negative project and sheet results distinct in JSON and 
     assert.ok(fs.existsSync(path.join(target, report.albumHtml)));
     assert.ok(report.sheetFiles.every(f => fs.existsSync(path.join(target, f.svg))));
   }
+});
+
+test('an incomplete stock profile publishes neither sheet maps nor utilization in workshop.json', t => {
+  const outDir=path.join(temporary(t),'missing-kerf');
+  const report=generateMeasuredDrawingsDirectory({recipe:compile('complete'),outDir,
+    shopProfile:{sheetSizeMm:[2750,1830],trimMm:0},includePdf:false});
+  assert.equal(report.ok,true);
+  assert.equal(report.cutting,null);
+  assert.ok(report.sheetFiles.every(s=>!['cutting','cut-list'].includes(s.kind)));
+  const workshop=JSON.parse(fs.readFileSync(path.join(outDir,'workshop.json'),'utf8'));
+  assert.equal(workshop.total,null);
+  assert.deepEqual(workshop.sheets,[]);
+  assert.equal(workshop.panels.length,1);
 });
 
 test('a drawing revision cannot overwrite an existing destination or reuse its sheets', t => {

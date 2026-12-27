@@ -9,10 +9,14 @@ import { test } from 'node:test';
 import { inflateSync } from 'node:zlib';
 import PDFDocument from 'pdfkit';
 import { makeAssemblyTransfer } from '../fixtures/measured-transfer.mjs';
+import { installationSurvey } from '../fixtures/installation.mjs';
+import { assertInstallationCells } from '../fixtures/installation-cells.mjs';
 import { property } from '../fixtures/property.mjs';
+import { planMeasured } from '../scripts/measured-design.mjs';
 import { compileMeasuredDraftRecipe } from '../scripts/measured-draft-plan.mjs';
 import { generateMeasuredDrawingsDirectory } from '../scripts/Generate-MeasuredDrawings.mjs';
 import { buildMeasuredDrawingPack } from '../scripts/measured-drawings-model.mjs';
+import { verifyMeasuredDrawingPack } from '../scripts/measured-drawings-verify.mjs';
 import { renderDrawingAlbumPdf } from '../scripts/measured-drawings-pdf.mjs';
 import { robotoFile, textWidthMm } from '../scripts/measured-drawings-fonts.mjs';
 import { drawingSources, readOrderAlbum } from '../scripts/order-album.mjs';
@@ -72,6 +76,64 @@ test('issued PDF retains physical frames on every A3 and A4 page, vector text an
     assert.doesNotMatch(html, /(?:href|src)\s*=\s*["']https?:|url\s*\(\s*["']?https?:/i);
     const pin = readOrderAlbum(outDir, drawingSources(recipe, null, null));
     assert.deepEqual(readOrderAlbum(outDir), pin);
+  }
+});
+
+// Decode the pinned PDFKit writer's own page references, font subsets and
+// positioned glyphs. Searchable titles or outline strings cannot prove a cell.
+function pdfCells(pdf) {
+  const objects=new Map([...pdf.toString('latin1').matchAll(/^(\d+) 0 obj\n([\s\S]*?)\nendobj/gm)]
+    .map(([,id,body])=>[id,body]));
+  function stream(id) {
+    const body=objects.get(id);
+    const [,length]=body.match(/\/Length (\d+)\s+\/Filter \/FlateDecode/);
+    const start=body.indexOf('\nstream\n')+8;
+    return inflateSync(Buffer.from(body.slice(start,start+Number(length)),'latin1')).toString('latin1');
+  }
+  const tree=[...objects.values()].find(b=>b.includes('/Type /Pages'));
+  const [,kids]=tree.match(/\/Kids \[([^\]]+)\]/);
+  return [...kids.matchAll(/(\d+) 0 R/g)].map(([,id])=>{
+    const page=objects.get(id),fonts=new Map(),ink=[];
+    const resources=objects.get(page.match(/\/Resources (\d+) 0 R/)[1]);
+    for(const [,face,font] of resources.matchAll(/\/(F\d+) (\d+) 0 R/g)) {
+      const map=stream(objects.get(font).match(/\/ToUnicode (\d+) 0 R/)[1]);
+      const glyphs=new Map();
+      for(const [,from,to,points] of map.matchAll(/<(\w+)> <(\w+)> \[([^\]]+)\]/g)) {
+        let index=parseInt(from,16);
+        for(const [,point] of points.matchAll(/<(\w{4})>/g)) glyphs.set(index++,String.fromCharCode(parseInt(point,16)));
+        assert.equal(index,parseInt(to,16)+1);
+      }
+      fonts.set(face,glyphs);
+    }
+    const data=stream(page.match(/\/Contents (\d+) 0 R/)[1]);
+    for(const [,face,run] of data.matchAll(/BT\n\/(F\d+) [\d.]+ Tf\n([\s\S]*?)\nET/g)) {
+      for(const [,x,y,glyph] of run.matchAll(/^[\d.]+ 0 0 -1 ([\d.]+) ([\d.]+) Tm\n<(\w{4})> Tj/gm)) {
+        const text=fonts.get(face).get(parseInt(glyph,16));
+        assert.ok(text);
+        ink.push({x:Number(x),y:Number(y),text});
+      }
+    }
+    assert.equal(ink.length,data.match(/> Tj/g).length);
+    return ink;
+  });
+}
+
+test('installation PDF glyphs match the verified cells at their printed coordinates',()=>{
+  const {recipe}=compileMeasuredDraftRecipe(planMeasured(installationSurvey()));
+  for(const paperFormat of ['A3','A4']) {
+    const pack=buildMeasuredDrawingPack(recipe,{paperFormat});
+    assert.deepEqual(verifyMeasuredDrawingPack(recipe,pack).issues,[]);
+    const sheets=pack.sheets.filter(s=>s.kind==='installation');
+    assert.ok(sheets.length>=2);
+    const print={...pack,sheets};
+    const ink=pdfCells(renderDrawingAlbumPdf(print));
+    assert.equal(ink.length,sheets.length);
+    for(const [i,s] of sheets.entries()) assertInstallationCells(s,ink[i],'PDF');
+    for(const key of ['headerH','rowH']) {
+      const copy=structuredClone(print),table=copy.sheets[0].tables[0];
+      table[key]=String(table[key]);
+      assert.throws(()=>renderDrawingAlbumPdf(copy),/Non-finite drawing coordinate/);
+    }
   }
 });
 

@@ -480,15 +480,12 @@ function hasLift({spec}) {
 
 // A configuration override must not erase a measured ceiling or reduce the
 // surveyed pull envelope. Retain these inputs for readback even without playback.
-function liftMotionInputs(plan, cfg, animated) {
+function liftMotionInputs(plan, cfg, animated, room, ceilingYMm) {
   const measured = plan.kinematics;
-  const room = plan.roomEnvelope && roomMotionInputs(plan.roomEnvelope,plan.depth,plan.frontFacing,!!plan.corner);
   const settings = {...measured, ...cfg};
-  const ceilings = [plan.ceilingYMm, measured?.ceilingYMm, cfg.ceilingYMm, room?.ceilingYMm].filter(n => n !== undefined);
   const projections = [measured?.handleProjectionMm, cfg.handleProjectionMm].filter(n => n !== undefined);
   const maxima = [measured?.doorMaxAngleDeg, cfg.doorMaxAngleDeg].filter(n => n !== undefined);
-  check(ceilings.every(n => Number.isFinite(n) && n > 0) &&
-    maxima.every(n => Number.isFinite(n) && n >= 1 && n <= 180) &&
+  check(maxima.every(n => Number.isFinite(n) && n >= 1 && n <= 180) &&
     projections.every(n => Number.isFinite(n) && n >= 0), 'Invalid lift clearance inputs');
   const limits = new Map();
   for (const source of [measured, cfg]) {
@@ -502,7 +499,7 @@ function liftMotionInputs(plan, cfg, animated) {
   }
   const inputs = {
     animated,
-    ...(ceilings.length ? {ceilingYMm:Math.min(...ceilings)} : {}),
+    ...(ceilingYMm===undefined ? {} : {ceilingYMm}),
     handleProjectionMm: Math.max(0,...projections),
     doorMaxAngleDeg: maxima.length ? Math.min(...maxima) : 110,
     doorLimiters: Object.fromEntries(limits),
@@ -577,6 +574,7 @@ export function measuredVerdict(plan, compliance, kinematics, recipe) {
     }
   }
   const installation=installationSummary(recipe);
+  const ceilingYMm=(recipe?.liftMotion??recipe?.kitchenMotion??recipe?.roomMotion)?.ceilingYMm;
   for (const issue of installationIssues(recipe)) {
     issues.push(issue);
     for (const zone of zones) if (issue.id===zone.id || issue.id?.startsWith(zone.id+'/')) zone.issues.push(issue);
@@ -585,7 +583,7 @@ export function measuredVerdict(plan, compliance, kinematics, recipe) {
   const blocked = issues.length > 0 || kinematics?.ok === false;
   const ok = !blocked && !partial && compliance.ok === true;
   return {ok, status:blocked || !compliance.ok ? 'blocked' : partial ? 'partial' : 'complete',
-    partial, zones, issues, ...(installation?{installation}:{}),
+    partial, zones, issues, ...(installation?{installation}:{}), ...(ceilingYMm===undefined?{}:{ceilingYMm}),
     complianceOk:compliance.ok, kinematicsOk:kinematics?.ok ?? null};
 }
 
@@ -606,9 +604,14 @@ export function installationRequirements(entry) {
     ...(entry.liftOffClearanceMm!==undefined?{liftOffClearanceMm:entry.liftOffClearanceMm}:{})};
 }
 
-export function surveyCeiling(plan) {
-  const values=[plan.ceilingYMm,plan.kinematics?.ceilingYMm].filter(n=>n!==undefined);
-  return values.length ? Math.min(...values) : undefined;
+// Absolute Y elevations share one datum. The route's clear height is a
+// separate constraint and is never an input to the room or opening sweep.
+function ceilingLimits(sources) {
+  const values=Object.values(sources);
+  check(values.every(n=>Number.isFinite(n) && n>0),'Invalid ceiling elevation');
+  const external=[sources.site,sources.measured,sources.options].filter(n=>n!==undefined);
+  return {siteCeilingYMm:external.length?Math.min(...external):undefined,
+    ceilingYMm:values.length?Math.min(...values):undefined};
 }
 
 export function compileMeasuredDraftRecipe(plan, options = {}) {
@@ -644,18 +647,24 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const allowedCores = Array.isArray(shopProfile?.allowedCoreThicknessesMm)
     ? shopProfile.allowedCoreThicknessesMm : null;
   const kCfg = options.kinematics ?? plan.kinematics ?? {};
-  const comparePanelNames = options.comparePanelNames !== undefined ? Boolean(options.comparePanelNames) : true;
-  const lifts = plan.transfer.some(hasLift);
-  const kitchen=plan.transfer.some(hasKitchenMotion) || (!plan.roomEnvelope &&
-    (surveyCeiling(plan)!==undefined || kCfg.ceilingYMm!==undefined ||
-      (plan.corner && (plan.kinematics?.handleProjectionMm || kCfg.handleProjectionMm))));
-  const animateOpenings = options.animateOpenings === true || kCfg?.nativeAnimation === true ||
-    ((lifts || kitchen) && plan.kinematics?.nativeAnimation === true);
   const frontFacing = options.frontFacing ?? plan.frontFacing ?? DEFAULT_FRONT_FACING;
   check(frontFacing === '-Z' || frontFacing === '+Z', 'frontFacing must be "-Z" or "+Z"');
   if (plan.roomEnvelope) check(!plan.frontFacing || frontFacing===plan.frontFacing,'Room orientation differs from survey');
+  const room=plan.roomEnvelope && roomMotionInputs(plan.roomEnvelope,plan.depth,frontFacing,!!plan.corner);
+  const ceilingSourcesYMm=Object.fromEntries(Object.entries({
+    site:plan.ceilingYMm,measured:plan.kinematics?.ceilingYMm,options:options.kinematics?.ceilingYMm,
+    room:room?.ceilingYMm
+  }).filter(([,value])=>value!==undefined));
+  const {siteCeilingYMm,ceilingYMm}=ceilingLimits(ceilingSourcesYMm);
+  const comparePanelNames = options.comparePanelNames !== undefined ? Boolean(options.comparePanelNames) : true;
+  const lifts = plan.transfer.some(hasLift);
+  const kitchen=plan.transfer.some(hasKitchenMotion) || (!plan.roomEnvelope &&
+    (ceilingYMm!==undefined ||
+      (plan.corner && (plan.kinematics?.handleProjectionMm || kCfg.handleProjectionMm))));
+  const animateOpenings = options.animateOpenings === true || kCfg?.nativeAnimation === true ||
+    ((lifts || kitchen) && plan.kinematics?.nativeAnimation === true);
   const motionInputs = lifts || kitchen || plan.roomEnvelope
-    ? liftMotionInputs({...plan,frontFacing},kCfg,animateOpenings) : kCfg;
+    ? liftMotionInputs(plan,kCfg,animateOpenings,room,ceilingYMm) : kCfg;
   const frontPlusZ = frontFacing === '+Z';
   const corner=plan.corner;
   if (corner) check(frontFacing===plan.frontFacing && !plan.fittings?.length,
@@ -1224,6 +1233,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const calculatedHoles = validateFittingLayout(fittings, assemblies, { frontFacing });
   const recipe = {
     ...(corner?{corner}:{}),
+    ...(ceilingYMm===undefined?{}:{ceilingSourcesYMm}),
     ...(assemblies.some(a=>a.spec?.back?.mode==='grooved') ? {rearGrooveIdentity:'local-v1'} : {}),
     ...(lifts ? {liftMotion:motionInputs} : kitchen?{kitchenMotion:motionInputs}:
       plan.roomEnvelope?{roomMotion:motionInputs}:{}),
@@ -1263,9 +1273,9 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     nativeVerified: false
   };
 
-  if (plan.roomEnvelope!==undefined) recipe.roomEnvelope=assessRoomEnvelope(plan.roomEnvelope,recipe,surveyCeiling(plan));
+  if (plan.roomEnvelope!==undefined) recipe.roomEnvelope=assessRoomEnvelope(plan.roomEnvelope,recipe,siteCeilingYMm);
   if (plan.deliveryAndErection!==undefined)
-    recipe.deliveryAndErection=evaluateDelivery(plan.deliveryAndErection,recipe,surveyCeiling(plan),
+    recipe.deliveryAndErection=evaluateDelivery(plan.deliveryAndErection,recipe,siteCeilingYMm,
       Math.max(motionInputs.handleProjectionMm??0,plan.kinematics?.handleProjectionMm??0));
   const kinematics = analyzeMeasuredMotion(recipe,motionInputs);
   const verdict = measuredVerdict(plan, compliance, kinematics, recipe);
@@ -1365,6 +1375,8 @@ function analyzeMeasuredMotion(recipe,kCfg) {
     }
     const kinematics = analyzeOpeningKinematics({
       doors: [...derivedDoors, ...(kCfg.extraDoors ?? [])],
+      sideWalls: recipe.roomEnvelope && roomMotionInputs(recipe.roomEnvelope.survey,plan.depth,
+        recipe.frontFacing,!!corner).sideWalls,
       ceilingYMm: kCfg.ceilingYMm,
       doorLimiters: kCfg.doorLimiters,
       drawers: [...derivedDrawers, ...(kCfg.drawers ?? [])],
@@ -1789,11 +1801,21 @@ function verifyLiftClearance(recipe) {
 // An edited album or imported recipe must retain the same physical blockers.
 export function verifyInstallationReports(recipe) {
   const {roomEnvelope:room,deliveryAndErection:delivery,verdict}=recipe;
+  const cfg=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion;
+  const sources=recipe.ceilingSourcesYMm;
+  check(sources===undefined || (sources && typeof sources==='object' && !Array.isArray(sources) &&
+    Object.keys(sources).length && Object.keys(sources).every(k=>['site','measured','options','room'].includes(k))),
+    'Invalid ceiling sources');
+  const {ceilingYMm,siteCeilingYMm}=ceilingLimits(sources??{});
+  check(cfg?.ceilingYMm===ceilingYMm && verdict?.ceilingYMm===ceilingYMm &&
+    [recipe.roomMotion,recipe.liftMotion,recipe.kitchenMotion].filter(c=>c!==undefined).length<=1 &&
+    (room!==undefined || sources?.room===undefined) &&
+    [room,delivery].every(r=>r===undefined || (r?.ceilingYMm===ceilingYMm && r.siteCeilingYMm===siteCeilingYMm)),
+    'Ceiling source or motion verdict mismatch');
   if (room!==undefined) {
     verifyRoomEnvelope(recipe,sameRecordValue);
-    const cfg=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion;
     const bounds=roomMotionInputs(room.survey,recipe.projectBoundsMm.depth,recipe.frontFacing,!!recipe.corner);
-    check(cfg && Number.isFinite(cfg.ceilingYMm) && cfg.ceilingYMm<=room.ceilingYMm &&
+    check(cfg && sources?.room===bounds.ceilingYMm &&
       bounds.obstacles.every(box=>cfg.obstacles?.some(o=>sameRecordValue(o,box))),
       'Room motion constraints missing or weakened');
     verifyLiftClearance(recipe);

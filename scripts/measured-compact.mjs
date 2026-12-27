@@ -4,6 +4,16 @@ import {unverifiedApplianceDoors} from './measured-draft-plan.mjs';
 const numbers = (record, keys) => Object.fromEntries(keys
   .filter(k => Number.isFinite(record?.[k])).map(k => [k, record[k]]));
 const flag = value => typeof value === 'boolean' ? value : null;
+const noApprovals = {engineeringApproved:false,productionApproved:false,
+  manufacturingBlankSizesVerified:false,attachmentVerified:false};
+
+export function measuredToolErrorResult({code,message},compact) {
+  const value=compact ? {
+    compact:true,ok:false,code,message:message.slice(0,512),truncated:message.length>512,
+    ...noApprovals
+  } : {code,message};
+  return {isError:true,content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value};
+}
 const zoneKinds = ['planned', 'reserved', 'unresolved', 'previewOnly'];
 const optionalCounts = ['assemblies','panels','bands','totalBandLengthMm','veneers',
   'mitreCuts','grooves','curvedPanels','animatedBlocks','fittings','calculatedHoles'];
@@ -21,6 +31,25 @@ const questions = new Map([
   ['ROUTE_NOT_MEASURED',['deliveryAndErection','mm','Каковы проёмы, лифт, повороты и высота для сборки?']],
   ['ROOM_NOT_MEASURED',['roomEnvelope','mm','Уточните сечения ниши, отметки пола и потолка, препятствия.']]
 ]);
+
+// The diagnostic preview may end before a required site measurement.
+// Preserve each affected module even when several need the same input.
+export function compactVariantIssues(verdict,compliance,stock) {
+  const missing=new Set(compliance.unverified), openQuestions=[];
+  verdict.issues.forEach((issue,i)=>{
+    const code=issue.code==='lift-ceiling-unknown'?'LIFT_CEILING_UNKNOWN':issue.code;
+    const question=questions.get(code);
+    if (!question) return;
+    const id=issue.id??issue.ids?.[0];
+    const moduleId=verdict.zones?.find(z=>id===z.id || id?.startsWith(z.id+'/'))?.id;
+    const [inputField,unit,prompt]=question;
+    missing.add(code);
+    openQuestions.push({path:'verdict.issues['+i+']',code,id,...(moduleId?{moduleId}:{}),inputField,unit,prompt});
+  });
+  const all=[...verdict.issues,...compliance.gostIssues,...compliance.shopIssues,...(stock?.issues??[])];
+  const issues=all.slice(0,16);
+  return {issues,issueCount:all.length,omittedIssues:all.length-issues.length,missing:[...missing],openQuestions};
+}
 
 export function compactMeasuredResult(result) {
   const {recipe, verdict, compliance, materialCatalogReport: catalog, verification, diff} = result;
@@ -45,6 +74,7 @@ export function compactMeasuredResult(result) {
   if (room) summary.roomEnvelope={ok:room.ok===true,scribeCount:room.scribes.length,
     ...numbers(room,['floorDeltaMm','ceilingDeltaMm','ceilingYMm','floorYMm','leftDriftMm','rightDriftMm'])};
   if (delivery) summary.deliveryAndErection={verdict:delivery.verdict,clearHeightMm:delivery.clearHeightMm,
+    ...numbers(delivery,['ceilingYMm']),
     warnings:delivery.warnings.slice(0,8).map(({id,code})=>({id,code})),warningCount:delivery.warnings.length};
   const washers=result.kinematics?.liftSweeps?.filter(s=>s.dishwasher);
   // Imported drawing recipes have no sweep report. Keep the physical
@@ -144,9 +174,9 @@ export function compactMeasuredResult(result) {
   return {
     compact:true, ok:result.ok === true, projectId:result.projectId ?? recipe.projectId,
     verdict:verdict ? {ok:verdict.ok, status:verdict.status, partial:flag(verdict.partial),
-      complianceOk:flag(verdict.complianceOk), kinematicsOk:flag(verdict.kinematicsOk),
+      complianceOk:flag(verdict.complianceOk), kinematicsOk:flag(verdict.kinematicsOk), ...numbers(verdict,['ceilingYMm']),
       catalogOk:flag(catalog?.ok ?? verdict.catalogOk), issueCount:issues.length} : null,
     summary, openQuestions, discrepancies, omitted, truncated,
-    engineeringApproved:false, productionApproved:false, manufacturingBlankSizesVerified:false, attachmentVerified:false
+    ...noApprovals
   };
 }

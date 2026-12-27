@@ -101,7 +101,7 @@ test('one shop snapshot controls design admission and stock while an unanimated 
     shelfCount: 0, doors: 'overlay-double16' };
   measured.kinematics = { doorLimiters: { 'm1/cab/door-left': 32.5 } };
   fs.writeFileSync(input, JSON.stringify(measured));
-  fs.writeFileSync(shop, JSON.stringify({ sheetSizeMm: [2800,2070], allowedCoreThicknessesMm: [18] }));
+  fs.writeFileSync(shop, JSON.stringify({ sheetSizeMm: [2800,2070], trimMm:0, kerfMm:0, allowedCoreThicknessesMm: [18] }));
   fs.writeFileSync(once, [
     "import fs from 'node:fs';",
     "const read = fs.readFileSync; let calls = 0;",

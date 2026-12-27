@@ -39,6 +39,7 @@ export function renderDrawingAlbumPdf(pack) {
   const denyExternal = () => { throw Error('External drawing resource.'); };
   for (const sheet of pack.sheets) {
     const [width, height] = sheet.paperMm.map(mm => mm * ptPerMm);
+    if (![width,height].every(Number.isFinite)) throw Error('Non-finite drawing coordinate.');
     const svg = renderDrawingSheetSvg(sheet);
     for (const ch of new Set(svg.match(/[^\x00-\x7f]/gu))) {
       const code = ch.codePointAt(0);

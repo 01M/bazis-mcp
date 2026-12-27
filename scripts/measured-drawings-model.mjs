@@ -1,6 +1,6 @@
 import {computePanelCutSizeMm} from './panel-finish-geometry.mjs';
 export {computePanelCutSizeMm};
-import {planSheetCuts} from './measured-cutting.mjs';
+import {planSheetCuts,areaUm2,boardAreaM2,areaPercent} from './measured-cutting.mjs';
 import {workshopSchedule} from './drawing-workshop.mjs';
 // Deterministic zero-dependency ESKD 2D drawing pack builder (GOST 2.302-68 scales,
 // GOST 2.104 sheet frames/title blocks, A3/A4 assembly album, vertical sections,
@@ -362,8 +362,8 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
         finishedWidthMm: p.faceSizeMm[1],
         cutLengthMm,
         cutWidthMm,
-        areaM2: round3((cutLengthMm * cutWidthMm) / 1e6),
-        finishedAreaM2: round3((p.faceSizeMm[0] * p.faceSizeMm[1]) / 1e6),
+        areaM2: boardAreaM2(areaUm2(cutLengthMm,cutWidthMm)),
+        finishedAreaM2: boardAreaM2(areaUm2(p.faceSizeMm[0],p.faceSizeMm[1])),
         bandSides,
         bandSummary: formatBandSummary(bandSides),
         bands: structuredClone(p.bands ?? []),
@@ -433,8 +433,8 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
   }
   // Round the sum, never multiply the rounding error by the batch size.
   for(const m of materialMap.values()) {
-    m.cutAreaM2=round3(m.panels.reduce((s,p)=>s+p.cutLengthMm*p.cutWidthMm,0)/1e6);
-    m.finishedAreaM2=round3(m.panels.reduce((s,p)=>s+p.finishedLengthMm*p.finishedWidthMm,0)/1e6);
+    m.cutAreaM2=boardAreaM2(m.panels.reduce((s,p)=>s+areaUm2(p.cutLengthMm,p.cutWidthMm),0n));
+    m.finishedAreaM2=boardAreaM2(m.panels.reduce((s,p)=>s+areaUm2(p.finishedLengthMm,p.finishedWidthMm),0n));
   }
 
   // Edge banding linear length summary (m).
@@ -492,7 +492,7 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
     entry.boreCount += (f.bores ?? []).length;
   }
 
-  const totalBoardAreaM2 = round3(panelRecords.reduce((s,r)=>s+r.cutLengthMm*r.cutWidthMm,0)/1e6);
+  const totalBoardAreaM2 = boardAreaM2(panelRecords.reduce((s,r)=>s+areaUm2(r.cutLengthMm,r.cutWidthMm),0n));
   const totalBores = panelRecords.reduce((s, r) => s + r.bores.length, 0);
   const totalGrooves = panelRecords.reduce((s, r) => s + r.grooves.length, 0);
 
@@ -1301,8 +1301,9 @@ function buildInstallationSheets(workshop, bom, verdict, paper, titleBlockCfg) {
     title='Обмер помещения и подрезка доборов';
     const s=room.survey;
     const obstacles=new Set(s.zones.map(z=>'zone/'+z.id));
+    const walls=new Map([['wall/left','Левая стена'],['wall/right','Правая стена'],['wall/sections','Недостаточно сечений']]);
     const motion=(verdict.issues??[]).filter(e=>e.code==='door-vs-ceiling' ||
-      ['drawer-vs-obstacle','door-vs-obstacle'].includes(e.code) && obstacles.has(e.ids[1]));
+      ['drawer-vs-obstacle','door-vs-obstacle'].includes(e.code) && (obstacles.has(e.ids[1]) || walls.has(e.ids[1])));
     notes=[room.issues.length || motion.length?'СТОП   /   Есть конфликты на объекте':'Проверить на объекте перед подрезкой',
       'Единый ноль. Y вверх. Координаты зон по осям проекта.',
       'Положительный уход расширяет нишу. Сечение на задней стене.',
@@ -1327,7 +1328,7 @@ function buildInstallationSheets(workshop, bom, verdict, paper, titleBlockCfg) {
     table('clearance','Просвет над модулем   /   для навешивания и снятия',
       ['Модуль','Ограничение','Просвет, мин.','Теневой шов','На съём'],[55,83,46,42,36],
       room.clearances.map(c=>[ref(c.id),c.limitId==='ceiling'?'Потолок':
-        obstacles.has(c.limitId)?'Зона '+c.limitId.slice(5):ref(c.limitId),
+        obstacles.has(c.limitId)?'Зона '+c.limitId.slice(5):walls.get(c.limitId)??ref(c.limitId),
         fmtMm(c.availableMm),optional(c.shadowGap),optional(c.liftOffClearanceMm)]));
     table('scribe','Карта подрезки доборов   /   лицо и тыл   ·   запас от '+fmtMm(s.scribeReserveMm)+' мм',
       ['Добор','Стена','Y','Ширина','Глубина лиц. / тыл','Оставить лиц. / тыл','Снять лиц. / тыл'],
@@ -1343,7 +1344,7 @@ function buildInstallationSheets(workshop, bom, verdict, paper, titleBlockCfg) {
       ['Объект','Причина','Зона'],[86,108,68],
       [...room.issues.map(e=>[ref(e.id),causes[e.code]??e.code,e.zoneId??'—']),
         ...motion.map(e=>[ref(e.ids[0]),e.code==='drawer-vs-obstacle'?'Выдвижение ящика':'Открывание фасада',
-          e.code==='door-vs-ceiling'?'Потолок':e.ids[1].slice(5)])]);
+          e.code==='door-vs-ceiling'?'Потолок':walls.get(e.ids[1])??e.ids[1].slice(5)])]);
   }
   if(delivery) {
     page=null;
@@ -2219,7 +2220,7 @@ function buildCutSheets(cuts,sheet,index,paper,titleBlockCfg) {
   const id=(index+1)+' / '+cuts.sheetCount;
   const title='Раскрой   '+id+'    ·    '+catalogLabel(sheet.material)+'    /    '+subtitle;
   const s=createSheetBuilder({kind:'cutting',paper,titleBlockCfg,title,subtitle});
-  const fill=round2(sheet.parts.reduce((sum,p)=>sum+p.w*p.h,0)*100/(L*W));
+  const fill=areaPercent(sheet.parts.reduce((sum,p)=>sum+areaUm2(p.w,p.h),0n),areaUm2(L,W));
   const table=s.addTable({id:'cut-summary',x:s.body.x,y:s.body.y,
     headers:['Лист','Материал','Деталей','КИМ, %','Остаток %','Пропил / Опиловка'],
     colWidths:[22,s.body.w-146,22,32,26,44],rowH,headerH,fontMm,
@@ -2952,7 +2953,7 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
   };
 
   const usages=panelUsages(bom);
-  const cutting=options.shopProfile?.sheetSizeMm ? planSheetCuts(bom.panels,options.shopProfile) : null;
+  const cutting=planSheetCuts(bom.panels,options.shopProfile);
   const workshop=workshopSchedule(bom,cutting,recipe);
   const sectionCuts = deriveSectionCuts(recipe);
   const drafts = [

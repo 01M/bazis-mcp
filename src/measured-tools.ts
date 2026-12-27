@@ -50,6 +50,8 @@ const baseMeasuredFields = {
   removableShelfSideGapMm: z.number().finite().min(0).max(10).optional(),
   comparePanelNames: z.boolean().optional(),
   animateOpenings: z.boolean().optional(),
+  kinematics: z.strictObject({ceilingYMm: z.number().finite().positive().max(100000)}).optional()
+    .describe('Optional ceiling cap on the common Y datum. Cannot relax a measured clearance.'),
   frontFacing: z.enum(['+Z', '-Z']).optional(),
   shopProfile: z.record(z.string(), z.unknown()).optional(),
   materialCatalog: z.record(z.string(), z.unknown()).optional()
@@ -256,6 +258,9 @@ export function validationSummary(issues: readonly {path?: readonly unknown[] | 
       .join('').replace(/^\./, '').slice(0, 100);
     return (path || 'input') + ' — ' + issue.message.replace(/\s+/g, ' ').slice(0, 140);
   });
+  // Handled validation errors travel twice (text JSON and structured JSON).
+  // Keep whole diagnostics and the omitted count within the response budget.
+  while (rows.length > 1 && Buffer.byteLength(JSON.stringify(rows.join('\n'))) > 1000) rows.pop();
   if (issues.length > rows.length) rows.push('… +' + (issues.length - rows.length));
   return rows.join('\n').slice(0, 1536);
 }
@@ -472,6 +477,7 @@ function compileOptions(parsed: Omit<DraftInput, 'measured'>, projectId: string)
       : {}),
     ...(parsed.comparePanelNames !== undefined ? { comparePanelNames: parsed.comparePanelNames } : {}),
     ...(parsed.animateOpenings !== undefined ? { animateOpenings: parsed.animateOpenings } : {}),
+    ...(parsed.kinematics !== undefined ? { kinematics: parsed.kinematics } : {}),
     ...(parsed.frontFacing !== undefined ? { frontFacing: parsed.frontFacing } : {}),
     ...(parsed.shopProfile !== undefined ? {shopProfile: parsed.shopProfile} : {})
   };
@@ -649,6 +655,7 @@ export async function generateMeasuredDrawings(input: unknown, store = localDraf
     let compliance: ComplianceSummary | undefined;
     if (parsed.recipe !== undefined) {
       measuredPlan.validateMeasuredDraftRecipe(parsed.recipe);
+      if (parsed.kinematics !== undefined) throw new Error('A recipe already binds its ceiling inputs.');
       recipe = parsed.recipe;
     } else {
       const projectId = parsed.projectId ?? ('measured-' + crypto.randomUUID().replaceAll('-', ''));
@@ -675,6 +682,7 @@ export async function generateMeasuredDrawings(input: unknown, store = localDraf
     });
     const verification = drawingsVerify.verifyMeasuredDrawingPack(recipe, pack, {
       shopProfile: parsed.shopProfile,
+      kinematics,
       receipt: parsed.receipt ?? null
     });
 

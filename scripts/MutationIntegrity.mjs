@@ -26,7 +26,27 @@ import {grooveAuditMutations} from './groove-audit-mutations.mjs';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
 const aperture='shared stock, pivot and explicit relief are required by the installed opening';
 const equipment='equipment keepout rejects foreign panels and mount datums while construction edits remain visible';
+const elevations='one ceiling binds removal, motion, assembly and verdict across every input order';
+const swapped='another ceiling cannot supply even a passing room, motion, route or verdict to a drawing';
+const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
+const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...[
+   ['option-cap',elevations,'options:options.kinematics?.ceilingYMm','options:undefined'],
+   ['site-cap',elevations,'site:plan.ceilingYMm','site:undefined'],
+   ['room-cap',elevations,'assessRoomEnvelope(plan.roomEnvelope,recipe,siteCeilingYMm)','assessRoomEnvelope(plan.roomEnvelope,recipe)'],
+   ['motion-cap',swapped,'cfg?.ceilingYMm===ceilingYMm &&',''],
+   ['verdict-cap',swapped,'verdict?.ceilingYMm===ceilingYMm &&',''],
+   ['survey-cap',swapped,'sources?.room===bounds.ceilingYMm &&',''],
+   ['mixed-room',swapped,'[room,delivery].every','[delivery].every'],
+   ['mixed-route',swapped,'[room,delivery].every','[room].every'],
+   ['gola-mouth',measuredChannel,'of golaObstacles(asm,true)','of []','room-envelope'],
+   ['gola-zone',measuredChannel,'actualFittings,recipe.roomEnvelope','actualFittings,undefined','kitchen-gola'],
+   ['gola-spoof',measuredChannel,'Math.abs(v-lo[k])<1e-7','true','kitchen-carcass'],
+   ['error-wire',wire,',structuredContent:value','', 'measured-compact'],
+   ['error-bound',wire,'truncated:message.length>512','truncated:message.length>=512','measured-compact']
+ ].map(([id,title,from,to,file='measured-draft-plan'])=>['installation-integrity-'+id,'scripts/'+file+'.mjs',
+   'tests/installation-integrity.test.mjs',title,[[from,to]]]),
  ...substrateEditMutations, ...workshopAuditMutations, ...motionAuditMutations, ...grooveAuditMutations,
  ...roomEnvelopeMutations, ...deliveryMutations, ...installationDrawingMutations, ...variantMutations,
  ...golaMutations, ...kitchenDrawingMutations,
@@ -63,11 +83,11 @@ const mutations=[
  ["work-legend-key","scripts/drawing-inventory.mjs","tests/workshop-schedule.test.mjs","workshop references and operation flags follow physical bores on every printed schedule",[["if(!same(legend.rows.slice(n)","if(false && !same(legend.rows.slice(n)"]]],
  ["work-missing-member","scripts/drawing-workshop.mjs","tests/workshop-schedule.test.mjs","workshop references and operation flags follow physical bores on every printed schedule",[["(patterns.get(pattern)??0)+count","(patterns.get(pattern)??0)+1"]]],
  ["work-wrong-edge","scripts/drawing-workshop.mjs","tests/workshop-schedule.test.mjs","workshop references and operation flags follow physical bores on every printed schedule",[["edge:b.code","edge:'W2'"]]],
- ["work-group-area","scripts/measured-drawings-model.mjs","tests/workshop-schedule.test.mjs","gross face layers and sheet utilization reconcile all copies and round only the final sum",[["s+p.cutLengthMm*p.cutWidthMm","s+p.areaM2*1e6"]]],
+ ["work-group-area","scripts/measured-drawings-model.mjs","tests/workshop-schedule.test.mjs","gross face layers and sheet utilization reconcile all copies and round only the final sum",[["s+areaUm2(p.cutLengthMm,p.cutWidthMm)","s+BigInt(Math.round(p.areaM2*1e12))"]]],
  ["work-skip-stack","scripts/drawing-workshop.mjs","tests/workshop-schedule.test.mjs","gross face layers and sheet utilization reconcile all copies and round only the final sum",[["order=++ordinal[side]","order=1"]]],
  ["work-swap-face","scripts/drawing-workshop.mjs","tests/workshop-schedule.test.mjs","gross face layers and sheet utilization reconcile all copies and round only the final sum",[["face=side===0?'Z+':'Z−'","face=side===1?'Z+':'Z−'"]]],
  ["work-one-copy","scripts/drawing-workshop.mjs","tests/workshop-schedule.test.mjs","gross face layers and sheet utilization reconcile all copies and round only the final sum",[["row.grossAreaM2+=","row.grossAreaM2="]]],
- ["work-first-sheet","scripts/drawing-workshop.mjs","tests/workshop-schedule.test.mjs","gross face layers and sheet utilization reconcile all copies and round only the final sum",[["mm2*10000/(area*sheetCount)","mm2*10000/area"]]],
+ ["work-first-sheet","scripts/drawing-workshop.mjs","tests/workshop-schedule.test.mjs","gross face layers and sheet utilization reconcile all copies and round only the final sum",[["areaPercent(um2,stock)","areaPercent(um2,area)"]]],
  ["work-export-mismatch","scripts/drawing-inventory.mjs","tests/workshop-schedule.test.mjs","gross face layers and sheet utilization reconcile all copies and round only the final sum",[["if(!same(schedule,pack.workshop))","if(false)"]]],
  ["work-print-mismatch","scripts/drawing-inventory.mjs","tests/workshop-schedule.test.mjs","gross face layers and sheet utilization reconcile all copies and round only the final sum",[["!same(rows,list.flatMap(t=>t.rows))","false"]]],
  ["work-skip-side","scripts/drawing-workshop.mjs","tests/workshop-schedule.test.mjs","missing stock stays distinct from zero and long coating lists paginate without merging articles",[["![0,1].includes(side)","false"]]],
@@ -697,8 +717,8 @@ const mutations=[
  ["window-xml-sign","scripts/measured-xml-verify.mjs","tests/measured-xml-verify.test.mjs","through cut XML requires exact signed location, depth and explicit dimensions",[["act.sign===exp.sign &&",""]]],
  ["window-xml-type","scripts/measured-xml-verify.mjs","tests/measured-xml-verify.test.mjs","through cut XML requires exact signed location, depth and explicit dimensions",[["String(act.type).trim()==='0' &&",""]]],
  ["window-xml-length","scripts/measured-xml-verify.mjs","tests/measured-xml-verify.test.mjs","through cut XML requires exact signed location, depth and explicit dimensions",[["Math.abs(act.lengthMm-expLen)<=0.001","true"]]],
- ["cut-kerf","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["kerf = um(profile.kerfMm ?? 0)","kerf = 0"]]],
- ["cut-trim","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["trim = um(profile.trimMm ?? 0)","trim = 0"]]],
+ ["cut-kerf","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["kerf = um(profile.kerfMm)","kerf = 0"]]],
+ ["cut-trim","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["trim = um(profile.trimMm)","trim = 0"]]],
  ["cut-grain","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["grain==='none' ?","true ?"]]],
  ["cut-lock","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["profile.grain ?? ",""]]],
  ["cut-best","scripts/measured-cutting.mjs","tests/cutting-integrity.test.mjs","best fit preserves grain, kerf and edge trim",[["short<best.short","short>best.short"]]],
@@ -743,7 +763,7 @@ const mutations=[
  ["drawing-waive-out-of-bounds","scripts/measured-drawings-verify.mjs","tests/measured-drawings.test.mjs","independent verifier rejects non-standard scale, label overlap, out-of-frame, missing bore/groove, BOM drift and non-false approval",[["if (!boxInsideFrame(l, frame)) {","if (false) {"]]],
  ["drawing-waive-missing-bore","scripts/measured-drawings-verify.mjs","tests/measured-drawings.test.mjs","independent verifier rejects non-standard scale, label overlap, out-of-frame, missing bore/groove, BOM drift and non-false approval",[["if (!matchBoreList(exp.bores, cov.bores)) {","if (false) {"]]],
  ["drawing-waive-missing-groove","scripts/measured-drawings-verify.mjs","tests/measured-drawings.test.mjs","independent verifier rejects non-standard scale, label overlap, out-of-frame, missing bore/groove, BOM drift and non-false approval",[["if (!matchGrooveList(exp.grooves, cov.grooves)) {","if (false) {"]]],
- ["drawing-waive-bom-area","scripts/measured-drawings-verify.mjs","tests/measured-drawings.test.mjs","independent verifier rejects non-standard scale, label overlap, out-of-frame, missing bore/groove, BOM drift and non-false approval",[["if (!Number.isFinite(actualBoardAreaM2) || Math.abs(actualBoardAreaM2 - expectedBoardAreaM2) > 0.005) {","if (false) {"]]],
+ ["drawing-waive-bom-area","scripts/measured-drawings-verify.mjs","tests/measured-drawings.test.mjs","independent verifier rejects non-standard scale, label overlap, out-of-frame, missing bore/groove, BOM drift and non-false approval",[["if (actualBoardAreaM2 !== expectedBoardAreaM2) {","if (false) {"]]],
  ["drawing-waive-approvals","scripts/measured-drawings-verify.mjs","tests/measured-drawings.test.mjs","independent verifier rejects non-standard scale, label overlap, out-of-frame, missing bore/groove, BOM drift and non-false approval",[["if (pack[flag] !== false) {","if (false) {"]]],
  ["drawing-skip-overlap-solver","scripts/measured-drawings-model.mjs","tests/measured-drawings.test.mjs","tight bore spacing (8.5 mm edge + 32 mm pitch) produces zero overlapping dimension labels",[["if (!blockers.some(b => boxesOverlap(box, b, 0.3))) {","if (true) {"]]],
  ["drawing-skip-panel-dedup","scripts/measured-drawings-model.mjs","tests/measured-drawings.test.mjs","builds complete A3 ESKD album + deduplicated panel drilling sheets and passes independent verification with zero overlaps",[["let group = profileMap.get(rec.profileSignature);","let group = null;"]]],

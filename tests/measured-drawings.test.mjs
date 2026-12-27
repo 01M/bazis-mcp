@@ -676,7 +676,7 @@ test('narrow cards rotate in local XY and retain unrotated machining evidence',(
   assert.equal(card.sourceCoverage.rotated,true);
   assert.equal(card.sourceCoverage.finishedSizeMm[0],200);
   assert.ok(pack.sheets.some(s=>s.tables.some(t=>t.rows.some(row=>row[0]?.includes(' отв. Ø')))));
-  assert.throws(()=>buildMeasuredDrawingPack(recipe,{shopProfile:{sheetSizeMm:[100,100]}}),/Oversize/);
+  assert.throws(()=>buildMeasuredDrawingPack(recipe,{shopProfile:{sheetSizeMm:[100,100],trimMm:0,kerfMm:0}}),/Oversize/);
 });
 
 test('stock summary and final dimension strokes clear narrow labels',()=>{

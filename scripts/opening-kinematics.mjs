@@ -381,6 +381,85 @@ function firstBlocked(stop, blocked) {
   return {first:high, limit};
 }
 
+// A measured wall is a half-space per height interval. In the room,
+// normal·point >= limit(Y). For slides and side hinges the Y range is
+// constant and independent of XZ, so projecting the sweep is exact.
+function wallContact(span,{normal,rows},reserve) {
+  const [low,high]=projection(span,WORLD_AXES[1]);
+  const nearest=projection(span,normal)[0];
+  reserve(rows.length);
+  for (let j=1;j<rows.length;j++) {
+    const a=rows[j-1],b=rows[j];
+    const from=Math.max(low,a.y),to=Math.min(high,b.y);
+    if (to<from) continue;
+    const gradient=(b.limit-a.limit)/(b.y-a.y);
+    const edge=y=>a.limit+(y-a.y)*gradient-OVERLAP_EPS;
+    if (nearest>=Math.max(edge(from),edge(to))) continue;
+    if (!span.door?.lift) return true;
+    // The lift's height changes with depth. Separate against the sloping
+    // wall itself and both rotating edges, clipping each to this Y band.
+    const direction=[normal[0],-gradient,normal[2]];
+    if (projection(span,direction)[0]>=edge(a.y)-gradient*a.y) continue;
+    const {i,k,door}=span;
+    const fixed=normal[k]*(normal[k]<0?door.maxMm:door.minMm)[k];
+    if (planeAxes(span).some(axis=>{
+      if (!axis[i]) return false;
+      const ratio=normal[i]/axis[i];
+      const bound=projection(span,axis)[ratio<0?1:0];
+      const outside=y=>fixed+ratio*(bound-y*axis[1])>=edge(y);
+      return outside(from) && outside(to);
+    })) continue;
+    if (span.hi-span.lo<=ARC_RESOLUTION_DEG) return true;
+    const mid=(span.lo+span.hi)/2;
+    const wall={normal,rows};
+    return wallContact(arc(door,span.lo,mid),wall,reserve) ||
+      wallContact(arc(door,mid,span.hi),wall,reserve);
+  }
+  return false;
+}
+
+function checkSideWalls(walls,doors,drawers,budget,conflicts,step) {
+  if (!walls.length) return;
+  const rows=walls[0].rows;
+  for (const d of doors) {
+    const [y,Y]=projection(arc(d,0,d.effectiveMaxDeg),WORLD_AXES[1]);
+    if (y<rows[0].y-1e-7 || Y>rows[rows.length-1].y+1e-7) {
+      conflicts.push({kind:'door-vs-obstacle',doorId:d.id,obstacleId:'wall/sections'});
+    }
+    for (const wall of walls) {
+      budget.fixedPair();
+      const hit=firstBlocked(d.effectiveMaxDeg,deg=>wallContact(arc(d,0,deg),wall,budget.reserve));
+      if (!hit) continue;
+      const witness=d.samples?.find(s=>wallContact(arc(d,s.value,s.value),wall,budget.reserve));
+      conflicts.push({kind:'door-vs-obstacle',doorId:d.id,obstacleId:wall.id,
+        firstConflictAngleDeg:witness?.value??hit.first,
+        ...(d.lift || d.limitAgainstFixed?{maxSafeDoorLimiterDeg:hit.limit}:{})});
+    }
+  }
+  for (const dr of drawers) {
+    if (dr.minMm[1]<rows[0].y || dr.maxMm[1]>rows[rows.length-1].y) {
+      conflicts.push({kind:'drawer-vs-obstacle',drawerId:dr.id,obstacleId:'wall/sections',firstConflictPullMm:0});
+    }
+    for (const wall of walls) {
+      budget.fixedPair();
+      // Linear travel reaches its worst wall projection at one endpoint.
+      const blocked=pull=>{
+        const {x0,x1,z0,z1}=boxSweepBounds(dr,pull);
+        return wallContact({minMm:[x0,dr.minMm[1],z0],maxMm:[x1,dr.maxMm[1],z1]},wall,budget.reserve);
+      };
+      if (!blocked(dr.travelMm)) continue;
+      let lo=0,hi=dr.count-1;
+      while (lo<hi) {
+        const mid=Math.floor((lo+hi)/2);
+        if (blocked(sampleAt(mid,dr.count,dr.travelMm,step))) hi=mid;
+        else lo=mid+1;
+      }
+      conflicts.push({kind:'drawer-vs-obstacle',drawerId:dr.id,obstacleId:wall.id,
+        firstConflictPullMm:sampleAt(lo,dr.count,dr.travelMm,step)});
+    }
+  }
+}
+
 function checkLifts(doors, drawers, obstacles, ceiling, budget, independent, simultaneous) {
   const sweeps = [];
   for (const lift of doors.filter(d => d.lift)) {
@@ -498,6 +577,7 @@ export function analyzeOpeningKinematics({
   doors = [],
   drawers = [],
   obstacles = [],
+  sideWalls = [],
   ceilingYMm,
   doorLimiters = {},
   stepDeg = 2,
@@ -574,6 +654,13 @@ export function analyzeOpeningKinematics({
     const envelope = o.handleProjectionMm === undefined ? o : movingEnvelope(o, o.frontFacing);
     return { id:o.id, minMm:envelope.minMm, maxMm:envelope.maxMm, sweep: boxSweepBounds(envelope) };
   });
+  check(Array.isArray(sideWalls) && (sideWalls.length===0 || sideWalls.length===2),'invalid side walls');
+  for (const {id,normal,rows} of sideWalls) {
+    check(!seen.has(id) && triple(normal) && normal[1]===0 && Array.isArray(rows) &&
+      rows.length>=3 && rows.length<=64 && rows.every(({y,limit},j)=>Number.isFinite(limit) &&
+        Number.isFinite(y) && (!j || y>rows[j-1].y) && y===sideWalls[0].rows[j]?.y),'invalid side wall');
+    seen.add(id);
+  }
   const budget = checkComparisonBudget(normDoors, normDrawers, normObstacles, pairs);
   const independentConflicts = [];
   const simultaneousConflicts = [];
@@ -585,6 +672,7 @@ export function analyzeOpeningKinematics({
       return { value, poly: doorObb(d, value) };
     });
   }
+  checkSideWalls(sideWalls,allDoors,normDrawers,budget,independentConflicts,travelStepMm);
 
   // 1. Independent door swing vs static obstacles (and closed other fronts).
   for (const d of normDoors) {
@@ -704,7 +792,7 @@ export function analyzeOpeningKinematics({
     checkedDoors: allDoors.length,
     ...(liftSweeps.length ? {liftSweeps} : {}),
     checkedDrawers: drawers.length,
-    checkedObstacles: normObstacles.length,
+    checkedObstacles: normObstacles.length+sideWalls.length,
     independentConflicts,
     simultaneousConflicts,
     conflicts,

@@ -1,5 +1,24 @@
 # Historical defect property coverage
 
+## Room and installation audit after kitchen fixes
+
+The audit refers to `caf95eb`. Replay on the integrated kitchen baseline with [the installation tests](testing.md#installation-replay). Keep the concrete failures alongside the seeded cases.
+
+| Findings | Regression and generated invariant |
+| --- | --- |
+| B-01, M01 | [Measured walls](../tests/room-envelope.test.mjs) compare a swing with an equivalent solid obstacle. Vary hinge, limiter, station height, tolerance, wall slope and slides or lifts on signed axes. [Both corner hands](../tests/room-envelope-plan.test.mjs) use world depth. A wall at 91° can bind at the rear edge. |
+| B-02, M02–M03 | A low projecting shelf catches a touching rail even under a clear roof. Check each part through the requested stroke, including a constriction that widens again, and reject a survey ending 0.001 mm short. |
+| B-03–B-05 | [Removal and scribing](../tests/room-envelope.test.mjs) keep Gola and handles in the swept volume on signed fronts, distinguish 9.999 from 10 mm and separate own and foreign vents. At 45°, 90° and 135° use exact slopes. For a 1 mm tolerance vary the offset through 8.999, 9 and 9.001 mm, then test zero residual. |
+| B-06, B-12 | [Ceiling inputs](../tests/installation-integrity.test.mjs) vary the limiting source and pass 916 mm while blocking 915.999 mm. Swap a passing room, delivery report, motion or verdict independently and rebuild the album. [Lift and room](../tests/delivery-erection-plan.test.mjs) distinguish absolute Y from route headroom. [Stdio](../tests/mcp-profile.test.mjs) rejects substitutions in both XML and drawing imports. |
+| M04–M06 | [Delivery](../tests/delivery-erection.test.mjs) checks a motion cap at positive floor Y, recipe orientation without an assembly override and nominal carcass height with a separately transported plinth. |
+| B-07–B-08, M07–M10 | [Stock and storage](../tests/variant-metrics.test.mjs) omit individual allowances, accept explicit zeroes, exclude mitres, subtract the upright rear rail and preserve the [bound 350 mm kit](../tests/measured-variants.test.mjs). Permute three blanks totalling 520565474500 µm². Require 0.520565475 m² across schedules and reject an altered total. |
+| B-09 | [Gola](../tests/installation-integrity.test.mjs) varies grip, insertion and metal intersections. A measured zone blocks its variant. A changed obstacle with the same ID, a mount or a bore still fails admission. The [comparison](../tests/mcp-profile.test.mjs) retains the valid alternative without Gola. |
+| B-10–B-11 | [Questions](../tests/variant-metrics.test.mjs) at indices 0, 15, 16 and 30 retain module, field, units and issue path with the omitted count. [Error JSON](../tests/installation-integrity.test.mjs) checks lengths around 512, then [stdio](../tests/mcp-profile.test.mjs) checks both representations for handled errors. |
+| B-13–B-14, M11–M13 | [A3/A4](../tests/installation-drawings.test.mjs) reject an extra instruction disguised as a stamp, compressed labels, string heights and coordinate overflow. Corrupt the Z interval, erection decision or door stop independently. |
+| M14–M19 | [Cell checks](../fixtures/installation-cells.mjs) locate actual SVG text and ASCII DXF entities by table, row and column. Swap the lift decision or exchange scribe, removal, survey and zone cells. [PDF](../tests/measured-workshop-pdf.test.mjs) decodes positioned glyphs using the embedded font maps in the installed test suite. |
+
+The targeted edits are in [room](../scripts/room-envelope-mutations.mjs), [delivery](../scripts/delivery-erection-mutations.mjs), [variants](../scripts/variant-mutations.mjs), [sheets](../scripts/installation-drawing-mutations.mjs) and [cross-checks](../scripts/MutationIntegrity.mjs). The source-only run excludes compiled MCP, PDF and planner dependencies. These checks do not establish site fit, actual hardware behaviour or paper scale.
+
 ## Kitchen audit after room integration
 
 The numbers refer to the audit of `6a2fe70`. Replay from the repository root after build. The default property seed is `12648430`. Retain the fixed boundary in each test when changing the generator.

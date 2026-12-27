@@ -212,14 +212,14 @@ function channelBoxes(asm,clearance) {
   });
 }
 
-export function golaObstacles(asm) {
-  return channelBoxes(asm,false);
+export function golaObstacles(asm,clearance=false) {
+  return channelBoxes(asm,clearance);
 }
 
 export function verifyGolaClearance(recipe,actualFittings) {
   const zones=recipe.assemblies.flatMap(a=>channelBoxes(a,true).map(b=>({...b,owner:a})));
   if (!zones.length) return;
-  verifyKitchenHardware(recipe,zones.map(({id,minMm:min,maxMm:max})=>({id,min,max})),actualFittings);
+  verifyKitchenHardware(recipe,zones.map(({id,minMm:min,maxMm:max})=>({id,min,max})),actualFittings,recipe.roomEnvelope);
   if (actualFittings!==undefined) return;
   const openings=kitchenKeepouts(recipe);
   for (const q of zones) {

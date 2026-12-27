@@ -21,7 +21,7 @@ test('best fit preserves grain, kerf and edge trim',()=>{
     assert.throws(()=>planSheetCuts([panel(W,L,0)],profile),/Oversize/);
     assert.equal(planSheetCuts([panel(W,L,0)],{...profile,grain:'none'}).sheets[0].parts[0].rotate,true);
   });
-  const result=planSheetCuts([panel(600,400,0)],{sheetSizeMm:[1000,700],grain:'none'});
+  const result=planSheetCuts([panel(600,400,0)],{sheetSizeMm:[1000,700],grain:'none',trimMm:0,kerfMm:0});
   assert.equal(result.sheets[0].parts[0].rotate,true);
 });
 

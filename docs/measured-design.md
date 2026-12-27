@@ -37,6 +37,10 @@ Use [the complete synthetic input](../fixtures/installation.mjs) for a reproduci
 
 ### Delivery and erection
 
+For opening and removal, measure the walls through the highest point of travel. The solver checks each side at the relevant elevations and depths on both wings. A missing section above a moving part blocks clearance. Removal includes the signed handle projection and physical Gola profiles. A module's own ventilation reserve moves with it. Other modules and surveyed service zones remain fixed. An obstruction in the Gola insertion space or grip blocks the affected variant even if it clears the metal.
+
+The recipe retains `ceilingSourcesYMm` for the common-datum site, measured motion, optional compiler cap and tolerance-adjusted room. A direct MCP measured request may supply top-level `kinematics.ceilingYMm` as a tighter cap. The lowest available elevation binds motion, removal, delivery and the verdict. Recompile older surveyed recipes from their original measurements if they lack the source record. Reusing a handle or importing a recipe cannot override these inputs.
+
 Supply `deliveryAndErection` with clear dimensions after handles, rails and obstructions along the route. The clearance is a total allowance on each axis, also applied to raising and standing height. Omit a turn or elevator only when it is outside the declared route.
 
 ```json
@@ -75,7 +79,9 @@ No writes or new handles. Changing a wall span, a named reserve, a measured nich
 
 Storage is rectangular clear volume in litres. Deduct partitions, shelves, plinth, roof, captured backs and setbacks. Count only drawer interiors in occupied bays and include separate empty shelf bays. Appliance bays and ventilation shafts contribute no storage. Ambiguous cutout, curved or mitred modules are listed as excluded. This estimate does not include hardware displacement or rate a usable load. The workshop schedule supplies board blanks, ordered gross finish layers, edge length, L/C Gola and hardware kits with separate member patterns. Sheet count and utilization require explicit `shopProfile.sheetSizeMm`, `trimMm` and `kerfMm`. Utilization divides all blank area by the full area of all sheets. A missing profile leaves utilization null.
 
-Compact measured replies and comparisons include `structuredContent` alongside the same text JSON. Existing full plans and rendered albums keep their text transport. Compact measurement questions add `inputField`, `unit` and `prompt` beside the evidence path and affected ID. Treat the enclosing handle, revision and digest as the question's snapshot. Never apply an answer to another draft. A fresh measurement needs a fresh plan.
+An explicit zero allowance is valid. Incomplete stock inputs leave the sheet list empty and the total null in the workshop schedule. Areas are summed in integer square micrometres before rounding the reported total. Variant rows retain the first 16 issues and report `omittedIssues`. The complete verdict supplies `missing` codes and `openQuestions` with measurement fields, units and affected modules.
+
+Compact measured replies, comparisons and handled measured tool errors include `structuredContent` alongside the same text JSON. Existing full plans and rendered albums keep their text transport. Compact measurement questions add `inputField`, `unit` and `prompt` beside the evidence path and affected ID. Treat the enclosing handle, revision and digest as the question's snapshot. Never apply an answer to another draft. A fresh measurement needs a fresh plan.
 
 ## Modern kitchen construction
 

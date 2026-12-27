@@ -4,6 +4,47 @@ import {installationSurvey,installationStock,installationVariants} from '../fixt
 import {propertyAsync} from '../fixtures/property.mjs';
 import {compareMeasuredVariants as compare,generateMeasuredDrawings as draw} from '../dist/measured-tools.js';
 import {modernKitchen} from '../fixtures/modern-kitchen.mjs';
+import {runnerBinding,runnerProject} from '../fixtures/measured-runner-binding.mjs';
+
+test('the fitted 350 runner and incomplete stock agree in comparison and drawing responses',async()=>{
+  const measured=runnerProject(350);
+  measured.hardwareBindings=[runnerBinding(350)];
+  measured.deliveryAndErection=installationSurvey().deliveryAndErection;
+  const variants=[{id:'first',operations:[]},{id:'second',operations:[]}];
+  const complete={...installationStock,trimMm:0,kerfMm:0};
+  for(const key of ['trimMm','kerfMm','sheetSizeMm',null]) {
+    const shopProfile={...complete};
+    if(key) delete shopProfile[key];
+    const {variants:[row]}=await compare({measured,variants,shopProfile});
+    const album=await draw({measured,shopProfile});
+    assert.equal(album.ok,true);
+    assert.equal(row.ok,true);
+    assert.deepEqual(row.metrics.hardware,[{name:'Направляющие',article:'760H3500S + T51.7601 ×2',qty:1,boreCount:4}]);
+    assert.deepEqual(row.metrics.hardware,album.workshop.hardware);
+    assert.equal(row.missing.includes('NO_HARDWARE_SPECIFIED'),false);
+    assert.equal(row.missing.includes('CUTTING_INPUTS_REQUIRED'),!!key);
+    assert.equal(album.cutting===null,!!key);
+    assert.equal(row.metrics.cutting===null,!!key);
+    assert.deepEqual(row.metrics.cutting,album.workshop.total);
+    assert.deepEqual(row.metrics.sheets,album.workshop.sheets);
+  }
+});
+
+test('a wall unit still asks for its lift stroke after thirty unrelated clashes',async()=>{
+  const measured=installationSurvey();
+  delete measured.runs[2].levels[2].cabinet.liftOffClearanceMm;
+  measured.roomEnvelope.zones.push(...Array.from({length:30},(_,i)=>({id:'Pipe'+i,kind:'pipe',
+    minMm:[55,100+i*20,250],maxMm:[60,105+i*20,255]})));
+  const {variants:[row]}=await compare({measured,variants:installationVariants().slice(0,2)});
+  assert.equal(row.ok,false);
+  assert.equal(row.issues.length,16);
+  assert.equal(row.omittedIssues,15);
+  assert.ok(row.issues.every(i=>i.code==='ROOM_ZONE'));
+  assert.ok(row.missing.includes('MISSING_LIFT_OFF_CLEARANCE'));
+  const [q]=row.openQuestions;
+  assert.deepEqual([q.path,q.id,q.moduleId,q.inputField,q.unit],
+    ['verdict.issues[30]','work/upper','work/upper','cabinet.liftOffClearanceMm','mm']);
+});
 
 test('comparison reconciles physical quantities against both installed albums and isolates rejected edits',async()=>{
   const measured=installationSurvey(),variants=installationVariants();

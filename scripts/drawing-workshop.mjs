@@ -1,6 +1,7 @@
 // Tables for review and procurement, not a machine program. Group physical
 // instances, never profile representatives. Units in the file are explicit.
 import {kitchenKeepouts} from './kitchen-carcass.mjs';
+import {areaUm2,areaM2,areaPercent} from './measured-cutting.mjs';
 
 export function workshopSchedule(bom,cutting,recipe) {
   const faces=new Map(), panels=[], banding=[];
@@ -20,10 +21,10 @@ export function workshopSchedule(bom,cutting,recipe) {
       const face=side===0?'Z+':'Z−', order=++ordinal[side];
       const key=JSON.stringify([material,thicknessMm,textureOrientation,face,order]);
       if(!faces.has(key)) faces.set(key,{material,thicknessMm,textureOrientation,face,order,
-        marks:[],grossAreaM2:0});
+        marks:[],grossAreaM2:0n});
       const row=faces.get(key);
       row.marks.push(p.mark);
-      row.grossAreaM2+=p.finishedLengthMm*p.finishedWidthMm;
+      row.grossAreaM2+=areaUm2(p.finishedLengthMm,p.finishedWidthMm);
     }
     panels.push({identity:p.identity,designation:p.designation,mark:p.mark,position:p.articlePosition,
       module:p.assemblyName,name:p.name,material:p.material,coreMm:p.coreThicknessMm,
@@ -32,24 +33,24 @@ export function workshopSchedule(bom,cutting,recipe) {
       edges:p.bandSummary,operations:p.machiningNote});
   }
   const finish=Array.from(faces.values());
-  for(const row of finish) row.grossAreaM2=Math.round(row.grossAreaM2*1e3)/1e9;
+  for(const row of finish) row.grossAreaM2=areaM2(row.grossAreaM2);
   const sheets=[];
   let total=null;
   if(cutting) {
     const {lengthMm,widthMm}=cutting;
-    const area=lengthMm*widthMm;
-    let used=0, count=0;
-    function totals(partCount,mm2,sheetCount) {
-      return {partCount,blankAreaM2:Math.round(mm2*1000)/1e9,
-        stockAreaM2:Math.round(area*sheetCount*1000)/1e9,
-        utilizationPct:Math.round(mm2*10000/(area*sheetCount))/100};
+    const area=areaUm2(lengthMm,widthMm);
+    let used=0n, count=0;
+    function totals(partCount,um2,sheetCount) {
+      const stock=area*BigInt(sheetCount);
+      return {partCount,blankAreaM2:areaM2(um2),stockAreaM2:areaM2(stock),
+        utilizationPct:areaPercent(um2,stock)};
     }
     for(const [i,sheet] of cutting.sheets.entries()){
-      const mm2=sheet.parts.reduce((sum,b)=>sum+b.w*b.h,0);
-      used+=mm2;
+      const um2=sheet.parts.reduce((sum,b)=>sum+areaUm2(b.w,b.h),0n);
+      used+=um2;
       count+=sheet.parts.length;
       sheets.push({sheet:i+1,material:sheet.material,coreMm:sheet.thicknessMm,lengthMm,widthMm,
-        ...totals(sheet.parts.length,mm2,1)});
+        ...totals(sheet.parts.length,um2,1)});
     }
     if(sheets.length) total={sheetCount:sheets.length,...totals(count,used,sheets.length)};
   }

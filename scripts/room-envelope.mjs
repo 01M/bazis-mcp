@@ -1,5 +1,6 @@
 import {kitchenKeepouts} from './kitchen-carcass.mjs';
 import {golaObstacles} from './kitchen-gola.mjs';
+import {movingEnvelope} from './opening-kinematics.mjs';
 
 const um=n=>Math.round(n*1000);
 const mm=n=>um(n)/1000;
@@ -70,12 +71,27 @@ function roomLimits(room) {
     floorYMm:mm(Math.max(...floors)+t),ceilingYMm:mm(Math.min(...ceilings)-t),zones};
 }
 
+function wallSlopes(room) {
+  const tangent=delta=>delta%45===0 ? delta/45 : Math.tan(delta*Math.PI/180);
+  return {left:tangent(room.leftAngleDeg-90),right:tangent(room.rightAngleDeg-90)};
+}
+
 // The legacy straight motion frame always faces -Z. Corner motion and all
 // static engineering checks already use the final world coordinates.
 export function roomMotionInputs(room,depth,frontFacing,isCorner) {
   const {zones,ceilingYMm}=roomLimits(validateRoomEnvelope(room));
   const reflect=!isCorner && frontFacing==='+Z';
-  return {ceilingYMm,obstacles:zones.map(({id,minMm:lo,maxMm:hi})=>({id:'zone/'+id,
+  // Inside a section nx*X + nz*Z >= limit(Y). Both wings share the
+  // same world walls, even when the moving front itself faces ±X.
+  const plus=isCorner && frontFacing==='+Z', slope=wallSlopes(room);
+  const sideWalls=['left','right'].map(side=>{
+    const nx=side==='left'?1:-1, nz=plus?slope[side]:-slope[side];
+    return {id:'wall/'+side,normal:[nx,0,nz],rows:room.sections.map(s=>({
+      y:s.yMm,limit:(nx*um(s.leftMm)-(nx<0?um(s.widthMm):0)+um(room.toleranceMm))/1000
+        -(plus?0:depth*slope[side])
+    }))};
+  });
+  return {ceilingYMm,sideWalls,obstacles:zones.map(({id,minMm:lo,maxMm:hi})=>({id:'zone/'+id,
     minMm:reflect?[lo[0],lo[1],mm(depth-hi[2])]:lo,
     maxMm:reflect?[hi[0],hi[1],mm(depth-lo[2])]:hi}))};
 }
@@ -102,8 +118,11 @@ function scribe(panel,rows,frontDepthMm,rearDepthMm,slope,room,issues) {
   const side=panel.panelId==='filler-left'?'left':'right',stockMm=mm(hi[0]-lo[0]);
   const t=room.toleranceMm;
   const points=rows.map(row=>{
-    const start=(side==='left'?um(hi[0])-row.leftUm:row.rightUm-um(lo[0]))/1000;
-    const keepMm=start+frontDepthMm*slope[side],rearKeepMm=start+rearDepthMm*slope[side];
+    const startUm=side==='left'?um(hi[0])-row.leftUm:row.rightUm-um(lo[0]);
+    // Cancel exact 1:1 runs before converting to mm at the stock limit.
+    const start=startUm/1000, exact=Number.isInteger(slope[side]);
+    const keepMm=exact?(startUm+um(frontDepthMm)*slope[side])/1000:start+frontDepthMm*slope[side];
+    const rearKeepMm=exact?(startUm+um(rearDepthMm)*slope[side])/1000:start+rearDepthMm*slope[side];
     return {yMm:row.yMm,keepMm,trimMm:stockMm-keepMm,rearKeepMm,rearTrimMm:stockMm-rearKeepMm};
   });
   const widths=points.flatMap(p=>[p.keepMm,p.rearKeepMm]);
@@ -113,15 +132,28 @@ function scribe(panel,rows,frontDepthMm,rearDepthMm,slope,room,issues) {
   return {id,side,stockMm,frontDepthMm,rearDepthMm,points};
 }
 
-function clearance(asm,objects,zones,ceilingYMm,issues) {
+function stations(sections,low,high) {
+  return [low,...sections.filter(s=>s.yMm>low && s.yMm<high).map(s=>s.yMm),high]
+    .map(y=>sectionAt(sections,y));
+}
+
+function gapAt({lo,hi,rear,front},row,side,slope,t) {
+  const drift=Math.min(rear*slope[side],front*slope[side]);
+  const gapUm=side==='left'?um(lo[0])-row.leftUm:row.rightUm-um(hi[0]);
+  return (gapUm-um(t))/1000+drift;
+}
+
+function clearance(asm,objects,{zones,ceilingYMm},room,slope,issues) {
   const {id,shadowGap,liftOffClearanceMm}=asm;
   if (shadowGap===undefined && liftOffClearanceMm===undefined && asm.kitchenUse!=='wall') return;
   check([shadowGap,liftOffClearanceMm].every(v=>v===undefined || distance(v)),'invalid clearance on '+id);
   // Translation straight up. A rail can catch a lower projecting part even
   // when the crown itself clears. Contact at rest leaves zero travel.
   let availableMm=Infinity,limitId='ceiling';
-  for (const part of asm.panels) {
-    const {worldMinMm:lo,worldMaxMm:hi}=part;
+  const {sections,toleranceMm:t}=room;
+  for (const part of objects) {
+    if (part.owner!==id || part.reserved) continue;
+    const {lo,hi,rows}=part;
     const gap=mm(ceilingYMm-hi[1]);
     if (gap<availableMm) { availableMm=gap; limitId='ceiling'; }
     function stop(key,min,max) {
@@ -131,6 +163,33 @@ function clearance(asm,objects,zones,ceilingYMm,issues) {
     }
     for (const q of objects) if (q.owner!==id) stop(q.id,q.lo,q.hi);
     for (const z of zones) stop('zone/'+z.id,z.minMm,z.maxMm);
+    if (!rows || !liftOffClearanceMm) continue;
+    // Each rectangular part sweeps its entire closed volume (checked
+    // below) and the slab above its OWN top. A taper can reverse before
+    // the end of the stroke. Missing survey height is not free space.
+    const end=mm(hi[1]+liftOffClearanceMm), last=sections[sections.length-1].yMm;
+    if (end>last) {
+      issues.push({code:'ROOM_SECTION_COVERAGE',id:part.id});
+      if (mm(last-hi[1])<availableMm) { availableMm=mm(last-hi[1]); limitId='wall/sections'; }
+    }
+    const sweep=stations(sections,hi[1],Math.min(end,last));
+    for (const side of ['left','right']) {
+      const gap=row=>gapAt(part,row,side,slope,t);
+      // A fitted scribe already follows the wall. Any inward slope along
+      // that edge catches immediately, unlike the rectangular stock.
+      const fitted=part.scribed===side;
+      if (fitted && rows.some((r,i)=>i>0 && gap(r)<gap(rows[i-1])) && availableMm>0) {
+        availableMm=0; limitId='wall/'+side;
+      }
+      const datum=fitted?gap(sweep[0]):0;
+      for (let j=1;j<sweep.length;j++) {
+        const a=sweep[j-1],b=sweep[j],start=gap(a)-datum,finish=gap(b)-datum;
+        if (finish>=0) continue;
+        const contact=mm(a.yMm-hi[1])+(start<=0?0:mm(b.yMm-a.yMm)*start/(start-finish));
+        if (contact<availableMm) { availableMm=contact; limitId='wall/'+side; }
+        break;
+      }
+    }
   }
   if (shadowGap!==undefined && availableMm<shadowGap) issues.push({code:'SHADOW_GAP',id});
   if (liftOffClearanceMm===undefined) issues.push({code:'MISSING_LIFT_OFF_CLEARANCE',id});
@@ -148,16 +207,30 @@ export function assessRoomEnvelope(room,recipe,siteCeilingYMm) {
   }
   const {projectBoundsMm,frontFacing,corner,assemblies}=recipe;
   const depthMm=corner?.A.depthMm??projectBoundsMm.depth;
-  const slope={left:Math.tan((room.leftAngleDeg-90)*Math.PI/180),right:Math.tan((room.rightAngleDeg-90)*Math.PI/180)};
+  const slope=wallSlopes(room);
   const issues=[],scribes=[],clearances=[],objects=[];
   if (corner && room[corner.turn+'AngleDeg']!==90) issues.push({code:'CORNER_ANGLE',id:corner.B.anchorId});
+  const motion=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion;
   for (const asm of assemblies) {
-    for (const p of asm.panels) objects.push({id:p.identity,lo:p.worldMinMm,hi:p.worldMaxMm,owner:asm.id,p,wing:asm.wing});
+    const pull=Math.max(motion?.handleProjectionMm??0,corner?.handleMm?.[asm.wing]??0);
+    for (const p of asm.panels) {
+      const face=['door','drawer-facade','dishwasher-facade'].includes(p.role);
+      const {minMm:lo,maxMm:hi}=movingEnvelope({id:p.identity,minMm:p.worldMinMm,maxMm:p.worldMaxMm,
+        handleProjectionMm:face?pull:0},asm.frontFacing??frontFacing);
+      objects.push({id:p.identity,lo,hi,owner:asm.id,p,wing:asm.wing});
+    }
     for (const g of golaObstacles(asm)) objects.push({id:g.id,lo:g.minMm,hi:g.maxMm,owner:asm.id});
   }
-  for (const box of kitchenKeepouts(recipe)) objects.push({id:box.id,lo:box.min,hi:box.max});
+  for (const box of kitchenKeepouts(recipe)) objects.push({id:box.id,lo:box.min,hi:box.max,owner:box.owner,reserved:true});
+  // The insertion space and finger approach can be obstructed even when
+  // the thin metal webs and lips still clear the measured service zone.
+  for (const asm of assemblies) for (const q of golaObstacles(asm,true)) {
+    for (const z of limits.zones) if (q.minMm.every((v,k)=>v<z.maxMm[k] && q.maxMm[k]>z.minMm[k]))
+      issues.push({code:'ROOM_ZONE',id:q.id,zoneId:z.id});
+  }
   const plus=frontFacing==='+Z';
-  for (const {id,lo,hi,p,wing} of objects) {
+  for (const part of objects) {
+    const {id,lo,hi,p,wing}=part;
     if (lo[1]<limits.floorYMm) issues.push({code:'ROOM_FLOOR',id});
     if (hi[1]>limits.ceilingYMm) issues.push({code:'ROOM_CEILING',id});
     for (const z of limits.zones) if (lo.every((n,k)=>n<z.maxMm[k] && hi[k]>z.minMm[k])) {
@@ -167,24 +240,24 @@ export function assessRoomEnvelope(room,recipe,siteCeilingYMm) {
       issues.push({code:'ROOM_SECTION_COVERAGE',id});
       continue;
     }
-    const rows=[lo[1],...sections.filter(s=>s.yMm>lo[1] && s.yMm<hi[1]).map(s=>s.yMm),hi[1]]
-      .map(y=>sectionAt(sections,y));
+    const rows=stations(sections,lo[1],hi[1]);
     const rear=plus?lo[2]:mm(projectBoundsMm.depth-hi[2]);
     const front=plus?hi[2]:mm(projectBoundsMm.depth-lo[2]);
+    Object.assign(part,{rows,rear,front});
     if (p?.role==='filler' && wing==='B') issues.push({code:'SCRIBE_RETURN_UNMEASURED',id});
     else if (p?.role==='filler') {
-      scribes.push(scribe(p,rows,front,rear,slope,room,issues));
+      const cut=scribe(p,rows,front,rear,slope,room,issues);
+      part.scribed=cut.side;
+      scribes.push(cut);
       continue;
     }
     for (const side of ['left','right']) {
-      const drift=Math.min(rear*slope[side],front*slope[side]);
-      const gapUm=Math.min(...rows.map(r=>side==='left'?um(lo[0])-r.leftUm:r.rightUm-um(hi[0])));
-      const gap=(gapUm-um(t))/1000+drift;
+      const gap=Math.min(...rows.map(r=>gapAt(part,r,side,slope,t)));
       if (gap<0) issues.push({code:p?.role==='countertop'?'COUNTERTOP_WALL_CONFLICT':'ROOM_WALL',id,side,gapMm:gap});
     }
   }
   for (const asm of assemblies) {
-    const row=clearance(asm,objects,limits.zones,limits.ceilingYMm,issues);
+    const row=clearance(asm,objects,limits,room,slope,issues);
     if (row) clearances.push(row);
   }
   return {ok:!issues.length,survey:room,...(siteCeilingYMm!==undefined?{siteCeilingYMm}:{}),...limits,

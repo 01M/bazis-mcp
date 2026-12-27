@@ -31,7 +31,7 @@ export const golaMutations=[
   ['motion',motion,'of golaObstacles(asm)','of []','scripts/measured-draft-plan.mjs'],
   ['sink',hardware,'!overlaps(min,max)','true'],
   ['runner',hardware,"if (f.kind==='runner')","if (false)",'scripts/kitchen-carcass.mjs'],
-  ['mesh',hardware,'=>({id,min,max})),actualFittings);','=>({id,min,max})),actualFittings?[]:undefined);'],
+  ['mesh',hardware,'=>({id,min,max})),actualFittings,','=>({id,min,max})),actualFittings?[]:undefined,'],
   ['lip',mouth,"return 'SEALED_NOTCH';",'continue;','scripts/panel-finish-geometry.mjs'],
   ['open-edges',mouth,'if (open) continue;','', 'scripts/panel-finish-geometry.mjs'],
   ['xml-datum',xml,'verifyGola(local,frontPlusZ);','','scripts/measured-draft-plan.mjs']

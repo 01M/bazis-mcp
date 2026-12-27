@@ -59,6 +59,8 @@ test('stdio comparison is read-only, guard-bound and returns identical structure
     assert.deepEqual(first.structuredContent.variants.map(v=>v.status),['complete','complete','complete','blocked']);
     assert.deepEqual(await call(name,request),first);
     const stale=await call(name,{...request,measuredSha256:missing.structuredContent.measuredSha256});
+    assert.equal(stale.isError,true);
+    assert.deepEqual(stale.structuredContent,JSON.parse(stale.content[0].text));
     assert.equal(JSON.parse(stale.content[0].text).code,'DRAFT_MISMATCH');
     for (const bad of [[],variants.slice(0,1),[...variants,...variants],variants.map(v=>({...v,id:'x'}))])
       assert.equal((await call(name,{...request,variants:bad})).isError,true);
@@ -66,6 +68,43 @@ test('stdio comparison is read-only, guard-bound and returns identical structure
     assert.deepEqual(draw.structuredContent,JSON.parse(draw.content[0].text));
     assert.equal(draw.structuredContent.summary.verification.panelCount,49);
     assert.equal(draw.structuredContent.summary.roomEnvelope.scribeCount,1);
+    measured.roomEnvelope.zones.push({id:'strip',kind:'service',minMm:[950,452,570],maxMm:[960,455,575]});
+    const conflict=await call(name,{measured,variants:[{id:'profile',operations:[]},
+      {id:'plain',operations:[{op:'setGola',moduleId:'work/base',gola:null}]}]});
+    const [blocked,plain]=conflict.structuredContent.variants;
+    assert.equal(blocked.status,'blocked');
+    assert.ok(blocked.issues.some(i=>i.code==='ROOM_ZONE' && i.id==='work/base/gola/C1/grip' && i.zoneId==='strip'));
+    assert.equal(plain.status,'complete');
+  });
+});
+
+test('stdio rejects a substituted ceiling in both imported recipe paths and mirrors handled errors',async()=>{
+  await session(['--profile=measured'],'measured',async (_,call)=>{
+    const measured=installationSurvey();
+    measured.site={height:2470,commonDatum:true,minGap:0,maxGap:100,source:'survey'};
+    measured.kinematics.ceilingYMm=2435;
+    const plan=async ceilingYMm=>JSON.parse((await call('bazis_plan_measured_project',{
+      measured,kinematics:{ceilingYMm}})).content[0].text).recipe;
+    const low=await plan(2415),high=await plan(2440);
+    assert.equal(low.verdict.ceilingYMm,2415);
+    assert.equal(low.roomEnvelope.clearances[0].availableMm,15);
+    assert.equal(low.verdict.ok,false);
+    assert.equal(high.verdict.ceilingYMm,2435);
+    const draw='bazis_generate_measured_drawings';
+    const valid=await call(draw,{recipe:high,compact:true});
+    assert.equal(valid.structuredContent.ok,true);
+    assert.equal(valid.structuredContent.verdict.ceilingYMm,2435);
+    assert.equal(valid.structuredContent.summary.deliveryAndErection.ceilingYMm,2435);
+    for (const key of ['roomEnvelope','deliveryAndErection','kitchenMotion','verdict']) {
+      const recipe={...high,[key]:low[key]};
+      for(const [name,args] of [[draw,{compact:true}],['bazis_verify_measured_xml',{xmlText:'<model/>'}]]) {
+        const response=await call(name,{recipe,...args});
+        assert.equal(response.isError,true);
+        assert.deepEqual(response.structuredContent,JSON.parse(response.content[0].text));
+        assert.match(response.structuredContent.message,/ceiling/i);
+        if (args.compact) assert.equal(response.structuredContent.attachmentVerified,false);
+      }
+    }
   });
 });
 const measured = {width:9600,height:800,depth:400,source:'synthetic',
@@ -104,6 +143,10 @@ test('stdio profile confines discovery and dispatch and reuses compact drafts ac
       const bad=await call('bazis_edit_measured_project',{draftHandle:first.draftHandle,operations:Array(128).fill(row)});
       assert.equal(bad.isError,true);
       assert.match(bad.content[0].text,/\[0\]/);
+      if (row) {
+        assert.deepEqual(bad.structuredContent,JSON.parse(bad.content[0].text));
+        assert.match(bad.structuredContent.message,/… \+\d+$/);
+      }
       assert.ok(bytes(bad)<2500);
     }
   });

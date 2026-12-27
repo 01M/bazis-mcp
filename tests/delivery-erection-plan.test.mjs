@@ -6,10 +6,47 @@ import {modernKitchen} from '../fixtures/modern-kitchen.mjs';
 import {planMeasured} from '../scripts/measured-design.mjs';
 import {compileMeasuredDraftRecipe,validateMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
 import {bundleMeasuredDraftLibrary,loadMeasuredDraftSources} from '../scripts/measured-draft-bundle.mjs';
+import {property} from '../fixtures/property.mjs';
+import {buildMeasuredDrawingPack} from '../scripts/measured-drawings-model.mjs';
+import {verifyMeasuredDrawingPack} from '../scripts/measured-drawings-verify.mjs';
 
 const route=()=>({minCeilingMm:2240,clearanceMm:5,doors:[{widthMm:900,heightMm:2050}],
   elevator:{widthMm:1000,heightMm:2150,depthMm:2445,door:{widthMm:780,heightMm:2050}},
   turns:[{entryWidthMm:900,exitWidthMm:800,widthMm:2600,depthMm:2700,heightMm:2300}]});
+
+test('room and lift motion use absolute ceiling Y even when a lower route limits erection',()=>{
+  const check=(frontFacing,lift,cap)=>{
+    const cabinet={depthMm:382,panelThicknessMm:16,shelfCount:1,liftOffClearanceMm:16};
+    if (lift) cabinet.doors={mode:'overlay-lift',thicknessMm:16};
+    const measured={source:'upper survey',width:600,height:900,depth:400,
+      site:{height:980,minGap:0,maxGap:100,commonDatum:true,source:'survey'},
+      roomEnvelope:{commonDatum:true,toleranceMm:1,scribeReserveMm:1,leftAngleDeg:90,rightAngleDeg:90,
+        levels:[0,600].map(xMm=>({xMm,zMm:0,floorYMm:-11,ceilingYMm:1010})),
+        sections:[0,550,1100].map(yMm=>({yMm,leftMm:-200,widthMm:1000})),zones:[]},
+      deliveryAndErection:{minCeilingMm:910,clearanceMm:5,doors:[{widthMm:800,heightMm:2000}]},
+      runs:[{id:'r',width:600,levels:[{id:'upper',height:900,cabinet}]}],
+      kinematics:{ceilingYMm:960,doorMaxAngleDeg:90}};
+    const plan=planMeasured(measured,{frontFacing});
+    const compile=ceilingYMm=>compileMeasuredDraftRecipe(plan,{kinematics:{ceilingYMm}});
+    const {recipe,kinematics,ok}=compile(cap);
+    const motion=lift?'liftMotion':'roomMotion';
+    assert.equal(ok,true);
+    assert.equal(recipe[motion].ceilingYMm,cap);
+    assert.equal(recipe.deliveryAndErection.ceilingYMm,cap);
+    assert.equal(recipe.deliveryAndErection.clearHeightMm,910);
+    if(lift) assert.equal(kinematics.liftSweeps[0].ceilingClearanceMm,cap-898);
+    const other=compile(955).recipe;
+    const pack=buildMeasuredDrawingPack(recipe);
+    assert.deepEqual(verifyMeasuredDrawingPack(recipe,pack).issues,[]);
+    for(const key of [motion,'roomEnvelope','verdict']) {
+      const bad={...recipe,[key]:other[key]};
+      assert.throws(()=>validateMeasuredDraftRecipe(bad),/ceiling/i);
+      assert.ok(verifyMeasuredDrawingPack(bad,pack).issues.some(i=>i.code==='INSTALLATION_SOURCE'));
+    }
+  };
+  for(const sign of ['+Z','-Z']) for(const lift of [false,true]) check(sign,lift,920);
+  property('room and lift ceiling substitution',6,({int,pick})=>check(pick(['+Z','-Z']),pick([true,false]),int(916,950)));
+});
 
 test('delivery checks each compiled board on either wing and blocks a short cabin across recipe admission',()=>{
   const {code}=bundleMeasuredDraftLibrary(loadMeasuredDraftSources());

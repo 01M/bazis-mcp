@@ -5,7 +5,9 @@
 
 import { isStandardDrawingScale } from './gost-rules.mjs';
 import { isDeepStrictEqual as same } from 'node:util';
-import { verifyDrawingInventory } from './drawing-inventory.mjs';
+import { verifyDrawingInventory,expectedAreaUm2,expectedBoardM2,expectedPercent } from './drawing-inventory.mjs';
+import { hasCuttingInputs } from './measured-cutting.mjs';
+import { textWidthMm } from './measured-drawings-fonts.mjs';
 import { verifyInstallationReports } from './measured-draft-plan.mjs';
 import { checkedReceiptPositions } from './measured-receipt-positions.mjs';
 import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
@@ -1579,7 +1581,8 @@ function verifyRegister(cuts,index,map,pack,issue) {
   const k=map.scaleRatio, frame=(layer,d)=>map.primitives.rects.filter(r=>r.layer===layer &&
     r.x===x+d*k && r.y===y+d*k && r.w===(cuts.lengthMm-2*d)*k && r.h===(cuts.widthMm-2*d)*k).length===1;
   if(!frame('CONTOUR',0) || (cuts.trimMm>0 && !frame('HIDDEN',cuts.trimMm))) issue('CUT_OUTLINE',{index});
-  const pct=Math.round(stock.parts.reduce((a,p)=>a+p.w*p.h,0)*10000/(cuts.lengthMm*cuts.widthMm))/100;
+  const pct=expectedPercent(stock.parts.reduce((a,p)=>a+expectedAreaUm2(p.w,p.h),0n),
+    expectedAreaUm2(cuts.lengthMm,cuts.widthMm));
   const summary=[(index+1)+' / '+cuts.sheetCount,String(stock.material??'').split(/[\r\n]/)[0].trim()||'Не задан',
     String(stock.parts.length),mmText(pct),mmText(Math.round((100-pct)*100)/100),cuts.kerfMm+' / '+cuts.trimMm+' мм'];
   const reported=map.tables.filter(t=>t.id==='cut-summary');
@@ -1602,9 +1605,32 @@ function verifyRegister(cuts,index,map,pack,issue) {
       !arrows.some(a=>a.x2-a.x1===38 && a.y1===a.y2)) issue('CUT_GRAIN',{index});
 }
 
+// An extra instruction can also claim a header/stamp kind. Account for the
+// entire sheet and confine the standard labels to their reserved areas.
+function installationFrameLabels(sheet,title,cfg) {
+  if(typeof cfg?.productName!=='string') return false;
+  const {sheetNumber:n,totalSheets:total,titleBlockMm:stamp}=sheet;
+  const header={...sheet.frameMm,h:10};
+  const fixed=sheet.labels.filter(l=>l.kind!=='site-note');
+  // Even a run consisting only of narrow characters occupies 0.38 em
+  // per character in the title block layout.
+  if(fixed.some(l=>typeof l.text!=='string' || l.w<0.38*l.fontMm*l.text.length)) return false;
+  const heading=fixed.slice(0,4),fields=fixed.slice(4);
+  const rows=['Должность','ФИО','Подп.','Дата','Конструктор',cfg.designer,cfg.date,'Дизайнер','Заказчик',cfg.customer].filter(Boolean);
+  const foot=['Монтаж','Размеры в мм','Лист '+n+' из '+total,cfg.company,'Формат '+sheet.paper];
+  const product=fields.slice(rows.length,-foot.length);
+  return same(heading.map(l=>[l.kind,l.text]),[
+    ['folio',String(n).padStart(2,'0')+' / '+total+'     МОНТАЖ'],['header',title],
+    ['header',cfg.orderNumber],['status','НЕ В ПРОИЗВОДСТВО']]) &&
+    heading.every(l=>boxInsideFrame(l,header)) &&
+    fields.every(l=>l.kind==='stamp' && boxInsideFrame(l,stamp)) &&
+    same(fields.slice(0,rows.length).map(l=>l.text),rows) && same(fields.slice(-foot.length).map(l=>l.text),foot) &&
+    product.length>=1 && product.length<=3 && product.map(l=>l.text).join(' ')===cfg.productName.replace(/\s+/g,' ');
+}
+
 // Reconstruct every visible row from the checked recipe and actual assembly
 // order, not from the exported schedule. A continuation needs its own heading.
-function verifyInstallation(recipe,sheets,expected,issue) {
+function verifyInstallation(recipe,{sheets,titleBlock},expected,issue) {
   try { verifyInstallationReports(recipe); }
   catch { return issue('INSTALLATION_SOURCE'); }
   const site=sheets.filter(s=>s.kind==='installation');
@@ -1627,7 +1653,11 @@ function verifyInstallation(recipe,sheets,expected,issue) {
       const labels=sheet.labels.filter(l=>l.kind==='site-note');
       if(!sheet.tables.length || sheet.sourceCoverage.kind!=='installation' || sheet.title!==title ||
           sheet.subtitle!=='Размеры в мм' || !same(labels.map(l=>l.text),notes) ||
-          labels.some(l=>l.x+l.w>=sheet.titleBlockMm.x || l.fontMm<2.5))
+          !installationFrameLabels(sheet,title,titleBlock) ||
+          labels.some((l,i)=>l.x!==25 || l.y!==sheet.titleBlockMm.y+2+7.5*i ||
+            l.layer!==(i?'TEXT':'ACCENT') || l.align!=='left' || l.rotate!==0 ||
+            l.x+l.w>=sheet.titleBlockMm.x || l.fontMm<2.5 || l.h<l.fontMm ||
+            l.w<textWidthMm(l.text,l.fontMm)))
         issue('INSTALLATION_NOTES',{sheet:sheet.sheetNumber});
       for(const t of sheet.tables) {
         if(t.y<17 || t.y+t.h>sheet.titleBlockMm.y-3 || t.fontMm<2.7 ||
@@ -1651,11 +1681,13 @@ function verifyInstallation(recipe,sheets,expected,issue) {
   if(r) {
     const s=r.survey;
     const isZone=id=>s.zones.some(z=>'zone/'+z.id===id);
+    const wall=id=>id==='wall/left'?'Левая стена':id==='wall/right'?'Правая стена':
+      id==='wall/sections'?'Недостаточно сечений':undefined;
     const stops=[];
     for(const {ids,code} of recipe.verdict.issues) {
       if(code==='door-vs-ceiling') stops.push([name(ids[0]),'Открывание фасада','Потолок']);
-      if((code==='door-vs-obstacle' || code==='drawer-vs-obstacle') && isZone(ids[1]))
-        stops.push([name(ids[0]),code.startsWith('door')?'Открывание фасада':'Выдвижение ящика',ids[1].slice(5)]);
+      if((code==='door-vs-obstacle' || code==='drawer-vs-obstacle') && (isZone(ids[1]) || wall(ids[1])))
+        stops.push([name(ids[0]),code.startsWith('door')?'Открывание фасада':'Выдвижение ящика',wall(ids[1])??ids[1].slice(5)]);
     }
     pages('room','Обмер помещения и подрезка доборов',[
       r.issues.length+stops.length?'СТОП   /   Есть конфликты на объекте':'Проверить на объекте перед подрезкой',
@@ -1664,7 +1696,8 @@ function verifyInstallation(recipe,sheets,expected,issue) {
       'Подрезать у стены. Глубину считать от задней стены.']);
     const floor=s.levels.map(p=>p.floorYMm),ceiling=s.levels.map(p=>p.ceilingYMm);
     const spread=values=>mmText(Math.max(...values)-Math.min(...values));
-    const offset=angle=>r.depthMm*Math.tan((angle-90)*Math.PI/180);
+    const inclination=angle=>angle===45?-1:angle===135?1:Math.tan((angle-90)*Math.PI/180);
+    const offset=angle=>r.depthMm*inclination(angle);
     check('survey','Ограничения   /   отметки пола и потолка с учётом допуска',
       ['Допуск ±','Пол, макс.','Перепад пола','Потолок, мин.','Перепад потолка','Глубина','Угол Л / П, °','Уход Л / П'],
       [[mmText(s.toleranceMm),mmText(Math.max(...floor)+s.toleranceMm),spread(floor),
@@ -1688,7 +1721,7 @@ function verifyInstallation(recipe,sheets,expected,issue) {
     check('clearance','Просвет над модулем   /   для навешивания и снятия',
       ['Модуль','Ограничение','Просвет, мин.','Теневой шов','На съём'],r.clearances.map(c=>{
         const ref=c.limitId;
-        const limit=ref==='ceiling'?'Потолок':isZone(ref)?'Зона '+ref.slice(5):name(ref);
+        const limit=ref==='ceiling'?'Потолок':isZone(ref)?'Зона '+ref.slice(5):wall(ref)??name(ref);
         return [names.get(c.id),limit,mmText(c.availableMm),mmOrDash(c.shadowGap),mmOrDash(c.liftOffClearanceMm)];
       }));
     // Reconstruct both widths at the installed panel faces. A width
@@ -1701,7 +1734,7 @@ function verifyInstallation(recipe,sheets,expected,issue) {
       if(y<s.sections[0].yMm || Y>s.sections.at(-1).yMm) continue;
       const left=p.panelId==='filler-left',D=recipe.projectBoundsMm.depth;
       const [front,back]=recipe.frontFacing==='+Z'?[Z,z]:[round3(D-z),round3(D-Z)];
-      const slope=Math.tan(((left?s.leftAngleDeg:s.rightAngleDeg)-90)*Math.PI/180);
+      const slope=inclination(left?s.leftAngleDeg:s.rightAngleDeg);
       const stock=round3(X-x);
       const datum=m=>um(m.leftMm)+(left?0:um(m.widthMm));
       for(const h of [y,...s.sections.map(v=>v.yMm).filter(v=>v>y && v<Y),Y]) {
@@ -1816,7 +1849,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   const receiptArtPos = checkedReceiptPositions(recipe, options.receipt, issues);
 
   const expectedByIdentity = new Map();
-  let expectedBoardAreaM2 = 0;
+  let boardUm2 = 0n;
   let expectedBandLengthMm = 0;
   let expectedBoresTotal = 0;
   let expectedGroovesTotal = 0;
@@ -1835,8 +1868,9 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       const [cutLen, cutWid] = expectedCutSizeMm(p);
       if (!(cutLen>0 && cutWid>0 && Number.isFinite(cutLen) && Number.isFinite(cutWid)))
         addIssue('NONPOSITIVE_BLANK',{identity:p.identity,cutLen,cutWid});
-      const areaM2 = round3((cutLen * cutWid) / 1e6);
-      expectedBoardAreaM2 += cutLen*cutWid;
+      const area = expectedAreaUm2(cutLen,cutWid);
+      const areaM2 = expectedBoardM2(area);
+      boardUm2 += area;
       for (const b of p.bands ?? []) {
         expectedBandLengthMm = round3(expectedBandLengthMm + b.lengthMm);
       }
@@ -1864,7 +1898,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     }
   }
 
-  expectedBoardAreaM2=round3(expectedBoardAreaM2/1e6);
+  const expectedBoardAreaM2=expectedBoardM2(boardUm2);
   // 3. Reconcile BOM independently against recipe ground truth.
   const bomPanels = pack.bom?.panels ?? [];
   if (bomPanels.length !== expectedByIdentity.size) {
@@ -1917,8 +1951,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     if (!seenBomIds.has(id)) addIssue('BOM_MISSING_PANEL', { identity: id });
   }
 
-  const actualBoardAreaM2 = Number(pack.bom?.totals?.totalBoardAreaM2);
-  if (!Number.isFinite(actualBoardAreaM2) || Math.abs(actualBoardAreaM2 - expectedBoardAreaM2) > 0.005) {
+  const actualBoardAreaM2 = pack.bom?.totals?.totalBoardAreaM2;
+  if (actualBoardAreaM2 !== expectedBoardAreaM2) {
     addIssue('BOM_BOARD_AREA_MISMATCH', { expected: expectedBoardAreaM2, actual: actualBoardAreaM2 });
   }
   const actualBandLenMm = Number(pack.bom?.totals?.totalBandLengthMm);
@@ -1949,7 +1983,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   }
   verifySchedules(pack,profiles,expectedByIdentity,addIssue);
   verifyContents(pack,recipe,expectedBoresTotal,expectedBandLengthMm,profiles,addIssue);
-  verifyInstallation(recipe,pack.sheets,expectedByIdentity,addIssue);
+  verifyInstallation(recipe,pack,expectedByIdentity,addIssue);
   const bands = verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentity);
   verifyDoorSymbols(recipe, pack.sheets, options.kinematics, addIssue, bands);
   verifySpatialSheets(recipe,pack.sheets,expectedByIdentity,options.kinematics,addIssue);
@@ -1962,15 +1996,16 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   for(const page of pack.sheets.filter(s=>s.kind==='cut-list'))
     if(!maps[page.sourceCoverage.index]) addIssue('CUT_REGISTER');
 
-  if (options.shopProfile?.sheetSizeMm && !cuts) addIssue('MISSING_CUTTING');
+  const complete=hasCuttingInputs(options.shopProfile);
+  if (complete && !cuts) addIssue('MISSING_CUTTING');
   if (cuts) {
     const {lengthMm:L,widthMm:W,kerfMm:k,trimMm:t,sheets}=cuts;
     const profile=options.shopProfile, size=profile?.sheetSizeMm;
-    if (![L,W,k,t].every(n=>Number.isFinite(n)&&n>=0) || Math.min(L,W)<=2*t ||
-        (size && (L!==(size.lengthMm??size[0]) || W!==(size.widthMm??size[1]) ||
-          k!==(profile.kerfMm??0) || t!==(profile.trimMm??0)))) addIssue('CUT_STOCK');
+    if (!complete || ![L,W,k,t].every(n=>Number.isFinite(n)&&n>=0) || Math.min(L,W)<=2*t ||
+        L!==(size.lengthMm??size[0]) || W!==(size.widthMm??size[1]) ||
+        k!==profile.kerfMm || t!==profile.trimMm) addIssue('CUT_STOCK');
     const remaining=new Map(expectedByIdentity);
-    let used=0;
+    let used=0n;
     for (const [i,sheet] of sheets.entries()) {
       const map=maps[i], cov=map?.sourceCoverage;
       verifyRegister(cuts,i,map,pack,addIssue);
@@ -1988,7 +2023,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
             p.w!==(p.rotate?e.cutWidthMm:e.cutLengthMm) || p.h!==(p.rotate?e.cutLengthMm:e.cutWidthMm))
           addIssue('CUT_PART',{identity:p.identity});
         remaining.delete(p.identity);
-        used+=p.w*p.h;
+        used+=expectedAreaUm2(p.w,p.h);
         if (![p.x,p.y,p.w,p.h].every(Number.isFinite) || Math.min(p.w,p.h)<=0 || p.x<t || p.y<t ||
             p.x+p.w>L-t+1e-7 || p.y+p.h>W-t+1e-7) addIssue('CUT_BOUNDS');
         for (const q of sheet.parts.slice(0,j)) {
@@ -2000,7 +2035,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
           .every(v=>Math.abs(v)<0.006)) addIssue('CUT_RENDER');
       }
     }
-    const waste=sheets.length?Math.round((1-used/(L*W*sheets.length))*10000)/100:0;
+    const stock=expectedAreaUm2(L,W)*BigInt(sheets.length);
+    const waste=sheets.length?expectedPercent(stock-used,stock):0;
     if (remaining.size || maps.length!==sheets.length || sheets.length!==cuts.sheetCount ||
         waste!==cuts.wastePercent) addIssue('CUT_TOTALS');
   } else if (maps.length) addIssue('CUT_MAP');
@@ -2100,7 +2136,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
 
     // Check tables fit strictly inside ESKD frame.
     for (const t of sheet.tables ?? []) {
-      if (!Number.isFinite(t.fontMm) || t.fontMm<=0 || !(t.rowH>0 && t.headerH>0) ||
+      if (![t.x,t.y,t.w,t.h,t.headerH,t.rowH,t.fontMm].every(Number.isFinite) ||
+          t.fontMm<=0 || !(t.rowH>0 && t.headerH>0) ||
           !t.colWidths.every(v=>Number.isFinite(v)&&v>0) || t.headers.length!==t.colWidths.length ||
           t.rows.some(r=>r.length!==1 && r.length!==t.headers.length) ||
           Math.abs(t.w-t.colWidths.reduce((a,b)=>a+b,0))>0.005001 ||

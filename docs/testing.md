@@ -2,7 +2,7 @@
 
 ## Installation replay
 
-After `npm run build`, run `node --test tests/room-envelope*.mjs tests/delivery-erection*.mjs tests/installation-drawings.test.mjs tests/variant-metrics.test.mjs tests/measured-variants.test.mjs tests/mcp-profile.test.mjs`. The four pure suites have 42 room, 35 delivery, 25 installation drawing and 33 physical comparison mutations. The compiled planner and real stdio transport run outside the source-only sandbox.
+After `npm run build`, run `node --test tests/room-envelope*.mjs tests/delivery-erection*.mjs tests/installation-*.test.mjs tests/variant-metrics.test.mjs tests/measured-variants.test.mjs tests/mcp-profile.test.mjs tests/measured-workshop-pdf.test.mjs`. The pure suites have 60 room, 39 delivery, 40 installation drawing, 44 physical comparison and 13 cross-check mutations. The compiled planner, PDF glyph extraction and real stdio transport run outside the source-only sandbox. See the [audit cases](historical-property-coverage.md#room-and-installation-audit-after-kitchen-fixes).
 
 Use [installationSurvey(), installationStock and installationVariants()](../fixtures/installation.mjs) with `compareMeasuredVariants` and `planMeasuredProject` from the compiled measured tools. Pass the same recipe, kinematics and stock profile to `generateMeasuredDrawingsDirectory` on each paper size with PDF enabled, order number B-04 and separate fresh private directories. Compare the two `workshop.json` files byte for byte. Check the paper 100 mm control. Inspect A3 8–9 and A4 10–11 for both scribe faces, E1 plug, V1 access, R1 clearance and upright assembly. Use physical measurements and a confirmed shop profile before any real order. No BAZIS run is involved.
 

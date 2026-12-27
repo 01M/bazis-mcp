@@ -3,6 +3,7 @@ import {compileMeasuredDraftRecipe} from './measured-draft-plan.mjs';
 import {compileMeasuredEdit} from './measured-edit.mjs';
 import {validateRecipeMaterialsAgainstCatalog} from './workshop-catalog.mjs';
 import {sameMeasuredSite,variantMetrics} from './variant-metrics.mjs';
+import {compactVariantIssues} from './measured-compact.mjs';
 
 // Reuse the ordinary editor, stock planner and physical instance schedules.
 // No handles or publications. Invalid alternatives stay visible without
@@ -20,8 +21,8 @@ export function compareMeasuredVariants(measured,variants,options={},catalog) {
       const {recipe,compliance,verdict,kinematics}=result;
       const stock=catalog ? validateRecipeMaterialsAgainstCatalog(recipe,catalog) : null;
       const metrics=variantMetrics(result,options.shopProfile);
-      const issues=[...verdict.issues,...compliance.gostIssues,...compliance.shopIssues,...(stock?.issues??[])];
-      const missing=[...compliance.unverified];
+      const diagnostics=compactVariantIssues(verdict,compliance,stock);
+      const {missing}=diagnostics;
       if (!recipe.roomEnvelope) missing.push('ROOM_NOT_MEASURED');
       if (!recipe.deliveryAndErection) missing.push('ROUTE_NOT_MEASURED');
       if (!metrics.cutting && !metrics.cuttingIssue) missing.push('CUTTING_INPUTS_REQUIRED');
@@ -30,11 +31,11 @@ export function compareMeasuredVariants(measured,variants,options={},catalog) {
       if (stock && !stock.materialCatalogVerified) missing.push('CATALOG_UNVERIFIED');
       const ok=verdict.ok && stock?.ok!==false && !metrics.cuttingIssue;
       return {id,ok,status:ok?'complete':verdict.status==='partial'?'partial':'blocked',
-        issueCount:issues.length,issues:issues.slice(0,16),motionConflictCount:kinematics.conflicts.length,
+        ...diagnostics,motionConflictCount:kinematics.conflicts.length,
         roomConflictCount:recipe.roomEnvelope?.issues.length??null,
         shopWarnings:compliance.gostWarnings,
         installation:verdict.installation??null,warnings:recipe.deliveryAndErection?.warnings??[],
-        missing,metrics};
+        metrics};
     } catch (error) {
       return {id,ok:false,status:'invalid',reason:error.message.slice(0,512),metrics:null};
     }

@@ -2,7 +2,7 @@
 // The native builder neither imports these predicates nor vouches for host reuse.
 import {isDeepStrictEqual as equal} from 'node:util';
 import {check,hash} from './local-preparation.mjs';
-import {isRoundCommitTransition,measuredVerdict,installationRequirements,surveyCeiling,MEASURED_IDENTITY_KEY} from './measured-draft-plan.mjs';
+import {isRoundCommitTransition,measuredVerdict,installationRequirements,verifyInstallationReports,MEASURED_IDENTITY_KEY} from './measured-draft-plan.mjs';
 import {isVerifiedResidentReceipt} from './resident-batch.mjs';
 
 export const noApproval=Object.freeze({engineeringApproved:false,productionApproved:false,
@@ -22,11 +22,14 @@ export function parseMeasuredGrant(text,manifest,recipe){
 }
 
 export function verifyPackagePolicy(m,recipe,plan,compliance,kinematics,materials){
+  check(recipe.ceilingSourcesYMm?.site===plan.ceilingYMm &&
+    recipe.ceilingSourcesYMm?.measured===plan.kinematics?.ceilingYMm,'Installation ceiling sources differ.');
   for (const key of ['roomEnvelope','deliveryAndErection']) {
-    check(equal(plan[key],recipe[key]?.survey) && (!recipe[key] || recipe[key].siteCeilingYMm===surveyCeiling(plan)),
+    check(equal(plan[key],recipe[key]?.survey),
       'Installation survey differs.');
   }
   if (plan.roomEnvelope || plan.deliveryAndErection) {
+    verifyInstallationReports(recipe);
     const pull=plan.kinematics?.handleProjectionMm??0;
     const motion=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion;
     check(equal(plan.corner?.handleMm,recipe.corner?.handleMm) &&

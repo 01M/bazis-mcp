@@ -7,6 +7,13 @@ const lift='removal clearance uses the low ceiling, fixed rail, shelf footprint 
 const zone='plug projections expand only toward the user and zones transform once for motion';
 const motion='room constraints survive compiler overrides and tampering in an installed drawer recipe';
 const compiler='scripts/measured-draft-plan.mjs';
+const opening='side walls match solid obstacles for opening motion and obey the surveyed slope and height';
+const kin='scripts/opening-kinematics.mjs';
+const diagonal='exact diagonal slopes reject zero or tolerance-only scribe stock on either side';
+const sweep='lift-off checks interior constrictions and survey coverage above each part';
+const shelf='a rail touching a projecting shelf below the roof leaves zero upward travel';
+const attached='removal carries physical Gola stock and the maximum signed handle envelope';
+const vent='the removable module owns its vent but foreign keepouts and service zones still stop it';
 
 export const roomEnvelopeMutations=[
   ['datum',input,'room.commonDatum===true','true'],
@@ -29,8 +36,27 @@ export const roomEnvelopeMutations=[
   ['allowance',stock,'-um(t)-um(room.scribeReserveMm)','-um(room.scribeReserveMm)'],
   ['top-survey',stock,'hi[1]>sections[sections.length-1].yMm','false'],
   ['return-survey',stock,"p?.role==='filler' && wing==='B'",'false'],
-  ['overhang',wall,'front*slope[side]','depthMm*slope[side]'],
-  ['intermediate',wall,'...sections.filter(s=>s.yMm>lo[1] && s.yMm<hi[1]).map(s=>s.yMm),',''],
+  ['overhang',wall,'const front=plus?hi[2]:mm(projectBoundsMm.depth-lo[2])','const front=depthMm'],
+  ['intermediate',wall,'...sections.filter(s=>s.yMm>low && s.yMm<high).map(s=>s.yMm),',''],
+  ['M01-rear','a flaring 91 degree wall is tightest at the rear edge','rear*slope[side]','front*slope[side]'],
+  ['M02-contact',shelf,'min[1]<hi[1]','min[1]<=hi[1]'],
+  ['M03-roof-only',shelf,'part.owner!==id || part.reserved','part.owner!==id || part.reserved || part.hi[1]<Math.max(...asm.panels.map(p=>p.worldMaxMm[1]))'],
+  ['opening',opening,'sideWalls: recipe.roomEnvelope &&','sideWalls: undefined &&',compiler],
+  ['opening-door',opening,'for (const d of doors) {\n    const [y,Y]','for (const d of []) {\n    const [y,Y]',kin],
+  ['opening-lift',opening,'if (!walls.length) return;','if (!walls.length) return; doors=doors.filter(d=>!d.lift);',kin],
+  ['opening-drawer',opening,'if (!blocked(dr.travelMm)) continue;','if (true) continue;',kin],
+  ['opening-tolerance',opening,'+um(room.toleranceMm))/1000','+0)/1000'],
+  ['opening-corner',opening,"const plus=isCorner && frontFacing==='+Z'","const plus=false"],
+  ['sweep',sweep,'const sweep=stations(sections,hi[1],Math.min(end,last));',
+    'const sweep=[sectionAt(sections,hi[1]),sectionAt(sections,Math.min(end,last))];'],
+  ['sweep-extent',sweep,'if (end>last)','if (false)'],
+  ['sweep-scribe',sweep,'if (fitted && rows.some','if (false && rows.some'],
+  ['sweep-gola',attached,'part.owner!==id || part.reserved','part.owner!==id || part.reserved || !part.p'],
+  ['sweep-pull',attached,'handleProjectionMm:face?pull:0','handleProjectionMm:0'],
+  ['sweep-return',attached,'corner?.handleMm?.[asm.wing]??0','0'],
+  ['exact-slope',diagonal,'delta%45===0 ? delta/45 : Math.tan','Math.tan'],
+  ['vent-owner',vent,'owner:box.owner,reserved:true','reserved:true'],
+  ['vent-membership',vent,'owner:asm.id,id:asm.id','id:asm.id','scripts/kitchen-carcass.mjs'],
   ['corner',wall,"room[corner.turn+'AngleDeg']!==90","room[corner.turn+'AngleDeg']<90"],
   ['micron-wall',datum,'(gapUm-um(t))/1000+drift','(gapUm-um(t)+1)/1000+drift'],
   ['micron-reserve',datum,'Math.max(...widths)>limit','Math.max(...widths)>=limit'],

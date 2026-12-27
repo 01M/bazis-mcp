@@ -7,7 +7,7 @@ import {compileMeasuredDraftRecipe,validateMeasuredDraftRecipe} from '../scripts
 
 function room(width) {
   return {commonDatum:true,toleranceMm:1,scribeReserveMm:2,leftAngleDeg:90,rightAngleDeg:90,zones:[],
-    sections:[0,1200,2400].map(yMm=>({yMm,leftMm:-1,widthMm:width+2})),
+    sections:[0,1200,2450].map(yMm=>({yMm,leftMm:-1,widthMm:width+2})),
     levels:[{xMm:0,zMm:0,floorYMm:-1,ceilingYMm:2470},{xMm:width,zMm:0,floorYMm:-7,ceilingYMm:2421}]};
 }
 const compile=(m,frontFacing)=>compileMeasuredDraftRecipe(planMeasured(m,{frontFacing}));
@@ -23,6 +23,11 @@ test('wall survey is bound to installed doors and backs in both depth frames',()
     m.roomEnvelope=room(m.width);
     const zones=m.roomEnvelope.zones;
     const result=()=>compile(m,facing);
+    const tight=result();
+    assert.deepEqual(tight.kinematics.conflicts.map(c=>[c.doorId,c.obstacleId]),
+      [['a/top/door-left','wall/left'],['a/top/door-right','wall/right']]);
+    assert.equal(tight.verdict.status,'blocked');
+    for (const s of m.roomEnvelope.sections) { s.leftMm-=130; s.widthMm+=260; }
     assert.equal(result().ok,true);
     delete cabinet.liftOffClearanceMm;
     delete cabinet.shadowGap;
@@ -76,8 +81,11 @@ test('return walls use full world depth for both hands and identify an angled wo
     m.kinematics={doorMaxAngleDeg:30};
     m.roomEnvelope=room(m.width);
     for (const row of [m,m.corner]) row.runs[0].levels[0].cabinet.countertop={thicknessMm:38,frontMm:18};
+    const left=turn==='left',plus=facing==='+Z',opposite=left?'right':'left';
+    assert.deepEqual(compile(m,facing).kinematics.conflicts,[{kind:'door-vs-obstacle',
+      doorId:'a/base/door-'+opposite,obstacleId:'wall/'+opposite,firstConflictAngleDeg:8,maxSafeDoorLimiterDeg:7}]);
+    for (const s of m.roomEnvelope.sections) { if (!left) s.leftMm-=10; s.widthMm+=10; }
     assert.equal(compile(m,facing).ok,true);
-    const left=turn==='left',plus=facing==='+Z';
     m.roomEnvelope.zones.push({id:'heat',kind:'radiator',minMm:[left?620:590,200,plus?1020:100],
       maxMm:[left?630:600,400,plus?1120:200]});
     const blocked=compile(m,facing);
