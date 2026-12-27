@@ -233,8 +233,8 @@ function validateHardwareCompatibility(fittings, panels, observed = new Map()) {
 }
 
 // Test the signed entry datums and complete screw pair in cabinet space.
-// The calibrated legacy composite uses 37 from the door rear at a 2 mm
-// gap. Calculated plates use setbacks from the carcass front.
+// The composite uses 37 from the door rear (observed at 2 mm, projected
+// for 70T at 3 mm). Calculated plates use setbacks from the carcass front.
 export function hingeDrillingError(f,side,door,front,observed) {
   const left=panelSemantics(door).hingeSide==='left';
   const x=left?side.worldMaxMm[0]:side.worldMinMm[0];
@@ -259,8 +259,10 @@ export function hingeDrillingError(f,side,door,front,observed) {
     if (!pair(z,[[0,20],[0,52]])) return 'incorrect 175H3100 plate pattern';
   } else {
     const pattern=[[-16,37],[16,37]];
-    const legacy=near((rear-z)*sign,2) && codes.some(c=>['71B3550','70T3550','70T3550.TLMB'].includes(c));
-    if (!pair(z,pattern) && !(legacy && pair(rear,pattern))) return 'incorrect 173L6100 plate pattern';
+    const gap=(rear-z)*sign;
+    const unsprung=codes.includes('70T3550') || codes.includes('70T3550.TLMB');
+    const composite=near(gap,2) && (unsprung || codes.includes('71B3550')) || near(gap,3) && unsprung;
+    if (!pair(z,pattern) && !(composite && pair(rear,pattern))) return 'incorrect 173L6100 plate pattern';
   }
 }
 

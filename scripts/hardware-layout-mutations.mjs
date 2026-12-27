@@ -13,7 +13,7 @@ const outlet='H06 screw concealment uses the world exit plane and the matching s
 export const hardwareLayoutMutations=[
   ['173L6100-system',datum,'const setback=PLATE_173L6100_SETBACK_MM;','const setback=35;'],
   ['173L6100-pin',datum,'PLATE_173L6100_SETBACK_MM-gapMm','PLATE_173L6100_SETBACK_MM','measured-hardware-bindings'],
-  ['173L6100-gap',datum,'equal(gapMm,2)','true','measured-hardware-bindings'],
+  ['173L6100-gap',datum,'equal(gapMm,expectedGap)','true','measured-hardware-bindings'],
   ['173L6100-warning',datum,'if (Math.abs(deltaMm)>.001)','if (false)','craft-engineering'],
   ['M03-half',limits,'half || mdMm!==0','mdMm!==0'],
   ['M03-fractional',limits,'!Number.isInteger(tbMm) ||',''],

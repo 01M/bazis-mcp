@@ -62,6 +62,25 @@ test('magnetic and carcass sites follow surveyed faces and blind holes',()=>{
     z:int(-100,100),w:int(700,1024),h:int(700,1060),d:int(390,560),frontFacing:pick(['+Z','-Z'])}));
 });
 
+test('magnetic definition clips at the explicit three millimetre rear gap on either front',()=>{
+  const exercise=(frontFacing,hand,x,y,z,d)=>{
+    const m={...magnet(hand),gapMm:3},opts={x,y,z,d,frontFacing,gap:3};
+    const [f]=resolve(opts,[m]);
+    const sign=frontFacing==='+Z'?1:-1,front=z+(sign===1?d-25:25);
+    assert.deepEqual(f.position,[x+450+(hand==='left'?-51:51),y+16,front+sign*3]);
+    assert.deepEqual(f.bores,[{panelId:m.bodyPanelId,at:[f.position[0],y+7,front],axis:[0,0,-sign],
+      d:10,t:73,drillMode:2,definitionStandoffMm:3}]);
+    for (const gap of [2,2.6,4]) assert.throws(()=>resolve({...opts,gap},[m]),/gap/);
+    for (const gapMm of [null,NaN,'3',4,2.6]) assert.throws(()=>validateHardwareBindings([{...m,gapMm}]),/gap/);
+    assert.throws(()=>resolve({...opts,d:98},[m]),/Hardware binding: 956A1002 needs .*blind bore clearance/);
+    const {calibration,...bare}=m;
+    assert.deepEqual(calibrationFromMount({assemblies:[cabinet(opts)],frontFacing,fittings:[f]},bare,f.id),calibration);
+  };
+  for (const front of ['+Z','-Z']) exercise(front,'left',0,0,0,300);
+  property('three millimetre magnetic carrier',16,({pick,int})=>exercise(pick(['+Z','-Z']),
+    pick(['left','right']),int(-300,300),int(0,200),int(-100,100),int(200,460)));
+});
+
 test('calibrated lateral magnet follows the closing side and the upper door edge',()=>{
   for(const single of ['left','right'])for(const frontFacing of ['+Z','-Z']){
     const m=magnet(single,false), left=single==='left',plus=frontFacing==='+Z';

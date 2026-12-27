@@ -1,5 +1,17 @@
 # Historical defect property coverage
 
+## Tall magnetic bindings
+
+[Paired-door replay](../tests/tall-magnetic-draft.test.mjs) uses non-CAD bytes and an isolated temporary lab. After build, replay with `BAZIS_PROPERTY_SEED=20261227`. Both front signs and generated sizes go through engineering, native recipe validation, resident empty-seed preparation and a four-page compact A3 PDF. Check three hinges per leaf, two flush strike envelopes, five purchase rows, painted edges, air and actual bore axis. A 0.5 mm overhang must block the same route.
+
+| Failure | Fixed and generated checks | Added mutations |
+| --- | --- | ---: |
+| A working gap or tall leaf cannot bind, or an incorrect plate passes | [Signed frames](../tests/hardware-layout.test.mjs), [manual levels](../tests/measured-hardware-bindings.test.mjs) and [asymmetric overlay](../tests/door-gap-plan.test.mjs) vary hand, quarter turn, 16/18 sides, 14–16 overlays, 1500/2100 boundaries, spacing and either pilot. Reject incorrect cup calibration, sprung substitution and stale gap. | 16 |
+| Magnetic depth or definition starts at the wrong plane | [Carrier replay](../tests/measured-magnetic-bindings.test.mjs) measures both signs and translated origins, preserves 76 mm total, rejects undeclared gaps and through drilling. | 5 |
+| Shelf pin variants or extra rows are silently interchanged | [FLIPPER](../tests/flipper-bindings.test.mjs) varies shelf, carrier, hand, front, turn, height and both reserve pitches. Verify eight diagnostic axes per shelf and unchanged installed counts. | 11 |
+
+Keep the original 1936 IDs, including updated literal edits for both gap checks, unclipped depth and loss of the middle hinge. At 3 mm verify the predicted plate setback, strike envelope, cup and clipped bore on the actual pins through reload and closed XML. Diagnostic reserves have no native persistence claim.
+
 ## Single order and CI
 
 [Trial 52132561223](https://github.com/01M/bazis-mcp/actions/runs/52132561223) on `4f3bbd2` failed only the shelf parity test on both Windows runtimes before reading the synthetic seed. The new CLI test now uses `fs.realpathSync.native` to expand Windows TEMP like the other seed fixtures. Keep strict path validation and the [real alias regression](../tests/local-path-scale.test.mjs).

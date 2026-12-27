@@ -2,6 +2,14 @@
 
 This file is the canonical acceptance matrix and open-blocker tracker. See [NEXT_SESSION](../NEXT_SESSION.md) for active next steps, [Roadmap](native-first-roadmap.md) for full A–E delivery scope, [native results](archive/native-results.md) for detailed sanitized live observations, and [historical status checkpoints (2026-12-15 — 2026-12-22)](archive/status-history-2026-12.md) for archived chronological logs and earlier audits.
 
+## Tall magnetic bindings
+
+The direct child of `5274b7453ed99e9ad2897184222108a8e690963e` titled `Bind tall CLIP doors and magnetic TIP-ON at explicit gaps and report spare FLIPPER rows` extends the [hardware bindings](measured-design.md#173l6100-plate-datum). Baseline [validation](https://github.com/01M/bazis-mcp/actions/runs/52133620497) and [main reuse](https://github.com/01M/bazis-mcp/actions/runs/52134789899) passed with 1186 tests and 1936 kills per Windows runtime.
+
+The synthetic 22 mm enamel pair at 3 mm air has six 70T hinges, two adhesive TIP-ON kits, eight supports and eight connectors. The [offline replay](historical-property-coverage.md#tall-magnetic-bindings) verifies 24 fittings, 68 bores and four compact A3 sheets. The 34 mm plate setback and Ø10 × 73 mm clip are predictions. Verify actual fragment offsets, mass, strike margins, adjustment and drilling. FLIPPER reserve rows remain diagnostic. No native session or shop acceptance. All four approvals remain false.
+
+Local Node 26.12.1 passed build, 1193/1193 tests with zero skips and 37/37 focused tests at seed `20261227`. Preflight covers 1968 edits in 132 files and 589 named controls. On the exact child SHA inspect both raw Windows Node 22.14.0 and 26 logs for the same test totals, zero skips, all 1936 parent IDs and 32 additions killed, and both exits 0. Match the main reuse log to that SHA and validation run or check both full jobs again.
+
 ## Single order preparation
 
 The direct child of `f66663b52c54dbc7175278cfd509ca9b2d467890` titled `Prepare one resident order, align shelf and plate datums and deduplicate Windows CI` adds [one real order](operator-guide.md#one-real-order) to the existing resident workflow. The single-ID route is verified offline. For a live order require the same revision through both reloads, independent readback, anchor restoration, clean shutdown and witnessed closed XML with `Review-MeasuredBatch.mjs --require-xml --strict-zero-width`. No new BAZIS session or engineering approval.

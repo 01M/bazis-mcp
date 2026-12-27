@@ -139,6 +139,57 @@ test('173L6100 identifies the system row and the measured catalog offset on both
     exercise(pick([-1,1]),pick([2,3,4]),pick([-1,1]),int(-1,1),pick([true,false]),int(65,150)));
 });
 
+test('tall CLIP bindings preserve overlay, spacing and the rear datum across hands and signed fronts',()=>{
+  function exercise(h,wall,fa,front,hand,turn,offset) {
+    const r=scene({front,air:3,wall,fa,hand,t:22});
+    const a=r.assemblies[0],door=a.panels.at(-1),id=door.identity;
+    for (const p of a.panels) {
+      if (p.panelId.startsWith('side')) p.worldMaxMm[1]=h+2;
+      if (p.panelId==='top') {p.worldMaxMm[1]=h+2;p.worldMinMm[1]=h+2-wall;}
+    }
+    door.worldMaxMm[1]=h+1;
+    if (turn) r.assemblies=[rotateAssembly(a,turn)];
+    const b={id:'clip',article:'70T3550',panelId:id,catalogId:'clip',sha256:'c'.repeat(64),
+      endOffsetMm:offset,gapMm:3,calibration:{cupOffsetMm:6.5,pilotOffsetMm:16,pilotPitchMm:45,platePitchMm:32}};
+    const bind=changes=>compileHardwareBindings(r.assemblies,[{...b,...changes}],r);
+    const fittings=bind(),count=h<=1500?3:4;
+    assert.equal(fittings.length,count);
+    assert.equal(validateFittingLayout(fittings,r.assemblies,r),count*5);
+    const sorted=fittings.toSorted((a,b)=>a.position[1]-b.position[1]);
+    assert.deepEqual(sorted.map(f=>f.id),count===3 ? ['clip-bottom','clip-middle','clip-top'] :
+      ['clip-bottom','clip-middle-1','clip-middle-2','clip-top']);
+    for (const [i,f] of sorted.entries()) {
+      const y=1+offset+i*(h-2*offset)/(count-1);
+      assert.ok(Math.abs(f.position[1]-y)<0.00051);
+      for (const p of f.bores.slice(3)) {
+        assert.equal(front*((front>0?300:0)-rotateVector(p.at,-turn)[2]),34);
+        assert.equal(Math.abs(p.at[1]-f.position[1]).toFixed(3),'16.000');
+      }
+    }
+    const report=audit({...r,fittings});
+    assert.deepEqual(report.issues,[]);
+    assert.deepEqual(report.doors[0].overlays.map(o=>[o.faMm,o.tbMm,o.mdMm,o.deltaMm]),
+      Array(count).fill([fa,fa-11,0,0]));
+    assert.equal(report.warnings.filter(w=>w.code==='HINGE_PLATE_SETBACK_OFFSET' &&
+      w.gapMm===3 && w.setbackMm===34 && w.deltaMm===-3).length,count);
+    for (const gapMm of [undefined,2,4,2.6,null,'3',NaN]) assert.throws(()=>bind({gapMm}),/gap/);
+    assert.throws(()=>bind({calibration:{...b.calibration,cupOffsetMm:8.5,pilotOffsetMm:18}}),/overlay/);
+    const stale=structuredClone(fittings);
+    stale[0].requiredMemberPatterns[0]='71B3550';
+    stale[0].mechanism='sprung';
+    assert.throws(()=>validateFittingLayout(stale,r.assemblies,r),/173L6100/);
+    for (const i of [3,4]) {
+      const drift=structuredClone(fittings),point=drift[0].bores[i];
+      point.at=rotateVector(rotateVector(point.at,-turn).map((v,k)=>k===2?v+front:v),turn);
+      assert.throws(()=>validateFittingLayout(drift,r.assemblies,r),/173L6100/);
+    }
+  }
+  for (const h of [1202,1500,1500.001,2100]) for (const fa of [14,15,16])
+    exercise(h,fa===14?16:18,fa,1,1,0,98);
+  property('tall CLIP finished overlays',36,({pick,int})=>exercise(int(1202,2100),pick([16,18]),
+    int(14,16),pick([-1,1]),pick([-1,1]),int(-1,1),int(60,200)));
+});
+
 test('property: cup setback, count and plate drilling follow signed axes and finished edges',()=>{
   property('workshop-clip-pattern',72,({int,pick})=>{
     const front=pick([1,-1]),turn=int(-1,1),hand=pick([-1,1]),fa=int(14,16),wall=pick([16,18]);

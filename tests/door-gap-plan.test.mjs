@@ -60,7 +60,7 @@ test('finished niche reserves, four independent reveals and depth standoff close
   assert.throws(()=>planMeasured(bad),/depth|offset/);
 });
 
-test('15 mm geometric overlay cannot borrow a 14 mm calibrated hinge binding', () => {
+test('15 mm geometric overlay requires the correct cup offset from the side', () => {
   const project=wall({left:1,right:2});
   const body=project.runs[0].levels[0].cabinet;
   body.depthMm++;
@@ -71,7 +71,11 @@ test('15 mm geometric overlay cannot borrow a 14 mm calibrated hinge binding', (
   assert.equal(panel('door-right').worldMaxMm[0]-panel('side-right').worldMinMm[0],14);
   project.hardwareBindings=[{id:'pin',article:'70T3550',catalogId:'hinge',sha256:'f'.repeat(64),
     panelId:'m/wall/door-left',calibration:{cupOffsetMm:8.5,pilotOffsetMm:18,pilotPitchMm:45,platePitchMm:32}}];
-  assert.throws(()=>compileMeasuredDraftRecipe(planMeasured(project)),/overlay 14 mm/);
+  assert.throws(()=>compileMeasuredDraftRecipe(planMeasured(project)),/70T3550 cup calibration disagrees with overlay/);
+  Object.assign(project.hardwareBindings[0].calibration,{cupOffsetMm:6.5,pilotOffsetMm:16});
+  const {compliance}=compileMeasuredDraftRecipe(planMeasured(project));
+  const left=compliance.craftEngineering.doors.find(d=>d.id==='m/wall/door-left');
+  assert.deepEqual(left.overlays.map(o=>[o.faMm,o.tbMm,o.deltaMm]),Array(3).fill([15,4,0]));
 });
 
 test('production rules require an explicit limit basis and expose the baseline comparison', async () => {

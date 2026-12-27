@@ -269,6 +269,18 @@ export function workshopLayout(recipe,options,report,geometry) {
     try { requireNativeCalibration([f]); }
     catch { report.unverified.push({id:f.id,code:'catalogCalibrationRequired'}); }
   }
+  // The pinned 2574 36 supplies only the installed pin. Keep prospective
+  // rows on its actual world axis, including manual depth adjustments,
+  // out of native fittings, calculated machining and purchase quantities.
+  for (const {article,panelId:id,reserveLevels} of recipe.hardwareBindings??[]) {
+    if (article!=='FLIPPER' || reserveLevels===undefined) continue;
+    const pins=physical.filter(f=>f.kind==='shelfSupport' && f.panelIds[1]===id)
+      .map(f=>f.bores.find(b=>b.panelId===f.panelIds[0]));
+    check(pins.length===4 && pins.every(b=>b?.d===5 && b.t===9),'FLIPPER reserve requires four installed pins');
+    const bores=pins.flatMap(({panelId,at:[x,y,z],axis,d,t})=>
+      reserveLevels.map(dy=>({panelId,at:[x,mm(y+dy),z],axis:[...axis],d,t})));
+    report.unverified.push({id,code:'FLIPPER_RESERVE_NOT_DRILLED',bores});
+  }
   if (recipe.doorHardware && !doors.length) report.unverified.push({code:'catalogCalibrationRequired'});
   if (spec===undefined && !doors.length && !physical.length) return;
   if (spec!==undefined) {

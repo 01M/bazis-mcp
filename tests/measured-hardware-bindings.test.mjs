@@ -104,7 +104,7 @@ test('outer hinge bindings follow both door hands and the 900 to 920 resize', ()
 
 test('calibrated unsprung hinges use the measured cup and pilot coordinates', () => {
   const bindings = hands.map(side => hinge(side, '70T3550'));
-  for (const frontFacing of faces) for (const height of [861,1205]) {
+  for (const frontFacing of faces) for (const height of [861,1205,1206,1504]) {
     const options = {frontFacing, x: 65, y: 120, z: 8, door: 22, height};
     const fittings = compile(options, bindings);
     assert.equal(fittings.length, 6);
@@ -145,7 +145,7 @@ test('hardware bindings reject unsupported doors, carriers and ambiguous calibra
     {gap: 3}, {overlap: 13}, {width: 1208}]) {
     assert.throws(() => compile(options, [b]));
   }
-  for (const changes of [{height: 860}, {height: 1206}, {door: 18}]) {
+  for (const changes of [{height: 860}, {height: 2105}, {door: 18}]) {
     assert.throws(() => compile({...tall, ...changes}, [t]));
   }
   for (const bad of [undefined, {...calibration, cupOffsetMm: 6, pilotOffsetMm: 15.5},
@@ -162,8 +162,8 @@ test('hardware bindings reject unsupported doors, carriers and ambiguous calibra
   assert.throws(() => compile({}, [b,{...hinge('right'),sha256: 'd'.repeat(64)}]));
   assert.throws(() => compileHardwareBindings([cabinet(),cabinet()], [b], {frontFacing: '+Z'}));
   assert.throws(() => compileHardwareBindings([cabinet()], [b], {}));
-  assert.throws(() => compile({shelf: 18}, [flipper]));
-  assert.throws(() => compile({wall: 18}, [flipper]));
+  assert.throws(() => compile({shelf: 17}, [flipper]));
+  assert.throws(() => compile({wall: 17}, [flipper]));
   assert.throws(() => compile({}, [{...flipper, frontInsetMm: -1}]));
   assert.throws(() => compile({}, [{...flipper, frontInsetMm: 370}]));
   const gapped = cabinet();
@@ -209,6 +209,31 @@ test('only named manual sites on the original mounting pair replace automatic hi
     assert.throws(() => resolve(named, [{...replacement, ...changes}]), JSON.stringify(Object.keys(changes)));
   }
   assert.throws(() => resolve({...binding, manualSites: ['unknown']}, [{...replacement, id: 'unknown'}]));
+});
+
+test('four hinge spacing survives manual edits and both plate pilots stay on the side',()=>{
+  const b={...hinge('left','70T3550'),gapMm:3,endOffsetMm:780,
+    calibration:{...calibration,cupOffsetMm:6.5,pilotOffsetMm:16}};
+  const opts={height:1804,door:22,gap:3};
+  const asm=cabinet(opts);
+  const bind=(changes={},manual=[])=>compileHardwareBindings([asm],[{...b,...changes}],{frontFacing:'+Z',manual});
+  const sites=bind();
+  assert.deepEqual(sites.map(f=>f.position[1]),[782,1022,862,942]);
+  assert.throws(()=>bind({endOffsetMm:780.001}),/spacing/);
+  for (const overlap of [13.999,16.001]) assert.throws(()=>compile({...opts,overlap},[b]),/overlay/);
+  for (const wall of [15,17,19]) assert.throws(()=>compile({...opts,wall},[b]),/side/);
+  for (const f of sites) {
+    const item=structuredClone(f),dy=f.id.endsWith('top')?-1:1;
+    item.position[1]+=dy;
+    for (const h of item.bores) h.at[1]+=dy;
+    assert.throws(()=>bind({manualSites:[f.id]},[item]),/spacing/);
+  }
+  const side=asm.panels[0];
+  side.worldMaxMm[1]=1037;
+  assert.throws(()=>bind(),/plate outside/);
+  side.worldMaxMm[1]=1804;
+  side.worldMinMm[1]=767;
+  assert.throws(()=>bind(),/plate outside/);
 });
 
 test('section shelf supports require exactly one adjacent carrier on each face', () => {

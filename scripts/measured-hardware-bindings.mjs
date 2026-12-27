@@ -59,11 +59,13 @@ export function validateHardwareBindings(bindings) {
   const ids = new Set(), targets = new Set(), catalogs = new Map(), articles = new Map();
   for (const b of bindings) {
     const kind=bindingKind(b?.article);
-    const extra = kind === 'shelfSupport' || kind === 'connector' ? ['frontInsetMm','rearInsetMm'] :
-      kind === 'ejector' ? ['bodyPanelId','calibration'] : kind === 'runner' ? ['calibration'] :
-      b.article === '70T3550' ? ['calibration','endOffsetMm'] : ['endOffsetMm'];
+    const extra = kind === 'shelfSupport' ? ['frontInsetMm','rearInsetMm','reserveLevels'] :
+      kind === 'connector' ? ['frontInsetMm','rearInsetMm'] :
+      kind === 'ejector' ? ['bodyPanelId','calibration','gapMm'] : kind === 'runner' ? ['calibration'] :
+      b.article === '70T3550' ? ['calibration','endOffsetMm','gapMm'] : ['endOffsetMm'];
     check(only(b,['id','article','catalogId','sha256','panelId','manualSites',...extra]),
       'unsupported article or binding field');
+    check(b.gapMm === undefined || [2,3].includes(b.gapMm),'expected a 2 or 3 mm gap');
     check(id(b.id) && b.id.length <= 52 && !ids.has(b.id) && id(b.catalogId) &&
       typeof b.sha256 === 'string' && /^[0-9a-f]{64}$/.test(b.sha256),'invalid or duplicate ID or catalog pin');
     ids.add(b.id);
@@ -90,6 +92,9 @@ export function validateHardwareBindings(bindings) {
       for (const d of [b.frontInsetMm,b.rearInsetMm]) {
         check(d === undefined || (positive(d) && d >= 7.5),'invalid FLIPPER inset');
       }
+      const levels=b.reserveLevels;
+      check(levels===undefined || (Array.isArray(levels) && levels.length===2 &&
+        [30,32].includes(levels[1]) && levels[0]===-levels[1]),'invalid FLIPPER reserveLevels');
     } else {
       if (b.article === '70T3550') checkCalibration(b.calibration);
       check(b.endOffsetMm === undefined || positive(b.endOffsetMm),'invalid hinge end offset');
@@ -138,25 +143,39 @@ function hinges(asm,b,door,f) {
   const z = f === 1 ? door.worldMinMm[2] : door.worldMaxMm[2];
   const front = f === 1 ? side.worldMaxMm[2] : side.worldMinMm[2];
   const edge = left ? door.worldMinMm[0] : door.worldMaxMm[0];
-  check(size(side,0) === 16 && equal((x-edge)*s,14),
-    'requires outer side 16 mm and overlay 14 mm; no partition hinge');
-  // Stage 6a / 7.3 composites put the 37 mm origin on the door rear.
-  // Express those pilots as a 35 mm side setback only at the observed air gap.
+  const sprung = b.article === '71B3550';
+  const fa = mm((x-edge)*s);
+  check(sprung ? size(side,0) === 16 && fa === 14 :
+    [16,18].includes(size(side,0)) && fa >= 14 && fa <= 16,
+    'unsupported outer side or overlay; no partition hinge');
+  // Stage 6a / 7.3 measured the fragment's 37 mm from the door rear.
+  // Keeping this datum at 3 mm is a prediction for native readback.
   const gapMm = (z-front)*f;
-  check(equal(gapMm,2),'173L6100 pin requires an actual front gap 2 mm, got '+mm(gapMm));
+  const expectedGap = b.gapMm ?? 2;
+  check(equal(gapMm,expectedGap),'173L6100 pin requires an actual front gap '+expectedGap+' mm, got '+mm(gapMm));
   const plateZ = mm(front-f*(PLATE_173L6100_SETBACK_MM-gapMm));
   const h = size(door,1), t = size(door,2);
-  const sprung = b.article === '71B3550';
   // Bounded draft placement policy only. The engineer still checks mass and load.
   check(size(door,0) <= 600 && (sprung ? (t === 16 || t === 18) : t === 22),
     'unsupported door width or thickness for '+b.article);
-  check(sprung ? h >= 396 && h <= 856 : h >= 857 && h <= 1201,
+  check(sprung ? h >= 396 && h <= 856 : h >= 857 && h <= 2100,
     'door height outside calibrated policy for '+b.article);
+  const count = sprung ? 2 : h <= 1500 ? 3 : 4;
   const offset = b.endOffsetMm ?? 98;
-  check(offset >= 60 && 2*offset + (sprung ? 80 : 160) <= h,'insufficient hinge end spacing');
+  check(offset >= 60 && 2*offset + 80*(count-1) <= h,'insufficient hinge end spacing');
   const levels = [['bottom',mm(door.worldMinMm[1]+offset)],['top',mm(door.worldMaxMm[1]-offset)]];
-  if (!sprung) levels.push(['middle',mm(door.worldMinMm[1]+h/2)]);
+  if (count === 3) levels.push(['middle',mm(door.worldMinMm[1]+h/2)]);
+  if (count === 4) {
+    const step = (h-2*offset)/3;
+    levels.push(['middle-1',mm(levels[0][1]+step)],['middle-2',mm(levels[1][1]-step)]);
+  }
   const c = sprung ? {cupOffsetMm:6.5,pilotOffsetMm:16,pilotPitchMm:45,platePitchMm:32} : b.calibration;
+  // MD=0. TB is measured from the leaf edge, the cup offset from the side inner face.
+  // Preserve old 2 mm recipes for diagnostics, including mismatched calibrations.
+  if (!sprung && (expectedGap === 3 || fa !== 14 || size(side,0) !== 16)) {
+    const tb = mm(fa+c.cupOffsetMm-17.5);
+    check(equal(11+tb,fa),'70T3550 cup calibration disagrees with overlay at MD 0');
+  }
   return levels.map(([suffix,y])=>{
     check(y-16 >= side.worldMinMm[1] && y+16 <= side.worldMaxMm[1],'plate outside side panel');
     const doorBore = (dx,dy,d,t) => ({panelId:door.identity,at:[mm(x+s*dx),mm(y+dy),z],
@@ -172,7 +191,7 @@ function hinges(asm,b,door,f) {
 function supports(asm,b,shelf,f) {
   check(panelSemantics(shelf).role === 'shelf','expected a shelf');
   flat(shelf,1);
-  check(size(shelf,1) === 16,'FLIPPER requires a 16 mm shelf');
+  check([16,18].includes(size(shelf,1)),'FLIPPER requires a 16 or 18 mm shelf');
   const y = shelf.worldMinMm[1];
   const front = f === 1 ? shelf.worldMaxMm[2] : shelf.worldMinMm[2];
   const rear = f === 1 ? shelf.worldMinMm[2] : shelf.worldMaxMm[2];
@@ -183,11 +202,15 @@ function supports(asm,b,shelf,f) {
     const x = left ? shelf.worldMinMm[0] : shelf.worldMaxMm[0];
     const carriers = asm.panels.filter(p=>['side','partition'].includes(panelSemantics(p).role) &&
       equal(left ? p.worldMaxMm[0] : p.worldMinMm[0],x) &&
-      p.worldMinMm[1] <= y && p.worldMaxMm[1] >= y+16);
+      p.worldMinMm[1] <= y && p.worldMaxMm[1] >= shelf.worldMaxMm[1]);
     check(carriers.length === 1,'FLIPPER requires one adjacent carrier per side and zero shelf gap');
     const side = carriers[0];
     flat(side,0);
-    check(size(side,0) === 16,'FLIPPER requires a 16 mm carrier');
+    check([16,18].includes(size(side,0)),'FLIPPER requires a 16 or 18 mm carrier');
+    for (const dy of b.reserveLevels??[]) {
+      check(mm(y+dy)>=side.worldMinMm[1] && mm(shelf.worldMaxMm[1]+dy)<=side.worldMaxMm[1],
+        'FLIPPER reserve level outside carrier');
+    }
     return [['front',a],['rear',zBack]].map(([edge,z])=>{
       check(side.worldMinMm[2] <= z-2.5 && side.worldMaxMm[2] >= z+2.5,'FLIPPER outside carrier depth');
       return site(b,hand+'-'+edge,'shelfSupport',side,shelf,[x,y,z],[
@@ -198,8 +221,8 @@ function supports(asm,b,shelf,f) {
   });
 }
 
-// Stage 7.3 establishes the long composite's 76 mm definition and the
-// 2 mm air gap. Mount coordinates must come from the pinned local kit.
+// The 76 mm definition starts at the door rear. Stage 7.3 observed
+// 74 mm in the carrier at 2 mm air. Check the predicted clip on reload.
 function magnetic(asm,b,door,f) {
   const {role,hingeSide}=panelSemantics(door);
   check(role==='door' && ['left','right'].includes(hingeSide),'expected a hinged door');
@@ -211,8 +234,9 @@ function magnetic(asm,b,door,f) {
   flat(body,bottom?1:0);
   const rear=f===1?door.worldMinMm[2]:door.worldMaxMm[2];
   const front=f===1?body.worldMaxMm[2]:body.worldMinMm[2];
-  check(size(body,bottom?1:0)===16 && equal(f*(rear-front),2) && size(body,2)>74,
-    '956A1002 needs a 16 mm carrier, a 2 mm gap and blind bore clearance');
+  const gap = b.gapMm ?? 2, depth = 76-gap;
+  check(size(body,bottom?1:0)===16 && equal(f*(rear-front),gap) && size(body,2)>depth,
+    '956A1002 needs a 16 mm carrier, the declared gap and blind bore clearance');
   check(c.boreFromInnerMm>=5 && c.boreFromInnerMm<=11 && (!bottom || c.boreFromInnerMm===9),
     'invalid 956A1002 bore offset for carrier');
   const closingEdge=left?door.worldMaxMm[0]:door.worldMinMm[0];
@@ -227,7 +251,7 @@ function magnetic(asm,b,door,f) {
     mechanism:'magnetic',requiredMemberPatterns:['956A1002','955.1008'],meshPolicy:'required',
     datumMode:'faceFace',panelIds:[body.identity,door.identity],
     position:[...mount,mm(rear-f*c.mountFromDoorRearMm)],
-    bores:[{panelId:body.identity,at:[...bore,front],axis:[0,0,-f],d:10,t:74,drillMode:2,definitionStandoffMm:2}]};
+    bores:[{panelId:body.identity,at:[...bore,front],axis:[0,0,-f],d:10,t:depth,drillMode:2,definitionStandoffMm:gap}]};
 }
 
 // Stage 7.4. Keep the seam frame, handedness and bore clipping in the
@@ -381,6 +405,13 @@ export function compileHardwareBindings(assemblies,bindings,{frontFacing,manual=
       }
     }
     check(!overrides.size,'unknown manual site on '+b.panelId);
+    if (kind==='hinge' && supplied.length) {
+      const [bottom,top,...middle]=sites.map(site=>
+        (supplied.find(m=>m.id===site.id) ?? site).position[1]);
+      const ordered=[bottom,...middle,top];
+      check(mm(bottom-panel.worldMinMm[1])>=60 && mm(panel.worldMaxMm[1]-top)>=60 &&
+        ordered.every((y,i)=>!i || mm(y-ordered[i-1])>=80),'invalid manual hinge spacing');
+    }
     if (kind==='connector' && supplied.length) {
       const z=id=>(supplied.find(m=>m.id===id) ?? sites.find(m=>m.id===id)).position[2];
       for (const hand of ['left','right']) {

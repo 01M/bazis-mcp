@@ -32,6 +32,8 @@ import {craftMutations} from './craft-mutations.mjs';
 import {machiningWebMutations} from './machining-web-mutations.mjs';
 import {compactRdMutations} from './compact-rd-mutations.mjs';
 import {hardwareLayoutMutations} from './hardware-layout-mutations.mjs';
+import {flipperBindingMutations} from './flipper-binding-mutations.mjs';
+import {tallMagneticMutations} from './tall-magnetic-mutations.mjs';
 import {hingeMotionMutations} from './hinge-motion-mutations.mjs';
 import {workshopPolicyMutations} from './workshop-policy-mutations.mjs';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
@@ -42,6 +44,8 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...flipperBindingMutations,
+ ...tallMagneticMutations,
  ...[
    ['implicit-zero','shelfGap: undefined','shelfGap: 0'],
    ['explicit-zero','args.shelfGap = Number(next());','args.shelfGap = Number(next()) || undefined;'],
@@ -556,12 +560,12 @@ const mutations=[
  ["magnetic-calibration-wrong-face","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","magnetic transfer reproduces the entire pinned kit and bore",[["door.worldMinMm[2]-z:z-door.worldMaxMm[2]","door.worldMaxMm[2]-z:z-door.worldMaxMm[2]"]]],
  ["magnet-free-edge","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","magnetic and carcass sites follow surveyed faces and blind holes",[["closingEdge+(left?-1:1)*c.doorInsetMm","closingEdge- c.doorInsetMm"]]],
  ["magnet-bore-direction","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","magnetic and carcass sites follow surveyed faces and blind holes",[["axis:[0,0,-f],d:10","axis:[0,0,1],d:10"]]],
- ["magnet-unclipped","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","magnetic and carcass sites follow surveyed faces and blind holes",[["d:10,t:74","d:10,t:76"]]],
+ ["magnet-unclipped","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","magnetic and carcass sites follow surveyed faces and blind holes",[["d:10,t:depth","d:10,t:76"]]],
  ["magnet-omit-striker","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","magnetic and carcass sites follow surveyed faces and blind holes",[["['956A1002','955.1008']","['956A1002']"]]],
  ["magnet-side-from-floor","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","calibrated lateral magnet follows the closing side and the upper door edge",[["door.worldMaxMm[1]-c.doorInsetMm","door.worldMinMm[1]+c.doorInsetMm"]]],
  ["magnet-side-wrong-hand","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","calibrated lateral magnet follows the closing side and the upper door edge",[["bottom || body?.panelId===(left?'side-right':'side-left')","bottom || !!body"]]],
  ["magnet-side-ignore-local-offset","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","calibrated lateral magnet follows the closing side and the upper door edge",[["inner+(left?1:-1)*d","inner+(left?1:-1)*9"]]],
- ["magnet-skip-gap","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","binding calibration rejects incomplete, contradictory or unverified fitting profiles",[["equal(f*(rear-front),2)","true"]]],
+ ["magnet-skip-gap","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","binding calibration rejects incomplete, contradictory or unverified fitting profiles",[["equal(f*(rear-front),gap)","true"]]],
  ["magnet-skip-calibration","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","binding calibration rejects incomplete, contradictory or unverified fitting profiles",[["c.mountFromDoorRearMm<=2","true"]]],
  ["magnet-arbitrary-bottom-bore","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","binding calibration rejects incomplete, contradictory or unverified fitting profiles",[["(!bottom || c.boreFromInnerMm===9)","true"]]],
  ["magnet-outside-door","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","binding calibration rejects incomplete, contradictory or unverified fitting profiles",[["v>=door.worldMinMm[i] && v<=door.worldMaxMm[i] &&",""]]],
@@ -738,7 +742,7 @@ const mutations=[
  ["mount-hand-swap","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","outer hinge bindings follow both door hands and the 900 to 920 resize",[["x+s*dx","x-s*dx"]]],
  ["mount-wrong-upper","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","outer hinge bindings follow both door hands and the 900 to 920 resize",[["mm(door.worldMaxMm[1]-offset)","mm(door.worldMaxMm[1]-offset+1)"]]],
  ["mount-middle-shift","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","calibrated unsprung hinges use the measured cup and pilot coordinates",[["mm(door.worldMinMm[1]+h/2)","mm(door.worldMinMm[1]+h/2+1)"]]],
- ["mount-no-third","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","calibrated unsprung hinges use the measured cup and pilot coordinates",[["if (!sprung) levels.push","if (false) levels.push"]]],
+ ["mount-no-third","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","calibrated unsprung hinges use the measured cup and pilot coordinates",[["if (count === 3) levels.push","if (false) levels.push"]]],
  ["mount-flipper-pocket","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["mm(x+s*6.5)","mm(x+s*5.5)"]]],
  ["mount-flipper-pin","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["mm(y+7)","mm(y+6)"]]],
  ["mount-flipper-through","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["calculatedDrillMode:2","calculatedDrillMode:1"]]],
