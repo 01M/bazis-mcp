@@ -70,13 +70,16 @@ const panelSchema = z.strictObject({
   id: label,
   lengthMm: posMm,
   widthMm: posMm,
+  cutLengthMm: posMm.optional(),
+  cutWidthMm: posMm.optional(),
   coreMm: posMm,
   material: z.string().min(1).max(512).optional(),
   textureOrientation: z.number().int().min(0).max(2).optional(),
   frontVeneerMm: nonNegMm.optional(),
   backVeneerMm: nonNegMm.optional(),
   edgeBanded: z.boolean().optional()
-});
+}).refine(p => (p.cutLengthMm === undefined) === (p.cutWidthMm === undefined),
+  'Supply both cutLengthMm and cutWidthMm');
 
 const removableShelfSchema = z.strictObject({
   id: label,

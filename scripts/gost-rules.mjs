@@ -27,7 +27,7 @@ function toUm(n, allowZero = false) {
     throw new RangeError('Expected finite mm dimension');
   }
   const u = Math.round(n * 1000);
-  if (Math.abs(n * 1000 - u) > 1e-6) {
+  if ((!allowZero && !u) || Math.abs(n * 1000 - u) > 1e-6) {
     throw new RangeError('Expected at most three decimal places in mm');
   }
   return u;
@@ -35,39 +35,37 @@ function toUm(n, allowZero = false) {
 
 // GOST 16371-2014, clause 5.2.1, Table 1: overall product dimension tolerances.
 export function gost16371DimensionToleranceMm(nominalMm) {
-  const value = positive(nominalMm, 'nominal dimension');
-  if (value <= 2000) return 4;
-  if (value <= 3150) return 5;
-  if (value <= 5000) return 8;
-  if (value <= 8000) return 12;
+  const value = toUm(nominalMm);
+  if (value <= 2000000) return 4;
+  if (value <= 3150000) return 5;
+  if (value <= 5000000) return 8;
+  if (value <= 8000000) return 12;
   return null;
 }
 
 export function checkOverallDimension({ id = 'overall', nominalMm, actualMm }) {
-  const nominal = positive(nominalMm, 'nominal dimension');
-  const actual = actualMm === undefined ? null : positive(actualMm, 'actual dimension');
-  toUm(nominal);
-  if (actual !== null) toUm(actual);
-  const toleranceMm = gost16371DimensionToleranceMm(nominal);
+  const nominal = toUm(nominalMm);
+  const actual = actualMm === undefined ? null : toUm(actualMm);
+  const toleranceMm = gost16371DimensionToleranceMm(nominalMm);
   const clause = 'ГОСТ 16371-2014 п. 5.2.1, табл. 1';
   if (toleranceMm === null) {
     return {
       ok: false,
       toleranceMm: null,
-      deviationMm: actual === null ? null : Math.abs(actual - nominal),
+      deviationMm: actual === null ? null : Math.abs(actual - nominal) / 1000,
       issue: {
         standard: 'ГОСТ 16371-2014',
         clause,
         code: 'DIMENSION_ABOVE_TABLE_RANGE',
         id,
-        nominalMm: nominal,
+        nominalMm: nominal / 1000,
         maxTableMm: 8000
       }
     };
   }
   if (actual === null) return { ok: true, toleranceMm, deviationMm: null, issue: null };
-  const deviationMm = Math.abs(toUm(actual) - toUm(nominal)) / 1000;
-  const ok = deviationMm <= toleranceMm;
+  const deviationMm = Math.abs(actual - nominal) / 1000;
+  const ok = Math.abs(actual - nominal) <= toUm(toleranceMm);
   return {
     ok,
     toleranceMm,
@@ -77,8 +75,8 @@ export function checkOverallDimension({ id = 'overall', nominalMm, actualMm }) {
       clause,
       code: 'DIMENSION_DEVIATION_EXCEEDED',
       id,
-      nominalMm: nominal,
-      actualMm: actual,
+      nominalMm: nominal / 1000,
+      actualMm: actual / 1000,
       deviationMm,
       toleranceMm
     }
@@ -145,16 +143,16 @@ export function checkWarpageLimit({ id = 'panel', category, lengthMm, widthMm, m
     panel: [0.4, 2.0, 3.5]
   }[category];
   if (!limits) throw new TypeError('Expected warpage category door, tabletop or panel');
-  const l = positive(lengthMm, 'panel length');
-  const w = positive(widthMm, 'panel width');
+  const l = toUm(lengthMm);
+  const w = toUm(widthMm);
   const clause = 'ГОСТ 16371-2014 п. 5.2.3';
   const shortSide = Math.min(l, w);
   const longSide = Math.max(l, w);
 
-  if (shortSide <= 300) {
+  if (shortSide <= 300000) {
     return { ok: true, regulated: false, limitMm: null, issue: null };
   }
-  const limitMm = longSide <= 600 ? limits[0] : shortSide <= 600 ? limits[1] : limits[2];
+  const limitMm = longSide <= 600000 ? limits[0] : shortSide <= 600000 ? limits[1] : limits[2];
   if (measuredMm === null) {
     return { ok: true, regulated: true, limitMm, issue: null };
   }
@@ -183,13 +181,13 @@ export function checkGlassShelfThickness({
   thicknessMm,
   intermediateSupports = false
 }) {
-  const span = positive(spanMm, 'glass shelf span');
+  const span = toUm(spanMm);
   const thickness = positive(thicknessMm, 'glass shelf thickness');
   if (typeof intermediateSupports !== 'boolean') {
     throw new TypeError('Expected boolean intermediateSupports');
   }
   const clause = 'ГОСТ 16371-2014 п. 5.2.8, табл. 2';
-  if (span > 900) {
+  if (span > 900000) {
     return {
       ok: false,
       minThicknessMm: null,
@@ -198,12 +196,12 @@ export function checkGlassShelfThickness({
         clause,
         code: 'GLASS_SHELF_SPAN_ABOVE_TABLE',
         id,
-        spanMm: span,
+        spanMm: span / 1000,
         maxTableSpanMm: 900
       }
     };
   }
-  const minThicknessMm = span <= 500 ? 4 : span <= 650 ? 5 : (intermediateSupports ? 5 : 6);
+  const minThicknessMm = span <= 500000 ? 4 : span <= 650000 ? 5 : (intermediateSupports ? 5 : 6);
   const ok = toUm(thickness) >= toUm(minThicknessMm);
   return {
     ok,
@@ -213,7 +211,7 @@ export function checkGlassShelfThickness({
       clause,
       code: 'GLASS_SHELF_TOO_THIN',
       id,
-      spanMm: span,
+      spanMm: span / 1000,
       thicknessMm: thickness,
       minThicknessMm
     }
@@ -379,6 +377,15 @@ export function isStandardDrawingScale(scale) {
   return STANDARD_SCALES.has(normalized);
 }
 
+// Measured drafts supply a clipped pair in panel-local X/Y. Direct rules
+// requests can supply the blank as lengthMm/widthMm. Never mix the pairs.
+function blankSizeUm(p) {
+  const clipped = p.cutLengthMm !== undefined || p.cutWidthMm !== undefined;
+  const x = toUm(clipped ? p.cutLengthMm : p.lengthMm);
+  const y = toUm(clipped ? p.cutWidthMm : p.widthMm);
+  return [x, y];
+}
+
 // Check each blank against an empty sheet. Kerf separates adjacent blanks and
 // does not consume stock at an already trimmed perimeter.
 function checkSheetStock(panels, profile, issues, unverified) {
@@ -409,11 +416,7 @@ function checkSheetStock(panels, profile, issues, unverified) {
   }
 
   for (const p of panels) {
-    // Measured drafts supply the clipped blank in panel-local X/Y. An offline
-    // rules request can provide its blank directly as lengthMm/widthMm.
-    const clipped = p.cutLengthMm !== undefined || p.cutWidthMm !== undefined;
-    const x = toUm(clipped ? p.cutLengthMm : p.lengthMm);
-    const y = toUm(clipped ? p.cutWidthMm : p.widthMm);
+    const [x, y] = blankSizeUm(p);
     if (p.textureOrientation !== undefined && ![0, 1, 2].includes(p.textureOrientation)) {
       throw new TypeError('Invalid textureOrientation');
     }
@@ -477,22 +480,19 @@ export function checkShopProductionProfile(project, shopProfile) {
     throw new TypeError('Supply both maxSheetLengthMm and maxSheetWidthMm');
   }
   if (shopProfile.maxSheetLengthMm !== undefined && shopProfile.maxSheetWidthMm !== undefined) {
-    const maxLong = Math.max(
-      positive(shopProfile.maxSheetLengthMm, 'maxSheetLengthMm'),
-      positive(shopProfile.maxSheetWidthMm, 'maxSheetWidthMm')
-    );
-    const maxShort = Math.min(shopProfile.maxSheetLengthMm, shopProfile.maxSheetWidthMm);
+    const length = toUm(shopProfile.maxSheetLengthMm);
+    const width = toUm(shopProfile.maxSheetWidthMm);
+    const maxLong = Math.max(length, width), maxShort = Math.min(length, width);
     checkedRules.push('sheetBoundsMm');
     for (const p of project.panels ?? []) {
-      const longSide = Math.max(positive(p.lengthMm, 'panel lengthMm'), positive(p.widthMm, 'panel widthMm'));
-      const shortSide = Math.min(p.lengthMm, p.widthMm);
-      if (toUm(longSide) > toUm(maxLong) || toUm(shortSide) > toUm(maxShort)) {
+      const [x, y] = blankSizeUm(p);
+      if (Math.max(x, y) > maxLong || Math.min(x, y) > maxShort) {
         issues.push({
           scope: 'shop-profile',
           code: 'PANEL_EXCEEDS_RAW_SHEET',
           id: p.id,
-          sizeMm: [p.lengthMm, p.widthMm],
-          sheetLimitMm: [maxLong, maxShort]
+          sizeMm: [x / 1000, y / 1000],
+          sheetLimitMm: [maxLong / 1000, maxShort / 1000]
         });
       }
     }
@@ -509,14 +509,13 @@ export function checkShopProductionProfile(project, shopProfile) {
       if (typeof p.edgeBanded !== 'boolean') throw new TypeError('Expected boolean edgeBanded');
       if (!p.edgeBanded) continue;
       // The machine receives a cut blank, before any edge thickness is added.
-      const cut = p.cutLengthMm !== undefined || p.cutWidthMm !== undefined;
-      const minSide = Math.min(toUm(cut ? p.cutLengthMm : p.lengthMm), toUm(cut ? p.cutWidthMm : p.widthMm)) / 1000;
-      if (toUm(minSide) < toUm(minPart)) {
+      const minSide = Math.min(...blankSizeUm(p));
+      if (minSide < toUm(minPart)) {
         issues.push({
           scope: 'shop-profile',
           code: 'PART_BELOW_EDGEBANDER_MIN',
           id: p.id,
-          minSideMm: minSide,
+          minSideMm: minSide / 1000,
           minEdgeBandablePartMm: minPart
         });
       }
@@ -541,14 +540,23 @@ export function checkShopProductionProfile(project, shopProfile) {
   }
 
   if (shopProfile.maxUnsupportedShelfSpanMm !== undefined) {
-    if (!shopProfile.maxUnsupportedShelfSpanMm || typeof shopProfile.maxUnsupportedShelfSpanMm !== 'object') {
+    const rules = shopProfile.maxUnsupportedShelfSpanMm;
+    if (!rules || typeof rules !== 'object' || Array.isArray(rules)) {
       throw new TypeError('Expected thickness-to-span map for maxUnsupportedShelfSpanMm');
+    }
+    const limits = new Map();
+    for (const [key, value] of Object.entries(rules)) {
+      if (!/^\d+(?:\.\d{1,3}0*)?$/.test(key)) throw new TypeError('Invalid shelf thickness key');
+      const thickness = toUm(Number(key)), limit = toUm(value);
+      if (limits.has(thickness) && limits.get(thickness) !== limit) {
+        throw new TypeError('Conflicting maxUnsupportedShelfSpanMm limits for ' + thickness / 1000 + ' mm');
+      }
+      limits.set(thickness, limit);
     }
     checkedRules.push('maxUnsupportedShelfSpanMm');
     for (const s of project.shelves ?? []) {
       const span = positive(s.spanMm, 'shelf spanMm');
-      const key = String(positive(s.coreMm, 'shelf coreMm'));
-      const limit = shopProfile.maxUnsupportedShelfSpanMm[key];
+      const limit = limits.get(toUm(s.coreMm));
       if (limit === undefined) {
         issues.push({
           scope: 'shop-profile',
@@ -556,14 +564,14 @@ export function checkShopProductionProfile(project, shopProfile) {
           id: s.id,
           coreMm: s.coreMm
         });
-      } else if (toUm(span) > toUm(positive(limit, 'maxUnsupportedShelfSpanMm'))) {
+      } else if (toUm(span) > limit) {
         issues.push({
           scope: 'shop-profile',
           code: 'UNSUPPORTED_SHELF_SPAN_EXCEEDED',
           id: s.id,
           coreMm: s.coreMm,
           spanMm: span,
-          maxSpanMm: limit
+          maxSpanMm: limit / 1000
         });
       }
     }
@@ -605,7 +613,7 @@ export function evaluateProductionCompliance(project, shopProfile = null) {
       if (res.regulated && w.measuredMm == null && !unverified.includes('WARPAGE_NOT_MEASURED')) {
         unverified.push('WARPAGE_NOT_MEASURED');
       }
-      if (res.regulated && (w.lengthMm === 600 || w.widthMm === 600)) {
+      if (res.regulated && (toUm(w.lengthMm) === 600000 || toUm(w.widthMm) === 600000)) {
         gostWarnings.push({standard:'ГОСТ 16371-2014', clause:'п. 5.2.3', id:w.id ?? 'panel',
           code:'REVIEW_WARPAGE_BOUNDARY', actualMm:600, limitMm:res.limitMm});
       }

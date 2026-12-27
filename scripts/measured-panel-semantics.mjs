@@ -1,3 +1,6 @@
+// Maximum design reveal accepted by the cabinet schema, not a GOST limit.
+export const MAX_FRONT_GAP_MM = 20;
+
 // The generated part names form a wire format at the legacy boundary.
 // Inside a measured recipe, consumers use roles and exact owners.
 const drawerParts = [

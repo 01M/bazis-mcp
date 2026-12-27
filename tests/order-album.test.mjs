@@ -6,6 +6,22 @@ import path from 'node:path';
 import test from 'node:test';
 import {property} from '../fixtures/property.mjs';
 import {readOrderAlbum,drawingSources} from '../scripts/order-album.mjs';
+import {addDrawingPage} from '../scripts/measured-drawings-pdf.mjs';
+
+// Source-only control for the writer calls. The installed integration suite
+// independently follows the PDF catalog, page tree and linked outline items.
+test('PDF outline entries follow the physical page but retain the original sheet number and title',()=>{
+  function exercise(first,second) {
+    let page=0;
+    const entries=[];
+    const doc={addPage(){page++;},outline:{addItem(text,options){entries.push([options?.pageNumber??page-1,text]);}}};
+    addDrawingPage(doc,{sheetNumber:first,title:'Общий вид (СБ)',paperMm:[420,297]});
+    addDrawingPage(doc,{sheetNumber:second,title:'Присадка',paperMm:[297,210]});
+    assert.deepEqual(entries,[[0,first+'. Общий вид (СБ)'],[1,second+'. Присадка']]);
+  }
+  exercise(4,12);
+  property('PDF page destinations',8,({int})=>exercise(int(1,9),int(10,99)));
+});
 
 const projectId = 'measured-' + 'a'.repeat(32);
 const flags = {engineeringApproved:false, productionApproved:false,

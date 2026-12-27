@@ -7,8 +7,43 @@ import {usesOperationSigns} from './panel-finish-geometry.mjs';
 import { parseNum as num } from './specification-xml.mjs';
 import { checkedReceiptPositions } from './measured-receipt-positions.mjs';
 
-const EPS = 0.001;
-const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= EPS;
+// XML can carry fractions of a micrometre. For those rows align the
+// decimals of the parsed numbers without rounding either operand to µm.
+function decimalParts(n) {
+  const [mantissa, exponent = '0'] = String(n).split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  return {digits:BigInt(whole + fraction), places:fraction.length - Number(exponent)};
+}
+
+function gridUm(n) {
+  const u = Math.round(n * 1000);
+  return Number.isSafeInteger(u) && u / 1000 === n ? u : NaN;
+}
+
+// Subtract plan datums on the grid before projecting onto signed local axes.
+// Imported finer coordinates must retain their original resolution.
+function relativeMm(value, block, origin) {
+  if (![value, block, origin].every(Number.isFinite)) return NaN;
+  const um = gridUm(value) - gridUm(block) - gridUm(origin);
+  return Number.isSafeInteger(um) ? um / 1000 : value - block - origin;
+}
+
+// Signed comparison against a closed tolerance interval. Keep the common
+// stock grid on the integer fast path, including both index boundaries.
+function compareMm(a, b, limitUm = 1) {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
+  const x = gridUm(a), y = gridUm(b);
+  if (Number.isFinite(x) && Number.isFinite(y)) {
+    return Math.abs(x - y) <= limitUm ? 0 : Math.sign(x - y);
+  }
+  const left = decimalParts(a), right = decimalParts(b);
+  const places = Math.max(3, left.places, right.places);
+  const scale = n => 10n ** BigInt(places - n);
+  const delta = left.digits * scale(left.places) - right.digits * scale(right.places);
+  const limit = BigInt(limitUm) * scale(3);
+  return delta < -limit ? -1 : delta > limit ? 1 : 0;
+}
+const near = (a, b, limitUm) => compareMm(a, b, limitUm) === 0;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 function baseMaterial(name) {
@@ -49,7 +84,7 @@ function expectedCutSizeMm(panel, quarterTurn) {
 // against its finished world envelope before matching rows. Hinge motion
 // requires separate evidence.
 function liftStockMatches(p, quarterTurn) {
-  const span = i => p.worldMaxMm?.[i] - p.worldMinMm?.[i];
+  const span = i => relativeMm(p.worldMaxMm?.[i], p.worldMinMm?.[i], 0);
   const width = span(quarterTurn ? 2 : 0), height = span(1), thickness = span(quarterTurn ? 0 : 2);
   if (p.role !== 'door' || !near(width,p.faceSizeMm[0]) || !near(height,p.faceSizeMm[1]) ||
       !near(thickness,p.finishedThicknessMm) || p.bands?.length !== 4) return false;
@@ -70,9 +105,8 @@ function indexBores(fittings) {
 }
 
 function projectPanelBores(panel, blockOriginMm, bores) {
-  const origin = panel.panelOriginMm.map((v, i) => v + blockOriginMm[i]);
   return bores.map(b => {
-    const rel = b.at.map((v, i) => v - origin[i]);
+    const rel = b.at.map((v, i) => relativeMm(v, blockOriginMm[i], panel.panelOriginMm[i]));
     return {
       x: dot(rel, panel.localX),
       y: dot(rel, panel.localY),
@@ -130,7 +164,7 @@ function expectedBandSlot(edge, panel, assembly) {
   if ((axis !== 0 && axis !== 2) || (assembly.quarterTurn && axis !== 0) ||
       panel.localZ[axis] !== 0 || !((Math.abs(x) === 1 && y === 0) || (x === 0 && Math.abs(y) === 1)) ||
       ![x, y, block, origin, panel.frontPlaneZ].every(Number.isFinite)) return null;
-  const offset = (panel.frontPlaneZ - block - origin) * (x || y);
+  const offset = relativeMm(panel.frontPlaneZ, block, origin) * (x || y);
   const span = panel.faceSizeMm[x ? 0 : 1];
   const low = near(offset, 0), high = near(offset, span);
   if (low === high || !Number.isFinite(span) || span <= 0) return null;
@@ -235,7 +269,7 @@ function matchGrooves(expectedGrooves, expectedMitreCuts, actualGrooves, meshVer
       if (exp.through===true) {
         const width=act.widthMm, depth=act.depthMm;
         return String(act.type).trim()==='0' && act.sign===exp.sign && act.name===exp.name &&
-          Number.isFinite(act.lengthMm) && Math.abs(act.lengthMm-expLen)<=0.001 &&
+          near(act.lengthMm, expLen) &&
           ((width===0 && depth===0) || (near(width,exp.widthMm) && near(depth,exp.depthMm)));
       }
       if (act.sign !== exp.sign || act.name !== exp.name) return false;
@@ -243,9 +277,9 @@ function matchGrooves(expectedGrooves, expectedMitreCuts, actualGrooves, meshVer
         String(act.type ?? '').trim() === '0' &&
         num(act.widthMm) === 0 &&
         num(act.depthMm) === 0;
-      const lenOk = Math.abs(num(act.lengthMm) - expLen) <= 0.05;
-      const wOk = isFreeFormZero || Math.abs(num(act.widthMm) - exp.widthMm) <= 0.05;
-      const dOk = isFreeFormZero || Math.abs(num(act.depthMm) - exp.depthMm) <= 0.05;
+      const lenOk = near(num(act.lengthMm), expLen, 50);
+      const wOk = isFreeFormZero || near(num(act.widthMm), exp.widthMm, 50);
+      const dOk = isFreeFormZero || near(num(act.depthMm), exp.depthMm, 50);
       return lenOk && wOk && dOk;
     });
     if (idx < 0) {
@@ -294,8 +328,8 @@ function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false, i
   return mismatches;
 }
 
-// Only exact necessary conditions belong in the key. Length is searched with
-// the same subtraction as near(), without rounding or snapping to a grid.
+// Only exact necessary conditions belong in the key. The length search
+// and the full comparison must admit precisely the same closed interval.
 function panelKey(panel, materialBase, boreCount, ignoreNames) {
   return JSON.stringify([ignoreNames ? null : panel.name, materialBase,
     panel.bands?.length ?? 0, panel.plastics?.length ?? 0, boreCount]);
@@ -309,13 +343,13 @@ function matchingPanels(exp, artPos, ignoreNames, buckets) {
   let lo = 0, hi = bucket.length;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    if (length - bucket[mid].length > EPS) lo = mid + 1;
+    if (compareMm(length, bucket[mid].length) > 0) lo = mid + 1;
     else hi = mid;
   }
   const matches = [];
   for (let k = lo; k < bucket.length; k++) {
     const group = bucket[k];
-    if (length - group.length < -EPS) break;
+    if (compareMm(length, group.length) < 0) break;
     if (!near(exp.finishedWidthMm, group.width) || !near(exp.finishedThicknessMm, group.thickness)) continue;
     if (comparePanel(exp, group.row, artPos, ignoreNames).length !== 0) continue;
     // Compare each quantity group once, retaining one slot per physical panel.
@@ -600,7 +634,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   const totalXmlBores = xmlTotal(p => p.holes?.length ?? 0);
   const totalExpectedBands = expectedPanels.reduce((s, p) => s + p.bands.length, 0);
   const totalXmlBands = xmlTotal(p => p.bands?.length ?? 0);
-  const totalExpectedGrooves = expectedPanels.reduce((s, p) => s + p.grooves.length, 0);
+  const totalExpectedGrooves = expectedPanels.reduce((s, p) => s + p.grooves.length + p.mitreCuts.length, 0);
   const totalXmlGrooves = xmlTotal(p => (p.grooves ?? []).reduce((acc, g) => acc + (Number.isSafeInteger(num(g.quantity)) && num(g.quantity) > 0 ? num(g.quantity) : 1), 0));
 
   return {

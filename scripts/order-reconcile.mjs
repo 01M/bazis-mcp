@@ -2,6 +2,7 @@ import {isDeepStrictEqual as equal} from 'node:util';
 import {verifyReceiptRecord,noApproval} from './measured-package-evidence.mjs';
 import {validateMeasuredDraftRecipe,verifyMeasuredDraftReadback} from './measured-draft-plan.mjs';
 import {panelSemantics} from './measured-panel-semantics.mjs';
+import {resolvePanelBandSide} from './panel-finish-geometry.mjs';
 import {readOrderSnapshot} from './order-snapshot.mjs';
 
 // The intact published package must be reviewed separately. This check also
@@ -55,10 +56,12 @@ function planned(recipe) {
     const neighbors=role==='partition'&&a.spec?.sections
       ? a.spec.sections.slice(ordinalNumber-1,ordinalNumber+1).map(s=>s.id)
       : null;
-    index.set(p.identity,{group,axis:role==='partition'?0:1,neighbors,fields:{
+    const axis=role==='partition'?(a.quarterTurn?2:0):1;
+    index.set(p.identity,{group,axis,neighbors,fields:{
       owner:a.id,position:origin,orientation:axes,size:p.faceSizeMm,material:p.material,
       core:p.coreThicknessMm,face:p.frontFace,grain:p.textureOrientation,finish:p.plastics,
-      edges:p.bands,contour:p.curve??null,grooves:p.grooves??[],mitres:p.mitreCuts??[],
+      edges:p.bands.map(b=>({...b,resolvedSide:resolvePanelBandSide(p,a.blockOriginMm,b.edge)})),
+      contour:p.curve??null,grooves:p.grooves??[],mitres:p.mitreCuts??[],
       holes:holes(drilling.get(p.identity)??[],origin,axes),hardware:sorted(hardware.get(p.identity)??[]),
       name:p.name,opening:p.openingAngleDeg??null
     }});

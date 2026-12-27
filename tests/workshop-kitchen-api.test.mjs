@@ -1,11 +1,79 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import {cornerProject} from '../fixtures/corner.mjs';
+import {modernKitchen} from '../fixtures/modern-kitchen.mjs';
+import {runnerDrawer} from '../fixtures/measured-runner-binding.mjs';
 import {property} from '../fixtures/property.mjs';
 import {planMeasured} from '../scripts/measured-design.mjs';
 import {compileMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
+import {bundleMeasuredDraftLibrary,loadMeasuredDraftSources} from '../scripts/measured-draft-bundle.mjs';
 import {planMeasuredProject, generateMeasuredDrawings} from '../dist/measured-tools.js';
 import {checkProductionRules} from '../dist/production-rules.js';
+
+test('compiled inset drawers and the offline script agree across the 1.5 mm reveal', () => {
+  const {code}=bundleMeasuredDraftLibrary(loadMeasuredDraftSources());
+  const bundled=vm.runInNewContext(code+'\nmeasuredDraftPlan.compileMeasuredDraftRecipe');
+  for (const bottomYmm of [17.5,17.501,19]) {
+    const height=215, heightMm=(197500-Math.round(bottomYmm*1000))/1000;
+    const drawer={...runnerDrawer(),front:{mode:'inset',bottomYmm,heightMm,thicknessMm:16}};
+    const cabinet={depthMm:480,panelThicknessMm:16,shelfCount:0,drawers:[drawer]};
+    const plan=planMeasured({source:'inset',width:600,height,depth:480,
+      runs:[{id:'m',width:600,levels:[{id:'base',height,cabinet}]}]});
+    for (const compile of [compileMeasuredDraftRecipe,bundled]) {
+      const {compliance,ok}=compile(plan);
+      assert.equal(ok,bottomYmm===17.5);
+      const gap=(Math.round(bottomYmm*1000)-16000)/1000;
+      assert.deepEqual(Array.from(compliance.insetDrawerGaps,g=>g.gapMm),[1.5,1.5,gap,1.5]);
+      assert.deepEqual(Array.from(compliance.gostIssues,i=>[i.id,i.code,i.gapMm,i.limitMm]),
+        ok?[]:[['m/base/d-front-gap-bottom','OPENING_GAP_EXCEEDED',gap,1.5]]);
+    }
+  }
+});
+
+test('wall units on both corner wings flag the upper of two shelves for either front direction', () => {
+  for (const turn of ['left','right']) for (const frontFacing of ['-Z','+Z']) {
+    const input=cornerProject(turn);
+    input.height=2200;
+    for (const row of [input,input.corner]) {
+      const levels=row.runs[0].levels;
+      const cabinet={...levels[0].cabinet,kitchenUse:'wall',shelfCount:2};
+      levels.push({id:'space',height:760,reserve:true},{id:'upper',height:720,cabinet});
+    }
+    const {recipe,compliance}=compileMeasuredDraftRecipe(planMeasured(input,{frontFacing}));
+    const high=compliance.gostWarnings.filter(w=>w.code==='REVIEW_HIGH_SHELF_USE');
+    assert.equal(high.length,2);
+    for (const id of ['a/upper','b/upper']) {
+      const shelves=recipe.assemblies.find(a=>a.id===id).panels.filter(p=>p.role==='shelf');
+      assert.deepEqual(shelves.map(p=>p.worldMaxMm[1]),[1731,1966]);
+      assert.equal(high.find(w=>w.id===id).actualMm,1966);
+    }
+  }
+});
+
+test('the non-owner base reports both boards shared across the dishwasher', () => {
+  for (const frontFacing of ['-Z','+Z']) {
+    const input=modernKitchen();
+    input.runs[2].levels[0].cabinet.kitchenUse='base';
+    const {recipe,compliance}=compileMeasuredDraftRecipe(planMeasured(input,{frontFacing}));
+    const base=recipe.assemblies.find(a=>a.id==='drawers/base');
+    assert.ok(!base.panels.some(p=>['countertop','plinth'].includes(p.role)));
+    assert.deepEqual(compliance.kitchenMeasurements,[{id:base.id,type:'kitchen-base',
+      worktopHeightMm:858,worktopDepthMm:600,plinthHeightMm:100,plinthSetbackMm:50}]);
+    assert.deepEqual(compliance.gostWarnings.map(w=>w.field),['depthMm']);
+  }
+});
+
+test('production rules accept paired cut dimensions and unambiguous thickness aliases',async()=>{
+  const panel={id:'side',lengthMm:400,widthMm:300,coreMm:16,cutLengthMm:398,cutWidthMm:300};
+  const run=(p,maxSheetLengthMm=398,maxUnsupportedShelfSpanMm={'16.0':800}) => checkProductionRules({
+    project:{panels:[p],shelves:[{id:'s',coreMm:16,spanMm:800}]},
+    shopProfile:{maxSheetLengthMm,maxSheetWidthMm:300,maxUnsupportedShelfSpanMm}});
+  assert.equal((await run(panel)).ok,true);
+  assert.deepEqual((await run(panel,397.999)).shopIssues.map(i=>i.sizeMm),[[398,300]]);
+  await assert.rejects(run({...panel,cutWidthMm:undefined}),/Supply both/);
+  await assert.rejects(run(panel,398,{16:799,'16.0':800}),/Conflicting/);
+});
 
 test('kitchen measurements agree with the installed solids in both handed corners', () => {
   function run(turn, frontFacing, lip, inset) {

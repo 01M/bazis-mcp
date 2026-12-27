@@ -164,6 +164,70 @@ test('partition identity follows the neighboring section IDs and physical order'
   });
 });
 
+test('planned front bands follow signed local stock edges on both wings',()=>{
+  function check(width,frontFacing,turn) {
+    const o=sampleOrder({width,frontFacing,turn});
+    const plus=frontFacing==='+Z';
+    // Flip both fronts, preserving the return's local basis.
+    o.nextRecipe=sampleOrder({width,frontFacing:plus?'-Z':'+Z',
+      turn:turn && (turn==='left'?'right':'left')}).recipe;
+    panel(o,'side-left').bands[0].Material='manual';
+    const result=reconcileOrder(o);
+    assert.equal(line(result,'side-left').state,'conflict');
+    assert.equal(result.summary.conflict,1);
+    for (const asm of o.recipe.assemblies) for (const p of asm.panels) {
+      if (p.panelId==='corner-filler') continue;
+      const {intent}=result.rows.find(r=>r.semanticId===p.identity);
+      if (!turn) assert.deepEqual(intent.map(d=>d.field),['edges']);
+      const [low,high]=p.role==='side'?['left','right']:['top','bottom'];
+      const [band]=p.bands;
+      assert.equal(band.edge,'front');
+      assert.deepEqual(intent.find(d=>d.field==='edges'),{field:'edges',
+        before:[{...band,resolvedSide:plus?high:low}],after:[{...band,resolvedSide:plus?low:high}]});
+    }
+  }
+  check(600,'-Z');
+  for (const turn of ['left','right']) for (const facing of ['+Z','-Z']) check(600,facing,turn);
+  property('reversed front edge intent',8,({int,pick})=>
+    check(int(500,950),pick(['+Z','-Z']),pick(['left','right'])));
+});
+
+test('planned band attributes conflict with manual edits on the same local side',()=>{
+  const o=sampleOrder();
+  o.nextRecipe=structuredClone(o.recipe);
+  const [band]=o.nextRecipe.assemblies[0].panels.find(p=>p.panelId==='top').bands;
+  band.material='oak tape';
+  panel(o,'top').bands[0].Material='white tape';
+  const row=line(reconcileOrder(o),'top');
+  assert.equal(row.state,'conflict');
+  assert.deepEqual(row.intent[0].after,[{...band,resolvedSide:'top'}]);
+  assert.deepEqual(line(reconcileOrder({...o,compact:true}),'top').intent,['edges']);
+});
+
+test('return partitions compare physical order along Z for either corner hand',()=>{
+  function check(turn,frontFacing,width,step) {
+    const o=sampleOrder({width,turn,frontFacing,sections:['first','middle','last']});
+    o.nextRecipe=structuredClone(o.recipe);
+    assert.equal(reconcileOrder(o).summary.unchanged,14);
+    const p=o.snapshot.rows.find(r=>r.semanticId==='b/partition-1');
+    const sign=(turn==='left')===(frontFacing==='+Z')?-1:1;
+    move(p,sign*step,2);
+    assert.equal(reconcileOrder(o).summary.manual,1);
+    // Partition spacing is 180 mm of clear opening plus 16 mm of board.
+    move(p,sign*(196-step),2);
+    for (const displacement of [0,step]) {
+      move(p,sign*displacement,2);
+      const result=reconcileOrder(o);
+      assert.equal(result.ok,false);
+      assert.deepEqual(result.rows.filter(r=>r.state==='ambiguous').map(r=>[r.semanticId,r.issues]),
+        ['b/partition-1','b/partition-2'].map(id=>[id,['ORDINAL_REASSIGNMENT']]));
+    }
+  }
+  for (const turn of ['left','right']) for (const facing of ['+Z','-Z']) check(turn,facing,600,1);
+  property('return partition order',8,({pick,int})=>
+    check(pick(['left','right']),pick(['+Z','-Z']),int(580,940),int(1,100)));
+});
+
 test('compact reports count unidentified additions without dropping conflicts',()=>{
   const o=sampleOrder();
   for(let i=0;i<16;i++) {

@@ -1,5 +1,28 @@
 # Historical defect property coverage
 
+## Core audit after C1
+
+The findings refer to `7437441`. Reproduce them on the integrated C1 baseline with the [offline replay](../NEXT_SESSION.md#primary-next-steps). Keep the fixed cases alongside the generated properties.
+
+| Findings | Regression and generated invariant |
+| --- | --- |
+| XML-01 | [Indexed and exhaustive matching](../tests/xml-scale.test.mjs) checks both signs of 0.0009, 0.001 and 0.0011 mm for stock and through cuts. The exhaustive reference counts tenths of a micrometre. Vary panel length, translated bore datums, XML order and grouped quantities. Compare ordinary groove length, width and depth at ±0.049, 0.050, 0.051 mm and finer steps. Retain the 200.05 mm witness. |
+| XML-02, M01 | The same suite multiplies grouped operations by physical panel count and counts each mitre. Removing one groove changes the totals and fails matching. XML alone leaves mitre geometry unverified. [C1 signed operations](../tests/groove-topology.test.mjs) retain single-use identities. |
+| G-01 | [Installed reveals](../tests/compliance-audit.test.mjs) vary each of four finished edges independently of the declaration, including a partition, translated base and recessed shelf. [Compiled and bundled plans](../tests/workshop-kitchen-api.test.mjs) place the facade at 17.5, 17.501 and 19 mm over a 16 mm base. The last two must report lower gaps of 1.501 and 3 mm. [Open bays](../tests/measured-design.test.mjs) retain side checks and an unverified vertical opening. |
+| G-02 | [Threshold checks](../tests/compliance-audit.test.mjs) cover the sum 960.1 + 560.2 + 479.7, noise on both sides of each dimension, warpage and glass tier, the 600 mm review warning and the next micrometre. |
+| G-03, G-04 | The same tests change blank orientation and edge allowance, including 398 versus 397.999 mm. Keep direct dimensions, reject a partial cut pair, normalize thickness aliases and reject conflicting limits even without shelves. [Compiled rules](../tests/workshop-kitchen-api.test.mjs) exercise the public input schema. |
+| M03, M04 | [Kitchen measurements](../tests/workshop-kitchen-api.test.mjs) use 1731 and 1966 mm shelf levels on both wings, both hands and both Z facings. Check the non-owning base across the dishwasher. [Generated cases](../tests/compliance-audit.test.mjs) vary levels, setback and placement order. |
+| R-01, M02 | [Order reconciliation](../tests/order-reconcile.test.mjs) varies width, front and corner hand. Compare all band fields including the local side after a ±Z or ±X change. Keep the conflict when the manual edit changes the material on the same side. |
+| R-02 | The same suite checks both partition orders along world Z on the return. A small shift preserves identity. Coincidence or crossing requires review on both hands and Z facings. |
+| D-01 | [Stock maps](../tests/measured-workshop-album.test.mjs) permute neutral and directed blanks, including 2/0, 0/2, 2/1, 1/2 and 2/2. Reject a forged neutral sheet even with matching caption and arrows, and reject duplicate shafts replacing the arrowhead. |
+| D-02, D-03 | The same suite prints both W10 and W1000 under the name Дуб W1000. Change the article prefix and paper size. Vary area at half hundredths, including a 600 × 350 blank on 1600 × 1000 stock. The printed and reported remainder is 86.88%. |
+| M05–M07 | [Drilling cards](../tests/measured-workshop-cards.test.mjs) project the source entries onto both paper formats, including clockwise rotation. Decode actual DXF CIRCLE groups 10, 20 and 40 and SVG circle centres, radii and multiplicity. |
+| M08, M11, M13 | [Printed views](../tests/measured-workshop-views.test.mjs) require all four DXF segments of each blank and window, actual SVG and DXF headings and kerf/trim cells, and opaque SVG windows drawn above the worktop. Vary stock parameters, width and facing. |
+| M09, M10 | [Shared drilling and grain](../tests/measured-workshop-cards.test.mjs) check both positions, captions and continuation columns on A4 from 45 holes up. Read the actual arrow and X/Y text on turned and unturned cards with material overrides. |
+| M12 | [Source-only controls](../tests/order-album.test.mjs) vary non-consecutive sheet numbers and check the writer calls. [Installed PDF tests](../tests/measured-workshop-pdf.test.mjs) independently decode Unicode titles and follow the outline links and destinations against the physical page tree, including a page subset. |
+
+The catalog adds 72 source-only mutations. Actual PDF decoding runs in the dependency-backed suite. Digital checks leave native persistence, the edited B3D copy, physical printing and shop acceptance open.
+
 ## C1 multi-operation panels and wardrobe equipment
 
 Use the [combined input and replay](measured-design.md#c1-lighting-and-wardrobe-equipment). Historical single cuts retain their old marks. The new synthetic cases deliberately separate cutter identity, physical stock, reported XML, motion and printed results.

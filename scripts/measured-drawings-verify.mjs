@@ -1627,7 +1627,7 @@ function verifySchedules(pack,profiles,expected,issue) {
     }
     const [name,code='']=String(p.material??'').split(/\r\n?|\n/).map(t=>t.trim());
     const stock=name||'Не задан', core=p.coreThicknessMm+' мм';
-    const title=[stock,stock.includes(core)?'':core,stock.toLowerCase().includes(code.toLowerCase())?'':code].filter(Boolean).join(' · ');
+    const title=[stock,stock.includes(core)?'':core,code].filter(Boolean).join(' · ');
     const band=rec.edges.map(([side,b])=>side+'('+mmText(b.thicknessMm)+')').join(', ')||'—';
     const sizes=[
       [rec.finishedLengthMm,rec.finishedWidthMm,rec.finishedThicknessMm].map(mmText).join('×'),
@@ -1652,12 +1652,13 @@ function verifyRegister(cuts,index,map,pack,issue) {
   const k=map.scaleRatio, frame=(layer,d)=>map.primitives.rects.filter(r=>r.layer===layer &&
     r.x===x+d*k && r.y===y+d*k && r.w===(cuts.lengthMm-2*d)*k && r.h===(cuts.widthMm-2*d)*k).length===1;
   if(!frame('CONTOUR',0) || (cuts.trimMm>0 && !frame('HIDDEN',cuts.trimMm))) issue('CUT_OUTLINE',{index});
-  const pct=expectedPercent(stock.parts.reduce((a,p)=>a+expectedAreaUm2(p.w,p.h),0n),
-    expectedAreaUm2(cuts.lengthMm,cuts.widthMm));
+  const area=expectedAreaUm2(cuts.lengthMm,cuts.widthMm);
+  const used=stock.parts.reduce((a,p)=>a+expectedAreaUm2(p.w,p.h),0n);
   const summary=[(index+1)+' / '+cuts.sheetCount,String(stock.material??'').split(/[\r\n]/)[0].trim()||'Не задан',
-    String(stock.parts.length),mmText(pct),mmText(Math.round((100-pct)*100)/100),cuts.kerfMm+' / '+cuts.trimMm+' мм'];
+    String(stock.parts.length),mmText(expectedPercent(used,area)),mmText(expectedPercent(area-used,area)),cuts.kerfMm+' / '+cuts.trimMm+' мм'];
   const reported=map.tables.filter(t=>t.id==='cut-summary');
-  if (reported.length!==1 || reported[0].headers[3]!=='КИМ, %' || !same(reported[0].rows,[summary])) issue('CUT_SUMMARY',{index});
+  const headers=['Лист','Материал','Деталей','КИМ, %','Остаток %','Пропил / Опиловка'];
+  if (reported.length!==1 || !same(reported[0].headers,headers) || !same(reported[0].rows,[summary])) issue('CUT_SUMMARY',{index});
   const pages=[map,...pack.sheets.filter(s=>s.kind==='cut-list' && s.sourceCoverage.index===index)];
   const registers=pages.flatMap(s=>s.tables.filter(t=>t.id==='cut-register'));
   const expected=stock.parts.map((p,j)=>[String(j+1),String(p.position),p.w+'×'+p.h,p.x+' / '+p.y,p.rotate?'90°':'0°']);
@@ -1672,8 +1673,13 @@ function verifyRegister(cuts,index,map,pack,issue) {
       ![String(i+1),'№ '+(i+1)+'   /   поз. '+p.position].includes(label.text))) issue('CUT_LABEL',{id});
   }
   const arrows=map.primitives.lines.filter(l=>l.layer==='GRAIN');
-  if (stock.grain==='none' ? arrows.length!==0 : arrows.length!==3 ||
-      !arrows.some(a=>a.x2-a.x1===38 && a.y1===a.y2)) issue('CUT_GRAIN',{index});
+  const caption=stock.grain==='none'?'БЕЗ НАПРАВЛЕНИЯ ТЕКСТУРЫ':'ТЕКСТУРА ЛИСТА   /   X';
+  const grainLabels=map.labels.filter(l=>l.kind==='header' && l.layer==='ACCENT');
+  const tip=arrows[0];
+  const intact=arrows.length===3 && [[38,0],[4,1.5],[4,-1.5]].every(([dx,dy])=>
+    arrows.some(a=>a.x2===tip.x2 && a.y2===tip.y2 && a.x2-a.x1===dx && a.y2-a.y1===dy));
+  if (!same(grainLabels.map(l=>l.text),[caption]) || (stock.grain==='none' ? arrows.length!==0 : !intact))
+    issue('CUT_GRAIN',{index});
 }
 
 // An extra instruction can also claim a header/stamp kind. Account for the
@@ -2258,11 +2264,12 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
           cov.x+L*map.scaleRatio<=map.frameMm.x+map.frameMm.w &&
           cov.y+W*map.scaleRatio<=map.titleBlockMm.y)) addIssue('CUT_FRAME');
       if (!sheet.parts.length || rects.length!==sheet.parts.length || cov?.index!==i) addIssue('CUT_MAP');
+      let requiredGrain='none';
       for (const [j,p] of sheet.parts.entries()) {
         const e=remaining.get(p.identity);
         const grain=profile?.grainByMaterial?.[e?.material] ?? profile?.grain ?? (e?.texture===0?'y':e?.texture===1?'x':'none');
+        if (grain!=='none' && requiredGrain==='none') requiredGrain=grain;
         if (!e || p.position!==e.artPos || sheet.material!==e.material || sheet.thicknessMm!==e.core ||
-            (j===0 && sheet.grain!==grain) ||
             typeof p.rotate!=='boolean' || (grain!=='none' && (grain==='y')!==p.rotate) ||
             p.w!==(p.rotate?e.cutWidthMm:e.cutLengthMm) || p.h!==(p.rotate?e.cutLengthMm:e.cutWidthMm))
           addIssue('CUT_PART',{identity:p.identity});
@@ -2278,6 +2285,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
         if (!r || ![r.x-cov?.x-p.x*sc,r.y-cov?.y-p.y*sc,r.w-p.w*sc,r.h-p.h*sc]
           .every(v=>Math.abs(v)<0.006)) addIssue('CUT_RENDER');
       }
+      if (sheet.grain!==requiredGrain) addIssue('CUT_GRAIN',{index:i});
     }
     const stock=expectedAreaUm2(L,W)*BigInt(sheets.length);
     const waste=sheets.length?expectedPercent(stock-used,stock):0;

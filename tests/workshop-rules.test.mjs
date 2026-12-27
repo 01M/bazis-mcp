@@ -84,6 +84,7 @@ test('an overlay drawer keeps the design limit without posing as a door', () => 
     assert.equal(verdict.ok,gap<=2);
     assert.deepEqual(compliance.gostIssues,[]);
     assert.ok(!compliance.standardsChecked.some(s=>s.includes('5.2.2')));
+    assert.ok(!compliance.unverified.includes('INSET_DRAWER_OPENING_UNVERIFIED'));
   };
   check(2,false);
   check(2.001,true);

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { property } from '../fixtures/property.mjs';
+import { dxfEntities,dxfText,svgText } from '../fixtures/drawing-vectors.mjs';
+import { renderDrawingSheetSvg as svg } from '../scripts/measured-drawings-render.mjs';
 import { buildMeasuredDrawingPack as build } from '../scripts/measured-drawings-model.mjs';
 import { verifyMeasuredDrawingPack as verify } from '../scripts/measured-drawings-verify.mjs';
 
@@ -42,6 +44,19 @@ test('panel grain and edging follow the displayed axes and the stock override',(
     const {card,corrupt}=check(example(depth),{paperFormat,
       shopProfile:{grain:'none',grainByMaterial:{'ДСП\rW1':axis}}});
     const arrow=card.primitives.lines.filter(l=>l.layer==='GRAIN');
+    const printedAxis=axis==='none'?'без направления':(axis==='x')!==(depth<405)?'X':'Y';
+    const label='БАЗА   /   0,0    ·    X вправо, Y вверх    ·    Текстура основы   '+printedAxis;
+    assert.deepEqual(svgText(card).map(t=>t.text).filter(t=>t.includes('Текстура основы')),[label]);
+    assert.equal(dxfText(card,'GRAIN').map(t=>t.text).join(''),label);
+    const svgLines=[...svg(card).matchAll(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)" stroke="#226765"/g)]
+      .map(m=>m.slice(1).map(Number));
+    const dxfLines=dxfEntities(card).filter(e=>e[0]==='LINE'&&e[8]==='GRAIN')
+      .map(e=>[10,20,11,21].map(k=>Number(e[k])));
+    for (const lines of [svgLines,dxfLines]) {
+      assert.equal(lines.length,axis==='none'?0:5);
+      const shafts=lines.filter(([x,y,u,v])=>Math.hypot(u-x,v-y)>=8);
+      assert.deepEqual(shafts.map(([x,y,u,v])=>x===u?'Y':y===v?'X':'oblique'),axis==='none'?[]:[printedAxis]);
+    }
     if (axis==='none') assert.equal(arrow.length,0);
     else {
       assert.equal(arrow.length,5);
@@ -56,8 +71,43 @@ test('panel grain and edging follow the displayed axes and the stock override',(
     corrupt('CARD_OUTLINE',s=>{s.primitives.rects.find(r=>r.layer==='CONTOUR').w++;});
     corrupt('CARD_CALLOUT',s=>{s.primitives.lines.find(l=>l.layer==='BAND').x1++;});
   }
-  exercise(360,'x','A3');
+  for(const axis of ['x','y','none']) {
+    exercise(360,axis,'A3');
+    exercise(460,axis,'A4');
+  }
   property('card arrows and edge codes',12,r=>exercise(r.int(310,560),r.pick(['x','y','none']),r.pick(['A3','A4'])));
+});
+
+test('SVG and DXF circles preserve bore centres, scaled radii and distinct witness marks',()=>{
+  function exercise(depth,paperFormat,d) {
+    const recipe=example(depth,2);
+    Object.assign(recipe.fittings[0].bores[1],{d,drillMode:1,t:16});
+    const {card}=check(recipe,{paperFormat});
+    const box=card.primitives.rects.find(r=>r.layer==='CONTOUR'),k=card.scaleRatio,H=card.paperMm[1];
+    // Fixture world Z starts at 30, Y at 10. Derive paper marks directly
+    // from the fixture, including the clockwise view and its translated zero.
+    const bottom=Math.round((box.y+box.h)*100)/100,expected=[];
+    function circle(layer,u,v,r) {
+      const [x,y]=depth<405?[v,depth-u]:[u,v];
+      expected.push([layer,Math.round((box.x+x*k)*100)/100,Math.round((bottom-y*k)*100)/100,r]);
+    }
+    circle('BORE_FACE',74.375,50,2.5*k/2);
+    const radius=Math.round(d*k*500)/1000;
+    circle('BORE_THROUGH',74.375,110,radius);
+    circle('MACHINING',74.375,110,Math.round((radius+.75)*1000)/1000);
+    circle('BORE_EDGE',122,0,.7);
+    expected.push(['DIMENSION',box.x,bottom,1]);
+    const entities=dxfEntities(card).filter(e=>e[0]==='CIRCLE');
+    assert.deepEqual(entities.map(e=>[e[8],+e[10],+e[20],+e[40]]).sort(),
+      expected.map(([layer,x,y,r])=>[layer,x,Math.round((H-y)*1000)/1000,r]).sort());
+    const xml=svg(card);
+    assert.equal(xml.match(/<circle\b/g)?.length,expected.length);
+    const marks=[...xml.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"/g)];
+    assert.deepEqual(marks.map(m=>m.slice(1).map(Number)).sort(),expected.map(e=>e.slice(1)).sort());
+  }
+  exercise(460,'A4',5);
+  exercise(374,'A3',7);
+  property('translated drilling vectors',10,({pick,int})=>exercise(int(310,540),pick(['A3','A4']),int(3,8)));
 });
 
 test('drill marks identify exact centres, entry faces and scaled diameters',()=>{
@@ -141,6 +191,35 @@ test('drilling continuations cannot lose a row or change their part number',()=>
   corrupt('CARD_CONTINUATION',(_,p)=>{continuation(p).sourceCoverage.part++;});
   corrupt('CARD_BORE_TABLE',(_,p)=>{continuation(p).labels.find(l=>l.kind==='drilling-datum').text='X влево';});
   corrupt('CARD_BORE_TABLE',(_,p)=>{continuation(p).tables[0].title='Присадка от 0,0';});
+});
+
+test('shared A4 drilling continuations print both positions and both captions above the right columns',()=>{
+  function exercise(count) {
+    const recipe=example(560,count),assembly=recipe.assemblies[0],panel=assembly.panels[0];
+    Object.assign(panel,{name:'Левый',bands:[],mitreCuts:[],grooves:[]});
+    const other={...panel,identity:'m/side-right',panelId:'side-right',designation:'П02',name:'Правый',
+      panelOriginMm:[600,0,0],worldMinMm:[604,10,30],worldMaxMm:[620,910,590]};
+    assembly.panels.push(other);
+    const bores=recipe.fittings[0].bores;
+    bores.pop(); // Only face entries on the two identical cards.
+    bores.push(...bores.map(b=>({...b,panelId:other.identity,at:[b.at[0]+584,...b.at.slice(1)]})));
+    const {pack}=check(recipe,{paperFormat:'A4'});
+    assert.equal(pack.sheets.filter(s=>s.kind==='panel').length,1);
+    const supplements=pack.sheets.filter(s=>s.kind==='drilling');
+    assert.equal(supplements.length,1);
+    const [page]=supplements;
+    const title='Присадка   /   Поз. 1, 2   ·   Левый / Правый';
+    assert.equal(page.title,title);
+    const prefix='Присадка от 0,0   /   '+count+' отв.   ·   продолжение ';
+    for(const ink of [svgText(page),[...dxfText(page,'TEXT'),...dxfText(page,'TABLE')]]) {
+      assert.deepEqual(ink.filter(t=>t.y<15&&t.text.startsWith('Присадка')).map(t=>t.text),[title]);
+      const headings=ink.filter(t=>t.y>15&&t.y<page.titleBlockMm.y&&t.text.startsWith('Присадка'));
+      assert.deepEqual(headings.sort((a,b)=>a.x-b.x).map(t=>t.text),
+        [prefix+'1   ·   далее',prefix+'2']);
+    }
+  }
+  exercise(45);
+  property('common A4 drilling schedule',5,({int})=>exercise(int(46,56)));
 });
 
 test('hinge clusters use one finished datum and collision-free numbered coordinates',()=>{

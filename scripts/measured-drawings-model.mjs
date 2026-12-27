@@ -1,4 +1,4 @@
-import {computePanelCutSizeMm} from './panel-finish-geometry.mjs';
+import {computePanelCutSizeMm,resolvePanelBandSide} from './panel-finish-geometry.mjs';
 export {computePanelCutSizeMm};
 import {planSheetCuts,areaUm2,boardAreaM2,areaPercent} from './measured-cutting.mjs';
 import {workshopSchedule} from './drawing-workshop.mjs';
@@ -118,17 +118,8 @@ export function pickStandardScale(modelW, modelH, boxW, boxH) {
 // Map every band on a panel to its exact local side: bottom(L1), top(L2), left(W1), right(W2).
 export function resolvePanelBandSides(panel, blockOriginMm) {
   const result = { bottom: null, top: null, left: null, right: null };
-  const [w, h] = panel.faceSizeMm;
-  const origin = panel.panelOriginMm.map((v, i) => v + blockOriginMm[i]);
   for (const band of panel.bands ?? []) {
-    let side = band.edge;
-    if (side === 'front') {
-      const axis = panel.frontAxis ?? 2;
-      const offset = panel.frontPlaneZ - origin[axis];
-      const high = span => Math.abs(span - offset) < Math.abs(offset);
-      side = panel.localX[axis] ? (high(w * panel.localX[axis]) ? 'right' : 'left')
-        : high(h * panel.localY[axis]) ? 'top' : 'bottom';
-    }
+    const side = resolvePanelBandSide(panel, blockOriginMm, band.edge);
     if (Object.hasOwn(result, side)) {
       result[side] = {
         edge: side,
@@ -1103,7 +1094,7 @@ function buildSpecSheets(bom, paper, titleBlockCfg, usages, workshop) {
     for(const use of usages.get(grp.profileIndex)) allRows.push({key:JSON.stringify([r.material,r.coreThicknessMm]),
       title:[r.materialBase,
         r.materialBase.includes(r.coreThicknessMm+' мм')?'':r.coreThicknessMm+' мм',
-        r.materialBase.toLowerCase().includes(r.materialCode.toLowerCase())?'':r.materialCode
+        r.materialCode
       ].filter(Boolean).join(' · '),row:[
       ...use,
       `${fmtMm(r.finishedLengthMm)}×${fmtMm(r.finishedWidthMm)}×${fmtMm(r.finishedThicknessMm)}`,
@@ -2367,12 +2358,12 @@ function buildCutSheets(cuts,sheet,index,paper,titleBlockCfg) {
   const id=(index+1)+' / '+cuts.sheetCount;
   const title='Раскрой   '+id+'    ·    '+catalogLabel(sheet.material)+'    /    '+subtitle;
   const s=createSheetBuilder({kind:'cutting',paper,titleBlockCfg,title,subtitle});
-  const fill=areaPercent(sheet.parts.reduce((sum,p)=>sum+areaUm2(p.w,p.h),0n),areaUm2(L,W));
+  const stock=areaUm2(L,W), used=sheet.parts.reduce((sum,p)=>sum+areaUm2(p.w,p.h),0n);
   const table=s.addTable({id:'cut-summary',x:s.body.x,y:s.body.y,
     headers:['Лист','Материал','Деталей','КИМ, %','Остаток %','Пропил / Опиловка'],
     colWidths:[22,s.body.w-146,22,32,26,44],rowH,headerH,fontMm,
     rows:[[id,baseMaterial(sheet.material),String(sheet.parts.length),
-      fmtMm(fill),fmtMm(round2(100-fill)),kerfMm+' / '+trimMm+' мм']]});
+      fmtMm(areaPercent(used,stock)),fmtMm(areaPercent(stock-used,stock)),kerfMm+' / '+trimMm+' мм']]});
   const top=table.y+table.h+3, available=s.tb.y-top-2;
   const listWidth=wide?99:86, fieldW=s.body.w-listWidth-6;
   const scale=pickStandardScale(L,W,fieldW-3,available-3), sc=scale.ratio;

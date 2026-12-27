@@ -69,6 +69,79 @@ test('property: hardware continuation tables preserve the last article without e
   property('printed stock continuation',12,({int,pick})=>check(int(14,98),pick(['A4','A3'])));
 });
 
+test('directed stock survives neutral blanks in any position on the sheet',()=>{
+  const check=(orientations,paperFormat)=>{
+    const recipe=job(0,600), asm=recipe.assemblies[0], sample=asm.panels[0];
+    asm.panels=orientations.map((textureOrientation,i)=>({...sample,textureOrientation,
+      identity:'m/shelf-'+i,panelId:'shelf-'+i,panelOriginMm:[0,684-80*i,350],
+      worldMinMm:[0,684-80*i,0],worldMaxMm:[600,700-80*i,350]}));
+    const shopProfile={sheetSizeMm:[2800,2070],kerfMm:4,trimMm:10};
+    const {pack,reject}=exercise(recipe,{paperFormat,shopProfile});
+    assert.equal(pack.cutting.sheetCount,1);
+    const stock=pack.cutting.sheets[0], map=page(pack,'cutting');
+    const first=orientations.find(o=>o!==2), directed=first!==undefined;
+    assert.equal(stock.grain,directed?(first===0?'y':'x'):'none');
+    for (const [i,part] of stock.parts.entries()) {
+      assert.equal(part.identity,asm.panels[i].identity);
+      if (orientations[i]!==2) assert.equal(part.rotate,orientations[i]===0);
+    }
+    const caption=directed?'ТЕКСТУРА ЛИСТА   /   X':'БЕЗ НАПРАВЛЕНИЯ ТЕКСТУРЫ';
+    assert.ok(svg(map).includes('>'+caption+'</text>'));
+    assert.equal(map.primitives.lines.filter(l=>l.layer==='GRAIN').length,directed?3:0);
+    reject('CUT_GRAIN',copy=>{page(copy,'cutting').labels.find(l=>l.text===caption).text='—';});
+    if (directed) reject('CUT_GRAIN',copy=>{
+      const [shaft,...wings]=page(copy,'cutting').primitives.lines.filter(l=>l.layer==='GRAIN');
+      for (const wing of wings) Object.assign(wing,shaft);
+    });
+    if (directed) reject('CUT_GRAIN',copy=>{
+      // Even a consistent forged map cannot waive the recipe's stock requirement.
+      copy.cutting.sheets[0].grain='none';
+      const bad=page(copy,'cutting');
+      bad.labels.find(l=>l.text===caption).text='БЕЗ НАПРАВЛЕНИЯ ТЕКСТУРЫ';
+      bad.primitives.lines=bad.primitives.lines.filter(l=>l.layer!=='GRAIN');
+    });
+  };
+  for (const pair of [[2,0],[0,2],[2,1],[1,2],[2,2],[0,1],[1,0]]) check(pair,'A4');
+  property('stock grain by physical part',10,({pick,int})=>
+    check(Array.from({length:int(2,5)},()=>int(0,2)),pick(['A3','A4'])));
+});
+
+test('material group headers print the full article even inside another stock code',()=>{
+  const check=(prefix,paperFormat)=>{
+    const recipe=job(0,600), asm=recipe.assemblies[0], sample=asm.panels[0];
+    const codes=[prefix,prefix+'00'], name='Дуб '+codes[1];
+    asm.panels=codes.map((code,i)=>({...sample,material:name+'\r'+code,
+      identity:'m/shelf-'+i,panelId:'shelf-'+i,panelOriginMm:[0,684-80*i,350],
+      worldMinMm:[0,684-80*i,0],worldMaxMm:[600,700-80*i,350]}));
+    const {pack,reject}=exercise(recipe,{paperFormat});
+    const groups=p=>page(p,'spec').tables.filter(t=>t.id.startsWith('spec-panels-'));
+    const titles=codes.map(code=>name+' · 16 мм · '+code);
+    assert.deepEqual(groups(pack).map(t=>t.title),titles);
+    for (const title of titles) assert.ok(svg(page(pack,'spec')).includes('>'+title+'</text>'));
+    reject('SPEC_PANEL',copy=>{groups(copy)[0].title=name+' · 16 мм';});
+  };
+  check('W10','A4');
+  property('stock article prefixes',8,({int,pick})=>check('W'+int(1,999),pick(['A3','A4'])));
+});
+
+test('sheet waste rounds the unused area once at exact half hundredths',()=>{
+  const check=(step,paperFormat)=>{
+    // 600 × 350 / 1600 × 1000 = 13.125%. Each 16 mm adds exactly 0.35%.
+    const shopProfile={sheetSizeMm:[1600,1000],kerfMm:4,trimMm:10};
+    const {pack,reject}=exercise(job(0,600+16*step),{paperFormat,shopProfile});
+    const row=p=>table(page(p,'cutting'),'cut-summary').rows[0];
+    const text=n=>String(n/100).replace('.',',');
+    const waste=8688-step*35;
+    assert.equal(pack.cutting.wastePercent,waste/100);
+    assert.deepEqual(row(pack).slice(3,5),[text(1313+step*35),text(waste)]);
+    assert.ok(svg(page(pack,'cutting')).includes('>'+text(waste)+'</text>'));
+    reject('CUT_SUMMARY',copy=>{row(copy)[4]=text(waste-1);});
+    reject('CUT_TOTALS',copy=>{copy.cutting.wastePercent=(waste-1)/100;});
+  };
+  check(0,'A4');
+  property('half hundredth sheet remainder',10,({int,pick})=>check(int(-6,18),pick(['A3','A4'])));
+});
+
 test('property: stock map binds position, dimensions, rotation and printed coordinates',()=>{
   // At 1:5 the raw paper span 108.825 rounds differently after translation.
   // Dimension extensions must terminate at the actual plotted blank corners.
@@ -81,6 +154,7 @@ test('property: stock map binds position, dimensions, rotation and printed coord
     reject('CUT_SUMMARY',p=>{table(stock(p),'cut-summary').rows[0][3]='0';});
     reject('CUT_OUTLINE',p=>{stock(p).primitives.rects.find(r=>r.layer==='HIDDEN').w++;});
     reject('CUT_GRAIN',p=>{stock(p).primitives.lines.find(r=>r.layer==='GRAIN').x2--;});
+    reject('CUT_GRAIN',p=>{stock(p).primitives.lines.find(r=>r.layer==='GRAIN').x1++;});
     reject('CUT_LABEL',p=>{stock(p).labels.find(l=>l.kind==='cut-part').text='9';});
     reject('CUT_PART',p=>{p.cutting.sheets[0].parts[0].position='9';});
   });

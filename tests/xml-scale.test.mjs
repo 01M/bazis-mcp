@@ -14,6 +14,95 @@ const row = (length, path, delta = 0, quantity = 1, name = 'shelf') => ({
 const order = panels => ({assemblies:[{blockOriginMm:[0, 0, 0], panels}]});
 const xml = panels => ({panels, hardware:[]});
 
+test('XML dimensions and both index bounds include one micrometre without snapping finer rows', () => {
+  const check = (length, step) => {
+    const p = panel(length, 'p');
+    for (const key of ['finishedLengthMm','cutLengthMm','finishedWidthMm','cutWidthMm','thicknessMm']) {
+      const actual = row(length, 'p');
+      // Express the offset in tenths of a micrometre, independently of the comparator.
+      actual[key] = (Math.round(actual[key]*10000) + step)/10000;
+      const result = verify(order([p]), xml([actual]));
+      assert.equal(result.ok, Math.abs(step) <= 10, key + ' ' + actual[key]);
+      assert.equal(result.totals.matchedPanels, Number(result.ok));
+      if (!result.ok) assert.equal(result.issues[0].details.length, 1);
+    }
+  };
+  for (const step of [-11,-10,-9,9,10,11]) check(200, step);
+  property('XML closed dimension limits', 24, ({int,pick}) =>
+    check(int(100000,2500000)/1000, pick([-11,-10,-9,9,10,11])));
+  const p = panel(200, 'p'), actual = row(200,'p');
+  for (const value of ['199,9989999999','200,0010000001']) {
+    actual.finishedLengthMm = value;
+    assert.equal(verify(order([p]), xml([actual])).ok, false);
+  }
+});
+
+test('XML bore tolerance is invariant under translated decimal datums', () => {
+  function check(block, origin) {
+    const p = panel(200, 'p'), actual = row(200,'p');
+    const recipe = order([p]);
+    recipe.assemblies[0].blockOriginMm[0] = block/1000;
+    p.panelOriginMm[0] = origin/1000;
+    recipe.fittings = [{assembly:'rigid',bores:[{panelId:'p',at:[(block+origin+8100)/1000,160,0],
+      axis:[0,0,1],d:5,t:9,drillMode:2}]}];
+    for (const step of [-11,-10,-9,9,10,11]) {
+      actual.holes = [{x:(81000+step)/10000,y:150,z:0,dx:0,dy:0,dz:1,type:'Глухое',d:5,t:9}];
+      const result = verify(recipe,{panels:[actual],hardware:[{type:'Фурнитура',quantity:1}]});
+      assert.equal(result.ok,Math.abs(step)<=10,JSON.stringify(result.issues));
+    }
+  }
+  check(800000,0);
+  property('XML translated bore',16,({int})=>check(int(-2000000,2000000),int(-400000,400000)));
+});
+
+test('XML grooves retain closed 50 and 1 micrometre limits on all three dimensions', () => {
+  const check = (length, through, step) => {
+    const p = panel(600, 'p'), actual = row(600,'p');
+    const g = {sign:'A', name:'slot', widthMm:4, depthMm:8};
+    p.grooves = [{...g, through, startMm:10, endMm:length+10}];
+    const cut = {...g, type:'0', lengthMm:length};
+    for (const key of ['lengthMm','widthMm','depthMm']) {
+      const value = (cut[key]*10000 + step)/10000;
+      actual.grooves = [{...cut, [key]:value}];
+      const result = verify(order([p]), xml([actual]));
+      assert.equal(result.ok, Math.abs(step) <= (through ? 10 : 500), key + ' ' + value);
+      if (!result.ok) assert.match(result.issues[0].details[0], /missing expected groove/);
+    }
+  };
+  for (const sign of [-1,1]) {
+    for (const step of [490,499,500,501,510]) check(200,false,sign*step);
+    for (const step of [9,10,11]) check(200,true,sign*step);
+  }
+  property('XML groove limits', 32, ({int,pick}) => {
+    const through = pick([true,false]);
+    check(int(100,480),through,pick([-1,1])*((through ? 10 : 500)+int(-1,1)));
+  });
+});
+
+test('XML machining totals include mitres and multiply grouped grooves by panel quantity', () => {
+  const check = (count, qty) => {
+    const mitre = {name:'Bevel',sign:'M45'}, slot = {name:'Slot',sign:'G4',widthMm:4,depthMm:8};
+    const panels = Array.from({length:count}, (_,i) => ({
+      ...panel(400,String(i)), mitreCuts:[mitre],
+      grooves:Array.from({length:qty}, (_,j) => ({...slot,centerMm:10+j*10,startMm:0,endMm:200}))
+    }));
+    const actual = row(400,'group',0,count);
+    actual.grooves = [{...mitre,type:'0',lengthMm:400,widthMm:0,depthMm:0},
+      {...slot,type:'Паз',lengthMm:200,quantity:String(qty)}];
+    const result = verify(order(panels),xml([actual]));
+    assert.deepEqual(result.issues, []);
+    assert.equal(result.mitreGeometryVerified,false);
+    assert.equal(result.totals.expectedGrooves, count*(1+qty));
+    assert.equal(result.totals.xmlGrooves, count*(1+qty));
+    actual.grooves[1].quantity = qty-1;
+    const missing = verify(order(panels),xml([actual]));
+    assert.equal(missing.ok,false);
+    assert.equal(missing.totals.xmlGrooves,count*qty);
+  };
+  check(1,2);
+  property('XML machining multiplicity', 16, ({int}) => check(int(1,5),int(2,8)));
+});
+
 test('XML groups preserve tolerance, multiplicity and unmatched row order', () => {
   const recipe = order([panel(400, 'a'), panel(400, 'b'), panel(500, 'c')]);
   const grouped = xml([row(500, 'top', 0.0009), row(400, 'bottom', -0.0009, 2, 'combined')]);
@@ -43,13 +132,15 @@ test('XML groups preserve tolerance, multiplicity and unmatched row order', () =
 // in XML order, including the rows outside the admissible tolerance window.
 function reference(panels, rows, ignoreNames) {
   const slots = rows.flatMap(r => Array(r.quantity).fill(r)).slice(0, panels.length);
+  // The generated rows use at most four decimal places in millimetres.
+  const tenthsUm = mm => Math.round(mm*10000);
   function compare(p, r) {
     const errors = [], width = p.faceSizeMm[0];
     if (!ignoreNames && p.name !== r.name) errors.push(`name ${r.name} !== ${p.name}`);
     if (r.materialCode !== 'ABC') errors.push('missing or conflicting panel material article');
-    if (Math.abs(width - r.finishedLengthMm) > 0.001)
+    if (Math.abs(tenthsUm(width) - tenthsUm(r.finishedLengthMm)) > 10)
       errors.push(`finished size [${r.finishedLengthMm},250] !== [${width},250]`);
-    if (Math.abs(width - r.cutLengthMm) > 0.001)
+    if (Math.abs(tenthsUm(width) - tenthsUm(r.cutLengthMm)) > 10)
       errors.push(`cut size [${r.cutLengthMm},250] !== [${width},250]`);
     return errors;
   }

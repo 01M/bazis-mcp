@@ -20,6 +20,16 @@ export function pdfInstalled() {
   return found.some(Boolean);
 }
 
+// PDFKit binds an outline item to its current page. Always advance the
+// physical page before recording the (possibly non-consecutive) sheet number.
+export function addDrawingPage(doc,sheet) {
+  const [width,height]=sheet.paperMm.map(mm=>mm*ptPerMm);
+  if (![width,height].every(Number.isFinite)) throw Error('Non-finite drawing coordinate.');
+  doc.addPage({size:[width,height], margin:0});
+  doc.outline.addItem(`${sheet.sheetNumber}. ${sheet.title}`);
+  return {width,height};
+}
+
 export function renderDrawingAlbumPdf(pack) {
   const PDFDocument = require('pdfkit');
   const svgToPdf = require('svg-to-pdfkit');
@@ -38,8 +48,7 @@ export function renderDrawingAlbumPdf(pack) {
   const faces = ['Regular', 'Bold'].map(name => doc.font(name)._font.font);
   const denyExternal = () => { throw Error('External drawing resource.'); };
   for (const sheet of pack.sheets) {
-    const [width, height] = sheet.paperMm.map(mm => mm * ptPerMm);
-    if (![width,height].every(Number.isFinite)) throw Error('Non-finite drawing coordinate.');
+    const {width,height}=addDrawingPage(doc,sheet);
     const svg = renderDrawingSheetSvg(sheet);
     for (const ch of new Set(svg.match(/[^\x00-\x7f]/gu))) {
       const code = ch.codePointAt(0);
@@ -47,8 +56,6 @@ export function renderDrawingAlbumPdf(pack) {
         throw Error(`Unsupported PDF glyph U+${code.toString(16).toUpperCase()} on sheet ${sheet.sheetNumber}.`);
       }
     }
-    doc.addPage({size:[width, height], margin:0});
-    doc.outline.addItem(`${sheet.sheetNumber}. ${sheet.title}`);
     svgToPdf(doc, svg, 0, 0, {
       // Explicit viewport avoids two independent CSS pixel conversions.
       width, height, assumePt:true, preserveAspectRatio:'xMinYMin meet',

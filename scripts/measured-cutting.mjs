@@ -52,6 +52,9 @@ export function planSheetCuts(panels, profile) {
     if (!best) throw Error('Oversize blank: '+p.identity);
     const {sheet,i,j,r,rotate,a,b}=best;
     if (i===sheets.length) sheets.push(sheet);
+    // A neutral blank can occupy directed stock. The first directed blank
+    // fixes the requirement, with each part rotated to the stock X axis.
+    if (sheet.grain==='none') sheet.grain=grain;
     sheet.free.splice(j,1);
     const dx=r.w-a-kerf, dy=r.h-b-kerf;
     // Keep the larger full-height or full-width offcut intact.

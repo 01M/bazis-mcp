@@ -299,7 +299,7 @@ test('parametric MOVENTO drawers generate five non-overlapping box panels, facad
   });
   assert.equal(safe.kinematics.ok,true);
 
-  // Inset drawer facade checks GOST 16371-2014 clause 5.2.2 (<= 1.5 mm): 2.0 mm fails, 1.5 mm passes.
+  // The short front leaves an open bay. Only its side reveals are established.
   const insetCab=gap=>({source:'inset drawer',width:600,height:800,depth:400,runs:[{id:'r',width:600,levels:[{
     id:'a',height:800,cabinet:{panelThicknessMm:16,shelfCount:0,depthMm:400,drawers:[{
       id:'d1',runner:'blum-movento-760h',nominalLengthMm:350,boxBottomYmm:30,boxHeightMm:140,
@@ -307,7 +307,10 @@ test('parametric MOVENTO drawers generate five non-overlapping box panels, facad
       front:{mode:'inset',bottomYmm:20,heightMm:180,thicknessMm:18,gapMm:2,perimeterGapMm:gap}
     }]}
   }]}]});
-  assert.equal(compileMeasuredDraftRecipe(planMeasured(insetCab(1.5))).compliance.gostIssues.length,0);
+  const open=compileMeasuredDraftRecipe(planMeasured(insetCab(1.5))).compliance;
+  assert.equal(open.gostIssues.length,0);
+  assert.ok(open.unverified.includes('INSET_DRAWER_VERTICAL_GAPS_UNVERIFIED'));
+  assert.deepEqual(open.insetDrawerGaps.map(g=>g.gapMm),[1.5,1.5]);
   assert.ok(compileMeasuredDraftRecipe(planMeasured(insetCab(2.0))).compliance.gostIssues.some(i=>i.code==='OPENING_GAP_EXCEEDED'));
 });
 

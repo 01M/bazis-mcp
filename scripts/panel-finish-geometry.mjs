@@ -1,3 +1,16 @@
+// A planned front band follows a world plane. The local depth can run
+// along either stock axis and in either direction, including on returns.
+export function resolvePanelBandSide(panel, blockOriginMm, edge) {
+  if (edge !== 'front') return edge;
+  const axis = panel.frontAxis ?? 2;
+  const origin = blockOriginMm[axis] + panel.panelOriginMm[axis];
+  const offset = panel.frontPlaneZ - origin;
+  const x = panel.localX[axis];
+  const span = x ? panel.faceSizeMm[0] * x : panel.faceSizeMm[1] * panel.localY[axis];
+  const high = Math.abs(span - offset) < Math.abs(offset);
+  return x ? (high ? 'right' : 'left') : (high ? 'top' : 'bottom');
+}
+
 // Resolve a panel's exact cut size (clipped by edge bands with clipPanel=true).
 export function computePanelCutSizeMm(panel) {
   let cutLen = panel.faceSizeMm[0];

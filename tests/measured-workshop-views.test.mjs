@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
+import {dxfEntities,svgText,dxfText} from '../fixtures/drawing-vectors.mjs';
+import {renderDrawingSheetSvg} from '../scripts/measured-drawings-render.mjs';
 import {buildMeasuredDrawingPack} from '../scripts/measured-drawings-model.mjs';
 import {verifyMeasuredDrawingPack} from '../scripts/measured-drawings-verify.mjs';
 
@@ -24,6 +26,79 @@ function sink(width=840,depth=620,frontFacing='+Z',back=80) {
 }
 const sheet=(pack,kind)=>pack.sheets.find(s=>s.kind===kind);
 const issues=(recipe,pack)=>verifyMeasuredDrawingPack(recipe,pack).issues;
+
+test('DXF blanks and sink windows close on all four sides and cut summaries place kerf before trim',()=>{
+  function exercise(width,paperFormat,kerfMm,trimMm) {
+    const recipe=sink(width),shopProfile={sheetSizeMm:[2800,2070],kerfMm,trimMm,grain:'none'};
+    const options={paperFormat,shopProfile},pack=buildMeasuredDrawingPack(recipe,options);
+    assert.deepEqual(verifyMeasuredDrawingPack(recipe,pack,options).issues,[]);
+    function closed(page,layer,count) {
+      const edges=dxfEntities(page).filter(e=>e[0]==='LINE'&&e[8]===layer)
+        .map(e=>[10,20,11,21].map(k=>Number(e[k])));
+      const rectangles=page.primitives.rects.filter(r=>r.layer===layer);
+      assert.equal(rectangles.length,count);
+      // Check both the number and the multiset of endpoints. Duplicating
+      // one side cannot compensate for a missing closing segment.
+      const expected=rectangles.flatMap(({x,y,w,h})=>{
+        const left=x,right=x+w,top=page.paperMm[1]-y,bottom=top-h;
+        return [[left,top,right,top],[right,top,right,bottom],[right,bottom,left,bottom],[left,bottom,left,top]]
+          .map(line=>line.map(v=>Math.round(v*1000)/1000));
+      });
+      assert.deepEqual(edges.sort(),expected.sort());
+    }
+    const card=sheet(pack,'panel');
+    assert.ok(card.primitives.rects.some(r=>r.cutoutSign==='sink'));
+    closed(card,'CONTOUR',2);
+    const cuts=pack.sheets.filter(s=>s.kind==='cutting');
+    assert.equal(cuts.length,2);
+    const header=['Лист','Материал','Деталей','КИМ, %','Остаток %','Пропил / Опиловка'];
+    for (const page of cuts) {
+      closed(page,'CUT_PART',1);
+      const summary=page.tables.find(t=>t.id==='cut-summary');
+      assert.deepEqual(summary.headers,header);
+      for (const ink of [svgText(page),dxfText(page,'TABLE')]) {
+        let left=summary.x;
+        for(const [j,w] of summary.colWidths.entries()) {
+          const right=left+w;
+          const col=ink.filter(t=>t.x>=left&&t.x<right&&t.y>summary.y&&t.y<summary.y+summary.h);
+          assert.deepEqual(col.filter(t=>t.y<summary.y+summary.headerH).map(t=>t.text),[header[j]]);
+          const value=j===5?kerfMm+' / '+trimMm+' мм':summary.rows[0][j];
+          assert.deepEqual(col.filter(t=>t.y>summary.y+summary.headerH).map(t=>t.text),[value]);
+          left=right;
+        }
+      }
+    }
+    cuts[0].tables.find(t=>t.id==='cut-summary').headers[5]='Опиловка / Пропил';
+    assert.ok(verifyMeasuredDrawingPack(recipe,pack,options).issues.some(i=>i.code==='CUT_SUMMARY'));
+  }
+  exercise(840,'A4',4,10);
+  property('cut map lines and printed parameters',8,({pick,int})=>exercise(int(700,900),pick(['A3','A4']),int(2,5),int(7,15)));
+});
+
+test('isometric SVG masks the sink opening with opaque white above the countertop',()=>{
+  function exercise(width,front,paperFormat) {
+    const recipe=sink(width,620,front),pack=buildMeasuredDrawingPack(recipe,{paperFormat});
+    assert.deepEqual(issues(recipe,pack),[]);
+    for (const kind of ['title','views','module']) {
+      const page=sheet(pack,kind),faces=page.primitives.polygons;
+      const printed=[...renderDrawingSheetSvg(page).matchAll(/<polygon points="([^"]+)"([^>]*)\/>/g)];
+      const openings=faces.filter(f=>f.face==='opening'&&f.cutoutSign==='sink');
+      assert.equal(openings.length,kind==='views'?3:1);
+      for(const opening of openings) {
+        const samePoints=f=>printed.filter(p=>p[1]===f.points.map(v=>v.join(',')).join(' '));
+        const surface=faces.find(f=>f.identity===opening.identity&&f.view===opening.view&&f.face==='y');
+        const holes=samePoints(opening),tops=samePoints(surface);
+        assert.equal(holes.length,1);
+        assert.equal(tops.length,1);
+        assert.ok(holes[0].index>tops[0].index);
+        assert.match(holes[0][2],/ fill="#ffffff"/);
+        assert.doesNotMatch(holes[0][2],/opacity|style=/);
+      }
+    }
+  }
+  exercise(840,'+Z','A3');
+  property('opaque axonometric through windows',6,({pick,int})=>exercise(int(720,960),pick(['+Z','-Z']),pick(['A3','A4'])));
+});
 
 test('workshop views independently reject forged faces, stations, stock, hatching and position marks',()=>{
   const recipe=sink(), pack=buildMeasuredDrawingPack(recipe);

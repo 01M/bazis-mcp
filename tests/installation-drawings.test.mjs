@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
 import {makeAssemblyTransfer} from '../fixtures/measured-transfer.mjs';
 import {assertInstallationCells} from '../fixtures/installation-cells.mjs';
+import {svgText,dxfText} from '../fixtures/drawing-vectors.mjs';
 import {golaSurvey} from '../fixtures/kitchen-gola.mjs';
 import {compileMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
 import {buildMeasuredDrawingPack as build} from '../scripts/measured-drawings-model.mjs';
@@ -46,27 +47,8 @@ const tables=(p,id)=>pages(p).flatMap(s=>s.tables).filter(t=>t.id.startsWith('si
 const rows=(p,id)=>tables(p,id).flatMap(t=>t.rows);
 
 function checkVectors(sheet) {
-  const svg=renderDrawingSheetSvg(sheet);
-  const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"};
-  const labels=[...svg.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]*)<\/text>/g)];
-  assertInstallationCells(sheet,labels.map(([,x,y,text])=>({x:Number(x),y:Number(y),
-    text:text.replace(/&(\w+);/g,(_,key)=>entities[key])})),'SVG');
-  const dxf=renderDrawingSheetDxf(sheet,{ascii:true});
-  const pairs=dxf.trimEnd().split(/\r?\n/),fragments=[];
-  let entity={};
-  for(let i=0;i<pairs.length;i+=2) {
-    if(pairs[i]==='0') {
-      if(entity[0]==='TEXT' && entity[8]==='TABLE') {
-        assert.equal(entity[72],'5');
-        assert.equal(entity[20],entity[21]);
-        fragments.push({x:Number(entity[10]),end:Number(entity[11]),y:sheet.paperMm[1]-Number(entity[20]),
-          text:entity[1].replace(/\\U\+([\dA-F]{4})/g,(_,code)=>String.fromCharCode(parseInt(code,16)))});
-      }
-      entity={};
-    }
-    entity[pairs[i]]=pairs[i+1];
-  }
-  assertInstallationCells(sheet,fragments,'DXF');
+  assertInstallationCells(sheet,svgText(sheet),'SVG');
+  assertInstallationCells(sheet,dxfText(sheet,'TABLE'),'DXF');
 }
 
 function review(input,paperFormat='A4',frontFacing='+Z') {

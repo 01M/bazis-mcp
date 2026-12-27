@@ -1101,12 +1101,6 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
             }
           }
         }
-        if (dr?.front?.mode !== 'inset') continue;
-        extraOpeningGapsForGost.push({
-          id: `${entry.id}/${dr.id}-front-gap`,
-          kind: 'inset-drawer',
-          gapMm: dr.front.perimeterGapMm ?? 1.5
-        });
       }
     }
 

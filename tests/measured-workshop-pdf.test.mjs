@@ -27,6 +27,37 @@ const recipe = compileMeasuredDraftRecipe({
   constraints:[], unresolved:[]
 }).recipe;
 
+function pdfObjects(pdf) {
+  return new Map([...pdf.toString('latin1').matchAll(/^(\d+) 0 obj\n([\s\S]*?)\nendobj/gm)]
+    .map(([,id,body])=>[id,body]));
+}
+
+function inspectOutline(pdf,sheets) {
+  const objects=pdfObjects(pdf);
+  const catalog=[...objects.values()].find(b=>b.includes('/Type /Catalog'));
+  const pages=objects.get(catalog.match(/\/Pages (\d+) 0 R/)[1]);
+  const kids=[...pages.match(/\/Kids \[([^\]]+)\]/)[1].matchAll(/(\d+) 0 R/g)].map(m=>m[1]);
+  assert.equal(kids.length,sheets.length);
+  const root=catalog.match(/\/Outlines (\d+) 0 R/)[1],outline=objects.get(root);
+  const escapes={n:'\n',r:'\r',t:'\t',b:'\b',f:'\f'};
+  let id=outline.match(/\/First (\d+) 0 R/)[1],prev;
+  for(const [i,sheet] of sheets.entries()) {
+    const item=objects.get(id);
+    assert.equal(item.match(/\/Parent (\d+) 0 R/)[1],root);
+    assert.equal(item.match(/\/Prev (\d+) 0 R/)?.[1],prev);
+    assert.equal(item.match(/\/Dest \[(\d+) 0 R \/Fit\]/)[1],kids[i]);
+    // PDFKit writes Unicode titles as escaped UTF-16BE literal strings.
+    const literal=item.match(/\/Title \(((?:\\.|[^\\)])*)\)/)[1];
+    const bytes=Buffer.from(literal.replace(/\\(.)/g,(_,ch)=>escapes[ch]??ch),'latin1');
+    const title=bytes.readUInt16BE()===0xfeff?bytes.subarray(2).swap16().toString('utf16le'):bytes.toString('latin1');
+    assert.equal(title,sheet.sheetNumber+'. '+sheet.title);
+    prev=id;
+    id=item.match(/\/Next (\d+) 0 R/)?.[1];
+  }
+  assert.equal(id,undefined);
+  assert.equal(prev,outline.match(/\/Last (\d+) 0 R/)[1]);
+}
+
 function inspectPdf(pdf, count, w, h) {
   const src = pdf.toString('latin1');
   assert.ok(src.startsWith('%PDF-1.7') && src.endsWith('%%EOF\n'));
@@ -71,6 +102,7 @@ test('issued PDF retains physical frames on every A3 and A4 page, vector text an
     const again = renderDrawingAlbumPdf(buildMeasuredDrawingPack(recipe, options));
     assert.equal(createHash('sha256').update(again).digest('hex'), digest);
     inspectPdf(pdf, report.sheetFiles.length, w, h);
+    inspectOutline(pdf,report.sheetFiles);
     const html = fs.readFileSync(path.join(outDir, report.albumHtml), 'utf8');
     assert.equal(html.match(/data:font\/ttf;base64,/g)?.length, 2);
     assert.doesNotMatch(html, /(?:href|src)\s*=\s*["']https?:|url\s*\(\s*["']?https?:/i);
@@ -82,8 +114,7 @@ test('issued PDF retains physical frames on every A3 and A4 page, vector text an
 // Decode the pinned PDFKit writer's own page references, font subsets and
 // positioned glyphs. Searchable titles or outline strings cannot prove a cell.
 function pdfCells(pdf) {
-  const objects=new Map([...pdf.toString('latin1').matchAll(/^(\d+) 0 obj\n([\s\S]*?)\nendobj/gm)]
-    .map(([,id,body])=>[id,body]));
+  const objects=pdfObjects(pdf);
   function stream(id) {
     const body=objects.get(id);
     const [,length]=body.match(/\/Length (\d+)\s+\/Filter \/FlateDecode/);
@@ -126,7 +157,9 @@ test('installation PDF glyphs match the verified cells at their printed coordina
     const sheets=pack.sheets.filter(s=>s.kind==='installation');
     assert.ok(sheets.length>=2);
     const print={...pack,sheets};
-    const ink=pdfCells(renderDrawingAlbumPdf(print));
+    const pdf=renderDrawingAlbumPdf(print);
+    inspectOutline(pdf,sheets);
+    const ink=pdfCells(pdf);
     assert.equal(ink.length,sheets.length);
     for(const [i,s] of sheets.entries()) assertInstallationCells(s,ink[i],'PDF');
     for(const key of ['headerH','rowH']) {

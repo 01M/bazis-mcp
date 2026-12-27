@@ -1,4 +1,4 @@
-import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
+import { drawerSlots, panelSemantics, MAX_FRONT_GAP_MM } from './measured-panel-semantics.mjs';
 import { compileWardrobeRails } from './wardrobe-rails.mjs';
 // Pure bridge from a measured elevation plan to deterministic GOST and shop
 // ProductionProfile compliance checks (zero external dependencies).
@@ -9,16 +9,58 @@ function positive(n, label) {
   return n;
 }
 
+function dimension(a,b) {
+  if (![a,b].every(n => Number.isFinite(n) && Math.round(n * 1000) / 1000 === n)) {
+    throw new RangeError('Expected installed coordinates in whole micrometres');
+  }
+  return (Math.round(a * 1000) - Math.round(b * 1000)) / 1000;
+}
+
 // All transfer layouts face -Z before reflection or a rigid corner turn.
 // Y is already the installed elevation, including lower levels and reserves.
+function insetDrawerGaps({id, spec, layout}, slots, gaps, unverified) {
+  const sections = spec?.sections ?? [spec];
+  const panel = key => layout.placements.find(p => p.panelId === key);
+  for (const [i, section] of sections.entries()) {
+    for (const dr of section?.drawers ?? []) {
+      if (dr?.front?.mode !== 'inset') continue;
+      const face = panel(dr.id + '-facade');
+      const left = panel(i === 0 ? 'side-left' : 'partition-' + i);
+      const right = panel(i === sections.length - 1 ? 'side-right' : 'partition-' + (i + 1));
+      if (!face || !left || !right) {
+        unverified.add('INSET_DRAWER_OPENING_UNVERIFIED');
+        continue;
+      }
+      const add = (side, gapMm) => gaps.push({id:id + '/' + dr.id + '-front-gap-' + side,
+        kind:'inset-drawer', gapMm});
+      const lo = face.worldMinMm, hi = face.worldMaxMm;
+      add('left', dimension(lo[0], left.worldMaxMm[0]));
+      add('right', dimension(right.worldMinMm[0], hi[0]));
+
+      // Only panels spanning this front in its depth interval bound the
+      // opening. A set-back shelf behind the facade is not a divider here.
+      const stops = layout.placements.filter(p =>
+        ['bottom','top','rail-front','shelf'].includes(panelSemantics(p,slots).role) &&
+        p.worldMinMm[0] <= lo[0] && p.worldMaxMm[0] >= hi[0] &&
+        p.worldMinMm[2] < hi[2] && p.worldMaxMm[2] > lo[2]);
+      const lower = Math.max(...stops.filter(p => p.worldMinMm[1] < lo[1]).map(p => p.worldMaxMm[1]));
+      const upper = Math.min(...stops.filter(p => p.worldMaxMm[1] > hi[1]).map(p => p.worldMinMm[1]));
+      // Beyond the input schema's 0..20 mm reveal range this may be a
+      // partly open bay or a stack without individual horizontal dividers.
+      // The design range is not the GOST limit. Check both edges together.
+      if (!Number.isFinite(lower) || !Number.isFinite(upper) ||
+          dimension(lo[1], lower) > MAX_FRONT_GAP_MM || dimension(upper, hi[1]) > MAX_FRONT_GAP_MM) {
+        unverified.add('INSET_DRAWER_VERTICAL_GAPS_UNVERIFIED');
+        continue;
+      }
+      add('bottom', dimension(lo[1], lower));
+      add('top', dimension(upper, hi[1]));
+    }
+  }
+}
+
 function kitchenDimensions({id, kitchenUse, spec, layout}, slots, shared) {
   if (!['base','wall'].includes(kitchenUse)) throw new TypeError('Invalid kitchen use');
-  const dimension = (a,b) => {
-    if (![a,b].every(n => Number.isFinite(n) && Math.round(n * 1000) / 1000 === n)) {
-      throw new RangeError('Expected kitchen coordinates in whole micrometres');
-    }
-    return (Math.round(a * 1000) - Math.round(b * 1000)) / 1000;
-  };
   const parts = role => [...layout.placements,...shared].filter(p => panelSemantics(p, slots).role === role);
   const [back] = parts('back'), doors = parts('door');
   const unit = {id, type:'kitchen-' + kitchenUse};
@@ -74,6 +116,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
     { id: 'overall-depth', nominalMm: depth }
   ];
   const kitchenMeasurements = [];
+  const drawerGaps = [], missingDrawerGaps = new Set();
   const panels = compiledShop?.panels ?? [];
   const shelves = compiledShop?.shelves ?? [];
 
@@ -83,6 +126,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
       throw new TypeError('Invalid measured transfer assembly layout');
     }
     const slots = drawerSlots(assembly.spec);
+    insetDrawerGaps(assembly, slots, drawerGaps, missingDrawerGaps);
     if (assembly.kitchenUse !== undefined) kitchenMeasurements.push(kitchenDimensions(assembly, slots,
       plan.transfer.filter(other=>other!==assembly).flatMap(other=>other.layout.placements.filter(p=>
         p.sharedAssemblyIds?.includes(assembly.id)))));
@@ -114,7 +158,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
     kitchenMeasurements,
     panels: [...panels, ...(extra.panels ?? [])],
     shelves: [...shelves, ...(extra.shelves ?? [])],
-    ...(extra.openingGaps ? { openingGaps: extra.openingGaps } : {}),
+    openingGaps: [...drawerGaps, ...(extra.openingGaps ?? [])],
     ...(extra.warpageChecks ? { warpageChecks: extra.warpageChecks } : {}),
     ...(extra.glassShelves ? { glassShelves: extra.glassShelves } : {}),
     ...(extra.shelfDeflections ? { shelfDeflections: extra.shelfDeflections } : {}),
@@ -124,6 +168,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
   };
 
   const result = evaluateProductionCompliance(payload, shopProfile);
+  result.unverified.push(...missingDrawerGaps);
   if (wardrobe.length) {
     result.unverified.push('WARDROBE_HARDWARE_NOT_VERIFIED');
     if (!plan.roomEnvelope) result.unverified.push('WARDROBE_FLOOR_NOT_SURVEYED');
@@ -132,6 +177,7 @@ export function evaluateMeasuredCompliance(plan, { shopProfile = null, extras = 
     source: typeof plan.source === 'string' ? plan.source : null,
     derivedPanels: panels.length,
     derivedShelves: shelves.length,
+    ...(drawerGaps.length ? {insetDrawerGaps:drawerGaps} : {}),
     ...(wardrobe.length?{wardrobeMeasurements:wardrobe}:{}),
     kitchenMeasurements,
     ...result

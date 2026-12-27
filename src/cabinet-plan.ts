@@ -4,6 +4,7 @@ import { planGola } from '../scripts/kitchen-gola.mjs';
 import { rearGrooveSign } from '../scripts/panel-finish-geometry.mjs';
 import { validateLedIntent } from '../scripts/led-channels.mjs';
 import { validateRailProfile } from '../scripts/wardrobe-rails.mjs';
+import { MAX_FRONT_GAP_MM } from '../scripts/measured-panel-semantics.mjs';
 import { CabinetGeometryError, cabinetFabrication, resolveCabinetDoors,
   type Millimetres, type Panel } from '../scripts/cabinet-fabrication.mjs';
 
@@ -55,7 +56,7 @@ export const legacyCabinetSpecSchema = z.strictObject({
   doors: z.literal('overlay-double16').optional()
 });
 
-const doorGapDimension = z.number().min(0).max(20).refine(n => Math.round(n * 1000) / 1000 === n);
+const doorGapDimension = z.number().min(0).max(MAX_FRONT_GAP_MM).refine(n => Math.round(n * 1000) / 1000 === n);
 const exactMm = z.number().min(0).max(3000).refine(n => Math.round(n * 1000) / 1000 === n);
 const posExactMm = z.number().positive().max(3000).refine(n => Math.round(n * 1000) / 1000 === n);
 const drawerFrontSchema = z.strictObject({
@@ -703,7 +704,8 @@ export function planCabinet(input: unknown) {
             const perim = dr.front.perimeterGapMm ?? 1.5;
             const fw = roundMm(group.sectionWidth - 2 * perim);
             if (fw <= 2 * band || dr.front.heightMm <= 2 * band ||
-                dr.front.bottomYmm < carcassBottomY + t + perim || dr.front.bottomYmm + dr.front.heightMm > heightMm - roofDrop - perim) {
+                toUm(dr.front.bottomYmm) < toUm(carcassBottomY + t) + toUm(perim) ||
+                toUm(dr.front.bottomYmm) + toUm(dr.front.heightMm) > toUm(heightMm - roofDrop) - toUm(perim)) {
               invalid(`Drawer ${dr.id} inset front dimensions invalid.`);
             }
             if (boxFrontZ < dr.front.thicknessMm + gap) {
