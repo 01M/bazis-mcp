@@ -11,6 +11,52 @@ import {expectedHardware} from '../scripts/drawing-inventory.mjs';
 const issue=(report,code)=>report.issues.some(r=>r.code===code);
 const side='m/side-left',leaf='m/door-left';
 const reserve=(pitchMm=32,below=1,above=1)=>({pitchMm,below,above});
+
+test('workshop hinge levels avoid shelf faces and account for the entire cross assembly',()=>{
+  const check=(front,hand,y,clearance)=>{
+    const r=scene({front,hand,shelfY:y});
+    const identity=hand===1?leaf:'m/door-right';
+    r.doorHardware=[hinge({identity})];
+    const fixed=audit(r,{shelfClearanceMm:clearance});
+    assert.equal(fixed.ok,true);
+    const levels=fixed.layout.sites.map(f=>f.position[1]);
+    assert.deepEqual([levels[0],levels[2]],[99,1101]);
+    assert.equal(levels[1],y-clearance);
+    assert.equal(fixed.layout.sites[1].shelfAvoidanceMm,levels[1]-600);
+    assert.notEqual(levels[1]-levels[0],levels[2]-levels[1]);
+    r.doorHardware=[hinge({identity,levelsMm:[98,y-1-28.499,1100],endOffsetMm:undefined})];
+    assert.ok(issue(audit(r),'HINGE_SHELF_CLEARANCE'));
+    r.doorHardware[0].plateArticle='175H3100';
+    assert.ok(!issue(audit(r),'HINGE_SHELF_CLEARANCE'));
+    assert.ok(issue(audit(r,{shelfClearanceMm:clearance}),'HINGE_SHELF_CLEARANCE'));
+  };
+  check(1,1,600,50);
+  property('shelf-avoidance',24,r=>check(r.pick([-1,1]),r.pick([-1,1]),r.int(593,618),r.int(50,60)));
+});
+
+test('internal drawer needs setback or a clear raised zone with verified hinge pitch',()=>{
+  const run=(front,min,actual,y,step=501)=>{
+    const r=scene({front});
+    r.doorHardware=[hinge({levelsMm:[98,98+step,1100],endOffsetMm:undefined})];
+    const panels=r.assemblies[0].panels;
+    panels.push({...panels[2],role:'drawer-side',identity:'m/box-side-left',panelId:'box-side-left',drawerId:'box',
+      worldMinMm:[30,y,front>0?0:actual],worldMaxMm:[46,y+120,front>0?300-actual:300]});
+    return issue(audit(r,{drawerSetbackMm:min}),'INTERNAL_DRAWER_HINGE_ZONE');
+  };
+  for (const front of [1,-1]) for (const min of [80,100]) {
+    assert.ok(!run(front,min,min,40));
+    assert.ok(run(front,min,min-0.001,40));
+    assert.ok(!run(front,min,0,300,500));
+    assert.ok(run(front,min,0,300,499.999));
+    assert.ok(run(front,min,0,300,601));
+    assert.ok(run(front,min,0,480));
+  }
+  property('internal-height',32,r=>{
+    const min=r.int(80,100),offset=r.int(0,110),front=r.pick([-1,1]);
+    assert.equal(run(front,min,offset,60),offset<min);
+    assert.ok(!run(front,min,offset,r.int(260,340)));
+  });
+});
 function scene({front=1,turn=0,t=18,wall=16,fa=15,air=3,hand=1,shelfY,partition=false,gap=0}={}) {
   const panel=(panelId,worldMinMm,worldMaxMm,k=2)=>({
     panelId,identity:'m/'+panelId,worldMinMm,worldMaxMm,

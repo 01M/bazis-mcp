@@ -1,5 +1,6 @@
 import {analyzeWardrobeMotion} from './opening-kinematics.mjs';
 import {checkStorageCompartment} from './gost-rules.mjs';
+import {installedPanelBounds} from './room-envelope.mjs';
 
 // These are calculated envelopes, never native fittings. A reference identifies
 // one supplied mechanical data sheet, including the actual profile and limits.
@@ -71,7 +72,10 @@ function opening(asm,index,facing,rail) {
   const doors=panels.filter(p=>p.role==='door' && (!p.sectionId || p.sectionId===sectionId));
   check(back && !back.curve && doors.length && doors.every(p=>!p.curve),'depth needs finished back and closed door');
   const rear=sign>0?back.worldMaxMm[k]:back.worldMinMm[k];
-  const clear=mm(Math.min(...doors.map(p=>sign>0?p.worldMinMm[k]-rear:rear-p.worldMaxMm[k])));
+  const clear=mm(Math.min(...doors.map(p=>{
+    const {minMm,maxMm}=installedPanelBounds(asm,p,facing);
+    return sign>0?minMm[k]-rear:rear-maxMm[k];
+  })));
   check(clear>0,'invalid clear depth');
   return {k,w,sign,depth,width,low,high,reverse,sides,bottom,top,clear,sectionId,doorIds:doors.map(p=>p.identity)};
 }
@@ -148,7 +152,8 @@ export function compileWardrobeRails(assemblies,frontFacing,room) {
       for (const rail of rails) {
         check(!ids.has(rail?.id) && rows.length<512,'duplicate id or too many rails');
         ids.add(rail?.id);
-        const floor=room===undefined?0:mm(Math.min(...room.levels.map(row=>row.floorYMm))-room.toleranceMm);
+        const floor=room===undefined?0:mm(Math.min(...room.levels.map(row=>row.floorYMm))+
+          (room.floorBuildUpMm??0)-room.toleranceMm);
         check(Number.isFinite(floor),'invalid floor datum');
         let index=i-1;
         if (!i && s.sections?.length) {

@@ -707,6 +707,8 @@ function verifySpatialSheets(recipe,sheets,expectedByIdentity,kinematics,issue) 
   for (const s of sheets.filter(v=>v.kind==='module')) {
     const asm=recipe.assemblies.find(a=>a.id===s.sourceCoverage.assemblyId);
     if (!asm) continue;
+    if (!same(s.labels.filter(l=>l.kind==='front-datum').map(l=>l.text),datumText(recipe,asm,false)))
+      issue('INSTALLATION_DATUM',{assemblyId:asm.id});
     const iso=s.sourceCoverage.iso;
     verifyAxonometry(recipe,s,iso,'module',asm,issue);
     if (!s.labels.some(l=>l.kind==='view-title' && l.text==='Аксонометрия   /   М '+iso?.scale))
@@ -1851,9 +1853,26 @@ function verifyInstallation(recipe,{sheets,titleBlock},expected,issue) {
     const offset=angle=>r.depthMm*inclination(angle);
     check('survey','Ограничения   /   отметки пола и потолка с учётом допуска',
       ['Допуск ±','Пол, макс.','Перепад пола','Потолок, мин.','Перепад потолка','Глубина','Угол Л / П, °','Уход Л / П'],
-      [[mmText(s.toleranceMm),mmText(Math.max(...floor)+s.toleranceMm),spread(floor),
+      [[mmText(s.toleranceMm),mmText(Math.max(...floor)+s.toleranceMm+(s.floorBuildUpMm??0)),spread(floor),
         mmText(Math.min(Math.min(...ceiling)-s.toleranceMm,r.siteCeilingYMm??Infinity)),spread(ceiling),
         mmText(r.depthMm),pair(s.leftAngleDeg,s.rightAngleDeg),pair(offset(s.leftAngleDeg),offset(s.rightAngleDeg))]]);
+    if (s.measurementStage) {
+      const rise=s.floorBuildUpMm??0,path=s.openingPath;
+      const high=Math.max(...floor)+rise+s.toleranceMm;
+      const low=Math.min(Math.min(...ceiling)-s.toleranceMm,r.siteCeilingYMm??Infinity);
+      check('datum','Чистовой просвет   /   от пола до потолка',
+        ['Этап замера','Отметки пола','Подъём пола','Просвет'],[
+          [s.measurementStage==='rough'?'Черновой':'Чистовой',s.floorDatum==='rough'?'Черновые':'Чистовые',
+            mmText(rise),mmText(low-high)]]);
+      const swing=[];
+      if(path) for(const asm of recipe.assemblies) for(const p of asm.panels) {
+        if(p.role!=='door' || p.hingeSide==='top') continue;
+        const limit=Math.max(high,path.floorMaxYMm+rise+s.toleranceMm);
+        swing.push([name(p.identity),...[limit,path.rugMm,path.sagMm,p.worldMinMm[1]-limit-path.rugMm-path.sagMm,8].map(mmText)]);
+      }
+      check('swing','Просвет на всём пути открывания   /   с допуском, ковром и провисанием',
+        ['Фасад','Пол, макс.','Ковёр','Провисание','Просвет','Минимум'],swing);
+    }
     check('walls','Ниша   /   контрольные сечения',['Высота Y','Левая стена X','Правая стена X','Ширина в свету'],
       s.sections.map(({yMm,leftMm,widthMm,interpolated})=>[interpolated?mmText(yMm)+' (интерполяция)':mmText(yMm),mmText(leftMm),mmText(widthMm+leftMm),mmText(widthMm)]));
     const kind={other:'Препятствие',service:'Доступ',socket:'Розетка',rail:'Планка',pipe:'Труба',
@@ -1901,6 +1920,8 @@ function verifyInstallation(recipe,{sheets,titleBlock},expected,issue) {
     check('scribe','Карта подрезки доборов   /   лицо и тыл   ·   запас от '+mmText(s.scribeReserveMm)+' мм   ·   * интерполяция',
       ['Добор','Стена','Y','Ширина','Глубина лиц. / тыл','Оставить лиц. / тыл','Снять лиц. / тыл'],cuts);
     const causes={ROOM_SECTION_COVERAGE:'Недостаточно сечений',ROOM_FLOOR:'Пол',ROOM_CEILING:'Потолок',
+      FINISHED_SURVEY_REQUIRED:'Нужен чистовой замер',OPENING_PATH_UNVERIFIED:'Промерьте пол по пути створки',
+      OPENING_FLOOR_CLEARANCE:'Просвет над полом менее 8 мм',
       ROOM_WALL:'Стена',COUNTERTOP_WALL_CONFLICT:'Столешница у стены',CORNER_ANGLE:'Угол стыка',
       ROOM_ZONE:'Зона препятствия или доступа',SCRIBE_RETURN_UNMEASURED:'Домерьте стену крыла Б',
       SCRIBE_STOCK_SHORT:'Не хватает ширины добора',SCRIBE_NO_WIDTH:'Нет места для добора',
@@ -2474,6 +2495,7 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
     const gap=base && (plus?leaf.panel.worldMinMm[2]-base.worldMaxMm[2]:base.worldMinMm[2]-leaf.panel.worldMaxMm[2]);
     niche.push('А–А    Воздух за фасадом по Z    '+number(gap));
   }
+  for (const a of recipe.assemblies) niche.push(...datumText(recipe,a,true));
   const samples=recipe.roomEnvelope?.survey.sections.filter(p=>p.interpolated).length??0;
   if(samples) niche.push('Интерполированных сечений    '+samples);
   if(!same(s.labels.filter(l=>l.kind==='niche').map(l=>l.text),niche))
@@ -2543,6 +2565,15 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   if(rects.length) issue('RD_GEOMETRY');
 }
 
+
+function datumText(recipe,a,compact) {
+  const label=compact?'М'+String(recipe.assemblies.indexOf(a)+1).padStart(2,'0')+'    ':'';
+  const k=a.quarterTurn?0:2;
+  const depth=mmText(Math.max(...a.panels.map(p=>p.worldMaxMm[k]))-Math.min(...a.panels.map(p=>p.worldMinMm[k])));
+  const specs=[a.spec?.doors,...(a.spec?.sections??[]).map(s=>s.doors)];
+  return [...new Set(specs.filter(d=>d?.workingGapMm!==undefined).map(d=>label+'Монтаж Г '+depth+
+    ' · воздух '+mmText(d.workingGapMm)+(d.modelGapMm!==d.workingGapMm?' · условно в модели '+mmText(d.modelGapMm):'')+' мм'))];
+}
 
 export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   const issues = [];
@@ -2710,6 +2741,22 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   }
   verifyContents(pack,recipe,expectedBoresTotal,expectedBandLengthMm,profiles,addIssue,expectedFittings);
   const bands = verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentity);
+  if (recipe.frontDatums) {
+    recipe={...recipe,assemblies:recipe.assemblies.map(a=>({...a,panels:a.panels.map(p=>{
+      if (p.role!=='door') return p;
+      const d=p.sectionId?a.spec.sections.find(s=>s.id===p.sectionId).doors:a.spec.doors;
+      if (d?.workingGapMm===undefined) return p;
+      const facing=a.frontFacing??recipe.frontFacing,axis=facing[1]==='Z'?2:0;
+      const shift=(d.workingGapMm-d.modelGapMm)*(facing[0]==='-'?-1:1);
+      const move=xyz=>xyz.map((v,k)=>k===axis?round3(v+shift):v);
+      const installed={...p,worldMinMm:move(p.worldMinMm),worldMaxMm:move(p.worldMaxMm)};
+      const bp=bomPanels.find(q=>q.identity===p.identity);
+      if (!same(bp?.worldMinMm,installed.worldMinMm) || !same(bp?.worldMaxMm,installed.worldMaxMm))
+        addIssue('INSTALLATION_DATUM',{identity:p.identity});
+      expectedByIdentity.get(p.identity).panel=installed;
+      return installed;
+    })}))};
+  }
   if(compact) verifyCompact(recipe,pack,expectedByIdentity,hardware,bands,options,addIssue);
   else {
     verifySchedules(pack,profiles,expectedByIdentity,addIssue);

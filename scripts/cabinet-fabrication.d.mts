@@ -6,7 +6,8 @@ export function resolveCabinetDoors(doors: 'overlay-double16' | {
   mode: DoorMode; thicknessMm: number; gapMm?: number | undefined;
   perimeterGapMm?: number | undefined; centerGapMm?: number | undefined;
   insetsMm?: DoorInsets | undefined; centerSpec?: unknown;
-}): { mode: DoorMode; thicknessMm: number; gapMm: number; perimeterGapMm: number; centerGapMm: number;
+  modelGapMm?: number | undefined; workingGapMm?: number | undefined;
+}): { mode: DoorMode; thicknessMm: number; gapMm: number; workingGapMm?: number; perimeterGapMm: number; centerGapMm: number;
   insetsMm?: DoorInsets };
 
 export type Millimetres = { x: number; y: number; z: number };

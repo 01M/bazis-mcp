@@ -84,6 +84,10 @@ test('front depth requires complete chain and rejects double counting',()=>{
   const s=sample(),l=s.runs[1].levels[1];delete l.bays;
   l.cabinet={panelThicknessMm:16,shelfCount:1,depthMm:320,front:{thickness:18,gap:2,source:'trial'}};
   assert.equal(planMeasured(s).constraints[0].offsetMm,20);
+  l.cabinet.front.gap=0;
+  l.cabinet.front.thickness=20;
+  assert.throws(()=>planMeasured(s));
+  l.cabinet.front.thickness=18;
   l.cabinet.front.gap=1;
   assert.throws(()=>planMeasured(s),/front depth/);
   delete l.cabinet.front.gap;
@@ -147,6 +151,42 @@ test('placed cabinet uses measured shelf origin, back-to-front offset and world 
 import {property} from '../fixtures/property.mjs';
 import {planCabinet} from '../dist/cabinet-plan.js';
 import {compileMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
+
+test('glass support audit uses a real ten millimetre setback from the measured input',()=>{
+  const c={depthMm:350,panelThicknessMm:16,shelfThicknessMm:6,shelfCount:1,shelfFrontInsetMm:10};
+  const m={width:600,height:850,depth:350,source:'synthetic glass',runs:[{id:'r',width:600,
+    levels:[{id:'u',height:850,cabinet:c}]}],workshopHardware:{shelves:[{
+      identity:'r/u/shelf-1',article:'glass',source:'project',frontInsetMm:35,rearInsetMm:30,
+      seat:{projectionMm:9,collarMm:0,minBearingMm:4,boreDepthMm:9,axisDropMm:4,diameterMm:5}
+    }]}};
+  for (const frontFacing of ['-Z','+Z']) for (const inset of [9,10,11]) {
+    c.shelfFrontInsetMm=inset;
+    const result=compileMeasuredDraftRecipe(planMeasured(m,{frontFacing}),
+      {frontFacing,frontEdgeBand:null,removableShelfSideGapMm:0.5});
+    assert.equal(result.verdict.issues.some(i=>i.code==='GLASS_FRONT_SETBACK'),inset!==10);
+    assert.equal(result.ok,inset===10);
+  }
+});
+test('finished shelf details preserve shop arithmetic and cannot tape enamel or round veneer',()=>{
+  const cabinet={depthMm:350,panelThicknessMm:16,shelfCount:1};
+  const detail={identity:'r/body/shelf-1',totalDeductionMm:1,sideGapMm:.5,source:'project',
+    edgesMm:{front:2,left:.4,right:.4,rear:.4}};
+  const input={source:'synthetic',width:600,height:800,depth:350,preset:'workshop-v1',shelfDetails:[detail],
+    runs:[{id:'r',width:600,levels:[{id:'body',height:800,cabinet}]}]};
+  const plan=planMeasured(input);
+  assert.equal(plan.constraints.find(c=>c.id===detail.identity).finishedMm,567);
+  assert.equal(compileMeasuredDraftRecipe(plan).recipe.totals.bands,8);
+  assert.throws(()=>planMeasured(input,{shopProfile:{shelfPolicy:{sideGapMm:1,totalDeductionMm:1}}}),/shelf width/);
+  cabinet.finish={body:'enamel'};
+  assert.throws(()=>compileMeasuredDraftRecipe(planMeasured(input)),/without enamel/);
+  delete detail.edgesMm;
+  const {recipe}=compileMeasuredDraftRecipe(planMeasured(input));
+  assert.ok(recipe.paintedEdges.some(p=>p.identity===detail.identity && p.edges.length===4));
+  assert.equal(recipe.totals.bands,0);
+  for (const key of ['panelThicknessMm','shelfThicknessMm'])
+    assert.throws(()=>planMeasured({...input,runs:[{id:'r',width:600,levels:[
+      {id:'body',height:800,cabinet:{...cabinet,[key]:16.5}}]}]}),/FRACTIONAL_PACK_UNVERIFIED/);
+});
 
 function mixedInput(mode, shelfThicknessMm, thicknessMm, low=300.25) {
   const cabinet={panelThicknessMm:16,shelfThicknessMm,shelfCount:1,depthMm:360,

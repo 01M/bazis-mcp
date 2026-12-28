@@ -1,7 +1,7 @@
 import {drawerSlots,decodePanelSlot} from './measured-panel-semantics.mjs';
 import {resolveCraftDefaults} from './craft-defaults.mjs';
-import {DEFAULT_FRONT_FACING} from './measured-draft-plan.mjs';
-import {validateRoomEnvelope} from './room-envelope.mjs';
+import {DEFAULT_FRONT_FACING,validateShelfDetails} from './measured-draft-plan.mjs';
+import {validateRoomEnvelope,nicheWidthDeductionMm} from './room-envelope.mjs';
 import {validateDelivery} from './delivery-erection.mjs';
 import {MAX_HARDWARE_BINDINGS,validateHardwareBindings} from './measured-hardware-bindings.mjs';
 import {MAX_FITTINGS,validateFittingIntent} from './measured-fittings.mjs';
@@ -38,21 +38,23 @@ export const dishwasherSchema=z.strictObject({
 });
 const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
   checks:unique(chain).optional(),
-  cabinet:z.strictObject({shelfThicknessMm:cabinetSpecSchema.shape.shelfThicknessMm,
+  cabinet:z.strictObject({shelfThicknessMm:z.number().refine(Number.isInteger,'FRACTIONAL_PACK_UNVERIFIED')
+      .pipe(cabinetSpecSchema.shape.shelfThicknessMm).optional(),
+    shelfFrontInsetMm:cabinetSpecSchema.shape.shelfFrontInsetMm,
     ledChannels:cabinetSpecSchema.shape.ledChannels,ledDrivers:cabinetSpecSchema.shape.ledDrivers,
     wardrobeRails:cabinetSpecSchema.shape.wardrobeRails,
     top:cabinetSpecSchema.shape.top,gola:cabinetSpecSchema.shape.gola,
     applianceStack:cabinetSpecSchema.shape.applianceStack,dishwasher:dishwasherSchema.optional(),
-    kitchenUse:z.enum(['base','wall']).optional(),
+    kitchenUse:z.enum(['base','wall']).optional(),alignFrontWith:evidence.optional(),
     shadowGap:mm.optional(),liftOffClearanceMm:mm.optional(),
     plinth:cabinetSpecSchema.shape.plinth,
     fillers:cabinetSpecSchema.shape.fillers,countertop:cabinetSpecSchema.shape.countertop,niche:cabinetSpecSchema.shape.niche,
     back:cabinetSpecSchema.shape.back,doors:cabinetSpecSchema.shape.doors,
     drawers:cabinetSpecSchema.shape.drawers,
     sections:cabinetSpecSchema.shape.sections,
-    panelThicknessMm:z.number().int().positive(),shelfCount:z.number().int().nonnegative().optional(),
+    panelThicknessMm:z.number().positive().refine(Number.isInteger,'FRACTIONAL_PACK_UNVERIFIED'),shelfCount:z.number().int().nonnegative().optional(),
     clearHeights:z.array(length).min(1).max(33).optional(),
-    depthMm:z.number().int().positive(),front:z.strictObject({thickness:length,gap:mm,source:evidence}).optional()})
+    depthMm:z.number().int().positive(),front:z.strictObject({thickness:length,gap:length,source:evidence}).optional()})
     .refine(c=>(c.sections===undefined)!==(c.shelfCount===undefined),'Specify either shelfCount or sections, not both')
     .refine(c=>!(c.sections&&c.clearHeights),'Use per-section clearHeights inside sections').optional()};
 const exclusive=l=>[l.bays,l.reserve,l.cabinet,l.modules].filter(Boolean).length<=1;
@@ -82,6 +84,7 @@ const kinematicsSchema=z.strictObject({
   obstacles:z.array(kinObstacle).max(64).optional()
 });
 const schema=z.strictObject({fittings:z.array(z.unknown()).max(MAX_FITTINGS).optional(),
+  shelfDetails:z.array(z.unknown()).optional(),
   doorHardware:z.array(z.unknown()).min(1).max(1024).optional(),
   workshopHardware:z.unknown().refine(v=>v && typeof v==='object' && !Array.isArray(v),'Invalid workshop hardware').optional(),
   accessories:z.array(z.unknown()).min(1).max(512).optional(),
@@ -189,6 +192,7 @@ export function planMeasured(input,options={}){
   check(['+Z','-Z'].includes(frontFacing),'Invalid front orientation');
   const resolved=resolveCraftDefaults(input,options);
   const parsed=schema.parse(resolved.input);
+  const details=validateShelfDetails(parsed.shelfDetails);
   const {craft,appliedDefaults}=resolved;
   check(craft || options.shopProfile?.shelfPolicy?.beam===undefined,'Shelf beam policy requires a craft preset');
   const {roomEnvelope,deliveryAndErection}=parsed;
@@ -234,7 +238,7 @@ export function planMeasured(input,options={}){
         check(start===x+w,key+' module width residual mm '+(x+w-start)/1000);
       }else if(l.cabinet){
         check(l.cabinet.depthMm*1000<=depth,key+' exceeds available depth');
-        const {front,clearHeights,kitchenUse,shadowGap,liftOffClearanceMm,...body}=l.cabinet;
+        const {front,clearHeights,kitchenUse,shadowGap,liftOffClearanceMm,alignFrontWith,...body}=l.cabinet;
         check(roomEnvelope || (shadowGap===undefined && liftOffClearanceMm===undefined),
           key+' shadowGap and liftOffClearanceMm require roomEnvelope');
         const joint=joints?.get(key);
@@ -244,12 +248,17 @@ export function planMeasured(input,options={}){
         const overlayDrawer=allDrawers.find(d=>d.front?.mode==='overlay')?.front??null;
         const doors=body.doors??body.sections?.find(s=>s.doors)?.doors;
         const doorMeta=body.dishwasher?.facade??(doors==='overlay-double16'?{thicknessMm:16,gapMm:2}:doors
-          ?{thicknessMm:doors.thicknessMm,gapMm:doors.gapMm??2}
+          ?{thicknessMm:doors.thicknessMm,...(doors.modelGapMm===undefined?{gapMm:doors.gapMm??2}:
+            {modelGapMm:doors.modelGapMm,workingGapMm:doors.workingGapMm})}
           :overlayDrawer?{thicknessMm:overlayDrawer.thicknessMm,gapMm:overlayDrawer.gapMm??2}:null);
         constraints.push({id:key+'/front',offsetMm:offset/1000,
           ...(front?{source:front.source,thicknessMm:front.thickness/1000,gapMm:front.gap/1000}:doorMeta??{}),
           status:front?'frontEnvelope':doorMeta?'doorsEnvelope':'frontUnknown'});
         const n=body.niche, top=body.countertop;
+        if (n && n.widthDeductionMm===undefined && n.leftGapMm!==undefined && n.rightGapMm!==undefined &&
+            ['workshop-v1','italian-2-4'].includes(input.preset??options.preset??options.shopProfile?.preset)) {
+          n.widthDeductionMm=nicheWidthDeductionMm(n);
+        }
         const margin=side=>Math.max(top?.[side+'Mm']??0,body.fillers?.find(f=>f.side===side)?.widthMm??0)
           +(n?.[side+'GapMm']??0);
         const left=margin('left'),right=margin('right');
@@ -282,6 +291,7 @@ export function planMeasured(input,options={}){
             wallPanels[wall]=plan.panels.filter(p=>edge(p)===extreme).map(p=>p.id);
           }
           constraints.push({id:key+'/niche',status:'closed',widthMm:n.widthMm,depthMm:n.depthMm,wallPanels,
+            widthDeductionMm:nicheWidthDeductionMm(n),
             ...(n.heightMm!==undefined?{heightMm:n.heightMm,bottomGapMm:n.bottomGapMm??0,topGapMm:n.topGapMm??0}:{}),
             leftGapMm:n.leftGapMm??0,rightGapMm:n.rightGapMm??0,frontGapMm:n.frontGapMm??0,rearGapMm:n.rearGapMm??0});
         }
@@ -300,7 +310,7 @@ export function planMeasured(input,options={}){
           }
           check(cursor+clearHeights.at(-1)+roofDropMm(spec)*1000===h,key+' opening height mismatch');
         }
-        const boxFrontZ=(tierDepth||corner||installed||doors||overlayDrawer||body.top||body.applianceStack)?depth-offset:depth;
+        const boxFrontZ=(tierDepth||corner||installed||doors||overlayDrawer||body.top||body.applianceStack||alignFrontWith)?depth-offset:depth;
         for(const p of plan.panels){
           const o=p.originMm;
           boxes.push({id:key+'/'+p.id,role:'panel',originMm:{x:x/1000+o.x,y:shelfY.get(p.id)??y/1000+o.y,
@@ -320,6 +330,7 @@ export function planMeasured(input,options={}){
           Object.assign(p, part);
         }
         transfer.push({id:key,spec,...compare(nominal),layout,...(kitchenUse?{kitchenUse}:{}),
+          ...(alignFrontWith===undefined?{}:{alignFrontWith}),
           ...(shadowGap!==undefined?{shadowGap:shadowGap/1000}:{}),
           ...(liftOffClearanceMm!==undefined?{liftOffClearanceMm:liftOffClearanceMm/1000}:{}),
           ...(corner?{wing}:{})});
@@ -378,7 +389,16 @@ export function planMeasured(input,options={}){
       }
     }
   }
+  const shelves=details.size && new Map(transfer.flatMap(a=>a.layout.placements.map(p=>[a.id+'/'+p.panelId,p])));
+  for (const [id,row] of details) {
+    const shelf=shelves.get(id);
+    check(shelf?.role==='shelf' && shelf.faceSizeMm[0]>row.totalDeductionMm,'Invalid shelf detail target or width: '+id);
+    constraints.push({id,source:row.source,axis:'width',totalMm:shelf.faceSizeMm[0],leftMm:row.sideGapMm,
+      rightMm:row.sideGapMm,totalDeductionMm:row.totalDeductionMm,
+      finishedMm:Math.round((shelf.faceSizeMm[0]-row.totalDeductionMm)*1000)/1000,status:'closed'});
+  }
   return {source,width:width/1000,height:height/1000,depth:corner?.B.lengthMm??depth/1000,
+    ...(details.size?{shelfDetails:parsed.shelfDetails}:{}),
     ...(craft?{craft,appliedDefaults}:{}),
     ...(parsed.doorHardware?{doorHardware:parsed.doorHardware}:{}),
     ...(parsed.workshopHardware?{workshopHardware:parsed.workshopHardware}:{}),

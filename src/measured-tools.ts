@@ -44,7 +44,7 @@ const baseMeasuredFields = {
     'mm: source, width, height, depth, runs[{id,width,levels:[{id,height,cabinet:{depthMm,panelThicknessMm,shelfCount or sections}}]}]. Optional cabinet.kitchenUse=base|wall requests functional checks for domestic kitchen storage with floor at Y=0. Exclude appliance niches. Base options: top.mode=rails with front/rear, gola with top L and/or middle C and minWebMm, applianceStack with bays and explicit shaft/inlet, or dishwasher (450/600, applied facade and pivot) between two under-sides bases. Optional corner {turn:left|right,width,depth,runs,fillerMm:{A,B},handleMm:{A,B},clearanceMm}. Widths include the return body plane plus filler. Wing depth bounds all tiers. Use reserve:true for a gap, level.depth for installed tier depth, cornerFillerMm on paired upper levels or cornerInsetMm for an independent return. doors.mode=overlay-lift opens upward. Supply site.height with commonDatum or kinematics.ceilingYMm.'
   ),
   projectId: z.string().regex(/^measured-[a-f0-9]{32}$/).optional(),
-  preset: z.literal('standard-rf').optional().describe('Fill missing niche and front gaps, edge and grain choices before planning. Returns appliedDefaults.'),
+  preset: z.enum(['standard-rf','workshop-v1','italian-2-4']).optional().describe('Fill missing niche and front gaps, edge and grain choices before planning. Returns appliedDefaults.'),
   materialName: label.optional(),
   materialByPanel: z.record(z.string(), panelMaterialBindingSchema).optional(),
   joinery: z.array(z.record(z.string(), z.unknown())).min(1).max(64).optional(),

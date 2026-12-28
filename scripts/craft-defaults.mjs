@@ -1,4 +1,5 @@
 import {validateBeamPolicy} from './shelf-deflection.mjs';
+import {doorGaps} from './measured-panel-semantics.mjs';
 // Preferences fill missing design inputs. They never authorize hardware or
 // alter a catalogue, a measured dimension or a physical limit.
 const oneOf = (...values) => x => values.includes(x);
@@ -24,22 +25,24 @@ function fields(group, value, rules) {
 }
 const group = (name,rules) => v => fields(name,v,rules);
 const profileRules = {
-  preset:oneOf('standard-rf'),
+  preset:oneOf('standard-rf','workshop-v1','italian-2-4'),
   sheetSizeMm:v => Array.isArray(v) ? v.length===2 && v.every(positive)
     : record(v) && Object.keys(v).length===2 && positive(v.lengthMm) && positive(v.widthMm),
   kerfMm:mm, trimMm:mm, minEdgeBandablePartMm:positive,
   stockPolicy:group('stockPolicy',{allowedCoreThicknessesMm:thicknesses,bodyMaterial:material,doorMaterial:material,
     densityKgM3:positive,extraMassKg:mm,bodyFinish:finish,doorFinish:finish}),
-  reveals:group('reveals',{nicheGapMm:allowance,centerGapMm:positive,perimeterGapMm:mm,
+  reveals:group('reveals',{nicheGapMm:allowance,nicheWidthDeductionMm:allowance,centerGapMm:positive,perimeterGapMm:mm,
     centerSpecMaxMm:positive,openingSpecMaxMm:group('openingSpecMaxMm',{left:positive,right:positive,top:positive,bottom:positive})}),
   edgePolicy:group('edgePolicy',{bodyBandMm:positive,doorBandMm:positive,wetZone:oneOf(true,false)}),
   machiningPolicy:group('machiningPolicy',{minWebMm:positive,driftMm:mm,tipMm:mm,
     minWallMm:group('minWallMm',{mdf:positive,particleboard:positive})}),
-  shelfPolicy:group('shelfPolicy',{sideGapMm:mm,minRemovableShelfSideGapMm:mm,maxUnsupportedShelfSpanMm:spans,
+  shelfPolicy:group('shelfPolicy',{sideGapMm:mm,totalDeductionMm:mm,minRemovableShelfSideGapMm:mm,maxUnsupportedShelfSpanMm:spans,
     beam:validateBeamPolicy}),
   jointPreferences:group('jointPreferences',{kind:oneOf('concealed','through','demountable')}),
-  hingePreferences:group('hingePreferences',{table:oneOf('clip-110','sensys-110')}),
-  openingPreferences:group('openingPreferences',{kind:oneOf('handle','magnet-adhesive','magnet-screw','buffer'),gapMm:mm}),
+  hingePreferences:group('hingePreferences',{table:oneOf('clip-110','sensys-110'),
+    shelfClearanceMm:n=>mm(n)&&n>=50&&n<=60,drawerSetbackMm:n=>mm(n)&&n>=80&&n<=100}),
+  openingPreferences:group('openingPreferences',{kind:oneOf('handle','magnet-adhesive','magnet-screw','buffer'),
+    gapMm:positive,modelGapMm:oneOf(0,2,3),workingGapMm:positive}),
   // Original flat production options stay valid.
   minWebMm:positive,allowedCoreThicknessesMm:thicknesses,minRemovableShelfSideGapMm:mm,
   maxUnsupportedShelfSpanMm:spans,maxSheetLengthMm:positive,maxSheetWidthMm:positive,
@@ -49,6 +52,11 @@ const profileRules = {
 export function craftProfile(input) {
   fields('shopProfile',input,profileRules);
   const out={...input};
+  const {sideGapMm,totalDeductionMm}=out.shelfPolicy??{};
+  requireValue(totalDeductionMm===undefined || totalDeductionMm===2*sideGapMm,'shelf width deduction');
+  if (out.openingPreferences) doorGaps(out.openingPreferences);
+  const {nicheGapMm:side,nicheWidthDeductionMm:total}=out.reveals??{};
+  requireValue(side===undefined || total===undefined || total===2*side,'niche width deduction');
   for (const [policy,k] of [['stockPolicy','allowedCoreThicknessesMm'],['machiningPolicy','minWebMm'],
     ['shelfPolicy','maxUnsupportedShelfSpanMm'],['shelfPolicy','minRemovableShelfSideGapMm']]) {
     const next=input[policy]?.[k];
@@ -66,20 +74,29 @@ function decision(log,subject,parameter,value,fromShop,pending) {
 
 export function defaultNicheGap(body,profile) {
   if (!profile || !body.niche || body.fillers || body.countertop) return undefined;
-  return profile.reveals?.nicheGapMm??3;
+  const total=body.niche.widthDeductionMm??profile.reveals?.nicheWidthDeductionMm;
+  return profile.reveals?.nicheGapMm??(total===undefined?3:total/2);
 }
 
-function doorsFor(doors,id,profile,log) {
+function doorsFor(doors,id,profile,log,preset) {
   if (!doors || doors==='overlay-double16') return doors;
   const d={...doors}, r=profile.reveals??{}, air=profile.openingPreferences?.gapMm;
   const use=(field,shop,base,pending)=>{
     if (d[field]===undefined) d[field]=decision(log,id,field,shop??base,shop!==undefined,pending);
   };
-  use('gapMm',air,2,['openingTravel','mountCalibration']);
-  use('perimeterGapMm',r.perimeterGapMm,1,['overlay','swing','finishTolerance']);
+  const canon=preset!=='standard-rf', italian=preset==='italian-2-4';
+  if (d.gapMm===undefined && d.modelGapMm===undefined && d.workingGapMm===undefined &&
+      profile.openingPreferences?.modelGapMm!==undefined) {
+    for (const key of ['modelGapMm','workingGapMm'])
+      use(key,profile.openingPreferences[key],undefined,['openingTravel','mountCalibration']);
+  }
+  if (d.modelGapMm===undefined && d.workingGapMm===undefined) use('gapMm',air,2,['openingTravel','mountCalibration']);
+  doorGaps(d);
+  use('perimeterGapMm',r.perimeterGapMm,canon?2:1,['overlay','swing','finishTolerance']);
   if (d.mode==='overlay-double') {
-    use('centerGapMm',r.centerGapMm,3,['hingeCalibration','finishTolerance']);
-    const limit=r.centerSpecMaxMm??r.centerGapMm;
+    use('centerGapMm',r.centerGapMm,italian?4:3,['hingeCalibration','finishTolerance']);
+    if (canon) requireValue([2,3,4].includes(d.centerGapMm),'free seam');
+    const limit=r.centerSpecMaxMm??r.centerGapMm??(canon?d.centerGapMm:undefined);
     use('centerSpec',limit===undefined?undefined:{basis:'shop-profile',customSpecMaxMm:limit},
       {basis:'standard-rf',customSpecMaxMm:3},['drawingTolerance']);
   }
@@ -96,7 +113,7 @@ export function resolveCraftDefaults(input,options={}) {
   const shop=options.shopProfile;
   const preset=[input?.preset,options.preset,shop?.preset].filter(v=>v!==undefined);
   if (!preset.length) return {input};
-  requireValue(preset.every(v=>v==='standard-rf'),'preset');
+  requireValue(preset.every(v=>v===preset[0] && profileRules.preset(v)),'preset');
   const profile=craftProfile(structuredClone(shop??{})), appliedDefaults=[];
   const design=structuredClone(input);
   delete design.preset;
@@ -107,14 +124,19 @@ export function resolveCraftDefaults(input,options={}) {
     if (!body) return;
     const gap=defaultNicheGap(body,profile);
     if (gap!==undefined) {
+      if (body.niche.widthDeductionMm===undefined && reveals.nicheWidthDeductionMm!==undefined)
+        body.niche.widthDeductionMm=decision(appliedDefaults,id,'niche.widthDeductionMm',reveals.nicheWidthDeductionMm,
+          true,['finishedSurvey','insertion']);
       for (const key of ['leftGapMm','rightGapMm']) {
         if (body.niche[key]===undefined) body.niche[key]=decision(appliedDefaults,id,'niche.'+key,
-          gap,reveals.nicheGapMm!==undefined,['finishedSurvey','insertion','tolerances']);
+          gap,reveals.nicheGapMm!==undefined || reveals.nicheWidthDeductionMm!==undefined,['finishedSurvey','insertion','tolerances']);
       }
+      const {widthDeductionMm,leftGapMm,rightGapMm}=body.niche;
+      requireValue(widthDeductionMm===undefined || widthDeductionMm===leftGapMm+rightGapMm,'niche width deduction');
     }
-    if (body.doors) body.doors=doorsFor(body.doors,id,profile,appliedDefaults);
+    if (body.doors) body.doors=doorsFor(body.doors,id,profile,appliedDefaults,preset[0]);
     for (const section of body.sections??[]) if (section.doors)
-      section.doors=doorsFor(section.doors,id+'/section/'+section.id,profile,appliedDefaults);
+      section.doors=doorsFor(section.doors,id+'/section/'+section.id,profile,appliedDefaults,preset[0]);
     const declared=body.finish===undefined?{}:body.finish;
     fields('finish',declared,{body:finish,door:finish,wetZone:oneOf(true,false),moistureRated:oneOf(true,false),
       sealedCuts:oneOf(true,false),steamProtected:oneOf(true,false)});
@@ -139,7 +161,8 @@ export function resolveCraftDefaults(input,options={}) {
     if (level.modules) for (const unit of level.modules) apply(unit,id+'/unit/'+unit.id);
     else apply(level,id);
   }
-  return {input:design,craft:{profile,policies},appliedDefaults};
+  for (const d of appliedDefaults) if (d.basis==='standard-rf') d.basis=preset[0];
+  return {input:design,craft:{profile,policies,preset:preset[0]},appliedDefaults};
 }
 
 const finishRole=role=>['door','drawer-facade','dishwasher-facade'].includes(role)?'door':'body';
@@ -181,6 +204,7 @@ export function wetZoneIssues(assemblies,policies,missing=new Set()) {
 
 export function craftEvidence(recipe,craft,options,log) {
   const paintedEdges=[], missing=new Set();
+  const details=new Map(recipe.shelfDetails?.map(d=>[d.identity,d]));
   const {profile,policies}=craft??{profile:options.shopProfile??{}};
   const issues=craft?wetZoneIssues(recipe.assemblies,policies,missing):[];
   if (!Object.keys(profile).some(key=>key!=='preset')) missing.add('SHOP_PROFILE_NOT_CONFIGURED');
@@ -192,7 +216,7 @@ export function craftEvidence(recipe,craft,options,log) {
       if (policy[role]==='enamel') {
         paintedEdges.push({identity:p.identity,edges:['L','R','B','T']});
         decision(log,p.identity,'paintedEdgeDeductionMm',0,false,['paintAllowance','edgeRadius']);
-      } else if (options.frontEdgeBand===undefined && p.bands.length) {
+      } else if (options.frontEdgeBand===undefined && p.bands.length && !details.get(p.identity)?.edgesMm) {
         decision(log,p.identity,'edgeBandMm',p.bands[0].thicknessMm,profile.edgePolicy?.[role+'BandMm']!==undefined,
           ['glue','hiddenEdges']);
       }
@@ -205,7 +229,8 @@ export function craftEvidence(recipe,craft,options,log) {
     const kind=profile[key]?.kind;
     if (kind) decision(log,'project',what+'Preference',kind,true,['article','calibration','compatibility']);
   }
-  if (craft && options.removableShelfSideGapMm===undefined && recipe.assemblies.some(a=>a.panels.some(p=>p.role==='shelf'))) {
+  if (craft && options.removableShelfSideGapMm===undefined &&
+      recipe.assemblies.some(a=>a.panels.some(p=>p.role==='shelf' && !details.has(p.identity)))) {
     const side=profile.shelfPolicy?.sideGapMm;
     decision(log,'project','removableShelfSideGapMm',side??0,side!==undefined,['supportContact']);
   }
@@ -222,8 +247,17 @@ export function craftEvidence(recipe,craft,options,log) {
     else for (const p of doors) if (!families.has(p.identity))
       decision(log,p.identity,'hingeTable','clip-110',false,pending);
   }
+  const canon=craft?.preset && craft.preset!=='standard-rf';
+  const prefs=profile.hingePreferences;
   const engineering={densityKgM3,extraMassKg,doorMaterial,bodyMaterial,minWallMm,driftMm,tipMm,hingeTable,
+    shelfClearanceMm:prefs?.shelfClearanceMm??(canon?50:undefined),
+    drawerSetbackMm:prefs?.drawerSetbackMm??(canon?80:undefined),
     openingKind:profile.openingPreferences?.kind,shelfBeam:profile.shelfPolicy?.beam};
+  if (canon) {
+    for (const key of ['shelfClearanceMm','drawerSetbackMm'])
+      decision(log,'project',key,engineering[key],prefs?.[key]!==undefined,['hingeEnvelope','openingTravel']);
+    for (const d of log) if (d.basis==='standard-rf') d.basis=craft.preset;
+  }
   return {issues,missing:[...missing],engineering:Object.fromEntries(Object.entries(engineering).filter(([,v])=>v!==undefined))};
 }
 

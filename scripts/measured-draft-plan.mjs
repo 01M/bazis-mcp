@@ -2,11 +2,11 @@
 // universal measured-carcass native BAZIS drafts (suitable for source-only
 // mutation sandboxes). Never approves manufacturing blanks, hardware or site fit.
 import {dishwasherDoor,dishwasherViews,verifyDishwasherVolume} from './dishwasher.mjs';
-import {roomMotionInputs,assessRoomEnvelope,verifyRoomEnvelope} from './room-envelope.mjs';
+import {installedPanelBounds,roomMotionInputs,assessRoomEnvelope,verifyRoomEnvelope} from './room-envelope.mjs';
 import {evaluateDelivery,verifyDelivery} from './delivery-erection.mjs';
 import {verifyGola,golaObstacles,verifyGolaClearance} from './kitchen-gola.mjs';
 import {roofDropMm,verifyKitchenCarcass,kitchenKeepouts,verifyKitchenClearances} from './kitchen-carcass.mjs';
-import { drawerSlots, decodePanelSlot, panelSemantics } from './measured-panel-semantics.mjs';
+import { doorGaps,doorSpecFor,drawerSlots, decodePanelSlot, panelSemantics } from './measured-panel-semantics.mjs';
 import {cornerFrame,linearAssembly,rotateAssembly,rotateVector,verifyCorner} from './measured-corner.mjs';
 import { MAX_HARDWARE_BINDINGS,compileHardwareBindings,bindingOwns } from './measured-hardware-bindings.mjs';
 import { validateFittingLayout, verifyFittingEvidence, requireNativeCalibration } from './measured-fittings.mjs';
@@ -637,6 +637,28 @@ function ceilingLimits(sources) {
     ceilingYMm:values.length?Math.min(...values):undefined};
 }
 
+// A total width reduction and the symmetric clearance are recorded together.
+// The nominal transfer remains unchanged. Trim finished shelves only once.
+export function validateShelfDetails(details) {
+  const rows=new Map();
+  if (details===undefined) return rows;
+  check(Array.isArray(details) && details.length>0 && details.length<=MAX_TOTAL_PANELS,'Invalid shelf details');
+  for (const row of details) {
+    check(row && Object.keys(row).every(k=>['identity','source','sideGapMm','totalDeductionMm','edgesMm'].includes(k)) &&
+      typeof row.identity==='string' && row.identity.length>0 && !rows.has(row.identity) &&
+      ['project','shop','catalog'].includes(row.source),'Missing source, invalid or duplicate shelf detail');
+    const side=toUm(row.sideGapMm,{allowZero:true});
+    check(toUm(row.totalDeductionMm,{allowZero:true})===2*side,'Shelf total deduction must equal both side gaps');
+    if (row.edgesMm!==undefined) {
+      const e=row.edgesMm;
+      check(e && Object.keys(e).length===4 &&
+        ['left','right','front','rear'].every(k=>[.4,.8,1,2].includes(e[k])),'Expected four shelf edge gauges');
+    }
+    rows.set(row.identity,row);
+  }
+  return rows;
+}
+
 export function compileMeasuredDraftRecipe(plan, options = {}) {
   check(plan && typeof plan === 'object', 'Expected planMeasured output');
   check(typeof plan.source === 'string' && plan.source.trim().length > 0, 'Missing measured plan source');
@@ -664,10 +686,11 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const craft=plan.craft;
   const appliedDefaults=craft?[...plan.appliedDefaults]:undefined;
   if (options.preset!==undefined || options.shopProfile?.preset!==undefined)
-    check(craft && (options.preset===undefined || options.preset==='standard-rf'),'Apply preset in planMeasured before compilation');
+    check(craft && (options.preset===undefined || options.preset===(craft.preset??'standard-rf')),'Apply preset in planMeasured before compilation');
   if (craft && options.shopProfile!=null)
     check(sameRecordValue(craft.profile,craftProfile(options.shopProfile)),'Craft profile changed after planning');
-  const shelfGapUm = toUm(options.removableShelfSideGapMm ?? craft?.profile.shelfPolicy?.sideGapMm ?? 0, { allowZero: true });
+  const defaultShelfGapUm = toUm(options.removableShelfSideGapMm ?? craft?.profile.shelfPolicy?.sideGapMm ?? 0, { allowZero: true });
+  const details=validateShelfDetails(plan.shelfDetails);
   const defaultBand = normalizeBandConfig(options.frontEdgeBand);
   const bodyVeneer = normalizeVeneerConfig(options.veneer);
   const doorVeneer = options.doorVeneer === undefined ? bodyVeneer : normalizeVeneerConfig(options.doorVeneer);
@@ -777,6 +800,11 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       }
       const identity = `${entry.id}/${raw.panelId}`;
       const isRemovableShelf = part.role === 'shelf' && !craft?.profile.shelfPolicy?.beam?.fixedShelfIds?.includes(identity);
+      const detail=details.get(identity);
+      check(!detail || isRemovableShelf &&
+        (options.removableShelfSideGapMm===undefined || options.removableShelfSideGapMm===detail.sideGapMm),
+        'Conflicting removable shelf detail on '+identity);
+      const shelfGapUm=detail?toUm(detail.sideGapMm,{allowZero:true}):defaultShelfGapUm;
       let appliedSideGapMm = 0;
       if (isRemovableShelf && shelfGapUm > 0) {
         check(raw.localX[0] === 1 && raw.localX[1] === 0 && raw.localX[2] === 0,
@@ -920,7 +948,21 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       const finish=craft && craftPanel(craft,entry.id,part,raw,thicknessInfo.coreMm,options,appliedDefaults);
       const bandCfg=finish?normalizeBandConfig(finish.band):defaultBand;
       const bands = [];
-      if (bandCfg && (isDoor || isDrawerFacade)) {
+      if (detail?.edgesMm) {
+        check(!compiledCurve && !panelMitreCuts.length && raw.localX[0]===1 && Math.abs(raw.localY[2])===1 &&
+          (!craft || craft.policies[entry.id].body==='ldsp') && bandCfg,
+          'Four shelf tapes require a rectangular LDSP shelf without enamel or a tape exclusion');
+        const frontTop=frontPlusZ===(raw.localY[2]===1);
+        for (const edge of ['left','right','bottom','top']) {
+          const lateral=edge==='left'||edge==='right';
+          const side=lateral?edge:(edge==='top')===frontTop?'front':'rear';
+          const gauge=detail.edgesMm[side],length=faceSizeUm[lateral?1:0];
+          bands.push({...normalizeBandConfig({thicknessMm:gauge,material:'ПВХ '+gauge+' мм',sign:'E'+(gauge*10)}),
+            edge,widthMm:thicknessInfo.finishedMm,lengthMm:length/1000});
+          totalBands++;
+          totalBandLengthUm+=length;
+        }
+      } else if (bandCfg && (isDoor || isDrawerFacade)) {
         check(panelMitreCuts.length === 0, `Mitre cut on 4-side banded front requires unbanded edge config: ${identity}`);
         check(!compiledCurve, `Curved front panel requires unbanded edge config: ${identity}`);
         for (const edge of ['left', 'right', 'bottom', 'top']) {
@@ -1174,10 +1216,11 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
     const niche=entry.spec?.niche;
     if (niche) {
+      const installed=panels.map(p=>installedPanelBounds(entry,p,frontFacing));
       for (const [k,axis,first,last] of [[0,'width','leftGapMm','rightGapMm'],
         [2,'depth','frontGapMm','rearGapMm'],[1,'height','bottomGapMm','topGapMm']]) {
         if (k === 1 && niche.heightMm === undefined) continue;
-        const extent=Math.max(...panels.map(p=>p.worldMaxMm[k]))-Math.min(...panels.map(p=>p.worldMinMm[k]));
+        const extent=Math.max(...installed.map(p=>p.maxMm[k]))-Math.min(...installed.map(p=>p.minMm[k]));
         installedDimensions.push({id:entry.id+'/installed-'+axis,
           nominalMm:niche[axis+'Mm']-(niche[first]??0)-(niche[last]??0),actualMm:extent});
       }
@@ -1187,6 +1230,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       blockName,
       blockOriginMm,
       spec: entry.spec,
+      ...(entry.alignFrontWith===undefined?{}:{alignFrontWith:entry.alignFrontWith}),
       ...(plan.roomEnvelope?installationRequirements(entry):{}),
       panels,
       ...(animatedBlocks.length ? { animatedBlocks } : {})
@@ -1243,16 +1287,24 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     }
   );
 
+  const unbalanced=extraPanelsForShop.filter(p=>p.frontVeneerMm!==p.backVeneerMm);
+  if (unbalanced.length) compliance.unverified.push('VENEER_BALANCE_UNVERIFIED');
+  if (unbalanced.some(p=>!Number.isInteger(p.coreMm))) compliance.unverified.push('FRACTIONAL_CORE_UNVERIFIED');
+  if (assemblies.some(a=>a.panels.some(p=>p.plastics.length && !Number.isInteger(p.finishedThicknessMm))))
+    compliance.unverified.push('FRACTIONAL_PACK_UNVERIFIED');
   const rawFittings = plan.fittings === undefined ? [] : plan.fittings;
   const mirroredFittings = frontPlusZ ? rawFittings.map(f => mirrorFittingToFrontPlusZ(f, plan.depth)) : rawFittings;
   const joinerySpec = options.joinery ?? plan.joinery ?? null;
   const joineryFittings = joinerySpec ? compileCarcassJoinery(assemblies, joinerySpec, { frontFacing }) : [];
   // Bind after the final world transform. Only explicit legacy XYZ is mirrored.
   const bindings = plan.hardwareBindings === undefined ? [] : plan.hardwareBindings;
-  const bound = compileHardwareBindings(assemblies,bindings,{frontFacing,manual:mirroredFittings});
+  const bound = compileHardwareBindings(assemblies,bindings,{frontFacing,manual:mirroredFittings,
+    shelfClearanceMm:craft?.profile.hingePreferences?.shelfClearanceMm??
+      (craft?.preset && craft.preset!=='standard-rf'?50:undefined)});
   const fittings = [...mirroredFittings, ...bound, ...joineryFittings];
   const calculatedHoles = validateFittingLayout(fittings, assemblies, { frontFacing });
   const recipe = {
+    ...(plan.shelfDetails?{shelfDetails:plan.shelfDetails}:{}),
     ...(plan.doorHardware?{doorHardware:plan.doorHardware}:{}),
     ...(plan.workshopHardware?{workshopHardware:plan.workshopHardware}:{}),
     ...(plan.accessories?{accessories:plan.accessories}:{}),
@@ -1301,6 +1353,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     nativeVerified: false
   };
 
+  const planes=frontDatums(recipe);
+  if (planes.length) recipe.frontDatums=planes;
   if (plan.roomEnvelope!==undefined) recipe.roomEnvelope=assessRoomEnvelope(plan.roomEnvelope,recipe,siteCeilingYMm);
   if (plan.deliveryAndErection!==undefined)
     recipe.deliveryAndErection=evaluateDelivery(plan.deliveryAndErection,recipe,siteCeilingYMm,
@@ -1416,10 +1470,11 @@ export function analyzeMeasuredMotion(recipe,kCfg) {
               near((cups[0].at[w]-edge)*(low?1:-1),17.5+hinge.tbMm,1e-8),'Hinge motion and cup disagree');
           }
         }
+        const installed=installedPanelBounds(asm,p,recipe.frontFacing);
         derivedDoors.push({
           id: p.identity,
           ...(hinge?{hingeKinematics:hinge}:{}),
-          ...toKinBounds(p.worldMinMm, p.worldMaxMm),
+          ...toKinBounds(installed.minMm, installed.maxMm),
           ...motion,
           hingeSide: p.hingeSide==='top'?'top':asm.quarterTurn===1?(p.hingeSide==='left'?'right':'left'):p.hingeSide,
           maxAngleDeg: kCfg.doorMaxAngleDeg
@@ -1503,6 +1558,53 @@ export function analyzeMeasuredMotion(recipe,kCfg) {
     return kinematics;
 }
 
+// Store the installation planes beside, never in place of, native coordinates.
+// Check the complete assembly extent including a projecting worktop or back.
+function frontDatums(recipe) {
+  const rows=[];
+  for (const asm of recipe.assemblies) {
+    const facing=asm.frontFacing??recipe.frontFacing;
+    const k=facing[1]==='X'?0:2, plus=facing[0]==='+';
+    const bounds=asm.panels.map(p=>installedPanelBounds(asm,p,recipe.frontFacing));
+    const installedDepthMm=Math.round(1000*(Math.max(...bounds.map(b=>b.maxMm[k]))-Math.min(...bounds.map(b=>b.minMm[k]))))/1000;
+    for (const [i,p] of asm.panels.entries()) {
+      if (panelSemantics(p).role!=='door') continue;
+      const d=doorSpecFor(asm,p);
+      if (d?.modelGapMm===undefined && d?.workingGapMm===undefined) continue;
+      const pair=doorGaps(d);
+      if (!recipe.corner) check(bounds[i].minMm[2]>=0 && bounds[i].maxMm[2]<=recipe.projectBoundsMm.depth,
+        'Installed door outside project');
+      if (pair.modelGapMm===0) {
+        const bindings=recipe.hardwareBindings?.filter(b=>b.panelId===p.identity)??[];
+        check(['70T3550','956A1002'].every(article=>bindings.some(b=>b.article===article &&
+          b.modelGapMm===0 && b.workingGapMm===pair.workingGapMm && !b.manualSites)),
+          'Zero model seat requires diagnostic 70T3550 and 956A1002 bindings');
+      }
+      const modelFaceMm=plus?p.worldMaxMm[k]:p.worldMinMm[k];
+      const installedFaceMm=plus?bounds[i].maxMm[k]:bounds[i].minMm[k];
+      rows.push({assemblyId:asm.id,identity:p.identity,facing,...pair,modelFaceMm,installedFaceMm,installedDepthMm});
+    }
+  }
+  for (const asm of recipe.assemblies) if (asm.alignFrontWith!==undefined) {
+    const adjacent=recipe.assemblies.find(a=>a.id===asm.alignFrontWith);
+    const target=rows.filter(r=>r.assemblyId===adjacent?.id);
+    check(target.length && !asm.quarterTurn && !adjacent.quarterTurn &&
+      !asm.panels.some(p=>['door','dishwasher-facade','drawer-facade'].includes(panelSemantics(p).role)) &&
+      (near(asm.blockOriginMm[0]+asm.spec.widthMm,adjacent.blockOriginMm[0]) ||
+       near(adjacent.blockOriginMm[0]+adjacent.spec.widthMm,asm.blockOriginMm[0])) &&
+      Math.max(asm.blockOriginMm[1],adjacent.blockOriginMm[1])<
+        Math.min(asm.blockOriginMm[1]+asm.spec.heightMm,adjacent.blockOriginMm[1]+adjacent.spec.heightMm),
+      'Expected an adjacent open insert');
+    const sides=asm.panels.filter(p=>panelSemantics(p).role==='side');
+    const face=p=>recipe.frontFacing==='+Z'?p.worldMaxMm[2]:p.worldMinMm[2];
+    check(sides.length===2 && sides.every(p=>target.every(r=>near(face(p),r.installedFaceMm,1e-7))),
+      'Open insert is not flush with installed door front');
+    for (const r of target) (r.openInserts??=[]).push({assemblyId:asm.id,faceMm:face(sides[0]),
+      modelRecessMm:Math.round((r.workingGapMm-r.modelGapMm)*1000)/1000});
+  }
+  return rows;
+}
+
 function normalizeDoorSpec(doors, golaTop) {
   if (!doors) return null;
   if (doors === 'overlay-double16') {
@@ -1514,7 +1616,7 @@ function normalizeDoorSpec(doors, golaTop) {
     'Invalid doors mode');
   check(Number.isSafeInteger(doors.thicknessMm) && doors.thicknessMm > 0 && doors.thicknessMm <= 100,
     'Invalid door thickness');
-  const gapMm = doors.gapMm ?? 2;
+  const gapMm = doorGaps(doors).modelGapMm;
   const perimeterGapMm = doors.perimeterGapMm ?? 2;
   const centerGapMm = doors.centerGapMm;
   check(doors.mode === 'overlay-double' || centerGapMm === undefined, 'Single door cannot specify centerGapMm');
@@ -1605,8 +1707,9 @@ function verifyInstallation(asm,frontPlusZ,bounds,cornerAnchor=false) {
       }
     }
   }
-  const lo=[0,1,2].map(k=>Math.min(...panels.map(p=>p.worldMinMm[k])));
-  const hi=[0,1,2].map(k=>Math.max(...panels.map(p=>p.worldMaxMm[k])));
+  const installed=panels.map(p=>installedPanelBounds(asm,p,frontPlusZ?'+Z':'-Z'));
+  const lo=[0,1,2].map(k=>Math.min(...installed.map(p=>p.minMm[k])));
+  const hi=[0,1,2].map(k=>Math.max(...installed.map(p=>p.maxMm[k])));
   check(cornerAnchor || lo.every(v=>v>=-1e-6) && hi.every((v,k)=>v<=[bounds.width,bounds.height,bounds.depth][k]+1e-6),
     'Installed assembly outside project');
   if (n) {
@@ -1618,7 +1721,9 @@ function verifyInstallation(asm,frontPlusZ,bounds,cornerAnchor=false) {
         lo[1]>=bottom-1e-7 && hi[1]+top<=bounds.height+1e-7,
         'Niche height closure mismatch');
     }
-    check(gaps.every(v=>Number.isSafeInteger(v)&&v>=0) &&
+    check((n.widthDeductionMm===undefined || n.leftGapMm!==undefined && n.rightGapMm!==undefined &&
+        n.widthDeductionMm===gaps[0]+gaps[1]) &&
+      gaps.every(v=>Number.isSafeInteger(v)&&v>=0) &&
       lo[0]>=gaps[0]-1e-7 && hi[0]+gaps[1]<=bounds.width+1e-7 &&
       near(hi[0]-lo[0]+gaps[0]+gaps[1],n.widthMm) && near(hi[2]-lo[2]+gaps[2]+gaps[3],n.depthMm) &&
       near(n.depthMm,bounds.depth) && near(lo[2],frontPlusZ?gaps[3]:gaps[2]),'Niche closure mismatch');
@@ -1674,7 +1779,7 @@ function verifyCarcassOptions(asm, frontPlusZ, slots, signedRear) {
   const s = asm.spec;
   const blind=asm.panels.reduce((n,p)=>n+(p.grooves?.filter(g=>grooveRole(g)==='rear').length??0),0);
   check(blind===(s?.back?.mode==='grooved'?4:0),'Unexpected rear groove inventory');
-  if (!s || (s.back === undefined && s.shelfThicknessMm === undefined && s.doors === undefined &&
+  if (!s || (s.back === undefined && s.shelfThicknessMm === undefined && s.shelfFrontInsetMm===undefined && s.doors === undefined &&
       s.plinth === undefined && !s.top && !s.gola && s.sections === undefined && !s.countertop && !s.fillers && !s.niche)) return;
   const rear = s.back === 'overlay6' ? { mode: 'overlay', thicknessMm: 6 } : s.back;
   const inset = rear?.mode === 'inset';
@@ -1790,7 +1895,12 @@ function verifyCarcassOptions(asm, frontPlusZ, slots, signedRear) {
     }
   } else {
     for (const p of shelves) {
-      check(near(p.faceSizeMm[1], usableDepth), 'Incorrect shelf depth');
+      const setback=s.shelfFrontInsetMm??0;
+      check(Number.isSafeInteger(setback) && setback>=0 && near(p.faceSizeMm[1],usableDepth-setback),
+        'Incorrect shelf depth');
+      if (s.shelfFrontInsetMm!==undefined)
+        check(near(frontPlusZ?p.worldMaxMm[2]:p.worldMinMm[2],
+          asm.blockOriginMm[2]+(frontPlusZ?s.depthMm-setback:setback)),'Incorrect shelf front');
     }
   }
   for (const {cfg:doorCfg,start,end,suffix} of fronts) {
@@ -1859,7 +1969,8 @@ function verifyBoundHardware(recipe) {
   check(Array.isArray(bindings) && bindings.length > 0 && bindings.length <= MAX_HARDWARE_BINDINGS,'Invalid hardware bindings');
   const manualIds = new Set(bindings.flatMap(b=>b?.manualSites ?? []));
   const expected = compileHardwareBindings(recipe.assemblies,bindings,
-    {frontFacing:recipe.frontFacing,manual:fittings.filter(f=>manualIds.has(f.id))});
+    {frontFacing:recipe.frontFacing,shelfClearanceMm:recipe.craft?.engineering.shelfClearanceMm,
+      manual:fittings.filter(f=>manualIds.has(f.id))});
   const byId = new Map(fittings.map(f=>[f.id,f]));
   for (const mount of expected) {
     check(sameRecordValue(mount,byId.get(mount.id)),'Resolved hardware differs from binding '+mount.id);
@@ -2024,6 +2135,7 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
 
   const localAssemblies=recipe.assemblies.map(asm=>corner?
     linearAssembly(asm,cornerFrame(corner,asm.wing,recipe.frontFacing).shift):asm);
+  const details=validateShelfDetails(recipe.shelfDetails);
   const views=dishwasherViews(localAssemblies,frontPlusZ,recipe.projectBoundsMm,corner,(cfg??modern)?.handleProjectionMm);
   for (const [asmIndex,asm] of recipe.assemblies.entries()) {
     check(asm && typeof asm.id === 'string' && asm.id.trim().length > 0 && !seenAssemblyIds.has(asm.id),
@@ -2159,7 +2271,29 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
         `Recipe bounds inconsistent on ${p.identity}`
       );
 
-      const isFourEdgeFront = ['door','drawer-facade','dishwasher-facade'].includes(panelSemantics(p, slots).role);
+      const detail=details.get(p.identity);
+      if (detail) {
+        const local=localAssemblies[asmIndex],shelf=local.panels.find(q=>q.identity===p.identity);
+        check(panelSemantics(shelf,slots).role==='shelf' && p.appliedSideGapMm===detail.sideGapMm,'Wrong shelf detail target or clearance');
+        for (const left of [true,false]) {
+          const carriers=local.panels.filter(q=>['side','partition'].includes(panelSemantics(q).role) &&
+            q.worldMinMm[1]<=shelf.worldMinMm[1] && q.worldMaxMm[1]>=shelf.worldMaxMm[1] &&
+            Math.round(1000*(left?shelf.worldMinMm[0]-q.worldMaxMm[0]:q.worldMinMm[0]-shelf.worldMaxMm[0]))===
+              Math.round(1000*detail.sideGapMm));
+          check(carriers.length===1,'Shelf side clearance differs from opening');
+        }
+        if (detail.edgesMm) {
+          const front=shelf.localY[2]===(frontPlusZ?1:-1)?'top':'bottom';
+          check(shelf.localX[0]===1 && Math.abs(shelf.localY[2])===1 &&
+            (!recipe.craft?.policies || recipe.craft.policies[asm.id]?.body==='ldsp') &&
+            p.bands.length===4 && p.bands.every(b=>{
+              const side=b.edge===front?'front':['left','right'].includes(b.edge)?b.edge:'rear';
+              return b.clipPanel && b.thicknessMm===detail.edgesMm[side];
+            }),'Shelf edge treatment mismatch');
+        }
+        details.delete(p.identity);
+      }
+      const isFourEdgeFront = !!detail?.edgesMm || ['door','drawer-facade','dishwasher-facade'].includes(panelSemantics(p, slots).role);
       const seenBandEdges = new Set();
       if (isFourEdgeFront && (p.bands.length > 0 || p.hingeSide === 'top')) {
         check(p.bands.length === 4, 'Door edge banding must cover all four edges');
@@ -2349,6 +2483,7 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
     }
   }
 
+  check(!details.size,'Unknown shelf detail target');
   const expectedMirrorPairs = buildMirroredBevelPairs(recipe.assemblies);
   const actualMirrorPairs = recipe.mirroredBevelPairs ?? [];
   check(JSON.stringify(actualMirrorPairs) === JSON.stringify(expectedMirrorPairs),
@@ -2356,6 +2491,17 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
 
   const fittings = recipe.fittings === undefined ? [] : recipe.fittings;
   const holeCount = validateFittingLayout(fittings, recipe.assemblies, { frontFacing: recipe.frontFacing });
+  check(sameRecordValue(frontDatums(recipe),recipe.frontDatums??[]),'Installation front datum mismatch');
+  for (const f of fittings) if (f.modelGapMm!==undefined) {
+    const asm=recipe.assemblies.find(a=>a.panels.some(p=>p.identity===f.panelIds[1]));
+    const d=doorSpecFor(asm,asm.panels.find(p=>p.identity===f.panelIds[1]));
+    check(d?.modelGapMm===f.modelGapMm && d.workingGapMm===f.workingGapMm &&
+      recipe.hardwareBindings?.some(b=>b.panelId===f.panelIds[1] &&
+        b.article===(f.kind==='hinge'?'70T3550':'956A1002')),'Split mount requires matching door and binding');
+  }
+  for (const f of fittings) if (f.diagnosticStud!==undefined)
+    check(recipe.hardwareBindings?.some(b=>b.panelId===f.panelIds[1] && b.diagnosticStud===f.diagnosticStud &&
+      b.article==='FLIPPER' && !b.manualSites),'Diagnostic stud requires a matching binding');
   if (recipe.hardwareBindings !== undefined) {
     // Reconcile pinned sites before diagnosing interactions with adjacent
     // machining. The worker must not attribute a stale pin to the workshop.

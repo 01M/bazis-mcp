@@ -91,7 +91,8 @@ test('implicit door dimensions resolve once for the geometry and overlay report'
   assert.throws(() => resolveCabinetDoors({ mode: 'overlay-single-left', thicknessMm: 16, centerGapMm: 0 }),
     /Single door/);
   property('cabinet-door-gaps', 32, r => {
-    const gapMm = r.int(0, 20000) / 1000, perimeterGapMm = r.int(0, 20000) / 1000;
+    assert.throws(()=>resolveCabinetDoors({...double,gapMm:0}),/physical door gap/);
+    const gapMm = r.int(1, 20000) / 1000, perimeterGapMm = r.int(0, 20000) / 1000;
     assert.deepEqual(resolveCabinetDoors({ ...double, gapMm, perimeterGapMm, centerGapMm: 0 }),
       { ...double, gapMm, perimeterGapMm, centerGapMm: 0 });
   });

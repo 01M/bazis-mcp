@@ -63,6 +63,13 @@ export function issueOrderRevision(state,projectId) {
   return {...body,fingerprint:fingerprint(body)};
 }
 
+// Neither a byte match nor an unambiguous three-way comparison can sign a
+// drawing. Completeness is limited to the evidence available to this check.
+export function orderEvidence(freshness,scope,reasons,verified) {
+  const status=reasons.length?'incomplete':verified?'complete':'unverified';
+  return {freshness,technicalCompleteness:{scope,status,reasons},signatureStatus:'unsigned',...noApproval};
+}
+
 export function checkOrderRevision({passport,current,compact=false}) {
   keys(passport,['schemaVersion','purpose','projectId','issued','fingerprint',...Object.keys(noApproval)],'passport fields');
   const {fingerprint:expected,...body}=passport;
@@ -90,9 +97,14 @@ export function checkOrderRevision({passport,current,compact=false}) {
     results[key]={status,reasons};
   }
   const stale=artifacts.filter(k=>results[k].status!=='current');
-  const reviewRequired=stale.length>0||current.openQuestions.length>0||changes.length>0;
+  const survey=current.intent.measured.roomEnvelope;
+  const reasons=[...sources,...artifacts].filter(key=>current[key]===null).map(key=>key+'.missing');
+  if (current.openQuestions.length) reasons.push('openQuestions');
+  if (survey && survey.measurementStage!=='finished') reasons.push('finishedSurvey');
+  const reviewRequired=stale.length>0||current.openQuestions.length>0||changes.length>0||reasons.includes('finishedSurvey');
   const result={ok:stale.length===0,reviewRequired,changes,artifacts:results,
-    summary:{outOfDate:stale,openQuestions:current.openQuestions.length},...noApproval};
+    summary:{outOfDate:stale,openQuestions:current.openQuestions.length},
+    ...orderEvidence(stale.length?'stale':'current','order',reasons,false)};
   if (compact) return {...result,compact:true};
   return {...result,orderId:current.orderId,revisionId:current.revisionId,parentRevisionId:current.parentRevisionId,
     issuedRevisionId:issued.revisionId,codeRevision:current.codeRevision,issuedCodeRevision:issued.codeRevision,

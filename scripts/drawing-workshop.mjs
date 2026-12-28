@@ -31,6 +31,10 @@ export function plannedHardware(recipe) {
       if (f.mechanism!=='buffer')
         add('Ответная пластина',f.article+' · '+(f.mechanism==='magnet-screw'?'винтовая':'клеевая'),'strike');
     } else if (f.kind==='shelfSupport') {
+      if (f.bores.length===1) {
+        add('Полкодержатель',f.article);
+        continue;
+      }
       add('Полкодержатель','2574 20');
       add(f.article==='2574 50'?'Гладкий штифт':'Стяжной шток',f.article,'stud');
     } else if (f.kind==='connector') add('Стяжка',f.article);

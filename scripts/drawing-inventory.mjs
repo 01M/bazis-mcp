@@ -67,12 +67,16 @@ export function expectedHardware(recipe) {
     }
   }
   for (const s of recipe.workshopHardware?.shelves??[]) {
+    if (['D5-collar','D5-smooth','glass'].includes(s.article)) {
+      planned('shelfSupport','Полкодержатель',s.article,4);
+      continue;
+    }
     planned('shelfSupport','Полкодержатель','2574 20',4);
     planned('stud',s.article==='2574 36'?'Стяжной шток':'Гладкий штифт',s.article,4);
   }
   for (const j of recipe.workshopHardware?.joints??[]) {
     planned('connector','Стяжка',j.article,j.offsetsMm.length);
-    if (j.dowelOffsetsMm) planned('dowel','Шкант','8x30',j.dowelOffsetsMm.length);
+    if (j.dowelOffsetsMm) planned('dowel','Шкант',j.dowelArticle??'8x30',j.dowelOffsetsMm.length);
   }
   for(const f of recipe.fittings??[]) {
     if(f.kind!=='connector'||f.meshPolicy!=='drilling-only') continue;

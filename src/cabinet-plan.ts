@@ -110,7 +110,9 @@ const gapLimit = z.strictObject({
 const doorSchema = z.strictObject({
     mode: z.enum(['overlay-single-left', 'overlay-single-right', 'overlay-double', 'overlay-lift']),
     thicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm,
-    gapMm: doorGapDimension.optional(),
+    gapMm: doorGapDimension.refine(n=>n>0).optional(),
+    modelGapMm: z.literal([0,2,3]).optional(),
+    workingGapMm: doorGapDimension.refine(n=>n>=2 && n<=3.1).optional(),
     perimeterGapMm: doorGapDimension.optional(),
     centerGapMm: doorGapDimension.optional(),
     insetsMm: z.strictObject({
@@ -147,6 +149,7 @@ const builtInFields = {
     widthMm:exteriorDimension, depthMm:exteriorDimension,
     heightMm:exteriorDimension.optional(), topGapMm:allowance.optional(), bottomGapMm:allowance.optional(),
     leftGapMm:allowance.optional(),rightGapMm:allowance.optional(),
+    widthDeductionMm:z.number().int().min(0).max(6000).optional(),
     frontGapMm:allowance.optional(),rearGapMm:allowance.optional()
   }).optional()
 };
@@ -778,9 +781,9 @@ export function planCabinet(input: unknown) {
     }
   }
   const golaNotches=gola?planGola(gola,panels,heightMm,widthMm):[];
-  const doorPanels = panels.filter(p => p.role === 'door');
   const { cutList, ...fabrication } = cabinetFabrication(panels, band);
-  const frontProjUm = Math.max(-overlayDrawerFrontZUm, ...doorPanels.map(p => -Math.round(p.originMm.z * 1000)));
+  const frontProjUm = Math.max(-overlayDrawerFrontZUm, ...fronts.map(({doorSpec:d}) =>
+    toUm(d.workingGapMm??d.gapMm)+d.thicknessMm*1000));
   const frontExtent=Math.max(frontProjUm/1000,countertop?.frontMm??0);
   const rearExtent=depthMm+Math.max(extraDepth,countertop?.rearMm??0);
   const totalDepth=roundMm(frontExtent+rearExtent);
@@ -807,6 +810,9 @@ export function planCabinet(input: unknown) {
       }
     } catch (e) { invalid(e instanceof Error?e.message:'Invalid equipment'); }
   }
+  if (niche?.widthDeductionMm!==undefined && (niche.leftGapMm===undefined || niche.rightGapMm===undefined ||
+      niche.widthDeductionMm!==niche.leftGapMm+niche.rightGapMm))
+    invalid('Niche widthDeductionMm must equal leftGapMm + rightGapMm');
   if (niche && (totalWidth+(niche.leftGapMm??0)+(niche.rightGapMm??0)!==niche.widthMm ||
       toUm(totalDepth+(niche.frontGapMm??0)+(niche.rearGapMm??0))!==toUm(niche.depthMm)))
     invalid('Niche width or depth does not close');

@@ -89,6 +89,8 @@ test('opt-in defaults preserve explicit edges and distinguish the survey from th
 test('strict production groups reconcile legacy limits and refuse incoherent controls',()=>{
   const {measured,shopProfile}=craftExample();
   const profile=craftProfile(shopProfile);
+  for (const value of [-1,-0.001,NaN,Infinity])
+    assert.throws(()=>craftProfile({kerfMm:value}),/Invalid craft/);
   assert.deepEqual(profile.allowedCoreThicknessesMm,[8,16,18,22]);
   assert.deepEqual(profile.maxUnsupportedShelfSpanMm,{16:900,18:900});
   assert.equal(craftProfile({machiningPolicy:{minWebMm:6}}).minWebMm,6);

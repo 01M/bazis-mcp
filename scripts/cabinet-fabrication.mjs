@@ -1,3 +1,4 @@
+import {doorGaps} from './measured-panel-semantics.mjs';
 export class CabinetGeometryError extends Error {}
 
 export function resolveCabinetDoors(doors) {
@@ -5,7 +6,8 @@ export function resolveCabinetDoors(doors) {
   if (spec.mode !== 'overlay-double' && (spec.centerGapMm !== undefined || spec.centerSpec !== undefined))
     throw new CabinetGeometryError('Single door does not accept centerGapMm.');
   return {
-    mode: spec.mode, thicknessMm: spec.thicknessMm, gapMm: spec.gapMm ?? 2,
+    mode: spec.mode, thicknessMm: spec.thicknessMm, gapMm: doorGaps(spec).modelGapMm,
+    ...(spec.workingGapMm===undefined?{}:{workingGapMm:spec.workingGapMm}),
     perimeterGapMm: spec.perimeterGapMm ?? 2, centerGapMm: spec.centerGapMm ?? 2,
     ...(spec.insetsMm ? {insetsMm:spec.insetsMm} : {})
   };

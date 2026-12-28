@@ -3,9 +3,10 @@
 import {linearAssembly,rotateFitting,rotateVector} from './measured-corner.mjs';
 import {panelSemantics} from './measured-panel-semantics.mjs';
 import {checkBoreSubstrate,requireNativeCalibration} from './measured-fittings.mjs';
-import {PLATE_173L6100_SETBACK_MM} from './measured-hardware-bindings.mjs';
+import {PLATE_173L6100_SETBACK_MM,avoidShelfLevels} from './measured-hardware-bindings.mjs';
 import {resolveSeamFrame} from './measured-joinery.mjs';
 import {coversReturnOutlet,revealStop} from './room-envelope.mjs';
+import {evaluateProductionCompliance} from './gost-rules.mjs';
 
 const mm=n=>Math.round(n*1e6)/1e6;
 const positive=n=>Number.isFinite(n) && n>0 && n<=100000 && n===mm(n);
@@ -34,8 +35,10 @@ function doorSites({assembly,front,put,issue},door,row,g,options) {
   const s=left?1:-1, x=left?carrier.worldMaxMm[0]:carrier.worldMinMm[0];
   const rear=front>0?door.worldMinMm[2]:door.worldMaxMm[2];
   const h=span(door,1),y0=door.worldMinMm[1];
-  const levels=row.levelsMm??Array.from({length:hingeCount},(_,i)=>
+  const nominal=row.levelsMm??Array.from({length:hingeCount},(_,i)=>
     mm(endOffsetMm+(h-2*endOffsetMm)*i/(hingeCount-1)));
+  const levels=row.levelsMm??avoidShelfLevels(assembly,door,nominal.map(y=>mm(y+y0)),
+    options.shelfClearanceMm,front).map(y=>mm(y-y0));
   const unsprung=hingeArticle==='70T3550.TL';
   const type=e?.type??options.openingKind;
   if (type?.startsWith('magnet-') && !unsprung) issue(door,'MAGNET_SPRUNG_HINGE');
@@ -57,6 +60,7 @@ function doorSites({assembly,front,put,issue},door,row,g,options) {
     const bores=[face(0,0,35,13),face(9.5,-22.5,2,10),face(9.5,22.5,2,10),
       ...(straight?[plate(0,20),plate(0,52)]:[plate(-16,setback),plate(16,setback)])];
     put({...site(door.identity+'/hinge/'+(i+1),'hinge',hingeArticle,carrier,door,bores),
+      ...(nominal[i]===level?{}:{shelfAvoidanceMm:mm(level-nominal[i])}),
       plateArticle,mechanism:unsprung?'unsprung':'sprung',position:[x,y,rear]});
   }
   if (!e) return;
@@ -74,9 +78,59 @@ function doorSites({assembly,front,put,issue},door,row,g,options) {
   put({...push,mechanism:e.type});
 }
 
+// A loose shelf bears on the pin, without a housing bored into the shelf.
+// The full lateral play can migrate to one side. A glass pad's height,
+// protrusion and drilling must come from the selected support.
+function looseShelfSites(ctx,shelf,row) {
+  const {assembly,front,put,issue,unverified}=ctx;
+  const {identity,article,frontInsetMm:f,rearInsetMm:r,seat}=row;
+  fields(row,['identity','article','frontInsetMm','rearInsetMm','source','seat']);
+  const glass=article==='glass',collar=article==='D5-collar';
+  check(role(shelf)==='shelf' && (glass || collar || article==='D5-smooth') &&
+    ['project','shop','catalog'].includes(row.source),'shelf support or source');
+  flat(shelf,1);
+  check(positive(f) && positive(r) && f+r<span(shelf,2),'support spacing');
+  fields(seat,['projectionMm','collarMm','minBearingMm','boreDepthMm','axisDropMm','diameterMm']);
+  const {projectionMm,collarMm,minBearingMm,boreDepthMm,axisDropMm,diameterMm}=seat;
+  check([projectionMm,minBearingMm,boreDepthMm,axisDropMm,diameterMm].every(positive) &&
+    (collarMm===0 || positive(collarMm)) && projectionMm>collarMm &&
+    (glass || diameterMm===5 && axisDropMm===2.5 && collarMm===(collar?1:0)) &&
+    (!collar || projectionMm===9 && boreDepthMm===9),'support dimensions');
+  if (glass) {
+    check([f,r].every(v=>v>=30 && v<=40) && !shelf.bands?.length && !shelf.plastics?.length,
+      'glass requires 30–40 mm pin insets and no tape or veneer');
+    const audit=evaluateProductionCompliance({glassShelves:[{id:identity,spanMm:span(shelf,0),thicknessMm:span(shelf,1)}]});
+    for (const violation of audit.gostIssues) issue(shelf,violation.code);
+    unverified(shelf,'GLASS_PAD_AND_RETENTION_UNVERIFIED');
+  } else if (!collar) unverified(shelf,'D5_INSERTION_STOP_UNVERIFIED');
+  const y=mm(shelf.worldMinMm[1]-axisDropMm);
+  const face=p=>front>0?p.worldMaxMm[2]:p.worldMinMm[2];
+  const frontZ=mm(face(shelf)-front*f),rearZ=mm(face(shelf)-front*(span(shelf,2)-r));
+  let total=0;
+  for (const left of [true,false]) {
+    const x=p=>left?p.worldMaxMm[0]:p.worldMinMm[0];
+    const gap=p=>mm(left?shelf.worldMinMm[0]-x(p):x(p)-shelf.worldMaxMm[0]);
+    const sides=assembly.panels.filter(p=>['side','partition'].includes(role(p)) &&
+      gap(p)>=0 && gap(p)<projectionMm && y>=p.worldMinMm[1] && shelf.worldMaxMm[1]<=p.worldMaxMm[1]);
+    check(sides.length===1,'shelf bearing carrier');
+    const side=sides[0];
+    flat(side,0);
+    total+=gap(side);
+    if (gap(side)<collarMm) issue(shelf,'SHELF_COLLAR_INTERFERENCE');
+    if (glass && mm(front*(face(side)-face(shelf)))!==10) issue(shelf,'GLASS_FRONT_SETBACK');
+    for (const z of [frontZ,rearZ]) {
+      const pin=bore(side,[x(side),y,z],[left?-1:1,0,0],diameterMm,boreDepthMm);
+      put(site(identity+'/'+(left?'left':'right')+'/'+(z===frontZ?'front':'rear'),
+        'shelfSupport',article,side,shelf,[pin]));
+    }
+  }
+  if (mm(projectionMm-total)<minBearingMm) issue(shelf,'SHELF_BEARING_TOO_SHORT');
+}
+
 function shelfSites(ctx,shelf,row,rows) {
   const {assembly,front,put,issue,edgeWall}=ctx;
   const {identity,article,frontInsetMm:f,rearInsetMm:r,reserve}=row;
+  if (['D5-collar','D5-smooth','glass'].includes(article)) return looseShelfSites(ctx,shelf,row);
   fields(row,['identity','article','frontInsetMm','rearInsetMm','reserve']);
   const smooth=article==='2574 50';
   check(role(shelf)==='shelf' && (smooth || article==='2574 36'),'shelf and support');
@@ -141,8 +195,8 @@ function shelfSites(ctx,shelf,row,rows) {
 }
 
 function jointSites(ctx,edge,row) {
-  fields(row,['identity','receiverId','article','offsetsMm','dowelOffsetsMm','cam']);
-  const {assembly,front,put,issue}=ctx;
+  fields(row,['identity','receiverId','article','offsetsMm','dowelOffsetsMm','cam','dowelArticle','dowelSeatMm']);
+  const {assembly,front,put,issue,unverified}=ctx;
   const {article,offsetsMm,dowelOffsetsMm,cam}=row;
   const side=assembly.panels.find(p=>p.identity===row.receiverId);
   check(side && ['side','partition'].includes(role(side)) &&
@@ -151,15 +205,23 @@ function jointSites(ctx,edge,row) {
   flat(edge,1);
   const frame=resolveSeamFrame(side,edge,role(edge)==='bottom'?'high':'low');
   const {seamPlaneCoord:x,normalSign:s,edgeMid:y,seamMax,seamMin,mountCoord,thicknessDir}=frame;
-  const kon=article==='KON 7x50';
+  const legacy=article==='KON 7x50';
+  const kon=legacy || ['KON 7x50 IB','KON 7x50 N','KON 7x70 IB'].includes(article);
+  const dowel=row.dowelArticle??'8x30',seat=row.dowelSeatMm??10;
+  const long=article==='KON 7x70 IB';
   const offsets=a=>Array.isArray(a) && a.length>0 && a.length<=32 &&
     Array.from(a).every(positive) && new Set(a).size===a.length;
   check(offsets(offsetsMm),'connector offsets');
   if (kon) {
-    check(cam===undefined && [16,18].includes(span(side,0)) && offsets(dowelOffsetsMm) &&
-      dowelOffsetsMm.length===offsetsMm.length,'KON requires a matching 8x30 dowel');
+    check(cam===undefined && (legacy?[16,18]:[long?25:16]).includes(span(side,0)) && offsets(dowelOffsetsMm) &&
+      dowelOffsetsMm.length===offsetsMm.length && ['8x30','10x30'].includes(dowel) && [10,12].includes(seat),
+      'KON requires matching carrier and dowel');
+    if (legacy) unverified(side,'KON_SUFFIX_UNVERIFIED');
+    else unverified(side,'KON_COUNTERSINK_UNVERIFIED');
+    if (dowel==='10x30' && edge.coreThicknessMm<=16) unverified(edge,'DOWEL_10_THIN_CORE_TRIAL_REQUIRED');
   } else {
-    check(['VB','RAFIX','MINIFIX'].includes(article) && dowelOffsetsMm===undefined,'concealed joint');
+    check(['VB','RAFIX','MINIFIX'].includes(article) && dowelOffsetsMm===undefined &&
+      row.dowelArticle===undefined && row.dowelSeatMm===undefined,'concealed joint');
     fields(cam,['studDiameterMm','studDepthMm','pocketDiameterMm','pocketDepthMm','setbackMm','edgeDiameterMm']);
     const {studDiameterMm:d,studDepthMm:t,pocketDiameterMm:D,pocketDepthMm:T,setbackMm:a,edgeDiameterMm:b}=cam;
     check([d,t,D,T,a].every(positive) && T>span(edge,1)/2 && T<span(edge,1) && t<span(side,0) &&
@@ -175,24 +237,31 @@ function jointSites(ctx,edge,row) {
       const key=id+'/'+mode+'/'+(i+1);
       let bores;
       if (mode==='dowel') {
-        bores=[face(8,10),end(8,22)];
+        const d=dowel==='10x30'?10:8;
+        bores=d===8 && seat===10?[face(8,10),end(8,22)]:[face(d,seat),end(d,30-seat+2)];
       } else if (kon) {
         const width=span(side,0);
-        bores=[bore(side,[frame.receiverOppositeCoord,y,z],[s,0,0],8,width,1),end(5,53-width)];
+        // The supplier sheet specifies a 35/46 mm pilot for the exact
+        // 16/25 mm receiver. Keep the older unsuffixed draft separate.
+        bores=[bore(side,[frame.receiverOppositeCoord,y,z],[s,0,0],8,width,1),
+          legacy?end(5,53-width):end(5,long?46:35)];
+        if (!legacy && (z-5<seamMin || z+5>seamMax)) issue(side,'KON_HEAD_OVERHANG',bores[0].at);
       } else {
         const {studDiameterMm:d,studDepthMm:t,pocketDiameterMm:D,pocketDepthMm:T,setbackMm:a,edgeDiameterMm:b}=cam;
         const pocket=bore(edge,[x+s*a,mountCoord,z],[0,thicknessDir,0],D,T);
         if (!b) pocket.edgeOpen=true;
         bores=[face(d,t),...(b?[end(b,a)]:[]),pocket];
       }
-      put(site(key,mode,mode==='dowel'?'8x30':article,side,edge,bores));
+      const mount=site(key,mode,mode==='dowel'?dowel:article,side,edge,bores);
+      if (kon && !legacy && mode==='connector') Object.assign(mount,{headDiameterMm:10,countersinkDepthMm:1.5});
+      put(mount);
     }
   }
 }
 
 // Keep the cabinet-side volume of a CLIP hinge clear at every proposed
 // shelf level, even when none of the two pilots hits the shelf directly.
-function hingeClearance(assembly,sites,rows,front,issue) {
+function hingeClearance(assembly,sites,rows,front,issue,options,report) {
   const panels=new Map(assembly.panels.map(p=>[p.identity,p]));
   for (const hinge of sites.filter(f=>f.kind==='hinge')) {
     const [sideId,doorId]=hinge.panelIds;
@@ -200,6 +269,10 @@ function hingeClearance(assembly,sites,rows,front,issue) {
     const cup=hinge.bores.find(b=>b.panelId===doorId && b.d===35);
     if (!door || !side || !cup) continue;
     const s=panelSemantics(door).hingeSide==='left'?1:-1;
+    const straight=hinge.plateArticle==='175H3100' || hinge.requiredMemberPatterns?.includes('175H3100');
+    // The straight plate is only 18.7 high. Keep at least the cup envelope.
+    // On the cross assembly allow 57 overall, including the 53 mm plate.
+    const half=straight?17.5:28.5;
     const x=s>0?side.worldMaxMm[0]:side.worldMinMm[0], y=cup.at[1], z=cup.at[2];
     for (const p of assembly.panels) {
       if (!['shelf','bottom','top','rail-front'].includes(role(p))) continue;
@@ -208,7 +281,8 @@ function hingeClearance(assembly,sites,rows,front,issue) {
       if (minX<0 || minX>=31 || minZ>=66.5) continue;
       const row=rows.find(r=>r.identity===p.identity);
       for (const dy of row?row.levelsMm.map(v=>v-row.yMm):[0]) {
-        if (p.worldMaxMm[1]+dy>y-17.5 && p.worldMinMm[1]+dy<y+17.5)
+        const clearance=role(p)==='shelf'?Math.max(half,options.shelfClearanceMm??0):half;
+        if (mm(p.worldMaxMm[1]+dy)>mm(y-clearance) && mm(p.worldMinMm[1]+dy)<mm(y+clearance))
           issue(p,dy?'HINGE_RESERVE_CLEARANCE':'HINGE_SHELF_CLEARANCE',[x,y,z]);
       }
     }
@@ -217,9 +291,33 @@ function hingeClearance(assembly,sites,rows,front,issue) {
       for (const b of item.bores) {
         if (b.panelId!==sideId || b.axis[0]!==-s && b.drillMode!==1) continue;
         const dz=front*(z-b.at[2]);
-        if (Math.abs(b.at[1]-y)<17.5+b.d/2 && dz>=0 && dz<66.5+b.d/2)
+        if (Math.abs(b.at[1]-y)<half+b.d/2 && dz>=0 && dz<66.5+b.d/2)
           issue(side,'HINGE_PLATE_CLEARANCE',b.at);
       }
+    }
+  }
+  if (options.drawerSetbackMm===undefined) return;
+  for (const door of assembly.panels.filter(p=>role(p)==='door' && p.hingeSide!=='top')) {
+    const drawers=assembly.panels.filter(p=>p.drawerId && (!door.sectionId || p.sectionId===door.sectionId) &&
+      p.worldMinMm[0]<door.worldMaxMm[0] && p.worldMaxMm[0]>door.worldMinMm[0]);
+    const hinges=sites.filter(f=>f.kind==='hinge' && f.panelIds[1]===door.identity);
+    const carrier=panels.get(hinges[0]?.panelIds[0])??assembly.panels.find(p=>p.panelId==='side-left');
+    const levels=hinges.map(h=>h.position[1]).sort((a,b)=>a-b);
+    const pitchOK=levels.length>=2 && levels.every((v,i)=>!i ||
+      mm(v-levels[i-1])>=500 && mm(v-levels[i-1])<=600);
+    for (const drawerId of new Set(drawers.map(p=>p.drawerId))) {
+      const parts=drawers.filter(p=>p.drawerId===drawerId);
+      const setbackMm=mm(Math.min(...parts.map(p=>front>0?
+        carrier.worldMaxMm[2]-p.worldMaxMm[2]:p.worldMinMm[2]-carrier.worldMinMm[2])));
+      const low=Math.min(...parts.map(p=>p.worldMinMm[1])),high=Math.max(...parts.map(p=>p.worldMaxMm[1]));
+      const clear=pitchOK && hinges.every(h=>{
+        const half=h.plateArticle==='175H3100'?17.5:28.5;
+        return h.position[1]+half<=low || h.position[1]-half>=high;
+      });
+      const id=door.identity,requiredMm=options.drawerSetbackMm;
+      if (setbackMm<requiredMm && !clear)
+        report.issues.push({id,drawerId,code:'INTERNAL_DRAWER_HINGE_ZONE',setbackMm,requiredMm,levels});
+      report.unverified.push({id,drawerId,code:'INTERNAL_DRAWER_TRAVEL_UNVERIFIED',setbackMm});
     }
   }
 }
@@ -252,9 +350,10 @@ function checkExposure(recipe,sites,exposure,report) {
       const plus=recipe.frontFacing==='+Z',length=recipe.projectBoundsMm?.depth;
       const stop=room && k===0 && revealStop(room,hand,plus,length,-room.toleranceMm);
       const depth=stop && stop.sign*atMm[2];
+      const radius=(f.headDiameterMm??b.d)/2;
       if (low===high || !['wall','niche','adjacent'].includes(cover) || cover!=='adjacent' && room &&
-          (k===2 ? !coversReturnOutlet(room,plus,length,atMm,low?-1:1,b.d/2) :
-            stop && !(mm(depth+b.d/2)<=stop.zMm)))
+          (k===2 ? !coversReturnOutlet(room,plus,length,atMm,low?-1:1,radius) :
+            stop && !(mm(depth+radius)<=stop.zMm)))
         report.issues.push({id:p.identity,code:'VISIBLE_CONFIRMAT',atMm});
       else report.unverified.push({id:p.identity,code:'SIDE_CONCEALMENT_UNVERIFIED'});
     }
@@ -265,7 +364,10 @@ export function workshopLayout(recipe,options,report,geometry) {
   const spec=recipe.workshopHardware;
   const doors=(recipe.doorHardware??[]).filter(d=>d.hingeArticle);
   const physical=recipe.fittings??[];
+  for (const b of recipe.hardwareBindings??[]) if (b.article==='D5-collar')
+    report.unverified.push({id:b.panelId,code:'D5_COLLAR_AND_SEAT_UNVERIFIED'});
   for (const f of physical) {
+    if (f.diagnosticStud) report.unverified.push({id:f.id,code:'FLIPPER_SMOOTH_CALIBRATION_REQUIRED'});
     try { requireNativeCalibration([f]); }
     catch { report.unverified.push({id:f.id,code:'catalogCalibrationRequired'}); }
   }
@@ -282,7 +384,7 @@ export function workshopLayout(recipe,options,report,geometry) {
     report.unverified.push({id,code:'FLIPPER_RESERVE_NOT_DRILLED',bores});
   }
   if (recipe.doorHardware && !doors.length) report.unverified.push({code:'catalogCalibrationRequired'});
-  if (spec===undefined && !doors.length && !physical.length) return;
+  if (spec===undefined && !doors.length && !physical.length && options.drawerSetbackMm===undefined) return;
   if (spec!==undefined) {
     fields(spec,['shelves','joints','sideVisibility']);
     check(Object.keys(spec).length>0 && Object.values(spec).every(list=>Array.isArray(list) &&
@@ -319,7 +421,8 @@ export function workshopLayout(recipe,options,report,geometry) {
       layout.sites.push(rotateFitting(f,assembly.quarterTurn));
     };
     const edgeWall=(options.minWallMm?.[options.bodyMaterial]??0)+(options.driftMm??0);
-    return {assembly,front,put,issue,edgeWall};
+    const unverified=(p,code)=>report.unverified.push({id:p.identity,code});
+    return {assembly,front,put,issue,edgeWall,unverified};
   };
   for (const row of doors) {
     const [a,p]=owners.get(row.identity);
@@ -339,7 +442,7 @@ export function workshopLayout(recipe,options,report,geometry) {
       else jointSites(context(a),p,row);
     }
   }
-  for (const [a,sites] of allSites) hingeClearance(a,sites,layout.rows,front,context(a).issue);
+  for (const [a,sites] of allSites) hingeClearance(a,sites,layout.rows,front,context(a).issue,options,report);
   checkExposure(recipe,[...physical,...layout.sites],exposure,report);
   if (layout.sites.length) {
     report.unverified.push({code:'catalogCalibrationRequired'});

@@ -88,6 +88,14 @@ test('independent cup and plate datums predict the pair gap before adjustment',(
 
 test('ejectors require the actual rear gap and the entire plate inside all four edges',()=>{
   for (const [type,min] of [['magnet-adhesive',2.6],['magnet-screw',3.1]]) {
+    for (const front of [true,false]) for (const workingGapMm of [2.59,2.60,3,3.09,3.10]) {
+      const r=pair({air:2,front});
+      r.assemblies[0].spec={doors:{modelGapMm:2,workingGapMm}};
+      for (const row of r.doorHardware) row.ejector.type=type;
+      const result=evaluateCraftEngineering(r,stock);
+      assert.equal(result.ok,workingGapMm>=min);
+      assert.equal(result.doors[1].ejectors[0].gapMm,workingGapMm);
+    }
     for (const air of [0,min-0.001,min,min+0.001]) {
       const recipe=pair({air});
       for (const row of recipe.doorHardware) row.ejector.type=type;
@@ -159,6 +167,21 @@ test('pinned mounting geometry wins over declarations and calibrated symbols',()
     assert.equal(d.hingeCount,3);
     assert.equal(d.overlays[0].tbMm,5);
     assert.equal(d.ejectors[0].gapMm,2);
+    const leaf=recipe.assemblies[0].panels.find(p=>p.identity===d.id);
+    for (const shift of [1,-2,NaN,'invalid']) {
+      leaf.serviceShiftMm=shift;
+      assert.equal(evaluateCraftEngineering(recipe,stock).doors[0].ejectors[0].gapMm,2);
+    }
+    delete leaf.serviceShiftMm;
+      const tip=recipe.fittings.find(f=>f.kind==='ejector');
+      const patterns=tip.requiredMemberPatterns;
+      for (const [extra,min] of [[[],2.6],[['955.1008S'],3.1]]) {
+        tip.requiredMemberPatterns=['956A1002',...extra];
+        const unknown=evaluateCraftEngineering(recipe,stock);
+        assert.ok(unknown.unverified.some(i=>i.code==='EJECTOR_SPEC_UNVERIFIED'));
+        assert.equal(unknown.issues.find(i=>i.code==='EJECTOR_GAP_TOO_SMALL').minGapMm,min);
+      }
+      tip.requiredMemberPatterns=patterns;
     assert.equal(report.bores.filter(b=>b.diameterMm===35 && b.nominalMm===9).length,3);
     assert.equal(report.bores.filter(b=>b.diameterMm===10 && b.nominalMm===2).length,1);
     const bottom=recipe.assemblies[0].panels.find(p=>p.panelId==='bottom');

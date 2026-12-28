@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import {autoConnector,magnet,magneticProject} from '../fixtures/measured-magnetic.mjs';
 import {runnerBinding,runnerProject,surveyedRunnerBores} from '../fixtures/measured-runner-binding.mjs';
 import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
+import {addStrike} from '../fixtures/measured-strike.mjs';
 import {bundleMeasuredDraftLibrary,loadMeasuredDraftSources} from '../scripts/measured-draft-bundle.mjs';
 import {editMeasuredProject} from '../scripts/measured-edit.mjs';
 
@@ -44,7 +45,9 @@ function checkReadback(recipe,observations,oldX,expected=/Invalid catalog invent
   snapshot.fittings=observations.map(({bores,definitions=bores,...rest})=>({...rest,definitions}));
   snapshot.placement=observations.map(o=>o.members
     ? {id:o.id,assembly:'composite',physicalMeshVerified:true,frame:'global',toleranceMm:0,
-      memberCount:o.members.length,carrierCount:o.carrierCount}
+      memberCount:o.members.length,carrierCount:o.carrierCount,...(o.id==='tipleft'?{strikePlate:{
+        centerMm:[409,9,o.definitions[0].at[2]],widthMm:18,heightMm:13,lowerMarginMm:0.5,
+        minSignedMm:-1,maxSignedMm:0,contactAreaMm2:234}}:{})}
     : {id:o.id,physicalMeshVerified:false});
   const read=sample=>plan.verifyMeasuredDraftReadback(recipe,sample);
   const verified=read(snapshot);
@@ -73,6 +76,7 @@ test('bundled worker verifies resized TIP-ON, PAD and TARGET J10 drilling and re
     const data=[{id:'tipleft',datumMode:'faceFace',assembly:'composite',frame:'global',carrierCount:1,
       members:['956A1002','955.1008'].map(name=>({kind:'fastener',name})),
       vertices:[[409,7,z(24)],[410,7,z(24)],[409,8,z(25)]],definitions:[tip(22,76)],bores:[tip(24,74)]}];
+    addStrike(data[0],[409,9,z(22)],f);
     for(const pad of [true,false])for(const [end,depth] of [['front',74],['rear',390]])
       for(const [hand,x,s] of [['left',16,-1],['right',904,1]]){
         const at=[x,pad?8:892,z(depth)];

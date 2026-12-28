@@ -1,7 +1,8 @@
 import {isDeepStrictEqual as equal} from 'node:util';
-import {verifyReceiptRecord,noApproval} from './measured-package-evidence.mjs';
+import {verifyReceiptRecord} from './measured-package-evidence.mjs';
 import {validateMeasuredDraftRecipe,verifyMeasuredDraftReadback} from './measured-draft-plan.mjs';
-import {panelSemantics} from './measured-panel-semantics.mjs';
+import {doorGaps,doorSpecFor,panelSemantics} from './measured-panel-semantics.mjs';
+import {orderEvidence} from './order-revision.mjs';
 import {resolvePanelBandSide} from './panel-finish-geometry.mjs';
 import {readOrderSnapshot} from './order-snapshot.mjs';
 
@@ -63,7 +64,8 @@ function planned(recipe) {
       edges:p.bands.map(b=>({...b,resolvedSide:resolvePanelBandSide(p,a.blockOriginMm,b.edge)})),
       contour:p.curve??null,grooves:p.grooves??[],mitres:p.mitreCuts??[],
       holes:holes(drilling.get(p.identity)??[],origin,axes),hardware:sorted(hardware.get(p.identity)??[]),
-      name:p.name,opening:p.openingAngleDeg??null
+      name:p.name,opening:p.openingAngleDeg??null,
+      installation:role==='door'?doorGaps(doorSpecFor(a,p)):null
     }});
   }
   return index;
@@ -131,7 +133,7 @@ function ordinalRisks(base,live,next) {
   return risks;
 }
 
-const location=new Set(['position','localPosition','orientation','bounds','owner']);
+const location=new Set(['position','localPosition','orientation','bounds','owner','installation']);
 const shape=new Set(['size','core','contour','bent','curveMesh']);
 const processing=new Set(['edges','grooves','mitres','cutMesh','holes','hardware','finish','face','grain']);
 function coupled(a,b) {
@@ -155,6 +157,21 @@ function classify(manual,intent,issues) {
   const remaining=intent.filter(b=>!manual.some(a=>matches(a,b)));
   if (!unmatched.length&&!remaining.length) return 'converged';
   return unmatched.some(a=>remaining.some(b=>coupled(a.field,b.field)))?'conflict':'independent';
+}
+
+function affectedOutputs(row) {
+  const fields=new Set([...row.manual,...row.intent].map(d=>d.field));
+  const all=fields.has('presence') || row.issues.length>0;
+  const touches=group=>all || [...fields].some(k=>group.has(k));
+  const geometry=touches(shape),placement=touches(location);
+  const outputs=['album'];
+  if (geometry || placement || fields.has('opening')) outputs.push('installation');
+  if (geometry || fields.has('material') || fields.has('edges') || fields.has('finish') || fields.has('grain'))
+    outputs.push('cutting');
+  if (geometry || placement || touches(processing) || fields.has('material')) outputs.push('machining');
+  if (all || fields.has('hardware') || fields.has('material') || fields.has('finish') || fields.has('edges') || row.numbering)
+    outputs.push('specification');
+  return outputs;
 }
 
 export function reconcileOrder({recipe,receipt,snapshot,nextRecipe,compact=false}) {
@@ -214,13 +231,28 @@ export function reconcileOrder({recipe,receipt,snapshot,nextRecipe,compact=false
     }
   }
   const changed=rows.filter(r=>r.state!=='unchanged'||r.numbering);
-  const result={ok:!summary.conflict&&!summary.ambiguous,reviewRequired:changed.length>0,
-    hasNextIntent:!!next,summary,...noApproval};
+  for (const row of changed) row.affectedOutputs=affectedOutputs(row);
+  const draft=nextRecipe??recipe;
+  const siteChanged=!!next && (!equal(recipe.roomEnvelope?.survey,draft.roomEnvelope?.survey) ||
+    !equal(recipe.deliveryAndErection?.survey,draft.deliveryAndErection?.survey));
+  const reviewRequired=changed.length>0||siteChanged;
+  const reasons=[];
+  if (summary.conflict) reasons.push('conflict');
+  if (summary.ambiguous) reasons.push('ambiguous');
+  if (draft.verdict?.ok===false || draft.unresolved?.length) reasons.push('draft');
+  if ((draft.roomEnvelope || draft.assemblies.some(a=>a.spec?.niche)) &&
+      draft.roomEnvelope?.survey.measurementStage!=='finished') reasons.push('finishedSurvey');
+  const checked=!reviewRequired && draft.verdict?.status==='complete' && draft.verdict?.ok===true &&
+    draft.unverified?.length===0 && draft.unresolved?.length===0;
+  const result={ok:!summary.conflict&&!summary.ambiguous,reviewRequired,
+    hasNextIntent:!!next,summary,siteChanged,
+    ...orderEvidence('not-assessed','draft',reasons,checked)};
   if (!compact) return {...result,rows};
   const priority={conflict:0,ambiguous:1};
   changed.sort((a,b)=>(priority[a.state]??2)-(priority[b.state]??2));
   return {...result,compact:true,omitted:Math.max(0,changed.length-12),
     rows:changed.slice(0,12).map(r=>({semanticId:r.semanticId?.slice(0,180)??null,state:r.state,
       manual:r.manual.map(d=>d.field),intent:r.intent.map(d=>d.field),renumbered:!!r.numbering,
+      affectedOutputs:r.affectedOutputs,
       issues:r.issues.slice(0,8).map(code=>code.slice(0,80))}))};
 }

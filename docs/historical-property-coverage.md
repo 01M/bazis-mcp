@@ -1,8 +1,22 @@
 # Historical defect property coverage
 
+## Workshop canon v1
+
+After building, set `$env:BAZIS_PROPERTY_SEED='20261228'` and run `npm test` to replay generated cases. The source-only catalog retains all 1,968 previous IDs and adds [35 controls](../scripts/workshop-canon-mutations.mjs) and [16 panel and joint controls](../scripts/workshop-panel-mutations.mjs). Each requires a passing baseline and a failure of the named test under the individual edit.
+
+| Failure | Reproducer and independent observations |
+| --- | --- |
+| Model seat used as service air | [Door planes](../tests/workshop-fronts.test.mjs), [travel](../tests/craft-engineering.test.mjs), [corner](../tests/measured-corner.test.mjs) and [room](../tests/room-envelope-plan.test.mjs) vary both signs, hands, model 0/2/3 and air 2.59/2.60/3/3.09/3.10. Check the physical opening, insert, filler, room and both albums. Reject zero air even on a [front envelope](../tests/measured-design.test.mjs). |
+| A mount point hides overhang, a matching box hides interference or a pilot moves | [Signed meshes](../tests/workshop-mesh.test.mjs) vary the carrier front, each pilot, vertex depth, winding, ranges, label and lower edge independently. Compare Y = 7 with mount Y = 16 and door bottoms 0.25/2. A 1 mm incursion fails even with zero overhang. [Synthetic runtime](../tests/measured-draft-runtime.test.mjs) preserves partial evidence when a required member disappears. |
+| Nominal stock or a perimeter hides a different part | [Shelves and joints](../tests/workshop-panels.test.mjs) vary collar, 0.5/1.25 side play, 2574 stud, glass inset, four edges, veneer balance, 16.5/17 thickness, suffix, end depth and drift. [Measured inputs](../tests/measured-design.test.mjs) check real setbacks and rear construction. |
+| Hinge or drawer interferes after placement | [Layout](../tests/hardware-layout.test.mjs) checks the plate extent, displaced automatic levels, fixed conflicts, 80–100 mm setback and a raised drawer at 300 mm with pitches at and beyond the limits. |
+| Double deductions or stale evidence release an order | [Site and revision](../tests/workshop-site.test.mjs) and [profile](../tests/workshop-fronts.test.mjs) distinguish total and per-side deductions, rough and finished floor, the path minimum, freshness, technical evidence and four false approvals. |
+
+Native evidence remains open. On the [next authorized batch](../NEXT_SESSION.md), capture article codes and per-member meshes, both pilot axes from the side front, the uncut definition and clipped bore from the bottom front, contact and remaining material after both reloads. Preserve any mismatch with its original attempt. Offline tests cannot establish the real adhesive contact, spring travel, hinge clearance or shelf bearing.
+
 ## Tall magnetic bindings
 
-[Paired-door replay](../tests/tall-magnetic-draft.test.mjs) uses non-CAD bytes and an isolated temporary lab. After build, replay with `BAZIS_PROPERTY_SEED=20261227`. Both front signs and generated sizes go through engineering, native recipe validation, resident empty-seed preparation and a four-page compact A3 PDF. Check three hinges per leaf, two flush strike envelopes, five purchase rows, painted edges, air and actual bore axis. A 0.5 mm overhang must block the same route.
+[Paired-door replay](../tests/tall-magnetic-draft.test.mjs) uses non-CAD bytes and an isolated temporary lab. After build, replay with `BAZIS_PROPERTY_SEED=20261227`. Both front signs and generated sizes go through engineering, native recipe validation, resident empty-seed preparation and a four-page compact A3 PDF. Check three hinges per leaf, five purchase rows, painted edges, air and actual bore axis. Strike margins remain unknown until the plate itself is measured. A measured overhang blocks acceptance.
 
 | Failure | Fixed and generated checks | Added mutations |
 | --- | --- | ---: |

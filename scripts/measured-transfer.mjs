@@ -16,7 +16,7 @@ const xyz=p=>axes.map(k=>um(p[k]));
 function doorFrontUm(doors) {
   if (!doors) return null;
   if (doors === 'overlay-double16') return { thickness: 16000, gap: 2000 };
-  if (typeof doors === 'object') return { thickness: um(doors.thicknessMm), gap: um(doors.gapMm ?? 2) };
+  if (typeof doors === 'object') return { thickness: um(doors.thicknessMm), gap: um(doors.workingGapMm ?? doors.gapMm ?? 2) };
   throw Error('Invalid doors specification');
 }
 

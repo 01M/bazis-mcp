@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {property} from '../fixtures/property.mjs';
+import {addStrike} from '../fixtures/measured-strike.mjs';
 import {
   catalogBytes,
   compositeCatalogBytes,
@@ -655,6 +656,7 @@ test('FLIPPER edgeOpen pocket, auto drillMode resolution, spaced articles and fa
     { ...flipper.bores[1], fittingId: 'flipper-l1' },
     { ...tipOnFaceEdge.bores[0], fittingId: 'tipon-l1' }
   ];
+  addStrike(actual[1],[503,9,198],1);
   const verified = verifyFittingEvidence([flipper, tipOnFaceEdge], assemblies, actual, calculated);
   assert.equal(verified.length, 2);
   assert.equal(verified[0].physicalMeshVerified, true);
@@ -815,6 +817,7 @@ test('composite TIP-ON kit definitionStandoffMm clips across actuation gap and 7
     vertices: [[500, 4, 124], [506, 4, 124], [503, 14, 198]]
   }];
   const calculated = [{ panelId: 'a/bottom', fittingId: 'tipon-kit-1', at: [503, 9, 196], axis: [0, 0, -1], d: 10, t: 74, drillMode: 2 }];
+  addStrike(actual[0],[503,9,198],1);
   assert.equal(verifyFittingEvidence([tipOnKit], assemblies, actual, calculated)[0].physicalMeshVerified, true);
 
   // Wrong definitionStandoffMm (3 != actual 2 mm door standoff) must fail layout validation.

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {strikeTriangles} from '../fixtures/measured-strike.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -194,7 +195,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     asm.Position=vec(...pos);
     asm.properties=new Map(properties);
     asm.siteId=site.id;
-    const cupName=fault==='composite-wrong-article'?'Петля X71B3550Y накладная':'Петля 71B3550 накладная';
+    const cupName=fault==='composite-wrong-article'?'Петля X71B3550Y накладная':
+      site.modelGapMm===0?'70T3550.TLMB':'Петля 71B3550 накладная';
     const cupAsm=attach(asm,makeList('furnAsm',cupName,nextUid++,asm));
     const plateAsm=attach(asm,makeList('furnAsm','Ответная планка 173L6100',nextUid++,asm));
     for(const [k,b] of site.bores.entries()) {
@@ -356,11 +358,18 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         TriLists: k === 0 ? [{ Count: 1, Triangles: tris }] : []
       });
     }
-    if (!isFlipper) {
+    if (!isFlipper && fault!=='strike-missing') {
+      const b=site.bores[0],sign=-b.axis[2];
+      const center=[b.at[0],b.at[1],b.at[2]+sign*(b.definitionStandoffMm+(fault==='strike-in-door'?1:0))];
+      const plate=strikeTriangles([0,0,0],sign);
+      const triangles=Array.from({length:plate.length/3},(_,k)=>({
+        Vertex1:vec(...plate[k*3]),Vertex2:vec(...plate[k*3+1]),Vertex3:vec(...plate[k*3+2])
+      }));
       attach(asm, {
         kind: 'other', UID: nextUid++, Owner: asm, List: false, Name: 'TIP-ON пластина\r955.1008 HPL',
-        properties: new Map(), ToGlobal: p => asm.ToGlobal(p),
-        GabMin: vec(...pos), GabMax: vec(...pos), TriListsCount: 0, TriCount: () => 0, TriLists: []
+        properties: new Map(), ToGlobal: p => vec(...add(center,arr(p))),
+        GabMin: vec(...add(center,[-9,-6.5,-1])), GabMax: vec(...add(center,[9,6.5,1])),
+        TriListsCount:1,TriCount:()=>triangles.length,TriLists:[{Count:triangles.length,Triangles:triangles}]
       });
     }
     return asm;
@@ -1265,6 +1274,10 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         if(fitting && fault==='shift-mesh' && filepath===candidatePath) fitting.TriLists[0].Triangles[0].Vertex1.x+=0.1;
         if(fitting && fault==='lost-identity' && filepath===outputPath) fitting.properties.clear();
         const comp=nativeDoc.model.Objects.find(o=>o.kind==='furnAsm');
+        if (fault==='strike-invalid-reload' && filepath===candidatePath) {
+          const kit=nativeDoc.model.Objects.find(o=>o.siteId==='magnet');
+          kit.Objects[1].TriLists[0].Count++;
+        }
         if(comp && fault==='composite-lost-carrier' && filepath===candidatePath) comp.Objects[1].Objects.pop();
         if(comp && fault==='composite-lost-member' && filepath===outputPath) comp.Objects[0].Objects.pop();
         if(comp && fault==='composite-lost-identity' && filepath===outputPath) comp.properties.clear();
@@ -1339,6 +1352,20 @@ test('bundler normalizes LF/CRLF identically and rejects tampered marker', () =>
   assert.equal(raw.implementationSha256, lf.implementationSha256);
   assert.equal(lf.implementationSha256, crlf.implementationSha256);
   assert.throws(() => bundleMeasuredDraftScript({ ...sources, runtimeSource: 'function x() {}', grant: null }));
+});
+
+test('bundled runtime resolves four distinct shelf tapes on both signed fronts',()=>{
+  const plan={source:'synthetic',width:600,height:800,depth:350,
+    transfer:[makeAssemblyTransfer({id:'r/base',originMm:[0,0,0],widthMm:600,heightMm:800,
+      panelThicknessMm:16,depthMm:350,clearHeights:[350,402]})],
+    shelfDetails:[{identity:'r/base/shelf-1',sideGapMm:.5,totalDeductionMm:1,
+      source:'shop',edgesMm:{front:2,rear:.4,left:.8,right:1}}]};
+  for (const frontFacing of ['+Z','-Z']) {
+    const {recipe}=compileMeasuredDraftRecipe(plan,{frontFacing});
+    const receipt=createSyntheticBazisHarness({recipe}).run();
+    assert.equal(receipt.status,'MeasuredDraftReopened');
+    assert.equal(receipt.totals.bands,8);
+  }
 });
 
 test('bundled native runtime builds multi-assembly veneered carcass, restores designations after ArrangeObjects, reloads candidate and published B3D, and restores anchor', () => {
@@ -2748,9 +2775,9 @@ test('composite FLIPPER (edgeOpen + auto drillMode) and faceEdge TIP-ON ejector 
   const project={ source: 'synthetic bath flipper + faceEdge tipon', width: 1106, height: 1205, depth: 212, transfer: [bath], fittings };
   const blocked=compileMeasuredDraftRecipe(project,{frontEdgeBand:null,frontFacing:'+Z'});
   assert.equal(blocked.ok,false);
-  for (const code of ['EJECTOR_GAP_TOO_SMALL','STRIKE_PLATE_OVERHANG'])
-    assert.ok(blocked.verdict.issues.some(issue=>issue.code===code),code);
-  // Keep the 76 mm definition and move the strike into the actual leaf.
+  assert.ok(blocked.verdict.issues.some(issue=>issue.code==='EJECTOR_GAP_TOO_SMALL'));
+  assert.ok(blocked.recipe.unverified.includes('STRIKE_PLATE_DATUM_UNVERIFIED'));
+  // Keep the 76 mm definition. Mount XYZ cannot establish plate clearance.
   const clear=makeAssemblyTransfer({id:'a/b',originMm:[0,0,25],widthMm:1106,heightMm:1205,
     depthMm:188,panelThicknessMm:16,clearHeights:[441,716],doors:{...bath.spec.doors,gapMm:3}});
   const adjusted=structuredClone(fittings);
@@ -2772,11 +2799,61 @@ test('composite FLIPPER (edgeOpen + auto drillMode) and faceEdge TIP-ON ejector 
   assert.equal(receipt.totals.calculatedHoles, 3);
   assert.equal(receipt.inspection.fittings.find(f => f.id === 'tipon-l1').resolvedDatumMode, 'faceEdge');
 
-  for (const fault of ['auto-drill-unresolved', 'flipper-missing-art']) {
+  const tip=receipt.inspection.fittings.find(f=>f.id==='tipon-l1');
+  assert.deepEqual(Array.from(tip.members,m=>[m.firstTriangle,m.triangleCount]),[[0,0],[0,1],[1,12]]);
+  assert.equal(receipt.inspection.placement.find(f=>f.id===tip.id).strikePlate.contactAreaMm2,234);
+  for (const fault of ['auto-drill-unresolved', 'flipper-missing-art','strike-in-door']) {
     const fh = createSyntheticBazisHarness({ recipe, fault });
     assert.throws(() => fh.run(), undefined, fault);
     assert.equal(fh.files.has(fh.outputPath), false, fault);
     assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified', fault);
+  }
+});
+
+test('zero seat calibration preserves current partial mesh evidence and stops before drilling on a lost member',()=>{
+  const pair={modelGapMm:0,workingGapMm:3};
+  const cabinet=makeAssemblyTransfer({id:'a',originMm:[0,0,25],widthMm:480,heightMm:1100,
+    depthMm:260,panelThicknessMm:16,clearHeights:[1068],
+    doors:{mode:'overlay-single-left',thicknessMm:22,gapMm:0,perimeterGapMm:2}});
+  delete cabinet.spec.doors.gapMm;
+  Object.assign(cabinet.spec.doors,pair,{insetsMm:{bottom:0.25}});
+  const panel=cabinet.layout.placements.at(-1);
+  panel.ownerOriginMm[1]=panel.worldMinMm[1]=0.25;
+  panel.faceSizeMm[1]+=1.75;
+  const base={...pair,panelId:'a/door-left'};
+  const hardwareBindings=[
+    {...base,id:'clip',article:'70T3550',catalogId:'hinge71b',sha256:compositePin,
+      calibration:{cupOffsetMm:6.5,pilotOffsetMm:16,pilotPitchMm:45,platePitchMm:32}},
+    {...base,id:'magnet',article:'956A1002',catalogId:'tipon956a',bodyPanelId:'a/bottom',
+      sha256:crypto.createHash('sha256').update('FR3D TIPON 956A synthetic').digest('hex'),
+      calibration:{doorInsetMm:50,boreFromInnerMm:9,mountFromInnerMm:0,mountFromDoorRearMm:1}}
+  ];
+  const {recipe}=compileMeasuredDraftRecipe({source:'synthetic magnetic calibration',width:480,
+    height:1100,depth:285,transfer:[cabinet],hardwareBindings},{frontFacing:'+Z',frontEdgeBand:null});
+  const receipt=createSyntheticBazisHarness({recipe}).run();
+  assert.equal(receipt.status,'MeasuredDraftReopened');
+  assert.equal(receipt.inspection.placement.find(p=>p.id==='magnet').strikePlate.lowerMarginMm,0.25);
+  assert.equal(receipt.inspection.fittings.find(p=>p.id==='magnet').vertices.length,39);
+  for (const fault of ['strike-missing','strike-invalid-reload','strike-in-door']) {
+    const h=createSyntheticBazisHarness({recipe,fault});
+    assert.throws(()=>h.run(),/required member pattern|mesh surface|penetrates door/);
+    const failure=h.reports.get('failure.json');
+    assert.equal(failure.retryAllowed,false);
+    assert.equal(failure.recovery.status,'reopened-anchor-verified');
+    assert.equal(h.files.has(h.outputPath),false);
+    const d=failure.diagnostic;
+    assert.equal(d.stage,failure.stage);
+    assert.ok(d.observedFittings.some(f=>f.id.startsWith('clip') && f.vertices.length===6));
+    if (fault==='strike-invalid-reload') {
+      assert.equal(d.stage,'reload-candidate');
+      assert.equal(d.incomplete,true);
+      assert.equal(d.reading.id,'magnet');
+      assert.equal(d.reading.vertices.length,3);
+      assert.equal(d.observedFittings.some(f=>f.id==='magnet'),false);
+    } else if (fault==='strike-missing') {
+      assert.equal(d.incomplete,true);
+      assert.equal(h.events.includes('drill-check'),false);
+    } else assert.equal(d.observedFittings.find(f=>f.id==='magnet').vertices.length,39);
   }
 });
 

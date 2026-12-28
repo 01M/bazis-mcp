@@ -1,6 +1,27 @@
 // Maximum design reveal accepted by the cabinet schema, not a GOST limit.
 export const MAX_FRONT_GAP_MM = 20;
 
+// Legacy gap describes both planes. A separate CAD datum is meaningful
+// only with an explicit positive service clearance, in whole micrometres.
+export function doorGaps(d) {
+  const {modelGapMm,workingGapMm,gapMm}=d??{};
+  if (modelGapMm===undefined && workingGapMm===undefined) {
+    const gap=gapMm===undefined?2:gapMm;
+    if (!Number.isFinite(gap) || gap<=0 || gap>MAX_FRONT_GAP_MM) throw Error('Invalid physical door gap');
+    return {modelGapMm:gap,workingGapMm:gap};
+  }
+  if (gapMm!==undefined || ![0,2,3].includes(modelGapMm) ||
+      !Number.isFinite(workingGapMm) || workingGapMm<2 || workingGapMm>3.1 ||
+      Math.round(workingGapMm*1000)/1000!==workingGapMm || d.mode==='overlay-lift')
+    throw Error('Invalid modelGapMm / workingGapMm pair');
+  return {modelGapMm,workingGapMm};
+}
+
+export function doorSpecFor(asm,door) {
+  const section=panelSemantics(door).sectionId;
+  return section?asm.spec?.sections?.find(s=>s.id===section)?.doors:asm.spec?.doors;
+}
+
 // The generated part names form a wire format at the legacy boundary.
 // Inside a measured recipe, consumers use roles and exact owners.
 const drawerParts = [

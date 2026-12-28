@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
+import {addStrike} from '../fixtures/measured-strike.mjs';
 import {makeAssemblyTransfer} from '../fixtures/measured-transfer.mjs';
 import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
 import {compositeHingeSite} from '../fixtures/measured-fittings.mjs';
@@ -92,8 +93,11 @@ test('H02 physical names, prefixed articles and buffer returns cannot contradict
     const x=i?245:16,y=i?9:100;
     Object.assign(item,{assembly:'composite',frame:'global',members:names.map(name=>({name,kind:'fastener'})),
       carrierCount:2,vertices:[[x,y,20],[x+2,y,20],[x,y+2,21]]});
+    if (i) addStrike(item,[245,9,16],-1);
     actual.placement[i]={id:item.id,assembly:'composite',physicalMeshVerified:true,frame:'global',
-      toleranceMm:0,memberCount:2,carrierCount:2};
+      toleranceMm:0,memberCount:i?3:2,carrierCount:2,...(i?{strikePlate:{
+        centerMm:[245,9,16],widthMm:18,heightMm:13,lowerMarginMm:0.5,
+        minSignedMm:-1,maxSignedMm:0,contactAreaMm2:234}}:{})};
   }
   const run=()=>verifyMeasuredDraftReadback(recipe,actual);
   const control=run();

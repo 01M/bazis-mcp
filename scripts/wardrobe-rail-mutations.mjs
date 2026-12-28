@@ -22,7 +22,7 @@ export const wardrobeRailMutations=[
   ['lowest-floor',datum,'Math.min(...room.levels.map(row=>row.floorYMm))','Math.max(...room.levels.map(row=>row.floorYMm))'],
   ['floor-tolerance',datum,'-room.toleranceMm);','+room.toleranceMm);'],
   ['level',datum,'asm.blockOriginMm[1]+rail.axisYmm','rail.axisYmm'],
-  ['door-plane',datum,'rear-p.worldMaxMm[k]','rear-p.worldMinMm[k]'],
+  ['door-plane',datum,'rear-maxMm[k]','rear-minMm[k]'],
   ['bottom-face',datum,'lowerYmm=bottom.worldMaxMm[1]','lowerYmm=bottom.worldMinMm[1]'],
   ['top-face',datum,'upperYmm=top.worldMinMm[1]','upperYmm=top.worldMaxMm[1]'],
   ['ignore-profile',datum,'r.axisMm[1]+r.productRef.profileHeightMm/2','r.axisMm[1]',compliance],

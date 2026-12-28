@@ -13,6 +13,40 @@ Start with [a measured input](#measured-planning-and-editing-decisions), inspect
 
 The [six-model run](archive/native-results.md#resident-host-lifecycle-zero-root-seed--anchor-restoration-d1b0c3e) and [single 3 mm cabinet](archive/native-results.md#tall-two-door-cabinet) establish specific native results. New kitchen, LED, wardrobe, site, delivery and workshop calculations have offline evidence. Keep all four approvals false.
 
+## Workshop canon v1
+
+Choose `preset: "workshop-v1"` for a 2 mm contour and a 3 mm free seam, or `"italian-2-4"` for 2 and 4 mm. Both allow an explicit 2, 3 or 4 mm seam. `standard-rf` below preserves its earlier defaults. Record shop choices under `reveals`, `openingPreferences` and `hingePreferences`. Explicit project geometry takes precedence. [Workshop checks](workshop-standards.md) describe the physical limits.
+
+### Model and installed door planes
+
+Use the same pair on the door set and its 70T3550 and 956A1002 bindings. Omit legacy `gapMm` when using the pair. A project with only `gapMm: 2` or `gapMm: 3` keeps its previous geometry. Physical zero is invalid.
+
+```json
+{"mode":"overlay-double","thicknessMm":22,"modelGapMm":0,"workingGapMm":3,"perimeterGapMm":2,"centerGapMm":3}
+```
+
+This door fragment needs calibrated bindings for **each** leaf. Zero is diagnostic and requires 70T3550 with 173L6100 and 956A1002 with 955.1008. Explicit model seats are 0, 2 and 3 mm. Service air accepts 2 through 3.1 mm to include the screw plate threshold. It drives installed depth, niche closure, delivery, opening and both drawing layouts. For a flush neighbouring open unit, set its `cabinet.alignFrontWith` to the door module identity, for example `"bay/level/unit/closed"`. Inspect `recipe.frontDatums` for signed model and installed faces, installed depth and measured insert faces. The drawings show installed views and identify a different CAD seat. Local drill cards stay in the native frame.
+
+For these pins use `37 − modelGapMm` from the side front and `76 − modelGapMm` from the bottom front. Check both pilots, the original 76 mm definition and the actual clipped depth. Verify member identity before drilling. The runtime records `firstTriangle` and `triangleCount` per member. A zero-seat trial checks the hinge against its carrier outside the pilot bores. A signed contact test rejects an adhesive strike embedded in either door orientation. A failed calibration may have partial private mesh evidence. Preserve the same attempt and stop the batch.
+
+### Shop inputs and evidence
+
+For a single bay, `cabinet.shelfFrontInsetMm` moves the actual shelf front. A glass support check requires the 10 mm inset in the geometry. Zero-seat readback requires the exact 70T3550.TLMB member with 173L6100. Unrecognized suffixes cannot establish calibration.
+
+* `niche.widthDeductionMm` equals `leftGapMm + rightGapMm`. `reveals.nicheWidthDeductionMm` can supply a symmetric total. A `shelfPolicy.totalDeductionMm` requires twice its `sideGapMm`. Use top-level `shelfDetails` for individual finished shelves.
+
+```json
+{"shelfDetails":[{"identity":"bay/level/shelf-1","source":"project","sideGapMm":0.5,"totalDeductionMm":1,
+  "edgesMm":{"front":2,"left":0.4,"right":0.4,"rear":0.4}}]}
+```
+
+* Sources are `project`, `shop` or `catalog`. All four gauges are required when `edgesMm` is supplied. Accepted gauges are 0.4, 0.8, 1 and 2 mm. Enamel rejects tape. Keep `FRACTIONAL_PACK_UNVERIFIED` and `VENEER_BALANCE_UNVERIFIED` open until stock and process evidence exist.
+* For loose `workshopHardware.shelves` use `D5-collar`, `D5-smooth` or `glass` with source, both insets and `seat` containing `projectionMm`, `collarMm`, `minBearingMm`, `boreDepthMm`, `axisDropMm` and `diameterMm`. The pinned diagnostic `FLIPPER` with `diagnosticStud: "2574 50"` expects members 2574 20 and 2574 50. Its 6 mm axis and the pinned `D5-collar` at 1.25 mm side clearance are calibration hypotheses. A missing member or a different drill pattern stops acceptance.
+* In `workshopHardware.joints` use `KON 7x50 IB`, `KON 7x50 N` or `KON 7x70 IB` with `dowelArticle` of `8x30` or `10x30` and `dowelSeatMm` of 10 or 12. The unsuffixed 7x50 retains its old estimate. Countersink, substrate and actual drilling require independent evidence.
+* `hingePreferences.shelfClearanceMm` (50–60) controls axis-to-face clearance. Automatic placement can use unequal pitches. Explicit levels remain fixed. `drawerSetbackMm` (80–100) applies to the closest part of an internal drawer. A shallow drawer must clear every hinge vertically with successive centres 500–600 apart. Travel remains unverified.
+* In `roomEnvelope` supply `source`, `measurementStage` and `floorDatum` (`rough` or `finished`). A rough datum needs `floorBuildUpMm`. A finished datum disallows further build-up. Record `openingPath` with `floorMaxYMm` over the whole sweep, `rugMm`, `sagMm` and `source`. Require at least 8 mm net. A rough survey cannot close site review.
+* Read `freshness`, `technicalCompleteness` and `signatureStatus` separately. File comparison alone cannot establish technical completeness. Reconciliation lists `affectedOutputs` on changed rows. Draft signatures remain unsigned and all four approval flags remain false.
+
 ## Craft defaults and compact working drawings
 
 Enable `preset: "standard-rf"` on the measured input, the measured MCP request or the shop profile. Existing recipes and the fixed `overlay-double16` option retain their geometry. The preset fills missing inputs. Shop choices override preset values, explicit dimensions remain in force and physical checks always apply. No preference selects an unverified native fitting.
@@ -701,7 +735,7 @@ Every group requires `id`, `panelId`, `catalogId`, `sha256` and the exact `artic
 
 **Magnetic TIP-ON.** Bind `956A1002` to the door and set `bodyPanelId` to the 16 mm bottom, or to the 16 mm closing side opposite the hinge if the door actually covers that location. The composite includes `955.1008`. A 2 mm gap clips the Ø10 × 76 mm definition to a blind 74 mm bore normal to the front. The [Stage 7.3 evidence](archive/native-results.md) covers the bottom. Side placement needs separate local calibration and native acceptance. A sprung or unidentified hinge on a magnetic door fails even when a declaration contradicts the pinned article.
 
-At 3 mm air the binding uses `definitionStandoffMm: 3`. The [live cabinet](archive/native-results.md#tall-two-door-cabinet) confirmed Ø10 × 73 in the bottom and zero overhang on both strikes. The 0.25 mm bottom margin and contact at Z = 199 mm against the rear face at 198 mm require engineering review. Verify the 76 mm definition and the clipped hole independently. The 2 mm legacy geometry still fails the adhesive strike's 2.6 mm minimum. Engineering tests the 18 × 13 mm bottom strike about the mount datum. Zero calculated overhang leaves `STRIKE_PLATE_DATUM_UNVERIFIED` until the actual strike edges, bore axis and adjusted closed position are witnessed. See the [synthetic paired-door replay](../tests/tall-magnetic-draft.test.mjs).
+At 3 mm legacy air the binding uses `definitionStandoffMm: 3`. The [live cabinet](archive/native-results.md#tall-two-door-cabinet) confirmed Ø10 × 73 in the bottom and zero lateral overhang. Its historical 0.25 mm bottom margin does not resolve a 1 mm mesh intrusion. The 2 mm legacy geometry fails the adhesive strike's 2.6 mm minimum. Without an observed plate centre and bounds, engineering returns `STRIKE_PLATE_DATUM_UNVERIFIED` with null margins. Never substitute the kit origin. See the [synthetic paired-door replay](../tests/tall-magnetic-draft.test.mjs).
 
 The following `calibration` fields are mandatory in millimetres. The bottom uses the free door edge as its reference along X. The side uses the upper door edge along Y.
 

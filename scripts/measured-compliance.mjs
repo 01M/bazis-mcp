@@ -1,5 +1,6 @@
 import { drawerSlots, panelSemantics, MAX_FRONT_GAP_MM } from './measured-panel-semantics.mjs';
 import { compileWardrobeRails } from './wardrobe-rails.mjs';
+import { installedPanelBounds } from './room-envelope.mjs';
 // Pure bridge from a measured elevation plan to deterministic GOST and shop
 // ProductionProfile compliance checks (zero external dependencies).
 import { evaluateProductionCompliance, validateDoorGapSpec } from './gost-rules.mjs';
@@ -131,7 +132,11 @@ function kitchenDimensions({id, kitchenUse, spec, layout}, slots, shared) {
   // A mixed open/closed module cannot inherit the door plane of its neighbour.
   if (back && doors.length && (!spec?.sections || spec.doors ||
       spec.sections.every(s => doors.some(door => panelSemantics(door,slots).sectionId === s.id)))) {
-    unit.depthMm = Math.min(...doors.map(p => dimension(back.worldMinMm[2], p.worldMaxMm[2])));
+    const installed=doors.map(p=>{
+      const {minMm,maxMm}=installedPanelBounds({spec},p,'-Z');
+      return {worldMinMm:minMm,worldMaxMm:maxMm};
+    });
+    unit.depthMm = Math.min(...installed.map(p => dimension(back.worldMinMm[2], p.worldMaxMm[2])));
   }
   if (kitchenUse === 'base') {
     const [worktop] = parts('countertop'), [plinth] = parts('plinth'), [side] = parts('side');
@@ -159,7 +164,7 @@ function wardrobeMeasurements(plan,compiledShop) {
   const mm=n=>Math.round(n*1000)/1000;
   return rails.map(r=>{
     const top=mm(r.axisMm[1]+r.productRef.profileHeightMm/2);
-    const floor=room?mm(Math.min(...room.levels.map(s=>s.floorYMm))-room.toleranceMm):0;
+    const floor=room?mm(Math.min(...room.levels.map(s=>s.floorYMm))+(room.floorBuildUpMm??0)-room.toleranceMm):0;
     const hasPantograph=r.kind==='pantograph' && r.productRef.kind===r.kind &&
       r.motionProfileRef?.productArticle===r.productRef.article && r.motion?.sweepDeg>0;
     return {id:r.identity,type:r.use,depthMm:r.depthMm,railTopYmm:top,railToBottomMm:mm(top-r.lowerYmm),

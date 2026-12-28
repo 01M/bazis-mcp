@@ -13,6 +13,27 @@ function room(width) {
 const compile=(m,frontFacing)=>compileMeasuredDraftRecipe(planMeasured(m,{frontFacing}));
 const issue=(r,code)=>r.verdict.issues.some(i=>i.code===code);
 
+test('workshop niche totals survive profile expansion and measured compilation',()=>{
+  const m={preset:'workshop-v1',source:'sample',width:600,height:800,depth:360,
+    runs:[{id:'one',width:600,levels:[{id:'tall',height:800,cabinet:{panelThicknessMm:16,
+      shelfCount:0,depthMm:360,niche:{widthMm:600,depthMm:360}}}]}]};
+  const original=structuredClone(m);
+  const plan=reveals=>planMeasured(m,{shopProfile:{reveals}});
+  for (const [reveals,total] of [[{nicheWidthDeductionMm:4},4],[{nicheGapMm:3},6],[{nicheGapMm:4},8]]) {
+    const p=plan(reveals);
+    const {spec}=compileMeasuredDraftRecipe(p).recipe.assemblies[0];
+    assert.equal(spec.widthMm,600-total);
+    assert.deepEqual(spec.niche,{widthMm:600,depthMm:360,widthDeductionMm:total,leftGapMm:total/2,rightGapMm:total/2});
+    assert.equal(p.constraints.find(c=>c.id.endsWith('/niche')).widthDeductionMm,total);
+  }
+  assert.deepEqual(m,original);
+  assert.throws(()=>plan({nicheWidthDeductionMm:4,nicheGapMm:4}),/niche width/i);
+  delete m.preset;
+  const n=m.runs[0].levels[0].cabinet.niche;
+  Object.assign(n,{leftGapMm:4,rightGapMm:4,widthDeductionMm:4});
+  assert.throws(()=>planMeasured(m),/widthDeductionMm/);
+});
+
 test('wall survey is bound to installed doors and backs in both depth frames',()=>{
   for (const facing of ['+Z','-Z']) {
     const cabinet={panelThicknessMm:16,depthMm:340,shelfCount:1,kitchenUse:'wall',

@@ -69,6 +69,7 @@ test('changing a real back gap or plate extent cannot be repaired by a generous 
     c.doors.gapMm=air;
     c.depthMm+=3-air;
     m.doorHardware[1].ejector.centerMm[1]-=drop;
+    if (air===0) return assert.throws(()=>build(ex),/physical door gap/);
     const result=build(ex);
     const issues=result.verdict.issues;
     assert.equal(issues.filter(i=>i.code==='EJECTOR_GAP_TOO_SMALL').length,air<2.6?2:0);
@@ -80,6 +81,7 @@ test('changing a real back gap or plate extent cannot be repaired by a generous 
     assert.equal(result.compliance.openingGapChecks.filter(g=>g.customSpecApplied).length,1);
   }
   check(0,2);
+  check(1,2);
   property('air-and-plate',32,r=>check(r.int(0,4),r.pick([0,0.75,1,1.5,2])));
 });
 

@@ -1,3 +1,5 @@
+import {installedPanelBounds} from './room-envelope.mjs';
+
 // Delivery is a constructive test of one declared route. Every dimension is
 // a clear minimum. Reserve is the total loss per axis, including protection.
 function check(ok, reason) {
@@ -113,8 +115,9 @@ export function evaluateDelivery(survey,recipe,siteCeilingYMm,handleProjectionMm
       check(p.curve?.kind!=='bend','bent panel needs measured transport bounds '+p.identity);
       const attached=!separate.includes(p.role) && !p.sharedAssemblyIds;
       const face=p.role==='door' || p.role==='drawer-facade';
+      const {minMm,maxMm}=installedPanelBounds({spec,frontFacing},p,recipe.frontFacing);
       const size=axes.map((axis,i)=>{
-        const a=um(p.worldMinMm[axis],p.identity,-100000), b=um(p.worldMaxMm[axis],p.identity,-100000);
+        const a=um(minMm[axis],p.identity,-100000), b=um(maxMm[axis],p.identity,-100000);
         check(a<b,'panel extent '+p.identity);
         if (attached) {
           // Installed pulls follow the same signed outward normal as motion.

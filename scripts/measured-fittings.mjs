@@ -1,5 +1,5 @@
 import { panelSemantics } from './measured-panel-semantics.mjs';
-import { linearAssembly,rotateFitting } from './measured-corner.mjs';
+import { linearAssembly,rotateFitting,rotateVector } from './measured-corner.mjs';
 // Recipe and readback use world millimetres, independent of catalog-local origins.
 import { verifyCatalogFittingPlacement } from './catalog-fitting-check.mjs';
 import { prepareMesh } from './mesh-collisions.mjs';
@@ -25,13 +25,14 @@ export function validateFittingIntent(fittings) {
   requireFit(Array.isArray(fittings) && fittings.length <= MAX_FITTINGS, 'invalid fitting list');
   const ids = new Set(), pins = new Map();
   for (const f of fittings) {
-    fields(f,['id','catalogId','sha256','kind','assembly','mechanism','requiredMemberPatterns','meshPolicy','datumMode','panelIds','position','rotationAngle','boxSize','rotate180Y','bores']);
+    fields(f,['id','catalogId','sha256','kind','assembly','mechanism','requiredMemberPatterns','meshPolicy','datumMode','panelIds','position','rotationAngle','boxSize','rotate180Y','bores','modelGapMm','workingGapMm','diagnosticStud']);
     requireFit(validId(f.id) && !ids.has(f.id) && validId(f.catalogId), 'invalid or duplicate ID');
     ids.add(f.id);
     requireFit(typeof f.sha256 === 'string' && /^[0-9a-f]{64}$/.test(f.sha256) &&
       (!pins.has(f.catalogId) || pins.get(f.catalogId) === f.sha256), 'missing or conflicting catalog pin');
     pins.set(f.catalogId,f.sha256);
     const composite = f.assembly === 'composite';
+    if (f.diagnosticStud!==undefined) requireFit(smoothStudy(f),'invalid diagnostic stud');
     requireFit(f.assembly === undefined || f.assembly === 'rigid' || composite, 'unsupported assembly');
     requireFit(['shelfSupport','connector','dowel','hinge','runner','ejector'].includes(f.kind), 'unsupported kind');
     if (f.kind === 'hinge') requireFit(composite, 'hinge requires composite assembly');
@@ -55,6 +56,14 @@ export function validateFittingIntent(fittings) {
           (composite || cnt === 1) && !seenPat.has(pat), 'invalid requiredMemberPatterns');
         seenPat.add(pat);
       }
+    }
+    if (f.modelGapMm !== undefined || f.workingGapMm !== undefined) {
+      const codes = (f.requiredMemberPatterns ?? []).map(p=>p.pattern??p);
+      requireFit(composite && f.datumMode==='faceFace' && [0,2,3].includes(f.modelGapMm) &&
+        Number.isFinite(f.workingGapMm) && f.workingGapMm>=2 && f.workingGapMm<=3.1 &&
+        (f.kind==='hinge' && codes.includes('70T3550') && codes.includes('173L6100') ||
+         f.kind==='ejector' && codes.includes('956A1002') && codes.includes('955.1008')),
+        'invalid model and working gap pair');
     }
     requireFit(f.meshPolicy === 'required' || (!composite && (f.kind === 'dowel' || f.kind === 'connector') && f.meshPolicy === 'drilling-only'), 'invalid mesh policy');
     // Older support probes recorded FindDatumMode numerically, without the enum name.
@@ -81,7 +90,8 @@ export function validateFittingIntent(fittings) {
         (b.calculatedDrillMode === undefined || (b.drillMode === 0 && (b.calculatedDrillMode === 1 || b.calculatedDrillMode === 2))) &&
         (b.edgeOpen === undefined || typeof b.edgeOpen === 'boolean') &&
         (b.definitionStandoffMm === undefined || (f.kind === 'ejector' && Number.isFinite(b.definitionStandoffMm) &&
-          b.definitionStandoffMm > 0 && b.definitionStandoffMm <= 10)), 'invalid bore');
+          (b.definitionStandoffMm > 0 || f.modelGapMm===0 && b.definitionStandoffMm===0) &&
+          b.definitionStandoffMm <= 10)), 'invalid bore');
     }
     if (f.kind === 'ejector') {
       requireFit(f.bores.some(b=>b.panelId === f.panelIds[0]), 'ejector requires bore on body panel');
@@ -123,15 +133,41 @@ function validateEjectorPair(f, panels) {
   const standOff = doorOnPlusZ
     ? door.worldMinMm[2] - body.worldMaxMm[2]
     : body.worldMinMm[2] - door.worldMaxMm[2];
-  requireFit(standOff >= 1.5 - eps && standOff <= 10 + eps, 'ejector requires >= 1.5 mm front actuation gap');
+  if (f.modelGapMm===undefined) {
+    requireFit(standOff >= 1.5 - eps && standOff <= 10 + eps, 'ejector requires >= 1.5 mm front actuation gap');
+  } else {
+    requireFit(near(standOff,f.modelGapMm) && f.bores.length===1 && f.bores[0].definitionStandoffMm!==undefined,
+      'missing or incorrect ejector model gap');
+  }
   for (const b of f.bores) {
     if (b.definitionStandoffMm !== undefined) {
       requireFit(near(b.definitionStandoffMm, standOff), 'ejector definitionStandoffMm must match front actuation gap');
     }
   }
+  if (f.modelGapMm!==undefined)
+    checkMagnetDrilling(f,body,door,doorOnPlusZ);
   const zLo = doorOnPlusZ ? body.worldMinMm[2] : door.worldMinMm[2];
   const zHi = doorOnPlusZ ? door.worldMaxMm[2] : body.worldMaxMm[2];
   requireFit(f.position[2] >= zLo - eps && f.position[2] <= zHi + eps, 'invalid ejector mount position');
+}
+
+function checkMagnetDrilling(f,body,door,plus) {
+  const [b]=f.bores;
+  const sign=plus?1:-1;
+  const front=plus?body.worldMaxMm[2]:body.worldMinMm[2];
+  const rear=plus?door.worldMinMm[2]:door.worldMaxMm[2];
+  const gap=sign*(rear-front);
+  requireFit(f.bores.length===1 && b.panelId===body.identity && same(b.axis,[0,0,-sign]) &&
+    near(b.at[2],front) && near(b.d,10) && b.drillMode===2 &&
+    near(b.t,76-gap) && near(gap,f.modelGapMm), 'incorrect 956A1002 depth or carrier datum');
+}
+
+function smoothStudy(f) {
+  return f.diagnosticStud==='2574 50' && f.kind==='shelfSupport' && f.assembly==='composite' &&
+    f.meshPolicy==='required' && f.datumMode==='faceFace' &&
+    JSON.stringify(f.requiredMemberPatterns)==='["2574 20","2574 50"]' &&
+    f.bores?.length===2 && f.bores[0]?.d===5 && f.bores[0].t===9 &&
+    f.bores[1]?.d===15 && f.bores[1].t===12 && f.bores[1].edgeOpen===true;
 }
 
 // A digest identifies a file. It cannot certify an unmeasured drilling
@@ -144,8 +180,12 @@ export function requireNativeCalibration(fittings,actual=[]) {
       requireFit(!f.bores.some(b=>b.d===5 && (b.calculatedDrillMode??b.drillMode)===2),
         'catalogCalibrationRequired '+f.id);
     for (const label of labels) {
-      const code=String(label).toUpperCase().replace(/[^A-Z0-9]/g,'');
-      requireFit(!/175H3100|257450|KPUSH|57004020IJ|KON70?X?50|71T3550|70T3550TL(?!MB)/.test(code),
+      let code=String(label).toUpperCase().replace(/[^A-Z0-9]/g,'');
+      if (smoothStudy(f)) {
+        requireFit(!code.includes('257436'),'conflicting FLIPPER stud '+f.id);
+        code=code.replace(/257450/g,'');
+      }
+      requireFit(!/175H3100|257450|KPUSH|57004020IJ|KON70?X?(?:50|70)|71T3550|70T3550TL(?!MB)/.test(code),
         'catalogCalibrationRequired '+f.id);
     }
   }
@@ -233,8 +273,8 @@ function validateHardwareCompatibility(fittings, panels, observed = new Map()) {
 }
 
 // Test the signed entry datums and complete screw pair in cabinet space.
-// The composite uses 37 from the door rear (observed at 2 mm, projected
-// for 70T at 3 mm). Calculated plates use setbacks from the carcass front.
+// The pinned composite uses 37 from the door rear (observed at 2/3 mm,
+// diagnostic only at zero). Measure both pilots from the actual side front.
 export function hingeDrillingError(f,side,door,front,observed) {
   const left=panelSemantics(door).hingeSide==='left';
   const x=left?side.worldMaxMm[0]:side.worldMinMm[0];
@@ -258,11 +298,16 @@ export function hingeDrillingError(f,side,door,front,observed) {
   if (straight) {
     if (!pair(z,[[0,20],[0,52]])) return 'incorrect 175H3100 plate pattern';
   } else {
-    const pattern=[[-16,37],[16,37]];
     const gap=(rear-z)*sign;
+    const setback=37-gap;
     const unsprung=codes.includes('70T3550') || codes.includes('70T3550.TLMB');
     const composite=near(gap,2) && (unsprung || codes.includes('71B3550')) || near(gap,3) && unsprung;
-    if (!pair(z,pattern) && !(composite && pair(rear,pattern))) return 'incorrect 173L6100 plate pattern';
+    const pinned=pair(z,[[-16,setback],[16,setback]]);
+    if (f.modelGapMm!==undefined) {
+      if (!near(gap,f.modelGapMm) || !pinned || !holes.every(b=>near(b.d,2) && near(b.t,10)))
+        return 'incorrect 173L6100 plate pattern or model gap';
+    } else if (!pair(z,[[-16,37],[16,37]]) && !(composite && pinned))
+      return 'incorrect 173L6100 plate pattern';
   }
 }
 
@@ -419,7 +464,7 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
       }
       if (!b.edgeOpen) requireFit(inside(lo,min,max) && inside(hi,min,max), 'bore outside panel');
       const mate=b.edgeOpen && panels.get(f.panelIds.find(id=>id!==b.panelId));
-      checkBoreSubstrate(targetPanel,b,mate);
+      checkBoreSubstrate(targetPanel,b,mate,smoothStudy(f)?1:0);
       if ((b.calculatedDrillMode ?? b.drillMode) === 2) {
         requireFit(b.t < max[axis] - min[axis] - eps, 'blind bore penetrates opposite face');
       } else if ((b.calculatedDrillMode ?? b.drillMode) === 1) {
@@ -497,6 +542,126 @@ function articlePatternRegex(pattern) {
   return re;
 }
 
+export function verifyCompositeMembers(f,item) {
+  if (f.assembly!=='composite') {
+    requireFit(item && (item.assembly===undefined || item.assembly==='rigid'),'unexpected composite fitting '+f.id);
+    for (const entry of f.requiredMemberPatterns??[]) {
+      const pattern=typeof entry==='string'?entry:entry.pattern;
+      const re = articlePatternRegex(pattern);
+      requireFit(re.test(String(item.name ?? '')), 'required member pattern mismatch ' + f.id + ' ' + pattern);
+    }
+    return;
+  }
+  const maxMembers = f.kind === 'runner' ? 128 : 64;
+  requireFit(item?.assembly === 'composite' && Array.isArray(item.members) &&
+    item.members.length >= 2 && item.members.length <= maxMembers &&
+    item.members.every(m => m && m.kind !== 'panel' && typeof m.name === 'string') &&
+    Number.isSafeInteger(item.carrierCount) && item.carrierCount > 0, 'invalid composite members ' + f.id);
+  for (const entry of f.requiredMemberPatterns??[]) {
+    const pattern = typeof entry === 'string' ? entry : entry.pattern;
+    const expectedCount = typeof entry === 'string' ? 1 : entry.count;
+    const re = articlePatternRegex(pattern);
+    requireFit(item.members.filter(m => re.test(m.name)).length === expectedCount,
+      'required member pattern mismatch ' + f.id + ' ' + pattern);
+    if (f.modelGapMm===0 || f.diagnosticStud) {
+      const name=item.members.find(m=>re.test(m.name)).name;
+      const allowed=pattern==='70T3550'?['70T3550.TLMB']:[pattern];
+      requireFit(allowed.some(code=>name.split(/[^A-Za-z0-9. ]+/).some(part=>
+        (' '+part+' ').includes(' '+code+' '))),'unexpected calibration article '+f.id+' '+pattern);
+    }
+  }
+}
+
+// Native leaf meshes share one vertex array. The offsets are in triangles.
+// Neither a root name nor an aggregate bounding box identifies the strike.
+function checkMemberRanges(item) {
+  let next=0;
+  for (const [i,m] of item.members.entries()) {
+    requireFit(m.firstTriangle===next && Number.isSafeInteger(m.triangleCount) && m.triangleCount>=0 &&
+      (i===0 ? m.parentIndex===null : Number.isSafeInteger(m.parentIndex) && m.parentIndex>=0 &&
+        m.parentIndex<i && item.members[m.parentIndex].triangleCount===0),
+      'invalid member triangle range '+item.id);
+    next+=m.triangleCount;
+  }
+  requireFit(next*3===item.vertices.length,'incomplete member triangle ranges '+item.id);
+}
+
+function checkStrike(item,body,door,bores,turn,workingGapMm) {
+  const plates=item.members.filter(m=>articlePatternRegex('955.1008').test(m.name));
+  const [plate]=plates;
+  requireFit(plates.length===1 && plate.triangleCount>0 && triple(plate.pose?.[0]),
+    'missing or ambiguous 955.1008 mesh or pose');
+  const local=p=>rotateVector(p,-turn);
+  const origin=local(plate.pose[0]);
+  const sign=door.worldMinMm[2]>=body.worldMaxMm[2]-eps?1:-1;
+  const rear=sign>0?door.worldMinMm[2]:door.worldMaxMm[2];
+  const front=sign>0?body.worldMaxMm[2]:body.worldMinMm[2];
+  const axis=bores.find(b=>b.panelId===body.identity && near(b.d,10) && same(b.axis,[0,0,-sign]));
+  requireFit(axis,'missing 955.1008 magnet axis');
+  const lower=[Infinity,Infinity,Infinity],upper=[-Infinity,-Infinity,-Infinity];
+  const edges=new Map();
+  let contactAreaMm2=0,axisOnPlate=false;
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  const start=plate.firstTriangle*3;
+  for (let i=start;i<start+plate.triangleCount*3;i+=3) {
+    const tri=item.vertices.slice(i,i+3).map(local);
+    for (const [j,p] of tri.entries()) {
+      const d=sign*(p[2]-rear);
+      requireFit(d<=eps,'955.1008 penetrates door '+item.id+' by '+d+' mm');
+      for (let k=0;k<3;k++) {
+        lower[k]=Math.min(lower[k],k===2?d:p[k]);
+        upper[k]=Math.max(upper[k],k===2?d:p[k]);
+      }
+      const a=p.join(','),b=tri[(j+1)%3].join(',');
+      const key=a<b?a+'|'+b:b+'|'+a,bit=a<b?1:2;
+      const used=edges.get(key)??0;
+      requireFit(a!==b && !(used&bit),'duplicate or reversed strike triangle');
+      edges.set(key,used|bit);
+    }
+    if (tri.every(p=>near(p[2],rear))) {
+      const area=sign*cross(...tri)/2;
+      requireFit(area>0,'wrong 955.1008 contact normal');
+      contactAreaMm2+=area;
+      if (tri.every((p,j)=>sign*cross(p,tri[(j+1)%3],axis.at)>=-eps)) axisOnPlate=true;
+    }
+  }
+  requireFit([...edges.values()].every(bits=>bits===3),'open strike surface');
+  const [minX,minY,minSignedMm]=lower,[maxX,maxY,maxSignedMm]=upper;
+  const widthMm=maxX-minX,heightMm=maxY-minY;
+  const center=[(minX+maxX)/2,(minY+maxY)/2,rear];
+  requireFit(near(maxSignedMm,0) && minSignedMm < -eps && axisOnPlate && same(origin,center) &&
+    (near(widthMm,18) && near(heightMm,13) || near(widthMm,13) && near(heightMm,18)) &&
+    contactAreaMm2<=widthMm*heightMm+eps,'955.1008 contact or footprint mismatch');
+  const lowerMarginMm=minY-door.worldMinMm[1];
+  requireFit(lowerMarginMm>=0 && minX>=door.worldMinMm[0] &&
+    maxX<=door.worldMaxMm[0] && maxY<=door.worldMaxMm[1],'955.1008 overhang');
+  // Restore the installed leaf plane for the clearance to the carrier.
+  requireFit(minSignedMm+(workingGapMm??sign*(rear-front))>=-eps,'955.1008 cuts carrier');
+  return {centerMm:rotateVector(center,turn),widthMm,heightMm,lowerMarginMm,minSignedMm,maxSignedMm,contactAreaMm2};
+}
+
+function verifyDoorMembers(f,item,owner,bores,collisions,toleranceMm) {
+  const turn=owner.quarterTurn??0;
+  const panels=linearAssembly(owner).panels;
+  const [carrier,door]=f.panelIds.map(id=>panels.find(p=>p.identity===id));
+  requireFit(carrier && door,'missing door fitting carrier');
+  const plus=door.worldMinMm[2]>=carrier.worldMaxMm[2]-eps;
+  const local=rotateFitting({...f,bores},-turn);
+  if (f.kind==='hinge') {
+    const drilling=hingeDrillingError(local,carrier,door,plus,item);
+    requireFit(!drilling,drilling);
+    if (f.modelGapMm===0) {
+      const side=owner.panels.find(p=>p.identity===carrier.identity);
+      const holes=bores.filter(b=>b.panelId===side.identity).map(b=>({...b,entry:b.at}));
+      requireFit(collisions({min:side.worldMinMm,max:side.worldMaxMm,holes,toleranceMm}).length===0,
+        'hinge mesh cuts side outside pilots '+f.id);
+    }
+  } else {
+    if (f.modelGapMm!==undefined) checkMagnetDrilling(local,carrier,door,plus);
+    return {strikePlate:checkStrike(item,carrier,door,local.bores,turn,f.workingGapMm)};
+  }
+}
+
 export function verifyFittingEvidence(fittings, assemblies, actual, calculated, observedBores) {
   requireFit(Array.isArray(actual) && actual.length===fittings.length && Array.isArray(calculated), 'inventory mismatch');
   requireNativeCalibration(fittings,actual);
@@ -508,44 +673,8 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated, 
     const composite = f.assembly === 'composite';
     requireFit(item && item.datumMode===f.datumMode && Array.isArray(item.definitions) &&
       item.definitions.length===f.bores.length, 'missing fitting or native definitions');
-    // A generic pin may first expose the actual plate in a native member
-    // name. Check its pattern against the individually matched bore plan.
-    if (f.kind==='hinge' && !fittingArticles(f).includes('173L6100') &&
-        fittingArticles(f,item).includes('173L6100')) {
-      const owner=assemblies.find(a=>a.panels.includes(panels.get(f.panelIds[1])));
-      const local=linearAssembly(owner);
-      const [side,door]=f.panelIds.map(id=>local.panels.find(p=>p.identity===id));
-      requireFit(side && door,'missing hinge carrier');
-      const drilling=hingeDrillingError(rotateFitting(f,-(owner.quarterTurn??0)),side,door,
-        door.worldMinMm[2]>=side.worldMaxMm[2]-eps,item);
-      requireFit(!drilling,drilling);
-    }
-    if (composite) {
-      const maxMembers = f.kind === 'runner' ? 128 : 64;
-      requireFit(item.assembly === 'composite' && Array.isArray(item.members) &&
-        item.members.length >= 2 && item.members.length <= maxMembers &&
-        item.members.every(m => m && m.kind !== 'panel' && typeof m.name === 'string') &&
-        Number.isSafeInteger(item.carrierCount) && item.carrierCount > 0, 'invalid composite members ' + f.id);
-      if (f.requiredMemberPatterns) {
-        for (const entry of f.requiredMemberPatterns) {
-          const pattern = typeof entry === 'string' ? entry : entry.pattern;
-          const expectedCount = typeof entry === 'string' ? 1 : entry.count;
-          const re = articlePatternRegex(pattern);
-          requireFit(item.members.filter(m => re.test(m.name)).length === expectedCount,
-            'required member pattern mismatch ' + f.id + ' ' + pattern);
-        }
-      }
-    } else {
-      requireFit(item.assembly === undefined || item.assembly === 'rigid', 'unexpected composite fitting ' + f.id);
-      if (f.requiredMemberPatterns) {
-        for (const entry of f.requiredMemberPatterns) {
-          const pattern = typeof entry === 'string' ? entry : entry.pattern;
-          const re = articlePatternRegex(pattern);
-          requireFit(re.test(String(item.name ?? '')), 'required member pattern mismatch ' + f.id + ' ' + pattern);
-        }
-      }
-    }
-    const definitions = item.definitions.slice();
+    verifyCompositeMembers(f,item);
+    const definitions = item.definitions.slice(), matched=[];
     let nativeHole;
     for (const b of f.bores) {
       const defBore = b.definitionStandoffMm !== undefined
@@ -563,6 +692,7 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated, 
       const matches = remaining.filter(h=>h.fittingId===f.id && h.panelId===b.panelId && boreMatches(h,b,calcDrillMode));
       requireFit(matches.length===1, 'calculated bore mismatch ' + f.id);
       observedBores?.set(b,matches[0]);
+      matched.push(matches[0]);
       remaining.splice(remaining.indexOf(matches[0]),1);
     }
     const {vertices,frame} = item;
@@ -576,13 +706,20 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated, 
     const collisions = prepareMesh(vertices);
     if (composite) {
       requireFit(vertices.length>0 && vertices.length%3===0 && ['global','local','mixed'].includes(frame), 'physical mesh required');
+      const strike=fittingArticles(f,item).includes('955.1008');
+      requireFit(!strike || f.kind==='ejector','955.1008 requires an ejector');
+      requireFit(!strike || fittingArticles(f).includes('955.1008'),'unexpected adhesive strike');
+      if (strike || f.modelGapMm===0 || item.members.some(m=>m.firstTriangle!==undefined || m.triangleCount!==undefined))
+        checkMemberRanges(item);
+      const detail=(strike || f.kind==='hinge') && verifyDoorMembers(f,item,
+        assemblies.find(a=>a.panels.includes(panels.get(f.panelIds[1]))),matched,collisions,toleranceMm);
       for (const [id,p] of panels) {
         if (f.panelIds.includes(id)) continue;
         requireFit(collisions({id,min:p.worldMinMm,max:p.worldMaxMm,toleranceMm}).length===0,
           'composite mesh cuts foreign panel ' + f.id + ' ' + id);
       }
       return {id:f.id,assembly:'composite',physicalMeshVerified:true,frame,toleranceMm,
-        memberCount:item.members.length,carrierCount:item.carrierCount};
+        memberCount:item.members.length,carrierCount:item.carrierCount,...detail};
     }
     requireFit(vertices.length>0 && ['global','local'].includes(frame), 'physical mesh required');
     const foreignPanels = [];

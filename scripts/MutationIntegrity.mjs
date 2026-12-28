@@ -36,6 +36,8 @@ import {flipperBindingMutations} from './flipper-binding-mutations.mjs';
 import {tallMagneticMutations} from './tall-magnetic-mutations.mjs';
 import {hingeMotionMutations} from './hinge-motion-mutations.mjs';
 import {workshopPolicyMutations} from './workshop-policy-mutations.mjs';
+import {workshopPanelMutations} from './workshop-panel-mutations.mjs';
+import {workshopCanonMutations} from './workshop-canon-mutations.mjs';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
 const aperture='shared stock, pivot and explicit relief are required by the installed opening';
 const equipment='equipment keepout rejects foreign panels and mount datums while construction edits remain visible';
@@ -44,6 +46,7 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...workshopPanelMutations,...workshopCanonMutations,
  ...flipperBindingMutations,
  ...tallMagneticMutations,
  ...[
@@ -569,7 +572,7 @@ const mutations=[
  ["magnet-skip-calibration","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","binding calibration rejects incomplete, contradictory or unverified fitting profiles",[["c.mountFromDoorRearMm<=2","true"]]],
  ["magnet-arbitrary-bottom-bore","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","binding calibration rejects incomplete, contradictory or unverified fitting profiles",[["(!bottom || c.boreFromInnerMm===9)","true"]]],
  ["magnet-outside-door","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","binding calibration rejects incomplete, contradictory or unverified fitting profiles",[["v>=door.worldMinMm[i] && v<=door.worldMaxMm[i] &&",""]]],
- ["hardware-file-two-articles","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","binding calibration rejects incomplete, contradictory or unverified fitting profiles",[["articles.get(b.sha256)===b.article","true"]]],
+ ["hardware-file-two-articles","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","binding calibration rejects incomplete, contradictory or unverified fitting profiles",[["articles.get(b.sha256)===variant","true"]]],
  ["pad-wrong-side-depth","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","magnetic and carcass sites follow surveyed faces and blind holes",[["mating('receiver',5,11.5)","mating('receiver',5,11)"]]],
  ["target-wrong-offset","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","magnetic and carcass sites follow surveyed faces and blind holes",[["alongEdgeMm:20","alongEdgeMm:21"]]],
  ["target-outer-face","scripts/measured-hardware-bindings.mjs","tests/measured-magnetic-bindings.test.mjs","magnetic and carcass sites follow surveyed faces and blind holes",[["panelOrder:'edge-first',edgeFace:'inner'","panelOrder:'edge-first',edgeFace:'outer'"]]],
@@ -727,7 +730,7 @@ const mutations=[
  ["cabinet-duplicate-panel-id","scripts/cabinet-fabrication.mjs","tests/cabinet-fabrication.test.mjs","real identities cannot merge with each other or a legacy cut group",[["if (ids.size !== panels.length)","if (false)"]]],
  ["cabinet-merge-drawer-bottom","scripts/cabinet-fabrication.mjs","tests/cabinet-fabrication.test.mjs","real identities cannot merge with each other or a legacy cut group",[[" && !ids.has('top-bottom')",""]]],
  ["cabinet-zero-partition-core","scripts/cabinet-fabrication.mjs","tests/cabinet-fabrication.test.mjs","shared partitions must retain positive stock after edging",[["sizeMm[depth] <= 0","sizeMm[depth] < 0"]]],
- ["cabinet-omit-implicit-gap","scripts/cabinet-fabrication.mjs","tests/cabinet-fabrication.test.mjs","implicit door dimensions resolve once for the geometry and overlay report",[["gapMm: spec.gapMm ?? 2","gapMm: spec.gapMm"]]],
+ ["cabinet-omit-implicit-gap","scripts/cabinet-fabrication.mjs","tests/cabinet-fabrication.test.mjs","implicit door dimensions resolve once for the geometry and overlay report",[["gapMm: doorGaps(spec).modelGapMm","gapMm: spec.gapMm"]]],
  ["seed-hinged-skip-queue","scripts/Prepare-HingedSeed.mjs","tests/legacy-worker-admission.test.mjs","hinged and MOVENTO preparers quarantine failed jobs even after native reopen",[["localProjectLibrary(lab).verifySeedEvidence(dirSeed,file);",""]]],
  ["seed-movento-skip-queue","scripts/Prepare-MoventoBatch.mjs","tests/legacy-worker-admission.test.mjs","hinged and MOVENTO preparers quarantine failed jobs even after native reopen",[["localProjectLibrary(lab).verifySeedEvidence(seedPath,build.file);",""]]],
  ["seed-ignore-failed","scripts/local-project-definition.mjs","tests/legacy-worker-admission.test.mjs","seed reuse requires unambiguous and matching durable worker evidence",[["!fs.existsSync(path.join(dir,jobId+'.failed.json'))","true"]]],
@@ -743,8 +746,8 @@ const mutations=[
  ["mount-wrong-upper","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","outer hinge bindings follow both door hands and the 900 to 920 resize",[["mm(door.worldMaxMm[1]-offset)","mm(door.worldMaxMm[1]-offset+1)"]]],
  ["mount-middle-shift","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","calibrated unsprung hinges use the measured cup and pilot coordinates",[["mm(door.worldMinMm[1]+h/2)","mm(door.worldMinMm[1]+h/2+1)"]]],
  ["mount-no-third","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","calibrated unsprung hinges use the measured cup and pilot coordinates",[["if (count === 3) levels.push","if (false) levels.push"]]],
- ["mount-flipper-pocket","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["mm(x+s*6.5)","mm(x+s*5.5)"]]],
- ["mount-flipper-pin","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["mm(y+7)","mm(y+6)"]]],
+ ["mount-flipper-pocket","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["mm(edgeX+s*6.5)","mm(edgeX+s*5.5)"]]],
+ ["mount-flipper-pin","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["mm(y+(smooth?6:7))","mm(y+6)"]]],
  ["mount-flipper-through","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["calculatedDrillMode:2","calculatedDrillMode:1"]]],
  ["mount-flipper-rear","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["rear+f*(b.rearInsetMm","rear-f*(b.rearInsetMm"]]],
  ["mount-wrong-pitch","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","hardware bindings reject unsupported doors, carriers and ambiguous calibration",[["equal(c.pilotOffsetMm-c.cupOffsetMm,9.5)","true"]]],
@@ -1040,7 +1043,7 @@ const mutations=[
  ["rear-ignore-overlay","scripts/measured-transfer.mjs","tests/measured-transfer.test.mjs","rear depth closure and independent shelf thickness chain",[["Math.max(um(rear),um(body.countertop?.rearMm??0))","um(body.countertop?.rearMm??0)"]]],
  ["shelf-use-carcass-thickness","scripts/measured-transfer.mjs","tests/measured-transfer.test.mjs","rear depth closure and independent shelf thickness chain",[["nominal.spec.shelfThicknessMm??panelThicknessMm","panelThicknessMm"]]],
  ["rear-inherit-veneer","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","uncoated rear and inset shelf depth are independently enforced",[["raw.panelId === 'back' ? null : bodyVeneer","bodyVeneer"]]],
- ["rear-skip-shelf-depth","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","uncoated rear and inset shelf depth are independently enforced",[["near(p.faceSizeMm[1], usableDepth)","true"]]],
+ ["rear-skip-shelf-depth","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","uncoated rear and inset shelf depth are independently enforced",[["near(p.faceSizeMm[1],usableDepth-setback)","true"]]],
  ["shelf-waive-thickness","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","uncoated rear and inset shelf depth are independently enforced",[["p.finishedThicknessMm === (s.shelfThicknessMm ?? s.panelThicknessMm)","true"]]],
  ["fitting-bypass-pin","scripts/measured-draft-bundle.mjs","tests/measured-fittings.test.mjs","catalog manifest binds each unique local file to the recipe digest",[["digest !== pins.get(catalogId)","false"]]],
  ["fitting-force-local","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","native mesh frame requires exactly one consistent interpretation",[["global !== local","true"]]],

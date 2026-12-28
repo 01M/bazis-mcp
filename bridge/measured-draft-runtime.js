@@ -204,13 +204,13 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     return matches[0].index;
   }
 
-  function classifyBandEdge(seg, segments, faceW, faceH, facing) {
+  function classifyBandEdge(seg, segments, faceW, faceH, facing, allEdges) {
     if (!seg) return 'unknown';
     const axis = facing === '+X' || facing === '-X' ? 0 : 2;
     const values = segments.flatMap(s => [s.globalA[axis], s.globalB[axis]]);
     const min = Math.min(...values);
     const max = Math.max(...values);
-    if (near(min, max)) {
+    if (allEdges || near(min, max)) {
       if (near(seg.a[0], 0) && near(seg.b[0], 0)) return 'left';
       if (near(seg.a[0], faceW) && near(seg.b[0], faceW)) return 'right';
       if (near(seg.a[1], 0) && near(seg.b[1], 0)) return 'bottom';
@@ -467,7 +467,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     return raw;
   }
 
-  function inspectFitting(o,budget,seenUids,carriers,rawById) {
+  function inspectFitting(o,budget,seenUids,carriers,rawById,partial) {
     const id = identityOf(o);
     const site = grant.recipe.fittings.find(f=>f.id===id);
     check(site, 'Unexpected fitting.');
@@ -476,6 +476,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     if (site.assembly === 'composite') {
       check(o.List && (o.DatumMode === undefined || o.DatumMode === expectedNativeMode), 'Unexpected composite fitting or datum.');
       const members = [], definitions = [], rawDefinitions = [], vertices = [], frames = new Set();
+      if (partial) partial.reading={id,members,definitions,rawDefinitions,vertices};
       let carrierCount = 0, meshLeaves = 0, float32Leaves = 0, limitFrames = 0;
       const maxMembers = site.kind === 'runner' ? 128 : 64;
       function walk(node, parentIndex) {
@@ -503,6 +504,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
             }
           }
         }
+        const firstTriangle=vertices.length/3;
         if (!node.List && !isLimits) {
           const mesh = readMeshTriangles(node, budget);
           if (mesh.vertices.length) {
@@ -515,6 +517,8 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         const idx = members.length;
         members.push({
           parentIndex,
+          firstTriangle,
+          triangleCount:vertices.length/3-firstTriangle,
           name: String(node.Name ?? ''),
           kind: isLimits ? 'frame' : isFastener ? 'fastener' : node.List ? 'assembly' : 'other',
           carrier: holeCount > 0,
@@ -560,6 +564,11 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
 
   function collectSnapshot(model) {
     const seenUids = new Set(), carriers = new Map(), rawById = new Map(), fittings = [], bores = [];
+    // Never report an earlier document's complete mesh after a failed reload.
+    // Only the current job's calibration evidence may include partial arrays.
+    const captureMeshes=grant.recipe.fittings?.some(f=>f.modelGapMm===0 || f.diagnosticStud==='2574 50');
+    lastFittingDiagnostic=captureMeshes
+      ? {stage,incomplete:true,observedFittings:fittings,calculatedBores:bores} : null;
     const budget = {left:500000};
     const allPanels = [];
     const assemblies = [];
@@ -574,7 +583,8 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         hasFixtureRoot = true;
       }
       if (grant.recipe.fittings && (rigid(root) || isCompositeFittingRoot(root))) {
-        fittings.push(inspectFitting(root,budget,seenUids,carriers,rawById));
+        fittings.push(inspectFitting(root,budget,seenUids,carriers,rawById,lastFittingDiagnostic));
+        if (captureMeshes) delete lastFittingDiagnostic.reading;
         continue;
       }
       check(objectTypeChecker.ObjectIsBlock(root) && root.List, 'Unexpected draft root.');
@@ -654,7 +664,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
           const seg = segments[butt.ElemIndex];
           const lengthMm = seg ? Math.hypot(seg.b[0] - seg.a[0], seg.b[1] - seg.a[1]) : 0;
           bands.push({
-            edge: classifyBandEdge(seg, segments, faceSize[0], faceSize[1], facing),
+            edge: classifyBandEdge(seg, segments, faceSize[0], faceSize[1], facing, child.Butts.Count===4),
             material: butt.Material,
             thicknessMm: butt.Thickness,
             widthMm: butt.Width,
@@ -740,6 +750,11 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     }
 
     // Rebuild associations from this document every time, including after both loads.
+    if (captureMeshes) {
+      measuredDraftPlan.requireNativeCalibration(grant.recipe.fittings,fittings);
+      for (const f of grant.recipe.fittings)
+        measuredDraftPlan.verifyCompositeMembers(f,fittings.find(o=>o.id===f.id));
+    }
     let calculatedHoles = 0;
     const calc = fastenerOperations.NewHoleDrilling();
     for (const panel of allPanels) calc.AddBody(panel);
@@ -763,6 +778,8 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     }
 
     if (grant.recipe.fittings) {
+      // Calibration may stop on a mesh discrepancy before a receipt exists.
+      // Keep native triangles in the private failure report for that job.
       lastFittingDiagnostic = {
         stage,
         datumModes: {
@@ -775,6 +792,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         },
         observedFittings: fittings.map(({ vertices, ...meta }) => ({
           ...meta,
+          ...(captureMeshes ? {vertices} : {}),
           triangleCount: Math.floor((vertices?.length ?? 0) / 3),
           rawDefinitions: rawById.get(meta.id) ?? []
         })),

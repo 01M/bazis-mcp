@@ -126,6 +126,36 @@ test('upper handles constrain a corner with two open bases and require explicit 
   });
 });
 
+test('corner depth and return fillers follow installed air independently of model seating',()=>{
+  function check(turn,frontFacing,wing,top,modelGapMm,workingGapMm) {
+    const p=cornerProject(turn);
+    p.kinematics={doorMaxAngleDeg:1};
+    for (const row of [p,p.corner]) {
+      row.depth=top?590:576+workingGapMm;
+      const body=base(row);
+      body.doors={mode:'overlay-double',thicknessMm:16,modelGapMm,workingGapMm};
+      if (top) body.countertop={thicknessMm:38,frontMm:30};
+    }
+    // A projecting worktop masks the reduced model depth but cannot reduce
+    // the space needed by a pull on the perpendicular installed leaf.
+    p.corner.handleMm[wing]=Math.round((60-16-workingGapMm-2)*1000)/1000;
+    const {recipe,ok}=draft(p,frontFacing);
+    assert.equal(ok,true);
+    assert.equal(validateMeasuredDraftRecipe(recipe,{native:true}),true);
+    for (const d of recipe.frontDatums) {
+      if (!top) assert.equal(d.installedDepthMm,p.depth);
+      const projection=d.facing[0]==='+'?d.installedFaceMm:1220-d.installedFaceMm;
+      assert.equal(Math.round(projection*1000),Math.round((576+workingGapMm)*1000));
+    }
+    p.corner.handleMm[wing]=Math.round((p.corner.handleMm[wing]+0.1)*1000)/1000;
+    assert.throws(()=>draft(p,frontFacing),/insufficient front and handle clearance/);
+  }
+  check('left','+Z','B',true,2,3);
+  check('right','-Z','A',false,2,3);
+  property('installed corner projection',24,({pick,int})=>check(pick(['left','right']),pick(['-Z','+Z']),
+    pick(['A','B']),pick([true,false]),pick([2,3]),int(2000,3100)/1000));
+});
+
 test('corner admission binds handedness, stock frame and the actual front envelope',()=>{
   property('corner-frame-tamper',12,({pick})=>{
     const {recipe}=draft(cornerProject(pick(['left','right'])),pick(['+Z','-Z']));

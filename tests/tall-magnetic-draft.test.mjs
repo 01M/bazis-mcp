@@ -56,7 +56,7 @@ function replay(t,size,frontFacing) {
         assert.deepEqual([faMm,tbMm,mdMm,deltaMm],[14,3,0,0]);
       assert.equal(door.ejectors.length,1);
       const [{type,overhangMm,gapMm,minGapMm}]=door.ejectors;
-      assert.deepEqual([type,overhangMm,gapMm,minGapMm],['magnet-adhesive',0,3,2.6]);
+      assert.deepEqual([type,overhangMm,gapMm,minGapMm],['magnet-adhesive',null,3,2.6]);
     }
     const outDir=join(root,'album');
     const album=generateMeasuredDrawingsDirectory({recipe,shopProfile,outDir,
@@ -90,12 +90,47 @@ test('tall magnetic pair passes engineering, empty-seed resident preparation and
   },pick(['+Z','-Z'])));
 });
 
+test('paired door datums close a measured niche including only an external back',()=>{
+  const check=(frontFacing,mode,modelGapMm,height)=>{
+    const {measured:m,...opts}=tallMagneticExample({height});
+    const c=m.runs[0].levels[0].cabinet;
+    opts.shopProfile.preset='workshop-v1';
+    opts.frontFacing=frontFacing;
+    c.niche={widthMm:m.width,depthMm:m.depth,widthDeductionMm:4};
+    c.doors.insetsMm={bottom:0.25};
+    if (mode==='inset') {
+      c.back={mode,thicknessMm:8};
+      c.depthMm+=8;
+    }
+    for (const row of [c.doors,...m.hardwareBindings.filter(b=>b.panelId.includes('door'))]) {
+      delete row.gapMm;
+      Object.assign(row,{modelGapMm,workingGapMm:3});
+    }
+    const {recipe:r}=compileMeasuredInput(m,opts);
+    assert.ok(validateMeasuredDraftRecipe(r,{native:true}));
+    assert.equal(r.frontDatums[0].installedDepthMm,m.depth);
+    assert.equal(r.assemblies[0].spec.widthMm,m.width-4);
+    for (const f of r.fittings.filter(f=>f.kind==='hinge')) {
+      const side=r.assemblies[0].panels.find(p=>p.identity===f.panelIds[0]);
+      assert.deepEqual(f.bores.slice(3).map(b=>frontFacing==='+Z'?
+        side.worldMaxMm[2]-b.at[2]:b.at[2]-side.worldMinMm[2]),[37-modelGapMm,37-modelGapMm]);
+    }
+    c.depthMm++;
+    assert.throws(()=>compileMeasuredInput(m,opts),/depth mismatch/);
+  };
+  for (const f of ['+Z','-Z']) for (const back of ['overlay','inset']) check(f,back,0,1200);
+  property('measured-mounted-depth',8,r=>check(r.pick(['+Z','-Z']),r.pick(['overlay','inset']),r.pick([0,2,3]),r.int(1100,1450)));
+});
+
 test('a valid 3 mm air gap cannot hide a strike below the enamel front',()=>{
   const {measured,...options}=tallMagneticExample();
   for (const b of measured.hardwareBindings) if (b.article==='956A1002') b.calibration.mountFromInnerMm=8;
   const {recipe}=compileMeasuredInput(measured,options);
-  assert.deepEqual(recipe.verdict.issues,['left','right'].map(hand=>({
+  const placement=recipe.fittings.filter(f=>f.kind==='ejector').map(f=>
+    ({id:f.id,strikePlate:{centerMm:[f.bores[0].at[0],8,measured.depth-22],widthMm:18,heightMm:13}}));
+  const observed=evaluateCraftEngineering(recipe,recipe.craft.engineering,placement);
+  assert.deepEqual(observed.issues,['left','right'].map(hand=>({
     id:'one/cab/door-'+hand,code:'STRIKE_PLATE_OVERHANG',overhangMm:0.5
   })));
-  assert.throws(()=>validateMeasuredDraftRecipe(recipe,{native:true}),/Blocked/);
+  assert.equal(observed.ok,false);
 });

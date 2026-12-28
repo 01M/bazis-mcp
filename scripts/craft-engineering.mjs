@@ -1,5 +1,5 @@
 import {linearAssembly,rotateFitting,rotateVector} from './measured-corner.mjs';
-import {panelSemantics} from './measured-panel-semantics.mjs';
+import {panelSemantics,doorSpecFor,doorGaps} from './measured-panel-semantics.mjs';
 import {fittingArticles,hingeDrillingError} from './measured-fittings.mjs';
 import {PLATE_173L6100_SETBACK_MM} from './measured-hardware-bindings.mjs';
 import {auditPanelMachining} from './machining-web.mjs';
@@ -30,7 +30,11 @@ function fields(row,keys) {
 
 export function validateEngineeringOptions(options) {
   fields(options,['doorMaterial','bodyMaterial','densityKgM3','extraMassKg','hingeTable','openingKind',
-    'minWallMm','driftMm','tipMm','shelfBeam']);
+    'minWallMm','driftMm','tipMm','shelfBeam','shelfClearanceMm','drawerSetbackMm']);
+  for (const [k,min,max] of [['shelfClearanceMm',50,60],['drawerSetbackMm',80,100]]) {
+    const value=options[k];
+    requireData(value===undefined || finite(value) && value>=min && value<=max,k);
+  }
   requireData(options.openingKind===undefined ||
     ['handle','buffer',...Object.keys(plateAir)].includes(options.openingKind),'openingKind');
   for (const k of ['doorMaterial','bodyMaterial'])
@@ -199,7 +203,7 @@ function checkOverlay(d,door,front,hinges,intent,g,table,report) {
 }
 
 function airClearance(door,body,type,front,report) {
-  const rear=front?door.worldMinMm[2]:door.worldMaxMm[2];
+  const rear=(front?door.worldMinMm[2]:door.worldMaxMm[2])+(front?1:-1)*(door.serviceShiftMm??0);
   const gapMm=mm(front?rear-body.worldMaxMm[2]:body.worldMinMm[2]-rear);
   const minGapMm=type==='buffer'?1.5:plateAir[type];
   if (gapMm<minGapMm) report.issues.push({id:door.identity,code:'EJECTOR_GAP_TOO_SMALL',gapMm,minGapMm});
@@ -215,7 +219,7 @@ function checkEjector(d,door,body,e,front,report) {
     y-door.worldMinMm[1]-e.heightMm/2,door.worldMaxMm[1]-y-e.heightMm/2].map(mm);
   const overhangMm=Math.max(0,-Math.min(...margins));
   if (overhangMm>0) report.issues.push({id,code:'STRIKE_PLATE_OVERHANG',overhangMm});
-  if (!e.mounted && mm(z-rear)!==0) report.issues.push({id,code:'STRIKE_PLATE_REAR_DATUM'});
+  if (mm(z-rear)!==0) report.issues.push({id,code:'STRIKE_PLATE_REAR_DATUM'});
   const radius=e.mounted?0:5;
   if ([x,y].some((v,i)=>v-radius<body.worldMinMm[i] || v+radius>body.worldMaxMm[i]))
     report.issues.push({id,code:'EJECTOR_OUTSIDE_CARRIER'});
@@ -335,7 +339,7 @@ export function observedBoreIssues(recipe,observedBores,snapshot) {
 
 // Run for explicit machining and fittings as well as preset planning.
 // Keep the signed world frame for bores and undo quarter-turns for door datums.
-export function evaluateCraftEngineering(recipe,options={}) {
+export function evaluateCraftEngineering(recipe,options={},placement=[]) {
   validateEngineeringOptions(options);
   validateDoorHardware(recipe);
   requireData(['+Z','-Z'].includes(recipe.frontFacing),'front orientation');
@@ -347,10 +351,15 @@ export function evaluateCraftEngineering(recipe,options={}) {
   for (const a of recipe.assemblies) {
     const asm=linearAssembly(a),turn=-(a.quarterTurn??0);
     const pairs=new Map();
-    for (const door of asm.panels) {
-      const {hingeSide,sectionId}=panelSemantics(door);
+    for (const panel of asm.panels) {
+      const {hingeSide,sectionId}=panelSemantics(panel);
       if (!['left','right'].includes(hingeSide)) continue;
+      const spec=doorSpecFor(asm,panel);
+      const pairSpec=spec?.modelGapMm===undefined?null:doorGaps(spec);
+      const door={...panel,serviceShiftMm:pairSpec?pairSpec.workingGapMm-pairSpec.modelGapMm:0};
       const id=door.identity,intent=intents.get(id);
+      if (options.shelfClearanceMm!==undefined && !recipe.roomEnvelope?.survey.openingPath)
+        report.unverified.push({id,code:'OPENING_PATH_UNVERIFIED'});
       const mounted=(recipe.fittings??[]).filter(f=>f.panelIds[1]===id).map(f=>rotateFitting(f,turn));
       const hinges=mounted.filter(f=>f.kind==='hinge');
       const family=families.get(id);
@@ -358,6 +367,7 @@ export function evaluateCraftEngineering(recipe,options={}) {
       if (options.hingeTable && table!==options.hingeTable || family && family!==table)
         report.issues.push({id,code:'HINGE_TABLE_CONFLICT'});
       const d={id,widthMm:span(door,0),heightMm:span(door,1),coreThicknessMm:door.coreThicknessMm,
+        ...pairSpec,
         hingeCount:intent?.hingeCount??hinges.length,hingeTable:table,load:null,ejectors:[]};
       report.doors.push(d);
       if (intent) report.unverified.push({id,code:'DOOR_HARDWARE_NOT_MOUNTED'});
@@ -369,6 +379,11 @@ export function evaluateCraftEngineering(recipe,options={}) {
           report.warnings.push({id,code:'HINGE_COUNT_LOW',count:d.hingeCount,recommendedCount});
       } else report.unverified.push({id,code:'DOOR_MASS_UNVERIFIED'});
       const g=geometry(asm,door);
+      if (pairSpec) {
+        const distance=front?door.worldMinMm[2]-g.carrier.worldMaxMm[2]:g.carrier.worldMinMm[2]-door.worldMaxMm[2];
+        requireData(mm(distance)===pairSpec.modelGapMm,'model door clearance');
+        if (!pairSpec.modelGapMm) report.unverified.push({id,code:'ZERO_SEAT_CALIBRATION_REQUIRED'});
+      }
       checkOverlay(d,door,front,hinges,intent,g,table,report);
       const pair=pairs.get(sectionId)??{};
       pair[hingeSide]={d,door};
@@ -382,14 +397,29 @@ export function evaluateCraftEngineering(recipe,options={}) {
       }
       for (const f of mounted.filter(f=>f.kind==='ejector')) {
         if (!articles(f).includes('956A1002') || !articles(f).includes('955.1008')) {
+          // A recessed carrier still needs stroke even if the strike is unspecified.
+          if (articles(f).includes('956A1002') && f.datumMode==='faceFace' &&
+              f.bores.some(b=>b.panelId===f.panelIds[0] && b.d===10)) {
+            const carrier=asm.panels.find(p=>p.identity===f.panelIds[0]);
+            airClearance(door,carrier,articles(f).includes('955.1008S')?'magnet-screw':'magnet-adhesive',front,report);
+          }
           report.unverified.push({id,code:'EJECTOR_SPEC_UNVERIFIED',site:f.id});
           continue;
         }
         const body=asm.panels.find(p=>p.identity===f.panelIds[0]);
-        const bottom=body.panelId==='bottom';
-        d.ejectors.push(checkEjector(d,door,body,{type:'magnet-adhesive',centerMm:f.position,
-          widthMm:bottom?18:13,heightMm:bottom?13:18,mounted:true},front,report));
-        report.unverified.push({id,code:'STRIKE_PLATE_DATUM_UNVERIFIED',site:f.id});
+        const plate=placement.find(item=>item.id===f.id)?.strikePlate;
+        const type='magnet-adhesive';
+        if (plate) {
+          requireData(Array.isArray(plate.centerMm) && plate.centerMm.length===3 &&
+            plate.centerMm.every(finite) && positive(plate.widthMm) && positive(plate.heightMm),'strike mesh datum');
+          d.ejectors.push(checkEjector(d,door,body,{type,centerMm:rotateVector(plate.centerMm,turn),
+            widthMm:plate.widthMm,heightMm:plate.heightMm,mounted:true},front,report));
+        } else {
+          d.ejectors.push({...airClearance(door,body,type,front,report),overhangMm:null,margins:null});
+          report.unverified.push({id,code:'STRIKE_PLATE_DATUM_UNVERIFIED',site:f.id});
+        }
+        if (f.bores[0].t<76) report.unverified.push({id,code:'EJECTOR_USEFUL_DEPTH_SHORT',
+          actualMm:f.bores[0].t,requiredMm:76,site:f.id});
       }
       checkOpening(d,door,g.carrier,front,options.openingKind,hinges,mounted,report);
     }

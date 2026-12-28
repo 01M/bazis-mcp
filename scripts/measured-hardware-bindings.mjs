@@ -1,4 +1,4 @@
-import { panelSemantics } from './measured-panel-semantics.mjs';
+import { panelSemantics,doorGaps,doorSpecFor } from './measured-panel-semantics.mjs';
 import { compileCarcassJoinery } from './measured-joinery.mjs';
 import {checkBoreSubstrate} from './measured-fittings.mjs';
 import { runnerSite,runnerCalibration,validateRunnerBinding } from './measured-runner-binding.mjs';
@@ -29,7 +29,7 @@ function checkCalibration(c) {
 function bindingKind(article) {
   switch(article) {
     case '71B3550': case '70T3550': return 'hinge';
-    case 'FLIPPER': return 'shelfSupport';
+    case 'FLIPPER': case 'D5-collar': return 'shelfSupport';
     case '956A1002': return 'ejector';
     case '2 16230 10 BL': case 'TARGETJ10/P16/M6': return 'connector';
     case '760H3500S': case '760H4000S': return 'runner';
@@ -59,13 +59,14 @@ export function validateHardwareBindings(bindings) {
   const ids = new Set(), targets = new Set(), catalogs = new Map(), articles = new Map();
   for (const b of bindings) {
     const kind=bindingKind(b?.article);
-    const extra = kind === 'shelfSupport' ? ['frontInsetMm','rearInsetMm','reserveLevels'] :
+    const extra = kind === 'shelfSupport' ? ['frontInsetMm','rearInsetMm','reserveLevels','diagnosticStud'] :
       kind === 'connector' ? ['frontInsetMm','rearInsetMm'] :
-      kind === 'ejector' ? ['bodyPanelId','calibration','gapMm'] : kind === 'runner' ? ['calibration'] :
-      b.article === '70T3550' ? ['calibration','endOffsetMm','gapMm'] : ['endOffsetMm'];
+      kind === 'ejector' ? ['bodyPanelId','calibration','gapMm','modelGapMm','workingGapMm'] : kind === 'runner' ? ['calibration'] :
+      b.article === '70T3550' ? ['calibration','endOffsetMm','gapMm','modelGapMm','workingGapMm'] : ['endOffsetMm'];
     check(only(b,['id','article','catalogId','sha256','panelId','manualSites',...extra]),
       'unsupported article or binding field');
     check(b.gapMm === undefined || [2,3].includes(b.gapMm),'expected a 2 or 3 mm gap');
+    if (b.modelGapMm!==undefined || b.workingGapMm!==undefined) doorGaps(b);
     check(id(b.id) && b.id.length <= 52 && !ids.has(b.id) && id(b.catalogId) &&
       typeof b.sha256 === 'string' && /^[0-9a-f]{64}$/.test(b.sha256),'invalid or duplicate ID or catalog pin');
     ids.add(b.id);
@@ -89,6 +90,10 @@ export function validateHardwareBindings(bindings) {
         '956A1002 requires carrier and local mount calibration');
       profile=[b.article,b.sha256,c.boreFromInnerMm,c.mountFromInnerMm,c.mountFromDoorRearMm].join('|');
     } else if (kind === 'shelfSupport') {
+      check(b.diagnosticStud===undefined || b.article==='FLIPPER' && b.diagnosticStud==='2574 50' && !b.manualSites,
+        'invalid diagnostic FLIPPER stud');
+      check(b.article!=='D5-collar' || !b.reserveLevels && !b.manualSites,'unsupported D5 option');
+      profile+='|'+(b.diagnosticStud??'');
       for (const d of [b.frontInsetMm,b.rearInsetMm]) {
         check(d === undefined || (positive(d) && d >= 7.5),'invalid FLIPPER inset');
       }
@@ -101,8 +106,9 @@ export function validateHardwareBindings(bindings) {
     }
     check(!catalogs.has(b.catalogId) || catalogs.get(b.catalogId) === profile,'conflicting catalog profile');
     catalogs.set(b.catalogId,profile);
-    check(!articles.has(b.sha256) || articles.get(b.sha256)===b.article,'conflicting article for catalog file');
-    articles.set(b.sha256,b.article);
+    const variant=b.diagnosticStud??b.article;
+    check(!articles.has(b.sha256) || articles.get(b.sha256)===variant,'conflicting article for catalog file');
+    articles.set(b.sha256,variant);
     if (b.manualSites !== undefined) {
       check(Array.isArray(b.manualSites) && b.manualSites.length > 0 && b.manualSites.length <= 4 &&
         b.manualSites.every(id) && new Set(b.manualSites).size === b.manualSites.length,'invalid manualSites');
@@ -125,7 +131,44 @@ function site(b,suffix,kind,side,panel,position,bores) {
     meshPolicy:'required',datumMode:'faceFace',panelIds:[side.identity,panel.identity],position,bores};
 }
 
-function hinges(asm,b,door,f) {
+// Axis to nearest shelf face, independent of the plate's half height.
+// Place on the closest free boundary, retaining both end limits and order.
+export function avoidShelfLevels(asm,door,levels,clearance,front,reserves=[]) {
+  if (clearance===undefined) return levels;
+  const left=panelSemantics(door).hingeSide==='left';
+  const edge=left?door.worldMinMm[0]:door.worldMaxMm[0];
+  const rear=front>0?door.worldMinMm[2]:door.worldMaxMm[2];
+  const blocked=[];
+  for (const p of asm.panels) {
+    if (panelSemantics(p).role!=='shelf' ||
+        (left?p.worldMinMm[0]-edge:edge-p.worldMaxMm[0])>=48 ||
+        (left?p.worldMaxMm[0]<=edge:p.worldMinMm[0]>=edge) ||
+        (front>0?rear-p.worldMaxMm[2]:p.worldMinMm[2]-rear)>=66.5) continue;
+    for (const dy of [0,...(reserves.find(r=>r.panelId===p.identity)?.reserveLevels??[])])
+      blocked.push([mm(p.worldMinMm[1]+dy-clearance),mm(p.worldMaxMm[1]+dy+clearance)]);
+  }
+  const free=y=>!blocked.some(([a,b])=>a<y && y<b);
+  const edges=blocked.flat().filter(free);
+  const lower=mm(door.worldMinMm[1]+60);
+  let high=mm(door.worldMaxMm[1]-60);
+  const limits=[];
+  for (let i=levels.length-1;i>=0;i--) {
+    if (!free(high)) high=Math.max(...edges.filter(y=>y<=high));
+    if (high<lower) return levels; // The independent clearance audit blocks this layout.
+    limits[i]=high;
+    high=mm(high-80);
+  }
+  let low=lower;
+  return levels.map((y,i)=>{
+    const target=Math.min(limits[i],Math.max(low,y));
+    const next=free(target)?target:edges.filter(v=>v>=low && v<=limits[i])
+      .sort((a,b)=>Math.abs(a-y)-Math.abs(b-y)||a-b)[0];
+    low=mm(next+80);
+    return next;
+  });
+}
+
+function hinges(asm,b,door,f,clearance,bindings) {
   const {role, hingeSide, sectionId} = panelSemantics(door);
   check(role === 'door' && ['left','right'].includes(hingeSide),'expected an overlay door');
   const left = hingeSide === 'left', s = left ? 1 : -1;
@@ -151,7 +194,7 @@ function hinges(asm,b,door,f) {
   // Stage 6a / 7.3 measured the fragment's 37 mm from the door rear.
   // Keeping this datum at 3 mm is a prediction for native readback.
   const gapMm = (z-front)*f;
-  const expectedGap = b.gapMm ?? 2;
+  const expectedGap = b.modelGapMm ?? b.gapMm ?? 2;
   check(equal(gapMm,expectedGap),'173L6100 pin requires an actual front gap '+expectedGap+' mm, got '+mm(gapMm));
   const plateZ = mm(front-f*(PLATE_173L6100_SETBACK_MM-gapMm));
   const h = size(door,1), t = size(door,2);
@@ -169,10 +212,15 @@ function hinges(asm,b,door,f) {
     const step = (h-2*offset)/3;
     levels.push(['middle-1',mm(levels[0][1]+step)],['middle-2',mm(levels[1][1]-step)]);
   }
+  if (clearance!==undefined && !b.manualSites) {
+    const sorted=[...levels].sort((a,b)=>a[1]-b[1]);
+    const adjusted=avoidShelfLevels(asm,door,sorted.map(row=>row[1]),clearance,f,bindings);
+    sorted.forEach((row,i)=>row[1]=adjusted[i]);
+  }
   const c = sprung ? {cupOffsetMm:6.5,pilotOffsetMm:16,pilotPitchMm:45,platePitchMm:32} : b.calibration;
   // MD=0. TB is measured from the leaf edge, the cup offset from the side inner face.
   // Preserve old 2 mm recipes for diagnostics, including mismatched calibrations.
-  if (!sprung && (expectedGap === 3 || fa !== 14 || size(side,0) !== 16)) {
+  if (!sprung && (expectedGap !== 2 || fa !== 14 || size(side,0) !== 16)) {
     const tb = mm(fa+c.cupOffsetMm-17.5);
     check(equal(11+tb,fa),'70T3550 cup calibration disagrees with overlay at MD 0');
   }
@@ -191,7 +239,8 @@ function hinges(asm,b,door,f) {
 function supports(asm,b,shelf,f) {
   check(panelSemantics(shelf).role === 'shelf','expected a shelf');
   flat(shelf,1);
-  check([16,18].includes(size(shelf,1)),'FLIPPER requires a 16 or 18 mm shelf');
+  const d5=b.article==='D5-collar',smooth=b.diagnosticStud==='2574 50';
+  check((d5?[16,18,25]:[16,18]).includes(size(shelf,1)),'unsupported shelf thickness');
   const y = shelf.worldMinMm[1];
   const front = f === 1 ? shelf.worldMaxMm[2] : shelf.worldMinMm[2];
   const rear = f === 1 ? shelf.worldMinMm[2] : shelf.worldMaxMm[2];
@@ -199,12 +248,15 @@ function supports(asm,b,shelf,f) {
   check((a-zBack)*f >= 15,'insufficient FLIPPER depth or reversed insets');
   return ['left','right'].flatMap(hand=>{
     const left = hand === 'left', s = left ? 1 : -1;
-    const x = left ? shelf.worldMinMm[0] : shelf.worldMaxMm[0];
+    const edgeX = left ? shelf.worldMinMm[0] : shelf.worldMaxMm[0];
+    const carrierX=p=>left?p.worldMaxMm[0]:p.worldMinMm[0];
+    const gap=p=>mm((edgeX-carrierX(p))*s);
     const carriers = asm.panels.filter(p=>['side','partition'].includes(panelSemantics(p).role) &&
-      equal(left ? p.worldMaxMm[0] : p.worldMinMm[0],x) &&
+      (d5 ? gap(p)===1.25 : smooth ? gap(p)>=0 && gap(p)<=1 : gap(p)===0) &&
       p.worldMinMm[1] <= y && p.worldMaxMm[1] >= shelf.worldMaxMm[1]);
-    check(carriers.length === 1,'FLIPPER requires one adjacent carrier per side and zero shelf gap');
+    check(carriers.length === 1,'Expected one adjacent carrier per side and correct shelf gap');
     const side = carriers[0];
+    const x=carrierX(side);
     flat(side,0);
     check([16,18].includes(size(side,0)),'FLIPPER requires a 16 or 18 mm carrier');
     for (const dy of b.reserveLevels??[]) {
@@ -213,10 +265,15 @@ function supports(asm,b,shelf,f) {
     }
     return [['front',a],['rear',zBack]].map(([edge,z])=>{
       check(side.worldMinMm[2] <= z-2.5 && side.worldMaxMm[2] >= z+2.5,'FLIPPER outside carrier depth');
-      return site(b,hand+'-'+edge,'shelfSupport',side,shelf,[x,y,z],[
-        {panelId:side.identity,at:[x,mm(y+7),z],axis:[-s,0,0],d:5,t:9,drillMode:0,calculatedDrillMode:2},
-        {panelId:shelf.identity,at:[mm(x+s*6.5),y,z],axis:[0,1,0],d:15,t:12,drillMode:2,edgeOpen:true}
+      if (d5) return {id:b.id+'-'+hand+'-'+edge,catalogId:b.catalogId,sha256:b.sha256,
+        kind:'shelfSupport',assembly:'rigid',datumMode:'faceFace',meshPolicy:'required',
+        requiredMemberPatterns:['D5'],panelIds:[side.identity,shelf.identity],position:[x,y,z],
+        bores:[{panelId:side.identity,at:[x,mm(y-2.5),z],axis:[-s,0,0],d:5,t:9,drillMode:2}]};
+      const mount=site(b,hand+'-'+edge,'shelfSupport',side,shelf,[x,y,z],[
+        {panelId:side.identity,at:[x,mm(y+(smooth?6:7)),z],axis:[-s,0,0],d:5,t:9,drillMode:0,calculatedDrillMode:2},
+        {panelId:shelf.identity,at:[mm(edgeX+s*6.5),y,z],axis:[0,1,0],d:15,t:12,drillMode:2,edgeOpen:true}
       ]);
+      return smooth?{...mount,diagnosticStud:b.diagnosticStud,requiredMemberPatterns:['2574 20',b.diagnosticStud]}:mount;
     });
   });
 }
@@ -234,7 +291,7 @@ function magnetic(asm,b,door,f) {
   flat(body,bottom?1:0);
   const rear=f===1?door.worldMinMm[2]:door.worldMaxMm[2];
   const front=f===1?body.worldMaxMm[2]:body.worldMinMm[2];
-  const gap = b.gapMm ?? 2, depth = 76-gap;
+  const gap = b.modelGapMm ?? b.gapMm ?? 2, depth = 76-gap;
   check(size(body,bottom?1:0)===16 && equal(f*(rear-front),gap) && size(body,2)>depth,
     '956A1002 needs a 16 mm carrier, the declared gap and blind bore clearance');
   check(c.boreFromInnerMm>=5 && c.boreFromInnerMm<=11 && (!bottom || c.boreFromInnerMm===9),
@@ -359,7 +416,7 @@ export function calibrationFromMount(recipe,binding,sourceId) {
   return calibration;
 }
 
-export function compileHardwareBindings(assemblies,bindings,{frontFacing,manual=[]}={}) {
+export function compileHardwareBindings(assemblies,bindings,{frontFacing,manual=[],shelfClearanceMm}={}) {
   validateHardwareBindings(bindings);
   check(frontFacing === '+Z' || frontFacing === '-Z','missing front orientation');
   const f = frontFacing === '+Z' ? 1 : -1;
@@ -374,13 +431,21 @@ export function compileHardwareBindings(assemblies,bindings,{frontFacing,manual=
     if (!frames.has(owner)) frames.set(owner,turn ? linearAssembly(owner) : owner);
     const asm = frames.get(owner), panel = asm.panels.find(p=>p.identity === b.panelId);
     const kind=bindingKind(b.article);
+    if (kind==='hinge' || kind==='ejector') {
+      const doors=doorSpecFor(asm,panel);
+      if (doors?.modelGapMm!==undefined || b.modelGapMm!==undefined) {
+        const pair=doorGaps(doors);
+        check(b.modelGapMm===pair.modelGapMm && b.workingGapMm===pair.workingGapMm &&
+          doors?.modelGapMm!==undefined && !b.manualSites,'pinned door gap pair mismatch');
+      }
+    }
     let sites;
     switch(kind){
       case 'runner': sites=[runnerSite(asm,b,panel,f)];break;
       case 'ejector': sites=[magnetic(asm,b,panel,f)];break;
       case 'connector': sites=connectors(asm,b,panel,frontFacing);break;
       case 'shelfSupport': sites=supports(asm,b,panel,f);break;
-      default: sites=hinges(asm,b,panel,f);
+      default: sites=hinges(asm,b,panel,f,shelfClearanceMm,bindings);
     }
     const overrides = new Set(b.manualSites ?? []);
     const supplied = manual.filter(m=>bindingOwns(b,m,assemblies))
@@ -388,6 +453,7 @@ export function compileHardwareBindings(assemblies,bindings,{frontFacing,manual=
     check(supplied.length === overrides.size && supplied.every(m=>overrides.has(m.id)),
       'explicit manualSites required for additional fittings on '+b.panelId);
     for (const fitting of sites) {
+      if (b.modelGapMm!==undefined) Object.assign(fitting,doorGaps(b));
       const replacement = supplied.find(m=>m.id === fitting.id);
       if (!overrides.delete(fitting.id)) resolved.push(turn ? rotateFitting(fitting,turn) : fitting);
       else {
@@ -401,7 +467,7 @@ export function compileHardwareBindings(assemblies,bindings,{frontFacing,manual=
       for (const bore of (replacement??fitting).bores) {
         const mateId=bore.edgeOpen && fitting.panelIds.find(id=>id!==bore.panelId);
         const mate=mateId && asm.panels.find(p=>p.identity===mateId);
-        checkBoreSubstrate(asm.panels.find(p=>p.identity===bore.panelId),bore,mate);
+        checkBoreSubstrate(asm.panels.find(p=>p.identity===bore.panelId),bore,mate,b.diagnosticStud?1:0);
       }
     }
     check(!overrides.size,'unknown manual site on '+b.panelId);

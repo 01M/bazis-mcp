@@ -79,7 +79,7 @@ export const hardwareLayoutMutations=[
   ['pair',kon,'dowelOffsetsMm.length===offsetsMm.length','true'],
   ['dowel',kon,'face(8,10),end(8,22)','face(8,10),end(8,20)'],
   ['visible',kon,"!['wall','niche','adjacent'].includes(cover)",'false'],
-  ['reveal',kon,'depth+b.d/2','depth'],
+  ['reveal',kon,'depth+radius','depth'],
   ['open-cam',kon,'if (!b) pocket.edgeOpen=true','if (false) pocket.edgeOpen=true'],
   ['cam-depth',kon,'T<span(edge,1)','T<=span(edge,1)'],
   ['hand',hand,'[frame.receiverOppositeCoord,y,z]','[x,y,z]'],

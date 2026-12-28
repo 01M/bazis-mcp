@@ -1,3 +1,5 @@
+import {doorGaps,doorSpecFor} from './measured-panel-semantics.mjs';
+
 // Rigid quarter turns around Y. Keep the contour, edge numbers, face coordinates
 // and drilling definitions local. Only world points receive a translation.
 export function rotateVector([x,y,z],turn) {
@@ -73,8 +75,19 @@ export function verifyCorner(recipe) {
   const left=c.turn==='left',plus=frontFacing==='+Z';
   const origin=[left?0:bounds.width,0,plus?0:bounds.depth];
   requireJoint(origin.every((n,i)=>n===c.datumMm[i]),'datum mismatch');
-  const distance=(p,k)=>k===1 || (k===0?left:plus)
-    ?[p.worldMinMm[k],p.worldMaxMm[k]]:[origin[k]-p.worldMaxMm[k],origin[k]-p.worldMinMm[k]];
+  // Distances from either wall increase outwards. Restore the service plane
+  // only along the depth of that wing, keeping the native frame checks below.
+  const shifts=new Map();
+  for (const asm of assemblies) for (const p of asm.panels) if (p.role==='door') {
+    const {workingGapMm,modelGapMm}=doorGaps(doorSpecFor(asm,p));
+    shifts.set(p,workingGapMm-modelGapMm);
+  }
+  const distance=(p,k)=>{
+    const shift=k===(p.frontAxis??2)?shifts.get(p)??0:0;
+    return k===1 || (k===0?left:plus)
+      ?[p.worldMinMm[k]+shift,p.worldMaxMm[k]+shift]
+      :[origin[k]-p.worldMaxMm[k]+shift,origin[k]-p.worldMinMm[k]+shift];
+  };
   const upper=new Map(), elevations=new Set();
   requireJoint(c.tiers===undefined || (Array.isArray(c.tiers) && c.tiers.length>0 &&
     c.tiers.length<=assemblies.length),'invalid upper joints');

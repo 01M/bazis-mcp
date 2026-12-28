@@ -2,6 +2,7 @@ import {kitchenKeepouts} from './kitchen-carcass.mjs';
 import {golaObstacles} from './kitchen-gola.mjs';
 import {movingEnvelope} from './opening-kinematics.mjs';
 import {socketForLed} from './led-channels.mjs';
+import {doorGaps,doorSpecFor,panelSemantics} from './measured-panel-semantics.mjs';
 
 const um=n=>Math.round(n*1000);
 const mm=n=>um(n)/1000;
@@ -15,15 +16,51 @@ function check(ok,what) {
   if (!ok) throw Error('roomEnvelope: '+what);
 }
 
+// Door geometry stays in the native model frame. Installation, the opening
+// sweep and transport all use the same signed shift of the finished panel.
+export function installedPanelBounds(asm,p,frontFacing) {
+  const {worldMinMm:minMm,worldMaxMm:maxMm}=p;
+  if (panelSemantics(p).role!=='door') return {minMm,maxMm};
+  const {modelGapMm,workingGapMm}=doorGaps(doorSpecFor(asm,p));
+  if (workingGapMm===modelGapMm) return {minMm,maxMm};
+  const facing=asm.frontFacing??frontFacing;
+  check(['+X','-X','+Z','-Z'].includes(facing),'door installation datums');
+  const axis=facing[1]==='X'?0:2;
+  const shift=(facing[0]==='+'?1:-1)*(um(workingGapMm)-um(modelGapMm));
+  const translate=v=>v.map((n,k)=>k===axis?(um(n)+shift)/1000:n);
+  return {minMm:translate(minMm),maxMm:translate(maxMm)};
+}
+
+export function nicheWidthDeductionMm(n) {
+  const {leftGapMm:left=0,rightGapMm:right=0,widthDeductionMm:total}=n;
+  check([left,right].every(v=>Number.isSafeInteger(v) && v>=0 && v<=3000) &&
+    (total===undefined || n.leftGapMm!==undefined && n.rightGapMm!==undefined && total===left+right),
+    'niche widthDeductionMm must equal explicit leftGapMm + rightGapMm');
+  return left+right;
+}
+
 // All samples use one world datum. Width alone cannot identify which wall
 // leans. Sections describe both edges at the rear of A, ordered bottom-up.
 export function validateRoomEnvelope(room) {
   check(strict(room,['source','commonDatum','toleranceMm','sections','levels','leftAngleDeg','rightAngleDeg',
-    'zones','scribeReserveMm','revealDepthMm']) && room.commonDatum===true,'commonDatum must be true');
+    'zones','scribeReserveMm','revealDepthMm','measurementStage','floorDatum','floorBuildUpMm','openingPath']) &&
+    room.commonDatum===true,'commonDatum must be true');
   const ends=room.revealDepthMm;
   if (ends!==undefined) check(strict(ends,['left','right','top','bottom']) &&
     Object.keys(ends).length && Object.values(ends).every(d=>distance(d) && d>0),'revealDepthMm');
   check(room.source===undefined || typeof room.source==='string' && room.source.trim() && room.source.length<=512,'source');
+  const {measurementStage:stage,floorDatum,openingPath:path,floorBuildUpMm:rise}=room;
+  if ([stage,floorDatum,path,rise].some(x=>x!==undefined)) {
+    check(room.source && ['rough','finished'].includes(stage) &&
+      ['rough','finished'].includes(floorDatum),'measurementStage, floorDatum and source are required');
+    // A rough survey may already be reduced to the future finished datum.
+    // In that case the floor finish cannot be deducted from the height again.
+    check(floorDatum==='rough' ? stage==='rough' && distance(rise) : rise===undefined || rise===0,
+      'floorBuildUpMm conflicts with stage or finished floor datum');
+    if (path!==undefined) check(strict(path,['floorMaxYMm','rugMm','sagMm','source']) &&
+      coordinate(path.floorMaxYMm) && distance(path.rugMm) && distance(path.sagMm) &&
+      typeof path.source==='string' && path.source.trim() && path.source.length<=512,'openingPath');
+  }
   check(distance(room.toleranceMm),'toleranceMm');
   check(distance(room.scribeReserveMm),'scribeReserveMm');
   check(angle(room.leftAngleDeg) && angle(room.rightAngleDeg),'leftAngleDeg and rightAngleDeg');
@@ -39,7 +76,7 @@ export function validateRoomEnvelope(room) {
   const locations=new Set();
   for (const s of room.levels) {
     check(strict(s,['xMm','zMm','floorYMm','ceilingYMm']) && [s.xMm,s.zMm,s.floorYMm,s.ceilingYMm].every(coordinate) &&
-      um(s.ceilingYMm)>Math.max(0,um(s.floorYMm)+um(room.toleranceMm))+um(room.toleranceMm),
+      um(s.ceilingYMm)>Math.max(0,um(s.floorYMm)+um(rise??0)+um(room.toleranceMm))+um(room.toleranceMm),
     'levels need xMm, zMm, floorYMm and ceilingYMm');
     locations.add(s.xMm+','+s.zMm);
   }
@@ -73,7 +110,7 @@ function roomLimits(room) {
   });
   return {floorDeltaMm:mm(Math.max(...floors)-Math.min(...floors)),
     ceilingDeltaMm:mm(Math.max(...ceilings)-Math.min(...ceilings)),
-    floorYMm:mm(Math.max(...floors)+t),ceilingYMm:mm(Math.min(...ceilings)-t),zones};
+    floorYMm:mm(Math.max(...floors)+t+(room.floorBuildUpMm??0)),ceilingYMm:mm(Math.min(...ceilings)-t),zones};
 }
 
 function wallSlopes(room) {
@@ -261,14 +298,31 @@ export function assessRoomEnvelope(room,recipe,siteCeilingYMm) {
   const depthMm=corner?.A.depthMm??projectBoundsMm.depth;
   const slope=wallSlopes(room);
   const issues=[],scribes=[],clearances=[],objects=[];
+  if (room.measurementStage!==undefined) {
+    limits.clearHeightMm=mm(limits.ceilingYMm-limits.floorYMm);
+    limits.openingClearances=[];
+    if (room.measurementStage==='rough') issues.push({code:'FINISHED_SURVEY_REQUIRED',id:'site'});
+  }
   if (corner && room[corner.turn+'AngleDeg']!==90) issues.push({code:'CORNER_ANGLE',id:corner.B.anchorId});
   const motion=recipe.liftMotion??recipe.kitchenMotion??recipe.roomMotion;
   for (const asm of assemblies) {
     const pull=Math.max(motion?.handleProjectionMm??0,corner?.handleMm?.[asm.wing]??0);
     for (const p of asm.panels) {
       const face=['door','drawer-facade','dishwasher-facade'].includes(p.role);
-      const {minMm:lo,maxMm:hi}=movingEnvelope({id:p.identity,minMm:p.worldMinMm,maxMm:p.worldMaxMm,
+      const {minMm:lo,maxMm:hi}=movingEnvelope({id:p.identity,...installedPanelBounds(asm,p,frontFacing),
         handleProjectionMm:face?pull:0},asm.frontFacing??frontFacing);
+      if (limits.openingClearances && p.role==='door' && p.hingeSide!=='top') {
+        const path=room.openingPath,id=p.identity;
+        if (!path) issues.push({code:'OPENING_PATH_UNVERIFIED',id});
+        else {
+          // A side-hung door stays at constant Y. The surveyed maximum over
+          // the full swept area bounds every angle, including between samples.
+          const high=Math.max(limits.floorYMm,mm(path.floorMaxYMm+(room.floorBuildUpMm??0)+t));
+          const availableMm=mm(lo[1]-high-path.rugMm-path.sagMm);
+          limits.openingClearances.push({id,floorYMm:high,availableMm,minimumMm:8});
+          if (availableMm<8) issues.push({code:'OPENING_FLOOR_CLEARANCE',id,availableMm,minimumMm:8});
+        }
+      }
       objects.push({id:p.identity,lo,hi,owner:asm.id,p,wing:asm.wing});
     }
     for (const g of golaObstacles(asm)) objects.push({id:g.id,lo:g.minMm,hi:g.maxMm,owner:asm.id});

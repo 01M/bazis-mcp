@@ -32,11 +32,11 @@ const station="property: both albums choose the ejector axis then actual leaf an
 const pages="property: compact RD continuations keep complete articles and local hardware without shrinking";
 const installation="installation without fillers omits trimming and marks interpolated observations";
 export const craftMutations=[
-  ["craft-stock",...defaults,preferences,[["profile.reveals?.nicheGapMm??3","profile.reveals?.nicheGapMm??1"]]],
+  ["craft-stock",...defaults,preferences,[["total===undefined?3:total/2","total===undefined?1:total/2"]]],
   ["craft-explicit",...defaults,preferences,[["if (body.niche[key]===undefined)","if (true)"]]],
   ["craft-filler",...defaults,preferences,[["|| body.fillers || body.countertop","|| body.countertop"]]],
-  ["craft-side",...defaults,preferences,[["r.perimeterGapMm,1,","r.perimeterGapMm,2,"]]],
-  ["craft-seam",...defaults,preferences,[["r.centerGapMm,3,","r.centerGapMm,2,"]]],
+  ["craft-side",...defaults,preferences,[["r.perimeterGapMm,canon?2:1,","r.perimeterGapMm,2,"]]],
+  ["craft-seam",...defaults,preferences,[["r.centerGapMm,italian?4:3,","r.centerGapMm,2,"]]],
   ["craft-opening",...defaults,preferences,[["d.openingSpec?.[side]===undefined","false"]]],
   ["craft-approval",...defaults,preferences,[["basis:'standard-rf',customSpecMaxMm:3","basis:'standard-rf',customSpecMaxMm:4"]]],
   ["craft-shop",...defaults,preferences,[["if (d[field]===undefined)","if (true)"]]],

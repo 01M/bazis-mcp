@@ -11,6 +11,7 @@ import {workshopSchedule,plannedHardware} from './drawing-workshop.mjs';
 import { isStandardDrawingScale } from './gost-rules.mjs';
 import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
 import { linearAssembly } from './measured-corner.mjs';
+import {installedPanelBounds} from './room-envelope.mjs';
 import { textWidthMm } from './measured-drawings-fonts.mjs';
 
 export const DRAWINGS_SCHEMA_VERSION = 1;
@@ -1352,6 +1353,16 @@ function buildInstallationSheets(workshop, bom, verdict, paper, titleBlockCfg) {
       [24,28,31,32,35,22,40,50],[[...[s.toleranceMm,room.floorYMm,room.floorDeltaMm,
         room.ceilingYMm,room.ceilingDeltaMm,room.depthMm].map(fmtMm),
         pair(s.leftAngleDeg,s.rightAngleDeg),pair(room.leftDriftMm,room.rightDriftMm)]]);
+    if (s.measurementStage) {
+      table('datum','Чистовой просвет   /   от пола до потолка',
+        ['Этап замера','Отметки пола','Подъём пола','Просвет'],[70,70,62,60],[
+          [s.measurementStage==='rough'?'Черновой':'Чистовой',s.floorDatum==='rough'?'Черновые':'Чистовые',
+            fmtMm(s.floorBuildUpMm??0),fmtMm(room.clearHeightMm)]]);
+      table('swing','Просвет на всём пути открывания   /   с допуском, ковром и провисанием',
+        ['Фасад','Пол, макс.','Ковёр','Провисание','Просвет','Минимум'],[52,47,38,47,39,39],
+        room.openingClearances.map(c=>[ref(c.id),...[c.floorYMm,s.openingPath.rugMm,s.openingPath.sagMm,
+          c.availableMm,c.minimumMm].map(fmtMm)]));
+    }
     table('walls','Ниша   /   контрольные сечения',
       ['Высота Y','Левая стена X','Правая стена X','Ширина в свету'],[52,70,70,70],
       s.sections.map(p=>[fmtMm(p.yMm)+(p.interpolated?' (интерполяция)':''),...[p.leftMm,p.leftMm+p.widthMm,p.widthMm].map(fmtMm)]));
@@ -1375,6 +1386,8 @@ function buildInstallationSheets(workshop, bom, verdict, paper, titleBlockCfg) {
         ref(f.id),f.side==='left'?'Левая':'Правая',fmtMm(p.yMm)+(s.sections.some(v=>v.yMm===p.yMm&&!v.interpolated)?'':' *'),fmtMm(f.stockMm),
         pair(f.frontDepthMm,f.rearDepthMm),pair(p.keepMm,p.rearKeepMm),pair(p.trimMm,p.rearTrimMm)])));
     const causes={ROOM_SECTION_COVERAGE:'Недостаточно сечений',ROOM_FLOOR:'Пол',ROOM_CEILING:'Потолок',
+      FINISHED_SURVEY_REQUIRED:'Нужен чистовой замер',OPENING_PATH_UNVERIFIED:'Промерьте пол по пути створки',
+      OPENING_FLOOR_CLEARANCE:'Просвет над полом менее 8 мм',
       ROOM_WALL:'Стена',COUNTERTOP_WALL_CONFLICT:'Столешница у стены',CORNER_ANGLE:'Угол стыка',
       ROOM_ZONE:'Зона препятствия или доступа',SCRIBE_RETURN_UNMEASURED:'Домерьте стену крыла Б',
       SCRIBE_STOCK_SHORT:'Не хватает ширины добора',SCRIBE_NO_WIDTH:'Нет места для добора',
@@ -2317,11 +2330,13 @@ function buildModuleSheet(recipe, asm, bom, paper, titleBlockCfg) {
     s.addLabel(`Зазоры слева / справа / сзади / спереди  ${gaps.map(v => v ?? 0).join(' / ')} мм`,
       rightX, s.body.y + 5, 2.4, { kind: 'installation-gaps' });
   }
+  const airNotes=installationNotes(recipe,asm);
+  airNotes.forEach((text,i)=>s.addLabel(text,rightX,s.body.y+(niche?10:1)+i*4.5,2.4,{kind:'front-datum'}));
   const pTbl = s.addTable({
     id: `mod-${asm.id}-panels`,
     title: `Панели • ${asmPanels.length} шт.` + (modProfiles.size>limit?'   /   Полный перечень в спецификации':''),
     x: rightX,
-    y: s.body.y + (niche ? 10 : 2),
+    y: s.body.y + (niche ? 10 : 2)+(airNotes.length?airNotes.length*4.5+2:0),
     colWidths: tblCols,
     headers: ['Поз.', 'Наименование', 'Кол.', 'Д×Ш', 'Обработка', 'Кромка'],
     rows: panelRows,
@@ -3410,6 +3425,7 @@ function compactAssembly(recipe,bom,paper,titleBlockCfg,sectionCuts) {
     const air=base && (plus?leaf.worldMinMm[2]-base.worldMaxMm[2]:base.worldMinMm[2]-leaf.worldMaxMm[2]);
     lines.push('А–А    Воздух за фасадом по Z    '+dim([air])[0]);
   }
+  for (const a of recipe.assemblies) lines.push(...installationNotes(recipe,a,true));
   const controls=recipe.roomEnvelope?.survey.sections.filter(p=>p.interpolated)??[];
   if(controls.length) lines.push('Интерполированных сечений    '+controls.length);
   const depths=recipe.roomEnvelope?.survey.revealDepthMm;
@@ -3539,6 +3555,13 @@ function compactBody(recipe,bom,paper,titleBlockCfg) {
 }
 
 
+function installationNotes(recipe,asm,compact=false) {
+  const prefix=compact?'М'+String(recipe.assemblies.indexOf(asm)+1).padStart(2,'0')+'    ':'';
+  return [...new Set((recipe.frontDatums??[]).filter(r=>r.assemblyId===asm.id).map(r=>
+    prefix+'Монтаж Г '+fmtMm(r.installedDepthMm)+' · воздух '+fmtMm(r.workingGapMm)+
+    (r.workingGapMm===r.modelGapMm?'':' · условно в модели '+fmtMm(r.modelGapMm))+' мм'))];
+}
+
 export function buildMeasuredDrawingPack(recipe, options = {}) {
   const paperKey = options.paperFormat ?? 'A3';
   const paper = PAPER_FORMATS_MM[paperKey];
@@ -3566,6 +3589,18 @@ export function buildMeasuredDrawingPack(recipe, options = {}) {
   const usages=panelUsages(bom);
   const cutting=planSheetCuts(bom.panels,options.shopProfile);
   const workshop=workshopSchedule(bom,cutting,recipe);
+  // Bores and stock were projected in the native frame. Show installation
+  // geometry in the views without translating any local machining datum.
+  if (recipe.frontDatums) {
+    const records=new Map(bom.panels.map(p=>[p.identity,p]));
+    recipe={...recipe,assemblies:recipe.assemblies.map(a=>({...a,panels:a.panels.map(p=>{
+      if (p.role!=='door') return p;
+      const {minMm:worldMinMm,maxMm:worldMaxMm}=installedPanelBounds(a,p,recipe.frontFacing);
+      const geometry={worldMinMm,worldMaxMm};
+      Object.assign(records.get(p.identity),geometry);
+      return {...p,...geometry};
+    })}))};
+  }
   const sectionCuts = deriveSectionCuts(recipe);
   const cover=buildTitleSheet(recipe, bom, paper, titleBlockCfg);
   if(compact) {

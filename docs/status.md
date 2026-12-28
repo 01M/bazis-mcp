@@ -1,6 +1,14 @@
 # Current implementation and evidence
 
-**Stage 9 — engineering review.** Use the [existing evidence](../NEXT_SESSION.md) for the single cabinet. No repeat run is needed. [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
+**Stage 9 — workshop canon v1.** [Next calibration](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
+
+## Workshop canon v1
+
+**Offline implementation.** [Door planes](measured-design.md#workshop-canon-v1) separate conditional CAD positioning from installed depth, opening, adjacent inserts and drawings. [Workshop checks](workshop-standards.md) cover plate contact, pilot datums, shelf supports, edges, calculated joints, hinge placement, drawers, site measurements and revision evidence. The [regression matrix](historical-property-coverage.md#workshop-canon-v1) includes 51 new mutation controls. A current file set can still be technically incomplete. All four approvals remain false.
+
+**Active native and shop gates.** No new live run. The accepted [earlier run](#tall-magnetic-bindings) remains evidence for its own revision. The observed 1 mm strike overlap would fail the new contact check. A zero model seat and 3 mm working air predict 37 mm at both pilots and a useful depth of 76 mm. Verify both hands, mirrored installation, the open insert, hinge body and real strike mesh before drawing a conclusion. The straight plate and smooth stud need positive identification. Measure D5 bearing and clearance. Physical travel, adhesion, load, joints, fixing, blank sizes and final site fit remain open.
+
+**Revision check.** Identify `Канон цеха v1 — BAZIS-first` by its single parent `51d03ca`. Match its full SHA to one completed validation attempt. Inspect Windows 22.14.0 and 26 logs separately for successful tests with zero skips, all 2,019 named kills and both exits 0. Fast-forward only from that parent. Confirm `CI mode = reuse` on the identical main SHA and the referenced validation run.
 
 ## Tall magnetic bindings
 
