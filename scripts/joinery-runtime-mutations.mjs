@@ -1,5 +1,6 @@
 const stock='standalone specimen requires authorization, stock readback and active material restoration';
 const raw='reference records both choices before article and datum checks and never mounts a cancelled choice';
+const types='reference checks exposed screw and pin constants after recording both selections';
 const replay='pinned replay never opens a chooser and rechecks the same files through the last mount';
 const native='both hands retain full native trees, meshes, links and associated bores across a fresh read';
 const pilot='property: every measured pilot depth and secondary sink survive incorrect clipping';
@@ -21,6 +22,8 @@ export const joineryRuntimeMutations=[
   ['accept-joint',raw,'data.datum===3&&',''],
   ['wrong-article',raw,'guard.confirmArticle(kind,data)===true','true'],
   ['cancelled',raw,'accepted===true&&!errors.length','!errors.length'],
+  ['screw-enum',types,'types?.screw===1','true'],
+  ['pin-enum',types,'types.pin===3','true'],
   ['dialog-on-replay',replay,"!reference||observe('ChooseFurnitureInfo'","observe('ChooseFurnitureInfo'"],
   ['source-path',replay,'FileName===path&&',''],
   ['final-pin',replay,'pin();\n        check(result','check(result'],

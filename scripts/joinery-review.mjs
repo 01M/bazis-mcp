@@ -16,9 +16,11 @@ function verifyMount({grant,receipt:r,cards,dir},bench) {
   for (const kind of Object.keys(articles)) {
     const s = r.selections[kind], p = s.Params;
     check(s.accepted === true && same(s.errors,[]) && s.datum === 3 && s.FindDatumMode === 3 &&
-      typeof s.FileName === 'string' && (!replay || s.FileName === join(dir,kind+'.f3d')) &&
-      ((replay && p === null) || (p?.Name === cards[kind].label && p.DatumMode === 3 &&
-      Number.isInteger(p.FastType))), 'selection '+kind);
+      typeof s.FileName === 'string' && (!replay || s.FileName === join(dir,kind+'.f3d')), 'selection '+kind);
+    if (replay && p === null) continue;
+    check(p?.Name === cards[kind].label && (kind === 'connector'
+      ? p.FastType === 1 && p.DatumMode === 3
+      : p.FastType === 3 && (p.DatumMode === 0 || p.DatumMode === 3)), 'selection '+kind);
   }
   checkSnapshot(bench,r.before,cards,true);
   for (const snap of [r.mounted,r.candidate,r.published]) checkSnapshot(bench,snap,cards);

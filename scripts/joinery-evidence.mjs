@@ -112,7 +112,8 @@ export function checkSnapshot(bench,snap,cards,empty=false) {
     requireEvidence(site.article === cards[site.kind].article &&
       (site.kind !== 'dowel' || site.bores[1].t === dowelEndDepth(cards)), 'plan differs from card ' + site.id);
     requireEvidence(row.kind === 'fastener' && row.name === cards[site.kind].nativeName &&
-      (row.datum === 3 || row.datum === null), 'mounted article or datum ' + site.id);
+      (row.datum === 3 || row.datum === null || (site.kind === 'dowel' && row.datum === 0)),
+      'mounted article or datum ' + site.id);
     const expected = [...site.bores];
     if (explicit && site.kind === 'connector') expected.push({...site.bores[0],d:10,t:1.5,drillMode:2});
     const calculated = bores.filter(h => h.carrier === row.uid);

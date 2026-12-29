@@ -40,6 +40,42 @@ test('joinery cards and observations bind both dialog choices to their native ar
   ]);
 });
 
+test('joinery review requires the exact screw or pin type and resolved faceButt for both choices', () => {
+  const a=sample(), {selections}=a.receipt;
+  for (const DatumMode of [0,3]) {
+    selections.dowel.Params.DatumMode=DatumMode;
+    assert.equal(run(a).errors,0);
+  }
+  for (const kind of ['connector','dowel']) {
+    const s=selections[kind], screw=kind==='connector';
+    const refuse=patch=>{
+      const changed={...selections,[kind]:{...s,...patch}};
+      assert.throws(()=>run({...a,receipt:{...a.receipt,selections:changed}}),new RegExp('selection '+kind));
+    };
+    for (const DatumMode of screw?[3]:[0,3]) {
+      for (const FastType of [screw?3:1,0,2,4,5,6,7,'scheme',String(s.Params.FastType),true,null,undefined])
+        refuse({Params:{...s.Params,FastType,DatumMode}});
+    }
+    for (const DatumMode of [1,2,4,5,6,7,'3','0',false,null,undefined,NaN])
+      refuse({Params:{...s.Params,DatumMode}});
+    if (screw) refuse({Params:{...s.Params,DatumMode:0}});
+    for (const patch of [{accepted:1},{errors:''},{Params:null},{datum:0},{FindDatumMode:0},{FindDatumMode:'3'}])
+      refuse(patch);
+  }
+});
+
+test('property: independent article type and datum edits preserve only witnessed selection combinations', () => {
+  const a=sample(), allowed={connector:[[1,3]],dowel:[[3,0],[3,3]]};
+  property('joinery review selection pairs',32,({pick,int})=>{
+    const kind=pick(Object.keys(allowed)), selections=structuredClone(a.receipt.selections);
+    const type=pick([1,3,int(-8,12)]), mode=pick([0,3,int(-8,12)]);
+    Object.assign(selections[kind].Params,{FastType:type,DatumMode:mode});
+    const verify=()=>run({...a,receipt:{...a.receipt,selections}});
+    if (allowed[kind].some(([t,d])=>t===type && d===mode)) assert.equal(verify().errors,0);
+    else assert.throws(verify,/selection/);
+  });
+});
+
 test('parametric cards bind exact sizes, codes and permitted end depths', () => {
   const c=parametric(20);
   for (const field of ['label','nativeName']) {
@@ -214,6 +250,7 @@ test('joinery transfer rechecks its reference and the shifted copy in native and
   assert.throws(()=>run(a,a,true));
   reject(a.receipt,r=>run({...a,receipt:r},ref),[
     r=>r.dialogs=2,r=>r.selections.dowel.FileName='foreign.f3d',
+    r=>r.selections.dowel.Params={...ref.receipt.selections.dowel.Params,FastType:1},
     r=>snapshots(r).forEach(s=>s.tree[8].vertices[0][0]=.25)
   ]);
   reject(ref.grant,g=>run(a,{...ref,grant:g,receipt:{...ref.receipt,route:g.mode}}),[

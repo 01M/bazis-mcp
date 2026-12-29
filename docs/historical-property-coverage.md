@@ -1,5 +1,14 @@
 # Historical defect property coverage
 
+## Joinery selection
+
+Retain all 2,315 IDs from `79ab49b`. Run the [full gates](testing.md#automated-gates) with `BAZIS_PROPERTY_SEED=12648430`. The 25 new mutations exercise the following controls.
+
+* [Controller](../tests/joinery-controller.test.mjs) · [10 mutations](../scripts/joinery-controller-mutations.mjs). Preserve both raw records and restore the anchor before any mount on a type or datum mismatch. Vary one field at a time for the screw and both allowed pin cases. Reject missing parameters, coercion, read errors and inconsistent resolved datums.
+* [Runtime](../tests/joinery-runtime.test.mjs) · [2 mutations](../scripts/joinery-runtime-mutations.mjs). Reject contradictory screw and pin constants when the enumeration is exposed. With no enumeration, the controller still checks both numeric types.
+* [Review](../tests/joinery-review.test.mjs) and [mounted evidence](../tests/joinery-evidence.test.mjs) · [10 selection and 3 mounted mutations](../scripts/joinery-review-mutations.mjs). Generate type and mode pairs independently. Vary object order and the snapshot, set one dowel datum to zero and corrupt its name, definitions, calculated drilling or carrier links separately. Reject zero on a screw and every foreign nonzero mode on either fitting.
+* [Native reproducer](joinery-probe.md#selection-and-mounted-datums) · The saved pair on the parent resolved to 3 with stored modes 3 and 0. Check the original choices offline. Only a new authorized attempt can establish the mounted values and drilling for this pair.
+
 ## Joinery editor formatting
 
 * [Entry regressions](../tests/joinery-source.test.mjs) vary tabs, spaces, BOM and mixed LF/CRLF with seed 8219 for both routes and the edited copy. The real parser must reject changes to a delay, path, comparison, property or operation. Changing one body byte must fail even with a replacement digest.

@@ -1,6 +1,8 @@
 const scope='probe scope rejects missing grants, path input, stale revision, seed and replay substitutions';
 const attempt='standalone probe checks two fresh loads, exclusive publication, empty anchor and single consumption';
 const raw='unsupported raw choices survive before validation and recovery even on expiry';
+const params='controller checks screw and pin parameters before the first mount';
+const resolved='property: controller accepts only resolved faceButt and the exact card parameter pairs';
 const generic='confirmed 7x50 retains zero dowel clearance through reference, transfer and edit';
 const mismatch='both selections survive mismatched dialog names, mounted names and dowel depths';
 const preflight='preflight denies a foreign host, document, expired scope, links and stale files before native writes';
@@ -41,9 +43,19 @@ export const joineryControllerMutations=[
   ['review-entry',sources,'compare(expected,actual);','compare(expected,expected);',prep],
   ['review-edited',sources,'name===run||name===inspect','name===run',prep],
   ['raw',raw,"write('selection-'+kind+'.json',data);",''],
-  ['wrong-label',raw,"data.Params?.Name===cards[kind].label","true"],
-  ['label-fallback',mismatch,'data.Params?.Name===cards[kind].label',
-    '(data.Params?.Name===cards[kind].label||data.Params?.Name===cards[kind].name)'],
+  ['wrong-label',raw,"p?.Name===cards[kind].label","true"],
+  ['label-fallback',mismatch,'p?.Name===cards[kind].label',
+    '(p?.Name===cards[kind].label||p?.Name===cards[kind].name)'],
+  ['screw-type',params,'p.FastType===1','Number.isInteger(p.FastType)'],
+  ['pin-type',params,'p.FastType===3','Number.isInteger(p.FastType)'],
+  ['screw-zero',params,'p.FastType===1 && p.DatumMode===3','p.FastType===1'],
+  ['pin-any',params,'p.DatumMode===0 || p.DatumMode===3','true'],
+  ['pin-zero',resolved,'p.DatumMode===0 || ',''],
+  ['pin-three',resolved,' || p.DatumMode===3',''],
+  ['resolved-datum',resolved,'data.datum!==3','false'],
+  ['found-datum',resolved,'data.FindDatumMode!==3','false'],
+  ['unaccepted',resolved,'data.accepted!==true','false'],
+  ['read-errors',resolved,'data.errors.length!==0','false'],
   ['default-bench',generic,'bench:specimen(edited,cards)','bench:specimen(edited)',prep],
   ['false-clearance',generic,'record.dowelBottomClearanceMm=evidence.dowelClearance(cards);',
     'record.dowelBottomClearanceMm=2;'],

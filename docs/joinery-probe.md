@@ -45,6 +45,19 @@ Keep the original card file byte-for-byte for transfer. The screw requires an Ø
 
 The review compares calibration evidence only. Physical head seating, drill point, adhesive space and shop acceptance remain open.
 
+## Selection and mounted datums
+
+The controller and the independent review require `accepted === true`, an empty `errors` array and a string `FileName`. Both `datum` and `FindDatumMode` record the result of `FindDatumMode()` and must equal numeric `3` (`faceButt`). The [live dowel selection](native-api9-observations.md#выбор-евровинта-и-шканта) returned this result even though `Params.DatumMode` was zero.
+
+| Card | Required `Params.FastType` | Allowed `Params.DatumMode` | Allowed mounted `o.DatumMode` in the snapshot |
+| --- | --- | --- | --- |
+| Connector | `1` (screw) | `3` | `3` or `null` |
+| Dowel | `3` (pin) | `0` or `3` | `0`, `3` or `null` |
+
+Each reference choice requires `Params` with the exact card label in `Params.Name` and numeric values from its row. Only a pinned `.f3d` transfer may return `Params === null`. If it returns parameters, the same checks apply.
+
+The runtime records an unavailable mounted datum as `null`. For every allowed value, verify the exact `nativeName`, local hole definitions, calculated bores from `DrillHoles()` and panel links from `FindConnectedFasteners` after mounting and on both reloads. A change of datum across reloads fails comparison.
+
 ## Editor and source verification
 
 Open only `Run-JoineryProbe.js` in the script editor. For inspection of the changed transfer copy use only `edited/Inspect-Edited.js`. Each has its own adjacent `joinery-body.js`. Leave both bodies closed. The inspection body contains the moved dowel prediction.

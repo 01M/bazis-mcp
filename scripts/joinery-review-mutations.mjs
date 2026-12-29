@@ -1,4 +1,5 @@
 const cards = 'joinery cards and observations bind both dialog choices to their native articles';
+const choice = 'joinery review requires the exact screw or pin type and resolved faceButt for both choices';
 const snap = 'joinery snapshots enforce tree, local definitions, mesh, drilling and pair ownership';
 const xml = 'joinery XML retains eight physical articles per kind without adding material rows';
 const witness = 'joinery witnesses cover closed files, independent countersinks and every approval flag';
@@ -43,6 +44,14 @@ export const joineryReviewMutations = [
 ].map(([title,id,from,to]) => ['joinery-oracle-'+id,'scripts/joinery-evidence.mjs',
   'tests/joinery-review.test.mjs',title,[[from,to]]]);
 
+for (const [id,to] of [
+  ['zero-screw','row.datum === 0'],
+  ['reject-zero-dowel','false'],
+  ['any-dowel-datum',"site.kind === 'dowel'"]
+]) joineryReviewMutations.push(['joinery-oracle-'+id,'scripts/joinery-evidence.mjs',
+  'tests/joinery-evidence.test.mjs','mounted zero datum is specific to dowels',
+  [["site.kind === 'dowel' && row.datum === 0",to]]]);
+
 for (const [title,id,from,to] of [
   [depth,'clearance-report','r.dowelBottomClearanceMm === dowelClearance(cards)','true'],
   [depth,'clearance-summary','dowelBottomClearanceMm:dowelClearance(attempt.cards)','dowelBottomClearanceMm:2'],
@@ -55,6 +64,17 @@ for (const [title,id,from,to] of [
   [cards,'selection-label','p?.Name === cards[kind].label','true'],
   [cards,'choice-datum','s.FindDatumMode === 3','true'],
   [cards,'choice-errors','same(s.errors,[])','true'],
+  [choice,'truthy-acceptance','s.accepted === true','s.accepted'],
+  [choice,'ignore-selection-datum','s.datum === 3','true'],
+  [choice,'missing-reference-params','replay && p === null','p === null'],
+  [choice,'screw-type','p.FastType === 1','Number.isInteger(p.FastType)'],
+  [choice,'pin-type','p.FastType === 3','Number.isInteger(p.FastType)'],
+  [choice,'zero-screw-datum','p.FastType === 1 && p.DatumMode === 3',
+    'p.FastType === 1 && (p.DatumMode === 3 || p.DatumMode === 0)'],
+  [choice,'reject-zero-pin-datum','p.DatumMode === 0 || p.DatumMode === 3','p.DatumMode === 3'],
+  [choice,'reject-face-butt-pin-datum','p.DatumMode === 0 || p.DatumMode === 3','p.DatumMode === 0'],
+  [choice,'foreign-pin-datum','p.DatumMode === 0 || p.DatumMode === 3','Number.isInteger(p.DatumMode)'],
+  [choice,'coerce-zero-pin-datum','p.DatumMode === 0','!p.DatumMode'],
   [cards,'mounts','r.mounts.some(m =>','true || r.mounts.some(m =>'],
   [cards,'replace-panel','mounted.get(t.id) === t.uid','true'],
   [cards,'skip-reloads','compareSnapshots(r.mounted,snap);','void snap;'],

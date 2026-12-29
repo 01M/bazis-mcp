@@ -180,6 +180,8 @@ function joineryProbe(guard,bench) {
       selections[kind]=data;
       chosen[kind]=info;
     }
+    const types=api.paramFastType;
+    check(types===undefined || (types?.screw===1 && types.pin===3),'Unexpected paramFastType constants');
     for(const kind of kinds) {
       const data=selections[kind];
       check(api.datumMode.faceButt===3&&data.datum===3&&guard.confirmArticle(kind,data)===true,

@@ -88,6 +88,22 @@ test('reference records both choices before article and datum checks and never m
   }
 });
 
+test('reference checks exposed screw and pin constants after recording both selections',()=>{
+  for(const types of [{screw:3,pin:3},{screw:1,pin:1},{screw:1},{screw:1,pin:'3'},null,undefined]) {
+    const {api,probe,model,log}=lab();
+    api.paramFastType=types;
+    probe.buildPanels();
+    if(types===undefined) assert.equal(probe.mount('reference').mounts.length,16);
+    else {
+      assert.throws(()=>probe.mount('reference'),/paramFastType/);
+      assert.equal(model.Count,8);
+    }
+    assert.deepEqual(log.connector.Params,{Name:cards.connector.label,FastType:1,DatumMode:3});
+    assert.deepEqual(log.dowel.Params,{Name:cards.dowel.label,FastType:3,DatumMode:0});
+    assert.equal(log.dowel.FindDatumMode,3);
+  }
+});
+
 test('pinned replay never opens a chooser and rechecks the same files through the last mount',()=>{
   const {probe,api,bench,log,pins}=lab(true);
   api.ChooseFurnitureInfo=()=>assert.fail('interactive replay');

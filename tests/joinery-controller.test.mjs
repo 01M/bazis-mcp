@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import vm from 'node:vm';
+import {property} from '../fixtures/property.mjs';
 import {articles,hash,json,prepareProbe,probeArguments,readAttempt,specimen,verifyProbeSources} from '../scripts/joinery-probe.mjs';
 import {nativeContext} from './helpers/joinery-native.mjs';
 
@@ -120,6 +121,48 @@ test('standalone probe checks two fresh loads, exclusive publication, empty anch
   assert.equal(f.events.filter(x=>x==='save').length,1);
   assert.equal(f.read('failure.json').stage,'preflight');
   assert.throws(f.capture,/Failed or revoked/);
+});
+
+test('controller checks screw and pin parameters before the first mount',t=>{
+  for (const [kind,patch] of [
+    ['connector',{DatumMode:0}],['connector',{FastType:3}],
+    ['dowel',{FastType:1}],['dowel',{FastType:2}],['dowel',{DatumMode:2}],['dowel',{DatumMode:7}]
+  ]) {
+    const f=fixture(t),api=f.ctx.fastenerOperations,choose=api.ChooseFurnitureInfo;
+    api.ChooseFurnitureInfo=function(info,...rest){
+      const accepted=choose.call(this,info,...rest);
+      if (info.kind===kind) Object.assign(info.Params,patch);
+      return accepted;
+    };
+    f.run();
+    const failure=f.read('failure.json');
+    assert.equal(failure.message,'Unsupported article or datum: '+kind);
+    for (const key of Object.keys(cards))
+      assert.deepEqual(failure.selections[key],f.read('selection-'+key+'.json'));
+    assert.equal(failure.anchorRestored,true);
+    assert.ok(!f.events.some(x=>x.startsWith('mount:')||x==='save'||x==='commit'));
+  }
+});
+
+test('property: controller accepts only resolved faceButt and the exact card parameter pairs',()=>{
+  const code=fs.readFileSync(new URL('../bridge/joinery-probe-controller.js',import.meta.url),'utf8');
+  const confirm=vm.runInNewContext(code+'\nconfirmJoinerySelection');
+  const allowed=[['connector',1,3],['dowel',3,0],['dowel',3,3]];
+  for (const [kind,FastType,DatumMode] of allowed) {
+    const Params={Name:generic[kind].label,FastType,DatumMode};
+    const data={accepted:true,datum:3,FindDatumMode:3,errors:[],FileName:'',Params};
+    const check=patch=>confirm(kind,{...data,...patch},generic,'reference');
+    assert.equal(check({}),true);
+    for (const patch of [{accepted:1},{errors:['read']},{errors:''},{errors:null},{datum:0},
+      {FindDatumMode:0},{FindDatumMode:'3'},{Params:null},{FileName:null}]) assert.equal(check(patch),false);
+    property('controller '+kind+' '+DatumMode,24,({pick,int})=>{
+      for (const field of ['FastType','DatumMode']) {
+        const value=pick([null,undefined,NaN,false,'scheme','0',String(Params[field]),int(-3,9)]);
+        const p={...Params,[field]:value};
+        assert.equal(check({Params:p}),allowed.some(([k,t,d])=>kind===k&&p.FastType===t&&p.DatumMode===d));
+      }
+    });
+  }
 });
 
 test('unsupported raw choices survive before validation and recovery even on expiry',t=>{

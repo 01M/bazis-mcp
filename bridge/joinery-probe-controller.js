@@ -1,4 +1,18 @@
 // Standalone API 9 entry. Embedded only by local preparation. No RPC.
+function confirmJoinerySelection(kind,data,cards,mode,source) {
+  if (data.accepted!==true || !Array.isArray(data.errors) || data.errors.length!==0 ||
+      data.datum!==3 || data.FindDatumMode!==3 || typeof data.FileName!=='string') return false;
+  if (mode==='f3d') {
+    if (data.FileName!==source(kind)) return false;
+    if (data.Params===null) return true;
+  } else if (mode!=='reference') return false;
+  // The pin can store zero even when FindDatumMode resolves faceButt.
+  const p=data.Params;
+  return p?.Name===cards[kind].label && (kind==='connector'
+    ? p.FastType===1 && p.DatumMode===3
+    : kind==='dowel' && p.FastType===3 && (p.DatumMode===0 || p.DatumMode===3));
+}
+
 function runJoineryProbe({grant,bench,edited},evidence) {
   const {probeId,revision,mode,dir,issuedAt,expiresAt}=grant;
   const check=(ok,message)=>{if(!ok)throw Error(message);};
@@ -125,10 +139,7 @@ function runJoineryProbe({grant,bench,edited},evidence) {
       confirmArticle(kind,data) {
         // Both raw selections are already on disk. The declared Params.Name
         // and the mounted object's nativeName are independent exact pins.
-        return data.accepted===true && data.datum===3 && data.FindDatumMode===3 && data.errors.length===0 &&
-          typeof data.FileName==='string' && (mode==='reference'||data.FileName===source(kind)) &&
-          (mode==='f3d'&&data.Params===null || data.Params?.Name===cards[kind].label &&
-            Number.isInteger(data.Params.FastType) && data.Params.DatumMode===3);
+        return confirmJoinerySelection(kind,data,cards,mode,source);
       },
       confirmBefore(snap) {return evidence.checkSnapshot(bench,snap,cards,true);}
     };

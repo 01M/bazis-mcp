@@ -2,6 +2,14 @@
 
 **Stage 9 — C4 accepted for the tested support geometry.** [Next calibration](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
+## Joinery selection
+
+**Native diagnostic on `79ab49b`.** In BAZIS 2026.12.3 the split loader ran the pinned body, built eight panels, restored the active material and recorded both dialog selections. The [observed screw and pin](native-api9-observations.md#выбор-евровинта-и-шканта) matched their exact labels and resolved to `faceButt`. The old controller rejected the pin's stored zero before mounting. The failure record confirms `anchorRestored: true`, `cleanStop: false` and no retry. Offline source verification passed. Preserve this attempt.
+
+**Offline change.** [Selection checks](joinery-probe.md#selection-and-mounted-datums) now require the exact type for each card. Only the dowel may store zero in the parameters or mounted tree. A fresh, separately authorized reference must establish mounted names, local definitions, drilling, panel links, both reloads and witnessed closed XML. The 20 mm end depth still leaves zero bottom clearance. All four approvals remain false.
+
+**Revision check.** Resolve `Validate joinery screw and pin types against resolved faceButt selections` with sole parent `79ab49b`. Inspect the two Windows logs (Node 22.14.0 and 26) on one full validation attempt. Require 1,298 passes each, no skips, all 2,315 previous mutation IDs and [25 additions](historical-property-coverage.md#joinery-selection) killed, both exits zero. Fast-forward only from that parent. Require `CI mode = reuse` on main with the identical SHA and validation run.
+
 ## Joinery editor formatting
 
 **Native diagnostic on `260e866`.** BAZIS 2026.12.3 reformatted the generated reference script on Run. The old raw entry hash check failed outside the diagnostic handler, before either selection dialog. No `failure.json` was recorded. An offline reconstruction matched the original manifest and the editor-saved file passed the existing AST comparison despite BOM, spacing and mixed line endings. Preserve the attempt. Selection, mounting and drilling remain unverified.
@@ -69,6 +77,7 @@ The [resident controller](../scripts/resident-batch.mjs) accepts **1–8 distinc
 | `a62efeb` · outward motion, shelf supports and split host | [52494653505](https://github.com/01M/bazis-mcp/actions/runs/52494653505) · 1231/1231 tests, 0 skips, 2071/2071 mutations killed, both exits 0 | [52496192088](https://github.com/01M/bazis-mcp/actions/runs/52496192088) · `reuse` |
 | `c3c0552` · smooth pocket carrier datum | [52500570828](https://github.com/01M/bazis-mcp/actions/runs/52500570828) · 1234/1234 tests, 0 skips, 2083/2083 mutations killed, both exits 0 | [52502130498](https://github.com/01M/bazis-mcp/actions/runs/52502130498) · `reuse` |
 | `0aa7d5d` · grouped supports and required contacts | [52518982216](https://github.com/01M/bazis-mcp/actions/runs/52518982216) · 1248/1248 tests, 0 skips, 2149/2149 mutations killed, both exits 0 | [52520111334](https://github.com/01M/bazis-mcp/actions/runs/52520111334) · `reuse` |
+| `79ab49b` · split joinery loader | [52618596002](https://github.com/01M/bazis-mcp/actions/runs/52618596002) · 1291/1291 tests, 0 skips, 2315/2315 mutations killed, both exits 0 | [52620132744](https://github.com/01M/bazis-mcp/actions/runs/52620132744) · `reuse` |
 
 For each push, match the commit SHA and branch to the successful [CI gate](../scripts/ci-gate.mjs) log. `CI mode = docs` checks a regular Markdown-only diff. `reuse` on `main` identifies the exact successful validation run. For `full` inspect both Windows logs, including test totals, skips, named mutation kills and both exit codes. See [automated gates](testing.md#automated-gates) and [earlier SHA and CI records](archive/status-history-2026-12.md#verified-offline-revisions).
 

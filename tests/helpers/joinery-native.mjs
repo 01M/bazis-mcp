@@ -43,7 +43,8 @@ export function nativeContext(bench,cards) {
     });
   }
   const fastenerOperations={
-    PARAM_FASTENER_FILTER_ALL:new Set([1,2]),DATUM_MODE_FILTER_ALL:new Set([3,4]),datumMode:{faceButt:3},
+    PARAM_FASTENER_FILTER_ALL:new Set([1,2,3]),DATUM_MODE_FILTER_ALL:new Set([3,4]),datumMode:{faceButt:3},
+    paramFastType:{screw:1,pin:3},
     CreateFurnitureInfo(FileName=''){
       const kind=FileName?(/dowel/i.test(FileName)?'dowel':'connector'):null;
       return {kind,FileName,Params:null,FindDatumMode(){return this.kind?3:0;}};
@@ -53,7 +54,8 @@ export function nativeContext(bench,cards) {
       assert.equal(info.Params,null);assert.equal(info.FileName,'');
       const kind=events.includes('choose:connector')?'dowel':'connector';
       events.push('choose:'+kind);
-      info.kind=kind;info.Params={Name:cards[kind].label,FastType:kind==='connector'?1:2,DatumMode:3};
+      info.kind=kind;
+      info.Params={Name:cards[kind].label,FastType:kind==='connector'?1:3,DatumMode:kind==='connector'?3:0};
       return true;
     },
     MountFurniture(info,{panel1,panel2,position,furnOwner}){
