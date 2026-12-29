@@ -1,5 +1,12 @@
 # Historical defect property coverage
 
+## Joinery editor formatting
+
+* [Entry regressions](../tests/joinery-source.test.mjs) vary tabs, spaces, BOM and mixed LF/CRLF with seed 8219 for both routes and the edited copy. The real parser must reject changes to a delay, path, comparison, property or operation. Changing one body byte must fail even with a replacement digest.
+* [Controller tests](../tests/joinery-controller.test.mjs) exercise the generated loader in a synthetic API 9 context. Check the first diagnostic before any marker, the edited directory, refusal of aliases and substituted manifests, execution from the original buffer and document access after reload. Seed 37133 now varies body bytes separately from entry formatting.
+* Preserve 2,302 prior IDs. The [script mutation](../scripts/joinery-controller-mutations.mjs) disables the executable body's SHA-256 check. Thirteen additional controls cover seven loader checks, two early diagnostic paths and four independent source review checks. Parser tests run separately from the source-only mutation sandbox.
+* [Native reproducer](operator-guide.md#standalone-joinery-probe) requires separate permission and a new ID. Keep the prior pre-dialog stop intact. Require both raw selections, independent reloads and witnessed XML before accepting a reference. An offline AST match alone establishes formatting compatibility.
+
 ## Parametric joinery cards
 
 Preserve all 2,281 mutation IDs on `e274747`. The [controller](../scripts/joinery-controller-mutations.mjs) adds three controls for dialog substitution, a stale generated plan and false clearance. [Oracle and review](../scripts/joinery-review-mutations.mjs) add 18 for article and code conflicts, unsupported sizes, hidden depth changes, clearance, edited plans, contradictory head observations and XML. The existing native-code mutation still removes the exact mounted name check.

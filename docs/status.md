@@ -2,6 +2,14 @@
 
 **Stage 9 — C4 accepted for the tested support geometry.** [Next calibration](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
+## Joinery editor formatting
+
+**Native diagnostic on `260e866`.** BAZIS 2026.12.3 reformatted the generated reference script on Run. The old raw entry hash check failed outside the diagnostic handler, before either selection dialog. No `failure.json` was recorded. An offline reconstruction matched the original manifest and the editor-saved file passed the existing AST comparison despite BOM, spacing and mixed line endings. Preserve the attempt. Selection, mounting and drilling remain unverified.
+
+**Offline change.** `Pin joinery probe bodies and verify editor entrypoints by syntax tree` has sole parent `260e866`. The [standalone loader](joinery-probe.md#editor-and-source-verification) executes a pinned sibling body. Node reviews both entrypoints and the controller records early refusals. The resident host precedent does not establish a native pass for this probe.
+
+**Revision check.** Resolve this parent and subject to one SHA. In one full validation attempt inspect both Windows logs (Node 22.14.0 and 26). Require 1,291 tests each, zero skips, all 2,302 prior mutation IDs and [13 new kills](historical-property-coverage.md#joinery-editor-formatting), both exits zero. Fast-forward only from that parent and verify that `CI mode = reuse` identifies that validation run and SHA on main.
+
 ## Parametric joinery cards
 
 **Offline scope.** `Bind witnessed joinery cards to exact dowel drilling and head evidence` has sole parent `e274747`. The [standalone probe](joinery-probe.md) now checks a witnessed generic 7×50 or marked KON 7×50 IB with an 8×30 dowel. The exact declared 20 or 22 mm end depth applies through edited XML. A 32-bore reference can record witnessed absence of a separate countersink. The 20 mm case reports zero bottom clearance. The shop allowance is +2 mm. No live selection, mount, seating or shop acceptance is established by this change.

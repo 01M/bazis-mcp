@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import {createRequire} from 'node:module';
 import {createHash,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {privateDirectory,readSingleLinkFile} from './local-files.mjs';
@@ -81,27 +82,59 @@ export function probeArguments(args) {
   return {revision,mode,seedSha256,referenceId,sourcePins};
 }
 
-// Only repository sources are executable. Private values enter as JSON data.
-export function probeScript(grant,edited=false,cards) {
+// A vm.Script has no access to the editor's lexical scope. Receive the API
+// explicitly, including live accessors for the document after native loads.
+function probeBody(edited,cards) {
   const evidence=source('./joinery-evidence.mjs').replace(/^export /gm,'');
   const files=source('./local-files.mjs').split('export function ensureLocalLab(')[0]
     .replace(/^import .*;$/gm,'').replace(/^export /gm,'');
   const code=[
-    "(() => { 'use strict';",
+    "(env => { 'use strict';",
+    'const {grant,require,Buffer,process,Date,globalThis,apiVersion,fastenerOperations,objectData,geometry3d,',
+    'materialData,objects3d,objectTypeChecker,historyOperations,modelIOOperations,currentFileData}=env;',
     "const fs=require('fs'),path=require('path'),{createHash}=require('crypto');",
     'const {privateDirectory,readSingleLinkFile}=(()=>{',files,'return {privateDirectory,readSingleLinkFile};})();',
     'const evidence=(()=>{',evidence,'return {checkCards,dowelClearance,checkSnapshot,compareSnapshots};})();',
     source('../bridge/joinery-probe-runtime.js'),source('../bridge/joinery-probe-controller.js'),
-    'const scope=JSON.parse('+JSON.stringify(JSON.stringify({grant,edited,bench:specimen(edited,cards)}))+');',
-    'execution.ContinueExecution();',
-    'setTimeout(()=>{try {runJoineryProbe(scope,evidence);} catch(error) {console.error(String(error.message));}',
-    'finally {execution.CancelExecution();}},50);','})();',''
+    'const scope=JSON.parse('+JSON.stringify(JSON.stringify({edited,bench:specimen(edited,cards)}))+');',
+    'runJoineryProbe({...scope,grant},evidence);','})',''
   ].join('\n');
-  new vm.Script(code,{filename:edited?inspect:run});
-  return code;
+  new vm.Script(code,{filename:'joinery-body.js'});
+  return Buffer.from(code);
 }
 
-const variants=script=>[script,script.replace(/\n/g,'\r\n')].flatMap(s=>[hash(s),hash('\uFEFF'+s)]);
+// The manifest itself is pinned in each entry. Replacing a body together
+// with its local digest must not authorize it, even before external review.
+export function probeBundle(grant,cards) {
+  const digest=data=>({bytes:data.length,sha256:hash(data)});
+  const body=probeBody(false,cards),editBody=grant.mode==='f3d'?probeBody(true,cards):null;
+  const manifest=Buffer.from(JSON.stringify({grant:digest(Buffer.from(JSON.stringify(grant))),
+    body:digest(body),editBody:editBody?digest(editBody):null}));
+  const loader=source('../bridge/joinery-probe-entry.js').trimEnd();
+  function entry(edited) {
+    const code=loader+'('+JSON.stringify(grant.dir)+','+edited+','+JSON.stringify(digest(manifest))+');\n';
+    new vm.Script(code,{filename:edited?inspect:run});
+    return Buffer.from(code);
+  }
+  return {'manifest.json':manifest,[run]:entry(false),'joinery-body.js':body,
+    ...(editBody?{[inspect]:entry(true),'edited/joinery-body.js':editBody}:{})};
+}
+
+// Keep the TypeScript parser out of preparation, the native VM and pure
+// source-only tests. A changed entry must pass the same parser as host.js.
+const require=createRequire(import.meta.url);
+function verifyEntry(expected,actual) {
+  if(!expected.equals(actual)) require('./resident-source-evidence.mjs').verifyFormatting(expected,actual);
+}
+export function verifyProbeSources(grant,cards,read,compare=verifyEntry) {
+  const bundle=probeBundle(grant,cards);
+  for(const [name,expected] of Object.entries(bundle)) {
+    const actual=read(name);
+    if(name===run||name===inspect) compare(expected,actual);
+    else check(expected.equals(actual),'Changed '+name);
+  }
+}
+
 function referencePin(read) {
   return Object.fromEntries(['receipt.json','witness.json','export.xml'].map(name=>[name,hash(read(name))]));
 }
@@ -137,14 +170,12 @@ export function prepareProbe(args,root,revision,seed,reference) {
   const issuedAt=Date.now();
   const grant={...options,probeId,dir,issuedAt,expiresAt:issuedAt+ttl,authorizeLab:true,authorizeSave:true,
     cardsSha256:hash(cardsData),referenceFiles,...flags};
-  const script=probeScript(grant,false,cards),edit=options.mode==='f3d'?probeScript(grant,true,cards):null;
-  const manifest={script:variants(script),edit:edit?variants(edit):null,grantSha256:hash(JSON.stringify(grant))};
+  const bundle=probeBundle(grant,cards);
   fs.mkdirSync(dir);
   privateDirectory(dir);
   fs.mkdirSync(path.join(dir,'export'));
-  if (edit) fs.mkdirSync(path.join(dir,'edited'));
-  Object.assign(input,{[run]:script,...(edit?{[inspect]:edit}:{}),'manifest.json':JSON.stringify(manifest),
-    'grant.json':JSON.stringify(grant)});
+  if (options.mode==='f3d') fs.mkdirSync(path.join(dir,'edited'));
+  Object.assign(input,bundle,{'grant.json':JSON.stringify(grant)});
   for (const [name,data] of Object.entries(input)) {
     const file=path.join(dir,name);
     privateDirectory(path.dirname(file));
@@ -166,7 +197,7 @@ export function readAttempt(id,root=process.cwd(),revision=currentCleanRevision(
     check(!present(path.join(dir,leaf)),'Failed or revoked attempt');
   check(present(path.join(dir,'edited/probe-attempted'))===present(path.join(dir,'edited/receipt.json')),
     'Incomplete edited inspection');
-  const grant=load('grant.json'),receipt=load('receipt.json'),cards=load('cards.json'),manifest=load('manifest.json');
+  const grant=load('grant.json'),receipt=load('receipt.json'),cards=load('cards.json');
   const replay=grant.mode==='f3d';
   check(grant.probeId===id && grant.dir===dir && grant.revision===revision && /^[a-f0-9]{40}$/.test(revision) &&
     grant.authorizeLab===true && grant.authorizeSave===true && grant.expiresAt-grant.issuedAt===ttl &&
@@ -181,10 +212,9 @@ export function readAttempt(id,root=process.cwd(),revision=currentCleanRevision(
     check(isDeepStrictEqual(grant.referenceFiles,referencePin(name=>readFile(path.join(parent,name)))),'Changed reference');
   } else check(grant.mode==='reference' && grant.referenceId===null && grant.sourcePins===null,'Invalid reference');
   const grantSha256=hash(read('grant.json'));
-  check(grantSha256===manifest.grantSha256 && grantSha256===receipt.grantSha256 &&
+  check(grantSha256===receipt.grantSha256 &&
     grantSha256===hash(JSON.stringify(grant)),'Changed grant');
-  for (const [leaf,allowed,edited] of [[run,manifest.script,false],...(replay?[[inspect,manifest.edit,true]]:[])])
-    check(isDeepStrictEqual(allowed,variants(probeScript(grant,edited,cards))) && allowed.includes(hash(read(leaf))),'Changed script');
+  verifyProbeSources(grant,cards,read);
   for (const key of Object.keys(flags)) check(grant[key]===false && receipt[key]===false,'Approval forbidden');
   const model=read('export/'+id+'.b3d');
   check(model.subarray(0,4).toString()==='BZ85' && hash(model)===receipt.modelSha256 &&

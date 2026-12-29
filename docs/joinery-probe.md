@@ -45,6 +45,14 @@ Keep the original card file byte-for-byte for transfer. The screw requires an Ø
 
 The review compares calibration evidence only. Physical head seating, drill point, adhesive space and shop acceptance remain open.
 
+## Editor and source verification
+
+Open only `Run-JoineryProbe.js` in the script editor. For inspection of the changed transfer copy use only `edited/Inspect-Edited.js`. Each has its own adjacent `joinery-body.js`. Leave both bodies closed. The inspection body contains the moved dowel prediction.
+
+* Each entry pins the exact size and SHA-256 of the root `manifest.json`. Its `grant`, `body` and, for transfer, `editBody` records bind byte counts and SHA-256 values. The loader checks canonical single-link files and passes the verified body buffer directly to `vm.Script`. It never reopens the body to execute it or hashes the editor file.
+* The Node review rebuilds the package from the clean checkout, grant and cards. It requires exact manifest and body bytes, even if a changed digest accompanies a changed body. For each changed editor file [verifyFormatting](../scripts/resident-source-evidence.mjs) compares JavaScript syntax trees and token spellings without executing the file. A BOM, indentation, spacing and mixed line endings may pass. A changed literal, operator or line break that changes parsing fails. This check occurs during review. It cannot authorize execution of an untrusted entry.
+* Check `failure.json` in the relevant directory even if there is no attempt marker. A loader or preflight failure can precede the first dialog. Preserve the first diagnostic, including any recovery error. A missing diagnostic is inconclusive if the directory was unsafe or unwritable. Never restart that ID.
+
 ## Closed export and witness
 
 For each attempt use its own `evidence/<probeId>/`. Read the attempt marker and receipt before touching the published copy. Keep the original ID and stop on failure, revocation, missing completion, inconsistent records or uncertainty. Never recreate a missing receipt by hand.

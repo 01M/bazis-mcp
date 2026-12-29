@@ -86,35 +86,33 @@ function runJoineryProbe({grant,bench,edited},evidence) {
     record.anchorRestored=true;
   }
 
-  check(/^joinery-[a-f0-9]{32}$/.test(probeId) && /^[a-f0-9]{40}$/.test(revision) &&
-    path.basename(dir)===probeId && path.basename(path.dirname(dir))==='evidence' &&
-    (mode==='reference' && !edited || mode==='f3d' && /^joinery-[a-f0-9]{32}$/.test(grant.referenceId)) &&
-    grant.authorizeLab===true && grant.authorizeSave===true &&
-    Object.keys(record).filter(k=>record[k]===false).every(k=>grant[k]===false),'Invalid probe scope');
-  privateDirectory(dir);
-  const manifest=load('manifest.json');
-  const script=edited?'edited/Inspect-Edited.js':'Run-JoineryProbe.js';
-  check(manifest.grantSha256===grantSha256 && (edited?manifest.edit:manifest.script).includes(hash(file(script))),
-    'Script or grant changed');
-  if (edited) {
-    const transfer=load('receipt.json'),model=file(current);
-    check(transfer.grantSha256===grantSha256 && transfer.cleanStop===true && transfer.anchorRestored===true &&
-      transfer.route==='f3d' && transfer.probeId===probeId && present('probe-attempted') && present('save-attempted') &&
-      model.subarray(0,4).toString()==='BZ85' && hash(model)!==transfer.modelSha256,'Expected a changed transfer copy');
-    record.inputSha256=transfer.modelSha256;
-    record.modelSha256=hash(model);
-  } else {
-    privateDirectory(pathOf('export'));
-    check(!['save-attempted',candidate,output,'export/pending.b3d','selection-connector.json','selection-dowel.json'].some(present),
-      'Outputs already present');
-  }
-  verify();
-  const cards=load('cards.json');
-  evidence.checkCards(cards);
-  record.dowelBottomClearanceMm=evidence.dowelClearance(cards);
-  attempt={probeId,grantSha256,at:validTime()};
-  write(marker,attempt);
   try {
+    check(/^joinery-[a-f0-9]{32}$/.test(probeId) && /^[a-f0-9]{40}$/.test(revision) &&
+      path.basename(dir)===probeId && path.basename(path.dirname(dir))==='evidence' &&
+      (mode==='reference' && !edited || mode==='f3d' && /^joinery-[a-f0-9]{32}$/.test(grant.referenceId)) &&
+      grant.authorizeLab===true && grant.authorizeSave===true &&
+      Object.keys(record).filter(k=>record[k]===false).every(k=>grant[k]===false),'Invalid probe scope');
+    privateDirectory(dir);
+    const manifest=load('manifest.json');
+    check(manifest.grant.sha256===grantSha256,'Grant changed');
+    if (edited) {
+      const transfer=load('receipt.json'),model=file(current);
+      check(transfer.grantSha256===grantSha256 && transfer.cleanStop===true && transfer.anchorRestored===true &&
+        transfer.route==='f3d' && transfer.probeId===probeId && present('probe-attempted') && present('save-attempted') &&
+        model.subarray(0,4).toString()==='BZ85' && hash(model)!==transfer.modelSha256,'Expected a changed transfer copy');
+      record.inputSha256=transfer.modelSha256;
+      record.modelSha256=hash(model);
+    } else {
+      privateDirectory(pathOf('export'));
+      check(!['save-attempted',candidate,output,'export/pending.b3d','selection-connector.json','selection-dowel.json'].some(present),
+        'Outputs already present');
+    }
+    verify();
+    const cards=load('cards.json');
+    evidence.checkCards(cards);
+    record.dowelBottomClearanceMm=evidence.dowelClearance(cards);
+    attempt={probeId,grantSha256,at:validTime()};
+    write(marker,attempt);
     const guard={
       get filename(){return pathOf(current);},
       verify,checkPinnedFile:source,
@@ -214,7 +212,7 @@ function runJoineryProbe({grant,bench,edited},evidence) {
     if (started && !restoring) {
       try {restore();} catch (recovery) {record.recoveryError=String(recovery.message);}
     }
-    write(failure,{...record,stage,message:String(error.message),retryAllowed:false,cleanStop:false});
+    if (!present(failure)) write(failure,{...record,stage,message:String(error.message),retryAllowed:false,cleanStop:false});
     throw error;
   }
 }

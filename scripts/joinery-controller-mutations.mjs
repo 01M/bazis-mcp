@@ -8,6 +8,11 @@ const faults='commit, both reloads and anchor failures retain diagnostics withou
 const drift='transfer rejects a changed source before mounting and drift from the approved reference';
 const property='property: each pinned attempt rejects a seeded change to bytes, markers, observations or approvals';
 const prep='scripts/joinery-probe.mjs';
+const entry='bridge/joinery-probe-entry.js';
+const loader='loader rejects a changed body, repinned manifest, alias or wrong length before compile';
+const buffer='loader compiles only the checked buffer and reacquires the owning document';
+const failure='preflight records the first failure before any marker even after editor formatting';
+const sources='review compares each generated entry independently and requires exact sibling bodies';
 export const joineryControllerMutations=[
   ['lab',scope,"opts['--authorize-lab']===true","true",prep],
   ['save',scope,"opts['--authorize-save']===true","true",prep],
@@ -21,7 +26,20 @@ export const joineryControllerMutations=[
   ['contradiction',property,'!present(path.join(dir,leaf))','true',prep],
   ['host',preflight,"!globalThis[Symbol.for('bazis-mcp.resident-host')]","true"],
   ['ttl',preflight,'now<expiresAt','true'],
-  ['script',preflight,'(edited?manifest.edit:manifest.script).includes(hash(file(script)))','true'],
+  ['script',loader,"require('crypto').createHash('sha256').update(bytes).digest('hex')!==pin.sha256","false",entry],
+  ['loader-path',loader,'!canonical(file)','false',entry],
+  ['loader-size',loader,'stat.size!==pin.bytes','false',entry],
+  ['loader-links',loader,'stat.nlink!==1','false',entry],
+  ['loader-manifest',loader,"read(path.join(dir,'manifest.json'),manifestPin)","fs.readFileSync(path.join(dir,'manifest.json'))",entry],
+  ['loader-reopen',buffer,"bytes.toString('utf8')","fs.readFileSync(path.join(base,filename),'utf8')",entry],
+  ['loader-document',buffer,'currentFileData:{get filename(){return currentFileData.filename;},get model(){return currentFileData.model;}}','currentFileData',entry],
+  ['loader-failure',loader,'canonical(base)&&!fs.existsSync(failure)','false',entry],
+  ['early-failure',failure,'if (!present(failure)) write(failure',"if (stage!=='preflight') write(failure"],
+  ['edited-failure',failure,"failure=prefix+'failure.json'","failure='failure.json'"],
+  ['review-source',property,'verifyProbeSources(grant,cards,read);','',prep],
+  ['review-bytes',sources,'check(expected.equals(actual),','check(true,',prep],
+  ['review-entry',sources,'compare(expected,actual);','compare(expected,expected);',prep],
+  ['review-edited',sources,'name===run||name===inspect','name===run',prep],
   ['raw',raw,"write('selection-'+kind+'.json',data);",''],
   ['wrong-label',raw,"data.Params?.Name===cards[kind].label","true"],
   ['label-fallback',mismatch,'data.Params?.Name===cards[kind].label',

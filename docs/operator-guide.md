@@ -35,7 +35,11 @@ node "$repo\scripts\Prepare-JoineryProbe.mjs" --mode reference --revision $revis
 if ($LASTEXITCODE) { throw 'Stop preparation' }
 ```
 
-The two lines are the new `Start-JoineryProbe.b3d` and `Run-JoineryProbe.js`. Retain the containing directory name as the probe ID. The grant expires after 60 minutes. Open just that start file and the generated script under API 9. Do not run a bridge or resident host, change tabs or edit the document. Run once. The script selects synthetic MDF 16, checks every panel and restores the previous active material. Choose the connector and then the dowel. Each raw choice is saved before validation. Only individual `faceButt` placements proceed. See the [vendor API](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html) for the dialog and mounting interfaces.
+The two lines are the new `Start-JoineryProbe.b3d` and `Run-JoineryProbe.js`. Retain the containing directory name as the probe ID. The grant expires after 60 minutes. Open just that start file and the generated entry under API 9. **Never open either `joinery-body.js` in the editor.** The same rule applies to the sibling of `edited/Inspect-Edited.js`. Leave the editor's formatting intact for [Node source review](joinery-probe.md#editor-and-source-verification).
+
+Do not run a bridge or resident host, change tabs or edit the document. Run once. The script selects synthetic MDF 16, checks every panel and restores the previous active material. Choose the connector and then the dowel. Each raw choice is saved before validation. Only individual `faceButt` placements proceed. See the [vendor API](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html) for the dialog and mounting interfaces.
+
+If no dialog opens on the reference run, check `failure.json` first, including stages `loader` and `preflight`. For copy inspection check both the root and `edited/`. Stop even if no attempt marker was written. Preserve earlier diagnostic attempts separately.
 
 Check the original ID for `probe-attempted`, `save-attempted`, both selections, the candidate, the published file, `receipt.json`, restored empty `anchor.b3d` and actual shutdown. Any failure, missing or contradictory evidence, timeout or revocation stops work. Preserve all files including partial results and `failure.json`. Never retry or clear a marker. To revoke locally create `revoked.json` in the attempt directory. A synchronous native operation may still finish before the next guard.
 

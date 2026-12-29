@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import vm from 'node:vm';
-import {articles,hash,json,prepareProbe,probeArguments,readAttempt,specimen} from '../scripts/joinery-probe.mjs';
+import {articles,hash,json,prepareProbe,probeArguments,readAttempt,specimen,verifyProbeSources} from '../scripts/joinery-probe.mjs';
 import {nativeContext} from './helpers/joinery-native.mjs';
 
 const revision='a'.repeat(40),seed=Buffer.from('BZ85-untouched-zero-root');
@@ -101,8 +101,6 @@ test('probe scope rejects missing grants, path input, stale revision, seed and r
 
 test('standalone probe checks two fresh loads, exclusive publication, empty anchor and single consumption',t=>{
   const f=fixture(t);
-  const script=f.get('Run-JoineryProbe.js');
-  fs.writeFileSync(script,'\uFEFF'+fs.readFileSync(script,'utf8').replace(/\n/g,'\r\n'));
   f.run();
   assert.ok(!f.events.some(x=>x.startsWith('error:')),f.events.join('\n'));
   const r=f.capture().receipt;
@@ -120,7 +118,8 @@ test('standalone probe checks two fresh loads, exclusive publication, empty anch
   f.run();
   assert.deepEqual(f.read('probe-attempted'),prior);
   assert.equal(f.events.filter(x=>x==='save').length,1);
-  assert.equal(fs.existsSync(f.get('failure.json')),false);
+  assert.equal(f.read('failure.json').stage,'preflight');
+  assert.throws(f.capture,/Failed or revoked/);
 });
 
 test('unsupported raw choices survive before validation and recovery even on expiry',t=>{
@@ -155,7 +154,7 @@ test('preflight denies a foreign host, document, expired scope, links and stale 
     f=>f.override('Start-JoineryProbe.b3d',{}),f=>f.override('anchor.b3d',{}),
     f=>f.override('grant.json',{}),f=>f.override('cards.json',{}),
     f=>fs.linkSync(f.get('cards.json'),f.get('alias')),
-    f=>fs.appendFileSync(f.get('Run-JoineryProbe.js'),' '),
+    f=>fs.appendFileSync(f.get('joinery-body.js'),' '),
     f=>f.doc.model.Objects.push({})
   ]) {
     const f=fixture(t);
@@ -166,7 +165,110 @@ test('preflight denies a foreign host, document, expired scope, links and stale 
     assert.equal(f.events.length,3,String(breakScope));
     if(!f.doc.model.Count) assert.equal(fs.existsSync(f.get('probe-attempted')),initial,String(breakScope));
     assert.ok(!fs.existsSync(f.get('receipt.json')));
+    assert.equal(f.read('failure.json').retryAllowed,false);
   }
+});
+
+test('preflight records the first failure before any marker even after editor formatting',t=>{
+  const f=fixture(t),script=f.get('Run-JoineryProbe.js');
+  const code=fs.readFileSync(script,'utf8').replace('const fs=', 'const fs = ');
+  fs.writeFileSync(script,'\uFEFF'+code.split('\n').map((s,i)=>'\t'+s+(i%3?'\r\n':'\n')).join(''));
+  f.stop();
+  f.run();
+  const failure=f.read('failure.json');
+  assert.equal(failure.stage,'preflight');
+  assert.match(failure.message,/Expired/);
+  assert.equal(failure.probeId,f.id);
+  assert.equal(failure.cleanStop,false);
+  assert.equal(failure.retryAllowed,false);
+  assert.equal(fs.existsSync(f.get('probe-attempted')),false);
+  assert.equal(f.events.length,3);
+  f.doc.filename='other';
+  f.run();
+  assert.deepEqual(f.read('failure.json'),failure);
+  const copy=fixture(t,completed(t));
+  copy.run(true);
+  assert.equal(copy.read('edited/failure.json').stage,'preflight');
+  assert.equal(fs.existsSync(copy.get('failure.json')),false);
+});
+
+test('loader rejects a changed body, repinned manifest, alias or wrong length before compile',t=>{
+  const unsafe=fixture(t);
+  fs.mkdirSync(path.join(unsafe.root,'.git'));
+  unsafe.run();
+  assert.ok(unsafe.events.includes('error:Unsafe diagnostic directory'));
+  assert.equal(fs.existsSync(unsafe.get('failure.json')),false);
+  assert.equal(fs.existsSync(unsafe.get('probe-attempted')),false);
+  for (const cause of ['byte','repin','alias','length','realpath']) {
+    const f=fixture(t),file=f.get('joinery-body.js'),manifest=f.read('manifest.json');
+    const bytes=fs.readFileSync(file);
+    assert.deepEqual(manifest.body,{bytes:bytes.length,sha256:hash(bytes)});
+    if(cause==='byte'||cause==='repin') {
+      bytes[bytes.length-1]=32;
+      fs.writeFileSync(file,bytes);
+      if(cause==='repin') {
+        manifest.body.sha256=hash(bytes);
+        f.override('manifest.json',manifest);
+      }
+    } else if(cause==='alias') fs.linkSync(file,f.get('alias'));
+    else if(cause==='length') {
+      fs.appendFileSync(file,' ');
+      const load=f.ctx.require;
+      f.ctx.require=name=>name==='fs'?{...fs,readFileSync(p,...args){
+        assert.notEqual(p,file,'Oversize body was read');
+        return fs.readFileSync(p,...args);
+      }}:load(name);
+    }
+    else {
+      const load=f.ctx.require;
+      f.ctx.require=name=>name==='fs'?{...fs,realpathSync:{native:p=>p===file?p+'.other':fs.realpathSync.native(p)}}:load(name);
+    }
+    f.run();
+    const failure=f.read('failure.json');
+    assert.equal(failure.stage,'loader');
+    assert.match(failure.message,cause==='repin'?/pin mismatch manifest/:cause==='byte'?/pin mismatch joinery-body/:/Invalid probe file/);
+    assert.equal(f.events.length,3);
+    assert.equal(fs.existsSync(f.get('probe-attempted')),false);
+  }
+});
+
+test('loader compiles only the checked buffer and reacquires the owning document',t=>{
+  const f=fixture(t),file=f.get('joinery-body.js'),load=f.ctx.require;
+  let reads=0;
+  f.ctx.require=name=>name==='fs'?{...fs,readFileSync(p,...args){
+    const data=fs.readFileSync(p,...args);
+    if(p===file) {
+      reads++;
+      fs.writeFileSync(file,'throw Error("reopened")');
+    }
+    return data;
+  }}:load(name);
+  const reopen=f.io.LoadModelFromFile;
+  f.ctx.currentFileData={...f.doc};
+  f.io.LoadModelFromFile=p=>{
+    reopen(p);
+    f.ctx.currentFileData={...f.doc};
+    return true;
+  };
+  f.run();
+  assert.equal(reads,1);
+  assert.equal(f.read('receipt.json').anchorRestored,true);
+  assert.throws(f.capture,/Changed joinery-body/);
+});
+
+test('review compares each generated entry independently and requires exact sibling bodies',t=>{
+  const f=fixture(t,completed(t)),grant=f.read('grant.json');
+  const read=name=>fs.readFileSync(f.get(name));
+  const verify=(name,change,compare)=>verifyProbeSources(grant,cards,key=>key===name?change(read(key)):read(key),compare);
+  for (const entry of ['Run-JoineryProbe.js','edited/Inspect-Edited.js']) {
+    const original=read(entry),changed=Buffer.from(original.toString().replace(',50);',',51);'));
+    assert.ok(!original.equals(changed));
+    assert.throws(()=>verify(entry,()=>changed,(expected,actual)=>{
+      if(actual.equals(changed)&&expected.equals(original))throw Error('entry comparator');
+    }),/entry comparator/);
+  }
+  for (const name of ['manifest.json','joinery-body.js','edited/joinery-body.js'])
+    assert.throws(()=>verify(name,bytes=>Buffer.concat([bytes,Buffer.from(' ')])),/Changed/);
 });
 
 test('commit, both reloads and anchor failures retain diagnostics without publishing a false receipt',t=>{
@@ -293,7 +395,7 @@ test('property: each pinned attempt rejects a seeded change to bytes, markers, o
   const f=completed(t);
   let state=37133;
   const next=()=>state=(Math.imul(1664525,state)+1013904223)>>>0;
-  for(const leaf of ['cards.json','manifest.json','grant.json','Run-JoineryProbe.js','Start-JoineryProbe.b3d','anchor.b3d',
+  for(const leaf of ['cards.json','manifest.json','grant.json','joinery-body.js','Start-JoineryProbe.b3d','anchor.b3d',
     'candidate.b3d','export/'+f.id+'.b3d','probe-attempted','save-attempted','selection-dowel.json','selection-connector.json']) {
     const file=f.get(leaf),raw=fs.readFileSync(file),bad=Buffer.from(raw);
     bad[next()%bad.length]^=1;
