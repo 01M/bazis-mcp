@@ -360,7 +360,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     }
     if (!isFlipper && fault!=='strike-missing') {
       const b=site.bores[0],sign=-b.axis[2];
-      const center=[b.at[0],b.at[1],b.at[2]+sign*(b.definitionStandoffMm+(fault==='strike-in-door'?1:0))];
+      const center=[b.at[0],b.at[1],b.at[2]+sign*(b.definitionStandoffMm+(fault==='strike-in-door'?1.5:0))];
       const plate=strikeTriangles([0,0,0],sign);
       const triangles=Array.from({length:plate.length/3},(_,k)=>({
         Vertex1:vec(...plate[k*3]),Vertex2:vec(...plate[k*3+1]),Vertex3:vec(...plate[k*3+2])

@@ -97,7 +97,7 @@ test('H02 physical names, prefixed articles and buffer returns cannot contradict
     actual.placement[i]={id:item.id,assembly:'composite',physicalMeshVerified:true,frame:'global',
       toleranceMm:0,memberCount:i?3:2,carrierCount:2,...(i?{strikePlate:{
         centerMm:[245,9,16],widthMm:18,heightMm:13,lowerMarginMm:0.5,
-        minSignedMm:-1,maxSignedMm:0,contactAreaMm2:234}}:{})};
+        minSignedMm:-1,maxSignedMm:0,contactAreaMm2:234,modelSide:'air-side',thicknessMm:1,overhangMm:0}}:{})};
   }
   const run=()=>verifyMeasuredDraftReadback(recipe,actual);
   const control=run();

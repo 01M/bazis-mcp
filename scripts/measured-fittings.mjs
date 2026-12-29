@@ -586,6 +586,9 @@ function checkMemberRanges(item) {
   requireFit(next*3===item.vertices.length,'incomplete member triangle ranges '+item.id);
 }
 
+// 955.1008 is an extrusion. The measured 36 triangles form a ten-sided
+// prism, not a rectangle with 234 mm² of adhesive. Check both end caps,
+// the entire perimeter and opposite uses of every edge, in the door frame.
 function checkStrike(item,body,door,bores,turn,workingGapMm) {
   const plates=item.members.filter(m=>articlePatternRegex('955.1008').test(m.name));
   const [plate]=plates;
@@ -598,49 +601,139 @@ function checkStrike(item,body,door,bores,turn,workingGapMm) {
   const front=sign>0?body.worldMaxMm[2]:body.worldMinMm[2];
   const axis=bores.find(b=>b.panelId===body.identity && near(b.d,10) && same(b.axis,[0,0,-sign]));
   requireFit(axis,'missing 955.1008 magnet axis');
-  const lower=[Infinity,Infinity,Infinity],upper=[-Infinity,-Infinity,-Infinity];
-  const edges=new Map();
-  let contactAreaMm2=0,axisOnPlate=false;
-  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
   const start=plate.firstTriangle*3;
-  for (let i=start;i<start+plate.triangleCount*3;i+=3) {
-    const tri=item.vertices.slice(i,i+3).map(local);
-    for (const [j,p] of tri.entries()) {
-      const d=sign*(p[2]-rear);
-      requireFit(d<=eps,'955.1008 penetrates door '+item.id+' by '+d+' mm');
-      for (let k=0;k<3;k++) {
-        lower[k]=Math.min(lower[k],k===2?d:p[k]);
-        upper[k]=Math.max(upper[k],k===2?d:p[k]);
-      }
-      const a=p.join(','),b=tri[(j+1)%3].join(',');
-      const key=a<b?a+'|'+b:b+'|'+a,bit=a<b?1:2;
+  const vertices=item.vertices.slice(start,start+plate.triangleCount*3).map(local);
+  const lower=[Infinity,Infinity,Infinity],upper=[-Infinity,-Infinity,-Infinity];
+  const depth=p=>sign*(p[2]-rear)+0;
+  const roundoff=1e-8;
+  const xyNoise=item.float32Source===true?1e-4:roundoff;
+  const close=(a,b)=>Math.abs(a-b)<=xyNoise;
+  for (const p of vertices) {
+    const d=depth(p);
+    requireFit(d<=1+roundoff,'955.1008 penetrates door '+item.id+' by '+d+' mm');
+    for (let k=0;k<3;k++) {
+      lower[k]=Math.min(lower[k],k===2?d:p[k]);
+      upper[k]=Math.max(upper[k],k===2?d:p[k]);
+    }
+  }
+  const [minX,minY,minSignedMm]=lower,[maxX,maxY,maxSignedMm]=upper;
+  const widthMm=maxX-minX,heightMm=maxY-minY,thicknessMm=maxSignedMm-minSignedMm;
+  const center=[(minX+maxX)/2,(minY+maxY)/2,rear];
+  const air=Math.abs(maxSignedMm)<=roundoff;
+  const modelSide=air?'air-side':'door-side-catalog-convention';
+  requireFit(Math.abs(minSignedMm-(air?-1:0))<=roundoff && Math.abs(maxSignedMm-(air?0:1))<=roundoff &&
+    Math.abs(thicknessMm-1)<=roundoff,'955.1008 contact or footprint mismatch');
+  requireFit(close(origin[0],center[0]) && close(origin[1],center[1]) &&
+    Math.abs(depth(origin)-maxSignedMm)<=roundoff,'955.1008 pose mismatch');
+  const rotated=panelSemantics(body).role==='side' && close(widthMm,13) && close(heightMm,18);
+  requireFit(rotated || close(widthMm,18) && close(heightMm,13),'955.1008 footprint mismatch');
+  const lowerMarginMm=minY-door.worldMinMm[1];
+  requireFit(lowerMarginMm>=0 && minX>=door.worldMinMm[0] &&
+    maxX<=door.worldMaxMm[0] && maxY<=door.worldMaxMm[1],'955.1008 overhang');
+  // Either CAD convention represents the same physical 1 mm plate in air.
+  const airMm=workingGapMm??sign*(rear-front);
+  requireFit(airMm>=thicknessMm-roundoff,'955.1008 cuts carrier');
+  // Intersect the observed drill line with the physical magnet-facing cap.
+  const distance=(front+sign*(airMm-thicknessMm)-axis.at[2])/axis.axis[2];
+  const magnet=axis.at.map((v,k)=>v+distance*axis.axis[k]);
+
+  const rim=plate.triangleCount===12 ? [[-9,-6.5],[9,-6.5],[9,6.5],[-9,6.5]] :
+    [[-7,-6.5],[7,-6.5],[8.488696,-3.400368],[9,0],[8.488696,3.400368],
+      [7,6.5],[-7,6.5],[-8.488696,3.400368],[-9,0],[-8.488696,-3.400368]];
+  const n=rim.length;
+  requireFit(plate.triangleCount===4*n-4,'open strike surface');
+  const edges=new Map(),points=new Map();
+  let contactAreaMm2=0,outerArea=0,axisOnPlate=false;
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  for (let i=0;i<vertices.length;i+=3) {
+    const tri=vertices.slice(i,i+3);
+    const ids=tri.map(p=>{
+      const u=p[0]-center[0],v=p[1]-center[1];
+      const index=rim.findIndex(([x,y])=>close(rotated?v:u,x) && close(rotated?-u:v,y));
+      const top=Math.abs(depth(p)-maxSignedMm)<=roundoff;
+      requireFit(index>=0 && (top || Math.abs(depth(p)-minSignedMm)<=roundoff),'955.1008 distorted prism');
+      const id=index+(top?n:0);
+      requireFit(!points.has(id) || points.get(id).every((v,k)=>v===p[k]),'open strike surface');
+      points.set(id,p);
+      return id;
+    });
+    if (ids.every(j=>j<n) || ids.every(j=>j>=n)) {
+      const top=ids[0]>=n,normal=top?sign:-sign;
+      const area=normal*cross(...tri)/2;
+      requireFit(area>0,'wrong 955.1008 contact normal');
+      if (top===air) {
+        contactAreaMm2+=area;
+        if (tri.every((p,j)=>normal*cross(p,tri[(j+1)%3],magnet)>=-roundoff)) axisOnPlate=true;
+      } else outerArea+=area;
+    } else {
+      const wall=[...new Set(ids.map(j=>j%n))];
+      requireFit(wall.length===2 && [1,n-1].includes(Math.abs(wall[0]-wall[1])),'955.1008 twisted wall');
+    }
+    for (const [j,a] of ids.entries()) {
+      const b=ids[(j+1)%3],key=Math.min(a,b)*2*n+Math.max(a,b),bit=a<b?1:2;
       const used=edges.get(key)??0;
       requireFit(a!==b && !(used&bit),'duplicate or reversed strike triangle');
       edges.set(key,used|bit);
     }
-    if (tri.every(p=>near(p[2],rear))) {
-      const area=sign*cross(...tri)/2;
-      requireFit(area>0,'wrong 955.1008 contact normal');
-      contactAreaMm2+=area;
-      if (tri.every((p,j)=>sign*cross(p,tri[(j+1)%3],axis.at)>=-eps)) axisOnPlate=true;
-    }
   }
-  requireFit([...edges.values()].every(bits=>bits===3),'open strike surface');
-  const [minX,minY,minSignedMm]=lower,[maxX,maxY,maxSignedMm]=upper;
-  const widthMm=maxX-minX,heightMm=maxY-minY;
-  const center=[(minX+maxX)/2,(minY+maxY)/2,rear];
-  requireFit(near(maxSignedMm,0) && minSignedMm < -eps && axisOnPlate && same(origin,center) &&
-    (near(widthMm,18) && near(heightMm,13) || near(widthMm,13) && near(heightMm,18)) &&
-    contactAreaMm2<=widthMm*heightMm+eps,'955.1008 contact or footprint mismatch');
-  const lowerMarginMm=minY-door.worldMinMm[1];
-  requireFit(lowerMarginMm>=0 && minX>=door.worldMinMm[0] &&
-    maxX<=door.worldMaxMm[0] && maxY<=door.worldMaxMm[1],'955.1008 overhang');
-  // Restore the installed leaf plane for the clearance to the carrier.
-  requireFit(minSignedMm+(workingGapMm??sign*(rear-front))>=-eps,'955.1008 cuts carrier');
-  return {centerMm:rotateVector(center,turn),widthMm,heightMm,lowerMarginMm,minSignedMm,maxSignedMm,contactAreaMm2};
+  requireFit(points.size===2*n && [...edges.values()].every(bits=>bits===3),'open strike surface');
+  let footprint=0;
+  for (let i=0;i<n;i++) footprint+=cross(center,points.get(i),points.get((i+1)%n))/2;
+  requireFit(axisOnPlate && Math.abs(contactAreaMm2-footprint)<=roundoff &&
+    Math.abs(outerArea-footprint)<=roundoff,'955.1008 incomplete contact or missed magnet');
+  return {centerMm:rotateVector(center,turn),widthMm,heightMm,lowerMarginMm,minSignedMm,maxSignedMm,
+    contactAreaMm2,modelSide,thicknessMm,overhangMm:0};
 }
 
-function verifyDoorMembers(f,item,owner,bores,collisions,toleranceMm) {
+// The CLIP subtree contains both the cup and moving links. Identify the
+// cup by its seat in the bored leaf, never by a member index or label alone.
+function checkClip(f,item,side,frontZ,bores,turn,collisions,toleranceMm,panels) {
+  const holes=bores.filter(b=>b.panelId===side.identity).map(b=>({...b,entry:b.at}));
+  const stock={min:side.worldMinMm,max:side.worldMaxMm,holes,toleranceMm:Math.min(toleranceMm,1e-8)};
+  const hits=collisions(stock);
+  const error='hinge mesh cuts side outside pilots '+f.id;
+  const cup=f.bores.find(b=>b.panelId===f.panelIds[1] && b.d===35);
+  requireFit(cup && Number.isFinite(f.workingGapMm) && f.workingGapMm>=2 && f.workingGapMm<=3.1,
+    'invalid CLIP working gap');
+  const sign=cup.axis[2];
+  // Matching a bore within machining precision cannot move the side face.
+  const depth=p=>sign*(p[2]-frontZ);
+  const inCup=p=>Math.hypot(p[0]-cup.at[0],p[1]-cup.at[1])<=cup.d/2+toleranceMm;
+  const root=item.members.findIndex(m=>articlePatternRegex('70T3550.TLMB').test(m.name));
+  const leaves=item.members.filter((m,k)=>m.triangleCount && (k===root || m.parentIndex===root));
+  const points=m=>item.vertices.slice(3*m.firstTriangle,3*(m.firstTriangle+m.triangleCount));
+  const seats=leaves.filter(m=>points(m).some(v=>{
+    const p=rotateVector(v,-turn);
+    return depth(p)>cup.t/2 && depth(p)<=cup.t && inCup(p);
+  }));
+  requireFit(seats.length<=1,'ambiguous CLIP cup');
+  const [seat]=seats;
+  if (hits.length) {
+    requireFit(seat && hits.every(i=>i>=seat.firstTriangle && i<seat.firstTriangle+seat.triangleCount),error);
+    // A sloping triangle can join the flat rim to the bowl. Constrain all
+    // three vertices so its entire intersection stays in the front 0.1 mm
+    // and inside the projected Ø35 circle (both sets are convex).
+    let flat=false;
+    for (const i of hits) {
+      const tri=item.vertices.slice(i*3,i*3+3).map(v=>rotateVector(v,-turn));
+      const flange=p=>Math.abs(depth(p)+0.1)<=toleranceMm+1e-8;
+      requireFit(tri.every(p=>inCup(p) && depth(p)>=-0.1-1e-8 &&
+        (depth(p)>=0 || flange(p))),error);
+      if (tri.every(flange)) flat=true;
+    }
+    requireFit(flat,error);
+  }
+  if (!seat) return;
+  const shift=rotateVector([0,0,sign*f.workingGapMm],turn);
+  const installed=prepareMesh(points(seat).map(p=>p.map((v,k)=>v+shift[k])));
+  for (const [id,p] of panels) {
+    if (id===f.panelIds[1]) continue;
+    requireFit(installed({min:p.worldMinMm,max:p.worldMaxMm,toleranceMm:stock.toleranceMm}).length===0,
+      'installed CLIP cup cuts panel '+id);
+  }
+}
+
+function verifyDoorMembers(f,item,owner,bores,collisions,toleranceMm,allPanels) {
   const turn=owner.quarterTurn??0;
   const panels=linearAssembly(owner).panels;
   const [carrier,door]=f.panelIds.map(id=>panels.find(p=>p.identity===id));
@@ -652,9 +745,8 @@ function verifyDoorMembers(f,item,owner,bores,collisions,toleranceMm) {
     requireFit(!drilling,drilling);
     if (f.modelGapMm===0) {
       const side=owner.panels.find(p=>p.identity===carrier.identity);
-      const holes=bores.filter(b=>b.panelId===side.identity).map(b=>({...b,entry:b.at}));
-      requireFit(collisions({min:side.worldMinMm,max:side.worldMaxMm,holes,toleranceMm}).length===0,
-        'hinge mesh cuts side outside pilots '+f.id);
+      const frontZ=plus?carrier.worldMaxMm[2]:carrier.worldMinMm[2];
+      checkClip(local,item,side,frontZ,bores,turn,collisions,toleranceMm,allPanels);
     }
   } else {
     if (f.modelGapMm!==undefined) checkMagnetDrilling(local,carrier,door,plus);
@@ -712,7 +804,7 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated, 
       if (strike || f.modelGapMm===0 || item.members.some(m=>m.firstTriangle!==undefined || m.triangleCount!==undefined))
         checkMemberRanges(item);
       const detail=(strike || f.kind==='hinge') && verifyDoorMembers(f,item,
-        assemblies.find(a=>a.panels.includes(panels.get(f.panelIds[1]))),matched,collisions,toleranceMm);
+        assemblies.find(a=>a.panels.includes(panels.get(f.panelIds[1]))),matched,collisions,toleranceMm,panels);
       for (const [id,p] of panels) {
         if (f.panelIds.includes(id)) continue;
         requireFit(collisions({id,min:p.worldMinMm,max:p.worldMaxMm,toleranceMm}).length===0,

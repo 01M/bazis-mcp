@@ -47,7 +47,7 @@ function checkReadback(recipe,observations,oldX,expected=/Invalid catalog invent
     ? {id:o.id,assembly:'composite',physicalMeshVerified:true,frame:'global',toleranceMm:0,
       memberCount:o.members.length,carrierCount:o.carrierCount,...(o.id==='tipleft'?{strikePlate:{
         centerMm:[409,9,o.definitions[0].at[2]],widthMm:18,heightMm:13,lowerMarginMm:0.5,
-        minSignedMm:-1,maxSignedMm:0,contactAreaMm2:234}}:{})}
+        minSignedMm:-1,maxSignedMm:0,contactAreaMm2:234,modelSide:'air-side',thicknessMm:1,overhangMm:0}}:{})}
     : {id:o.id,physicalMeshVerified:false});
   const read=sample=>plan.verifyMeasuredDraftReadback(recipe,sample);
   const verified=read(snapshot);

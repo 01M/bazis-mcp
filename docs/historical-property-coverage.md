@@ -1,5 +1,14 @@
 # Historical defect property coverage
 
+## Zero-seat cup and adhesive strike
+
+The [diagnostic stop](archive/native-results.md#zero-seat-diagnostic-a) has two offline regressions. Run `node --test tests/workshop-mesh.test.mjs tests/craft-engineering.test.mjs` with `BAZIS_PROPERTY_SEED=12648430`. The [mutation catalog](../scripts/workshop-canon-mutations.mjs) keeps the previous 2,019 IDs and adds 21 controls.
+
+- [Member checks](../tests/workshop-mesh.test.mjs) translate both hands and signs. Test the measured 0.1 mm rim, a deeper or misplaced cup with independent drill drift, an installed obstruction and the same triangle under either link or the cross plate.
+- Exercise both signed strike conventions, a 36-triangle extrusion, reversed caps, a missing or duplicated wall, a false pose, 1.5 mm penetration, detachment, an inclined axis missing the installed plate, carrier contact and 0.5 mm overhang at each edge. [Engineering readback](../tests/craft-engineering.test.mjs) pairs reversed site order with rotated leaves and rejects contradictory summaries.
+
+The fresh native case must verify the same geometry after both reloads. Mirrored meshes in tests provide no native −Z result.
+
 ## Workshop canon v1
 
 After building, set `$env:BAZIS_PROPERTY_SEED='20261228'` and run `npm test` to replay generated cases. The source-only catalog retains all 1,968 previous IDs and adds [35 controls](../scripts/workshop-canon-mutations.mjs) and [16 panel and joint controls](../scripts/workshop-panel-mutations.mjs). Each requires a passing baseline and a failure of the named test under the individual edit.
@@ -7,7 +16,7 @@ After building, set `$env:BAZIS_PROPERTY_SEED='20261228'` and run `npm test` to 
 | Failure | Reproducer and independent observations |
 | --- | --- |
 | Model seat used as service air | [Door planes](../tests/workshop-fronts.test.mjs), [travel](../tests/craft-engineering.test.mjs), [corner](../tests/measured-corner.test.mjs) and [room](../tests/room-envelope-plan.test.mjs) vary both signs, hands, model 0/2/3 and air 2.59/2.60/3/3.09/3.10. Check the physical opening, insert, filler, room and both albums. Reject zero air even on a [front envelope](../tests/measured-design.test.mjs). |
-| A mount point hides overhang, a matching box hides interference or a pilot moves | [Signed meshes](../tests/workshop-mesh.test.mjs) vary the carrier front, each pilot, vertex depth, winding, ranges, label and lower edge independently. Compare Y = 7 with mount Y = 16 and door bottoms 0.25/2. A 1 mm incursion fails even with zero overhang. [Synthetic runtime](../tests/measured-draft-runtime.test.mjs) preserves partial evidence when a required member disappears. |
+| A mount point hides overhang, a matching box hides interference or a pilot moves | [Signed meshes](../tests/workshop-mesh.test.mjs) vary the carrier front, each pilot, vertex depth, winding, ranges, label and lower edge independently. Compare Y = 7 with mount Y = 16 and door bottoms 0.25/2. The 1 mm catalog convention requires full signed contact evidence. [Synthetic runtime](../tests/measured-draft-runtime.test.mjs) preserves partial evidence when a required member disappears. |
 | Nominal stock or a perimeter hides a different part | [Shelves and joints](../tests/workshop-panels.test.mjs) vary collar, 0.5/1.25 side play, 2574 stud, glass inset, four edges, veneer balance, 16.5/17 thickness, suffix, end depth and drift. [Measured inputs](../tests/measured-design.test.mjs) check real setbacks and rear construction. |
 | Hinge or drawer interferes after placement | [Layout](../tests/hardware-layout.test.mjs) checks the plate extent, displaced automatic levels, fixed conflicts, 80–100 mm setback and a raised drawer at 300 mm with pitches at and beyond the limits. |
 | Double deductions or stale evidence release an order | [Site and revision](../tests/workshop-site.test.mjs) and [profile](../tests/workshop-fronts.test.mjs) distinguish total and per-side deductions, rough and finished floor, the path minimum, freshness, technical evidence and four false approvals. |

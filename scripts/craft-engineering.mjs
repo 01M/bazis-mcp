@@ -226,6 +226,24 @@ function checkEjector(d,door,body,e,front,report) {
   return {...clearance,overhangMm,margins};
 }
 
+// Cross-check the reported envelope against the measured footprint. The
+// triangle and normal checks belong to verifyFittingEvidence.
+function verifyStrikeSummary(plate,checked,body) {
+  const {modelSide,minSignedMm,maxSignedMm,thicknessMm,widthMm,heightMm,contactAreaMm2}=plate;
+  const near=(value,target,tolerance=1e-8)=>finite(value) && Math.abs(value-target)<=tolerance;
+  const air=modelSide==='air-side';
+  const lowerMarginMm=checked.margins[2];
+  requireData((air || modelSide==='door-side-catalog-convention') &&
+    near(minSignedMm,air?-1:0) && near(maxSignedMm,air?0:1) &&
+    near(thicknessMm,1) && near(thicknessMm,maxSignedMm-minSignedMm) &&
+    (near(widthMm,18,1e-4) && near(heightMm,13,1e-4) ||
+      panelSemantics(body).role==='side' && near(widthMm,13,1e-4) && near(heightMm,18,1e-4)) &&
+    positive(contactAreaMm2) && contactAreaMm2<=widthMm*heightMm+1e-8 &&
+    allowance(plate.lowerMarginMm) && mm(plate.lowerMarginMm)===lowerMarginMm &&
+    plate.overhangMm===0 && checked.overhangMm===0,'inconsistent strike placement');
+  return {modelSide,minSignedMm,maxSignedMm,thicknessMm};
+}
+
 function checkOpening(d,door,carrier,front,kind,hinges,mounted,report) {
   const {id}=d;
   // A handle can coexist with a push mechanism. A buffer and a magnet use
@@ -407,13 +425,24 @@ export function evaluateCraftEngineering(recipe,options={},placement=[]) {
           continue;
         }
         const body=asm.panels.find(p=>p.identity===f.panelIds[0]);
-        const plate=placement.find(item=>item.id===f.id)?.strikePlate;
+        const sites=placement.filter(item=>item.id===f.id);
+        requireData(sites.length<=1,'duplicate strike placement');
+        const plate=sites[0]?.strikePlate;
         const type='magnet-adhesive';
         if (plate) {
           requireData(Array.isArray(plate.centerMm) && plate.centerMm.length===3 &&
-            plate.centerMm.every(finite) && positive(plate.widthMm) && positive(plate.heightMm),'strike mesh datum');
-          d.ejectors.push(checkEjector(d,door,body,{type,centerMm:rotateVector(plate.centerMm,turn),
-            widthMm:plate.widthMm,heightMm:plate.heightMm,mounted:true},front,report));
+            Array.from(plate.centerMm).every(finite) && positive(plate.widthMm) && positive(plate.heightMm),'strike mesh datum');
+          // Use the contact centre on the rear plane for both conventions. The
+          // catalog origin can lie one millimetre farther into the leaf.
+          const checked=checkEjector(d,door,body,{type,centerMm:rotateVector(plate.centerMm,turn),
+            widthMm:plate.widthMm,heightMm:plate.heightMm,mounted:true},front,report);
+          if (plate.modelSide===undefined && plate.thicknessMm===undefined && plate.overhangMm===undefined) {
+            // Legacy contact coordinates can diagnose an overhang without proving the mesh.
+            report.unverified.push({id,code:'STRIKE_PLATE_DATUM_UNVERIFIED',site:f.id});
+          } else {
+            Object.assign(checked,verifyStrikeSummary(plate,checked,body));
+          }
+          d.ejectors.push({...checked,centerMm:[...plate.centerMm],lowerMarginMm:checked.margins[2]});
         } else {
           d.ejectors.push({...airClearance(door,body,type,front,report),overhangMm:null,margins:null});
           report.unverified.push({id,code:'STRIKE_PLATE_DATUM_UNVERIFIED',site:f.id});

@@ -10,7 +10,7 @@ Start with the [automated gates](#automated-gates) and [coverage limits](#what-t
 
 ## Automated gates
 
-At `1381f02`, the latest executable revision is `ba1e51a`. [Windows validation 52145728895](https://github.com/01M/bazis-mcp/actions/runs/52145728895) recorded **1193/1193 tests, zero skips and 1968/1968 named mutations killed** with both exits 0 on each runtime. [Main 52146662063](https://github.com/01M/bazis-mcp/actions/runs/52146662063) reused that result. For later changes check the actual SHA, totals, skipped tests, mutation IDs and both exit codes in both Windows logs.
+The [verified revisions](status.md#verified-offline-revisions) include the 2,019 named controls on `2dba9db`. For the [zero-seat corrections](historical-property-coverage.md#zero-seat-cup-and-adhesive-strike), compare the exact SHA, totals, skipped tests, original IDs, 21 new kills and both exit codes in both Windows logs.
 
 For executable changes, install dependencies and check mutation targets before the full gates.
 

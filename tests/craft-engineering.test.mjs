@@ -5,7 +5,9 @@ import {assessBoreWall,estimateDoorLoad,evaluateCraftEngineering,validateDoorHar
   from '../scripts/craft-engineering.mjs';
 import {rotateAssembly,rotateVector} from '../scripts/measured-corner.mjs';
 import {compileHardwareBindings} from '../scripts/measured-hardware-bindings.mjs';
+import {verifyFittingEvidence} from '../scripts/measured-fittings.mjs';
 import {autoConnector,magnet} from '../fixtures/measured-magnetic.mjs';
+import {addStrike} from '../fixtures/measured-strike.mjs';
 
 const stock={densityKgM3:760,extraMassKg:0.3,doorMaterial:'mdf',bodyMaterial:'particleboard'};
 const issue=(report,code)=>report.issues.some(i=>i.code===code);
@@ -192,6 +194,61 @@ test('pinned mounting geometry wins over declarations and calibrated symbols',()
     assert.ok(issue(layered,'BORE_WALL_BELOW_MIN'));
     assert.equal(layered.seams[0].projectedGapMm,null);
   }
+});
+
+test('mounted strikes retain the contact centre and signed model side on each leaf',()=>{
+  const check=(front,turn,catalogLeft,dy=0)=>{
+    const recipe=pair({front,turn,air:0,lower:0.25,center:2});
+    delete recipe.doorHardware;
+    const gaps={modelGapMm:0,workingGapMm:3};
+    recipe.assemblies[0].spec={doors:gaps};
+    const mounts=['left','right'].map(hand=>({...magnet(hand),...gaps}));
+    const fittings=compileHardwareBindings(recipe.assemblies,mounts,recipe);
+    recipe.fittings=fittings;
+    const sign=front?1:-1,rear=front?288:0;
+    const centers=[[369,7+dy,rear],[471,7+dy,rear]];
+    const catalog=[catalogLeft,!catalogLeft];
+    const actual=fittings.map(({id,bores},i)=>{
+      const [x,y]=centers[i];
+      const item={id,datumMode:'faceFace',assembly:'composite',frame:'global',carrierCount:1,
+        definitions:structuredClone(bores),members:['956A1002','955.1008'].map(name=>({kind:'fastener',name})),
+        vertices:[[x,7,rear],[x+1,7,rear],[x,8,rear-sign*15]]};
+      addStrike(item,[x,y,rear+(catalog[i]?sign:0)],sign);
+      item.vertices=item.vertices.map(p=>rotateVector(p,turn));
+      const plate=item.members[2];
+      plate.pose=plate.pose.map(p=>rotateVector(p,turn));
+      return item;
+    });
+    const holes=fittings.map(f=>({...f.bores[0],fittingId:f.id}));
+    const placement=verifyFittingEvidence(fittings,recipe.assemblies,actual,holes).reverse();
+    const run=data=>evaluateCraftEngineering(recipe,stock,data);
+    const report=run(placement);
+    assert.deepEqual(report.issues,[]);
+    const unknown=r=>r.unverified.filter(row=>row.code==='STRIKE_PLATE_DATUM_UNVERIFIED');
+    assert.deepEqual(unknown(report),[]);
+    for (const [i,door] of report.doors.entries()) {
+      const [e]=door.ejectors;
+      rotateVector(centers[i],turn).forEach((v,k)=>close(e.centerMm[k],v));
+      assert.equal(e.modelSide,catalog[i]?'door-side-catalog-convention':'air-side');
+      assert.deepEqual([e.minSignedMm,e.maxSignedMm],catalog[i]?[0,1]:[-1,0]);
+      assert.deepEqual([e.gapMm,e.thicknessMm,e.overhangMm],[3,1,0]);
+      close(e.lowerMarginMm,0.25+dy);
+    }
+    assert.deepEqual(unknown(run(placement.slice(1))).map(row=>row.site),[placement[0].id]);
+    assert.throws(()=>run([...placement,placement[0]]),/duplicate strike/);
+    const shifted=structuredClone(placement);
+    shifted[0].strikePlate.centerMm=rotateVector([471,7+dy,rear+sign],turn);
+    assert.ok(issue(run(shifted),'STRIKE_PLATE_REAR_DATUM'));
+    for (const patch of [{lowerMarginMm:0.5},{overhangMm:0.5},{maxSignedMm:1.5},
+      {thicknessMm:1.0001},{widthMm:19},{heightMm:15},{contactAreaMm2:0},{contactAreaMm2:235},
+      {modelSide:undefined},{modelSide:'unknown'},{modelSide:report.doors[0].ejectors[0].modelSide}]) {
+      const stale=structuredClone(placement);
+      Object.assign(stale[0].strikePlate,patch);
+      assert.throws(()=>run(stale),/inconsistent strike/);
+    }
+  };
+  for (const front of [true,false]) for (const catalog of [true,false]) check(front,0,catalog);
+  property('strike model side',12,r=>check(r.pick([true,false]),r.pick([-1,0,1]),r.pick([true,false]),r.int(1,9)/1e6));
 });
 
 test('door hardware rejects missing, ambiguous and nonfinite declarations',()=>{

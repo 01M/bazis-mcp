@@ -27,7 +27,16 @@ Use the same pair on the door set and its 70T3550 and 956A1002 bindings. Omit le
 
 This door fragment needs calibrated bindings for **each** leaf. Zero is diagnostic and requires 70T3550 with 173L6100 and 956A1002 with 955.1008. Explicit model seats are 0, 2 and 3 mm. Service air accepts 2 through 3.1 mm to include the screw plate threshold. It drives installed depth, niche closure, delivery, opening and both drawing layouts. For a flush neighbouring open unit, set its `cabinet.alignFrontWith` to the door module identity, for example `"bay/level/unit/closed"`. Inspect `recipe.frontDatums` for signed model and installed faces, installed depth and measured insert faces. The drawings show installed views and identify a different CAD seat. Local drill cards stay in the native frame.
 
-For these pins use `37 − modelGapMm` from the side front and `76 − modelGapMm` from the bottom front. Check both pilots, the original 76 mm definition and the actual clipped depth. Verify member identity before drilling. The runtime records `firstTriangle` and `triangleCount` per member. A zero-seat trial checks the hinge against its carrier outside the pilot bores. A signed contact test rejects an adhesive strike embedded in either door orientation. A failed calibration may have partial private mesh evidence. Preserve the same attempt and stop the batch.
+For these pins use `37 − modelGapMm` from the side front and `76 − modelGapMm` from the bottom front. Check both pilots, the original 76 mm definition and the actual clipped depth. Verify member identity before drilling. The runtime records `firstTriangle` and `triangleCount` per member. A failed calibration may have partial private mesh evidence. Preserve the same attempt and stop the batch.
+
+At zero seat, check the unshifted hinge against side stock outside both finite pilots. Only the 70T3550.TLMB member seated deep in the Ø35 recess can carry the [observed flange](archive/native-results.md#zero-seat-diagnostic-a). Every intersecting triangle must fit the cup projection, with a flat rim and at most 0.1 mm into the front face. Check the cup again at the signed working gap against the carrier and other panels. The links and 173L6100 get no shift or added tolerance.
+
+For 955.1008 let `d = sign × (Z − rear)` in the local frame. A closed 18 × 13 × 1 mm prism requires a matching origin on its high-d face, outward winding, paired edges, complete caps and a magnet axis on the actual contact patch. Check every door margin and allow for the physical plate thickness in the installed air. Preserve `placement[].strikePlate` with the world contact centre at the rear, actual signed bounds, thickness, area and margins.
+
+| `modelSide` | Signed bounds (mm) | Origin d | Rear contact normal |
+| --- | --- | --- | --- |
+| `air-side` | [−1, 0] | 0 | +sign Z |
+| `door-side-catalog-convention` | [0, +1] | +1 | −sign Z |
 
 ### Shop inputs and evidence
 

@@ -2,7 +2,20 @@
 
 Local identifiers and artifact fingerprints are abbreviated for privacy. Use the original private records for byte comparisons.
 
-The first two entries cover [Stage 9](../status.md#tall-magnetic-bindings) and the preceding six-model run. Later sections preserve earlier observations, including superseded next steps. The [current handoff](../../NEXT_SESSION.md) governs any further work.
+The first entries cover [Stage 9](../status.md#workshop-canon-v1) and the preceding six-model run. Later sections preserve earlier observations, including superseded next steps. The [current handoff](../../NEXT_SESSION.md) governs any further work.
+
+## Zero-seat diagnostic A
+
+On `2dba9db`, case A used +Z, both hands, a 0 mm model seat and 3 mm working air. The failure snapshot contained all eight fittings and 32 calculated bores. Distances below reference **recipe panel planes** because the partial readback did not contain measured panels.
+
+| Observation | Independent comparison |
+| --- | --- |
+| Six 70T3550.TLMB hinges and 173L6100 cross plates | Twelve Ø2 pilots at Z = 158 relative to front Z = 195 give 37.000 mm. Both links and each plate cleared side material outside the pilots. |
+| Cup flange | Per cup, 182 triangles intersected the side in the CAD seat. All 312 vertex occurrences inside it lay at Z ≈ 194.900. The 0.100 mm projection leaves 2.900 mm at the installed plane. |
+| Two 956A1002 bodies | Each Ø10 bore starts on the bottom front at Z = 195 and ends at 119, depth 76.000 mm. The body spans the same interval with zero projection. |
+| Two adhesive 955.1008 plates | Each 18 × 13 × 1 mm envelope contains a closed ten-sided prism. Eight triangles face −Z at the rear, eight face +Z at rear + 1 and twenty form the walls. Contact area ≈ 214.955 mm². The origin lies at rear + 1. Lower margin ≈ 0.25 mm, overhang 0. The signed interval [0, +1] matches the earlier 3 mm seat after translation. |
+
+The carrier check failed closed on the first cup before numbering. The draft reported `reopened-anchor-verified` with no commit or publication. Host status was `host-failed`, retry forbidden. No separate host restoration claim. B and C did not start. The signed mirror and corrected contact checks are offline diagnostics. Native reloads, XML, physical clearance and adhesion remain open.
 
 ## Tall two-door cabinet
 
