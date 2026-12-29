@@ -3,6 +3,7 @@ const raw='reference records both choices before article and datum checks and ne
 const types='reference checks exposed screw and pin constants after recording both selections';
 const replay='pinned replay never opens a chooser and rechecks the same files through the last mount';
 const native='both hands retain full native trees, meshes, links and associated bores across a fresh read';
+const pair='property: faceButt mounts the end first and records the side first on both hands and depths';
 const pilot='property: every measured pilot depth and secondary sink survive incorrect clipping';
 const faults='joinery stops on an unverified pair, extra mount, foreign drilling or corrupt tree and retains diagnostics';
 export const joineryRuntimeMutations=[
@@ -30,7 +31,7 @@ export const joineryRuntimeMutations=[
   ['dialog-total',native,'dialogs++;',''],
   ['panel-key',native,'tag(o,p.identity);',''],
   ['fitting-key',native,'tag(result,site.id);',''],
-  ['reverse-pair',native,'{panel1,panel2,position:','{panel1:panel2,panel2:panel1,position:'],
+  ['reverse-pair',pair,'panel1:butt,panel2:side','panel1:side,panel2:butt'],
   ['vertex',native,'xyz(t.Vertex3)','xyz(t.Vertex2)'],
   ['definitions',native,'rows(o.Holes.Count,j=>hole(o.Holes.Items[j]))','[]'],
   ['links',native,'api.FindConnectedFasteners(...targets)','[]'],

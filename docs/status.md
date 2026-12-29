@@ -2,6 +2,14 @@
 
 **Stage 9 — C4 accepted for the tested support geometry.** [Next calibration](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
+## Joinery panel order
+
+**Native diagnostic on `24a6e61`.** BAZIS 2026.12.3 API 9 mounted all eight screws and eight dowels. Exact names, datum 3, zero triangles and [local hole definitions](native-api9-observations.md#порядок-панелей-facebutt) were observed. Passing the side first produced eight 128 mm through holes along ±Y and no carrier links on any pair. The check stopped at `D187L/side-left` before commit. The empty anchor was restored, `cleanStop: false`, no retry.
+
+**Offline correction.** The [standalone mount](joinery-probe.md#facebutt-panel-order) takes the end panel first. Plans, link queries and review retain the side first. A fresh authorized reference must still confirm ±X drilling, links, reloads and witnessed closed XML. Zero dowel clearance leaves the +2 mm shop allowance open. All four approvals remain false.
+
+**Revision check.** Resolve `Mount standalone faceButt fasteners with the end panel first` with sole parent `24a6e61`. Inspect the full validation logs for Windows Node 22.14.0 and 26 in one attempt. Require 1,300 passes each, no skips, [all 2,340 mutation IDs](historical-property-coverage.md#joinery-panel-order) killed and both exits zero. Fast-forward only from that parent and verify that `CI mode = reuse` identifies that validation run and the identical SHA on main.
+
 ## Joinery selection
 
 **Native diagnostic on `79ab49b`.** In BAZIS 2026.12.3 the split loader ran the pinned body, built eight panels, restored the active material and recorded both dialog selections. The [observed screw and pin](native-api9-observations.md#выбор-евровинта-и-шканта) matched their exact labels and resolved to `faceButt`. The old controller rejected the pin's stored zero before mounting. The failure record confirms `anchorRestored: true`, `cleanStop: false` and no retry. Offline source verification passed. Preserve this attempt.
@@ -137,7 +145,7 @@ Preserved as compatibility layer; full historical records live in [status-histor
 
 | Blocker | Current state | What is needed |
 | --- | --- | --- |
-| Carcass joints | 7×50 screws and 8×30 dowels still need native calibration. The calculated KON layout retains its +2 mm allowance. | One separately authorized synthetic bench on 16 mm MDF at 187 and 219 mm. Verify datum, head seating, pilot and dowel depths, binding, closed XML, transfer and editability. Resolve bottom clearance, access and concealment with the shop. |
+| Carcass joints | The [side-first mount](#joinery-panel-order) failed on all four pairs. The calculated KON layout retains its +2 mm allowance. | Verify end-first mounting on 16 mm MDF at 187 and 219 mm with separate authorization. Check head seating, pilot and dowel depths, links, closed XML, transfer and editability. Resolve bottom clearance, access and concealment with the shop. |
 | Shelf supports | C4 confirmed geometry and drilling for the two tested assemblies. Its material match was provisional. | Check exact material, drill point, residual wall, load, bearing, retention and fit with the shop. |
 | Corner & lift-up engineering/shop approval | Native `90°` geometry, seam bearing, cutouts, rotated `MOVENTO 400`/`71B3550`, `doorLift` axes and closed XML accepted on `d1b0c3e`/`193ab1a` | Calibrated lift-up catalog hardware (AVENTOS/gas struts), force/load selection, real joint strength and site clearance review by human furniture engineer |
 | Saved edits and revision provenance | Synthetic API 9 capture, existing-order audit, three-way comparison and document drift passed offline | Verify measured keys, pose, real cuts and bores on one separately approved edited copy (`OrderReference.ps1` → `Review-Order.mjs`). Witness the closed export. A checksum alone cannot establish when a document was generated. |

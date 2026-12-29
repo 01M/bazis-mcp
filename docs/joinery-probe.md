@@ -58,6 +58,17 @@ Each reference choice requires `Params` with the exact card label in `Params.Nam
 
 The runtime records an unavailable mounted datum as `null`. For every allowed value, verify the exact `nativeName`, local hole definitions, calculated bores from `DrillHoles()` and panel links from `FindConnectedFasteners` after mounting and on both reloads. A change of datum across reloads fails comparison.
 
+## faceButt panel order
+
+For these two parametric fittings, pass the end panel as `panel1` and the side face as `panel2` to `MountFurniture`. Keep `site.panelIds`, receipt pairs and `FindConnectedFasteners` in the original order `[side, butt]`. The [independent review](../scripts/joinery-review.mjs) checks each pair, seam and carrier UID against the plan.
+
+| Coupons | Native panel1 | Native panel2 | Expected screw direction |
+| --- | --- | --- | --- |
+| D187L, D219L | bottom | side-left | +X |
+| D187R, D219R | top | side-right | −X |
+
+The [side-first diagnostic](native-api9-observations.md#порядок-панелей-facebutt) returned 16 objects with the expected names and mounted datum 3. It produced eight 128 mm through holes along ±Y and no linked carriers. Stop on any such result. For the new reference require four distinct carriers per pair, 16 mm screw passages and matching local and calculated drilling for each fitting. Verify both reloads and the witnessed closed export independently. The corrected order has only synthetic coverage so far.
+
 ## Editor and source verification
 
 Open only `Run-JoineryProbe.js` in the script editor. For inspection of the changed transfer copy use only `edited/Inspect-Edited.js`. Each has its own adjacent `joinery-body.js`. Leave both bodies closed. The inspection body contains the moved dowel prediction.

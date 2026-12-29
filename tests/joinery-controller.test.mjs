@@ -123,6 +123,22 @@ test('standalone probe checks two fresh loads, exclusive publication, empty anch
   assert.throws(f.capture,/Failed or revoked/);
 });
 
+test('generated reference mounts bottom before left side and rejects the reversed faceButt pair',t=>{
+  const f=fixture(t,null,generic),api=f.ctx.fastenerOperations,mount=api.MountFurniture;
+  api.MountFurniture=(info,args)=>{
+    const {panel1,panel2}=args;
+    assert.equal(panel1.Name,'D187L/bottom');
+    assert.equal(panel2.Name,'D187L/side-left');
+    return mount(info,{...args,panel1:panel2,panel2:panel1});
+  };
+  f.run();
+  const failure=f.read('failure.json');
+  assert.match(failure.message,/faceButt panel order D187L\/connector\/1/);
+  assert.equal(failure.anchorRestored,true);
+  assert.equal(f.events.includes('commit')||f.events.includes('save'),false);
+  assert.equal(fs.existsSync(f.get('receipt.json')),false);
+});
+
 test('controller checks screw and pin parameters before the first mount',t=>{
   for (const [kind,patch] of [
     ['connector',{DatumMode:0}],['connector',{FastType:3}],

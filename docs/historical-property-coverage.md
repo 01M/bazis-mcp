@@ -1,5 +1,13 @@
 # Historical defect property coverage
 
+## Joinery panel order
+
+Retain all 2,340 mutation IDs from `24a6e61`. The [generated controller regression](../tests/joinery-controller.test.mjs) checks bottom before left side at the first screw. Inject the former order at the synthetic API boundary and require the specific pair failure, restored anchor and no commit, save or receipt.
+
+The [runtime property](../tests/joinery-runtime.test.mjs) shuffles panel roots and sites independently with `BAZIS_PROPERTY_SEED=12648430`. On both reference and pinned routes it checks all 16 calls against hand-specific panel identities, side-first records and the full snapshot. [joinery-native-reverse-pair](../scripts/joinery-runtime-mutations.mjs) restores the failed side-first call and must fail that property in the source-only sandbox.
+
+For [native comparison](joinery-probe.md#facebutt-panel-order) retain the failed reference with four empty link lists. Only a fresh authorized reference can confirm the corrected axes, four carriers per pair, drilling, both reloads and closed XML.
+
 ## Joinery selection
 
 Retain all 2,315 IDs from `79ab49b`. Run the [full gates](testing.md#automated-gates) with `BAZIS_PROPERTY_SEED=12648430`. The 25 new mutations exercise the following controls.

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import {property} from '../fixtures/property.mjs';
 import {checkSnapshot,compareSnapshots} from '../scripts/joinery-evidence.mjs';
 import {specimen,articles} from '../scripts/joinery-probe.mjs';
 import {nativeContext} from './helpers/joinery-native.mjs';
@@ -155,6 +156,32 @@ test('both hands retain full native trees, meshes, links and associated bores ac
   checkSnapshot(bench,read,cards);
   compareSnapshots(mounted,read);
   assert.equal(read.tree[0].uid,mounted.tree.at(-1).uid);
+});
+
+test('property: faceButt mounts the end first and records the side first on both hands and depths',()=>{
+  property('faceButt panel order',8,({shuffle})=>{
+    for (const route of ['reference','f3d']) {
+      const {probe,api,bench,model}=lab(),mount=api.MountFurniture;
+      bench.sites=shuffle(bench.sites);
+      probe.buildPanels();
+      model.Objects=shuffle(model.Objects);
+      const pairs=[];
+      api.MountFurniture=(info,args)=>{
+        pairs.push([args.panel1.Name,args.panel2.Name]);
+        return mount(info,args);
+      };
+      const {mounts,mounted}=probe.mount(route);
+      assert.equal(pairs.length,16);
+      for (const [i,site] of bench.sites.entries()) {
+        const [id]=site.id.split('/'),left=id.endsWith('L');
+        const side=id+(left?'/side-left':'/side-right'),butt=id+(left?'/bottom':'/top');
+        assert.deepEqual(pairs[i],[butt,side]);
+        assert.deepEqual(site.panelIds,[side,butt]);
+        assert.deepEqual([...mounts[i].panelIds],[side,butt]);
+      }
+      checkSnapshot(bench,mounted,cards);
+    }
+  });
 });
 
 test('property: every measured pilot depth and secondary sink survive incorrect clipping',()=>{

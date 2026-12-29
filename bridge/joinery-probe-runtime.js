@@ -192,13 +192,14 @@ function joineryProbe(guard,bench) {
     for(const site of bench.sites) {
       const model=document('mount-'+site.id);
       const roots=rows(model.Count,i=>model.Objects[i]);
-      const [panel1,panel2]=site.panelIds.map(k=>roots.find(o=>id(o)===k));
-      check(panel1&&panel2&&!roots.some(o=>id(o)===site.id),'Missing pair or duplicate placement');
+      const [side,butt]=site.panelIds.map(k=>roots.find(o=>id(o)===k));
+      check(side&&butt&&!roots.some(o=>id(o)===site.id),'Missing pair or duplicate placement');
       const pin=()=>check(reference||guard.checkPinnedFile(site.kind)===selections[site.kind].FileName,
         'Source changed during mount');
       pin();
       try {
-        const result=api.MountFurniture(chosen[site.kind],{panel1,panel2,position:vec(site.seam),furnOwner:model});
+        // faceButt takes the end panel first. Receipts and link queries stay side-first.
+        const result=api.MountFurniture(chosen[site.kind],{panel1:butt,panel2:side,position:vec(site.seam),furnOwner:model});
         pin();
         check(result&&model.Count===roots.length+1&&objectTypeChecker.ObjectIsFastener(result)&&!result.List&&
           !roots.some(o=>uid(o)===uid(result))&&rows(model.Count,i=>uid(model.Objects[i])).includes(uid(result)),
