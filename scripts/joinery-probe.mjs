@@ -7,15 +7,17 @@ import {isDeepStrictEqual} from 'node:util';
 import {privateDirectory,readSingleLinkFile} from './local-files.mjs';
 import {emptySeedPin} from './empty-seed.mjs';
 import {currentCleanRevision} from './product-worker-bundle.mjs';
-import {checkCards} from './joinery-evidence.mjs';
+import {checkCards,dowelEndDepth} from './joinery-evidence.mjs';
 
 export const flags={engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false};
 export const articles={connector:'KON 7x50 IB',dowel:'8x30'};
 export const stock={material:'МДФ тестовый 16 мм',code:'LAB-MDF16'};
 
-// Independent global predictions, with +Z towards the front. No catalog input
-// can alter a panel, a joint, an offset or a clipped drilling expectation.
-export function specimen(edited=false) {
+// Independent global predictions, +Z towards the front. Only the witnessed
+// connector identity and dowel end depth vary. Never infer depth from readback.
+export function specimen(edited=false,cards) {
+  if (cards !== undefined) checkCards(cards);
+  const depthMm=cards ? dowelEndDepth(cards) : 22;
   const panels=[],sites=[],joints=[];
   for (const [index,id] of ['D187L','D187R','D219L','D219R'].entries()) {
     const left=id.endsWith('L'), sign=left?1:-1, depth=Number(id.slice(1,4));
@@ -35,9 +37,10 @@ export function specimen(edited=false) {
       for (const [i,offset] of (screw?offsetsMm:dowelOffsetsMm).entries()) {
         const z=depth-offset;
         const bore=(panelId,x,dx,d,t,drillMode=2)=>({panelId,at:[x,y,z],axis:[dx,0,0],d,t,drillMode});
-        sites.push({id:id+'/'+kind+'/'+(i+1),kind,article:articles[kind],panelIds:[receiverId,identity],seam:[seam,y,z],
+        sites.push({id:id+'/'+kind+'/'+(i+1),kind,article:cards ? cards[kind].article : articles[kind],
+          panelIds:[receiverId,identity],seam:[seam,y,z],
           bores:[screw?bore(receiverId,outer,sign,8,16,1):bore(receiverId,seam,-sign,8,10),
-            bore(identity,seam,sign,screw?5:8,screw?35:22)]});
+            bore(identity,seam,sign,screw?5:8,screw?35:depthMm)]});
       }
     }
   }
@@ -79,7 +82,7 @@ export function probeArguments(args) {
 }
 
 // Only repository sources are executable. Private values enter as JSON data.
-export function probeScript(grant,edited=false) {
+export function probeScript(grant,edited=false,cards) {
   const evidence=source('./joinery-evidence.mjs').replace(/^export /gm,'');
   const files=source('./local-files.mjs').split('export function ensureLocalLab(')[0]
     .replace(/^import .*;$/gm,'').replace(/^export /gm,'');
@@ -87,9 +90,9 @@ export function probeScript(grant,edited=false) {
     "(() => { 'use strict';",
     "const fs=require('fs'),path=require('path'),{createHash}=require('crypto');",
     'const {privateDirectory,readSingleLinkFile}=(()=>{',files,'return {privateDirectory,readSingleLinkFile};})();',
-    'const evidence=(()=>{',evidence,'return {checkCards,checkSnapshot,compareSnapshots};})();',
+    'const evidence=(()=>{',evidence,'return {checkCards,dowelClearance,checkSnapshot,compareSnapshots};})();',
     source('../bridge/joinery-probe-runtime.js'),source('../bridge/joinery-probe-controller.js'),
-    'const scope=JSON.parse('+JSON.stringify(JSON.stringify({grant,edited,bench:specimen(edited)}))+');',
+    'const scope=JSON.parse('+JSON.stringify(JSON.stringify({grant,edited,bench:specimen(edited,cards)}))+');',
     'execution.ContinueExecution();',
     'setTimeout(()=>{try {runJoineryProbe(scope,evidence);} catch(error) {console.error(String(error.message));}',
     'finally {execution.CancelExecution();}},50);','})();',''
@@ -112,7 +115,8 @@ export function prepareProbe(args,root,revision,seed,reference) {
   const seedPin=emptySeedPin(seed);
   check(seedPin.sha256===options.seedSha256,'Seed pin mismatch');
   const cardsData=readFile(path.join(root,'cards.json'));
-  checkCards(json(cardsData));
+  const cards=json(cardsData);
+  checkCards(cards);
   const input={'cards.json':cardsData,[start]:seed,'anchor.b3d':seed};
   let referenceFiles=null;
   if (options.mode==='f3d') {
@@ -133,7 +137,7 @@ export function prepareProbe(args,root,revision,seed,reference) {
   const issuedAt=Date.now();
   const grant={...options,probeId,dir,issuedAt,expiresAt:issuedAt+ttl,authorizeLab:true,authorizeSave:true,
     cardsSha256:hash(cardsData),referenceFiles,...flags};
-  const script=probeScript(grant),edit=options.mode==='f3d'?probeScript(grant,true):null;
+  const script=probeScript(grant,false,cards),edit=options.mode==='f3d'?probeScript(grant,true,cards):null;
   const manifest={script:variants(script),edit:edit?variants(edit):null,grantSha256:hash(JSON.stringify(grant))};
   fs.mkdirSync(dir);
   privateDirectory(dir);
@@ -180,7 +184,7 @@ export function readAttempt(id,root=process.cwd(),revision=currentCleanRevision(
   check(grantSha256===manifest.grantSha256 && grantSha256===receipt.grantSha256 &&
     grantSha256===hash(JSON.stringify(grant)),'Changed grant');
   for (const [leaf,allowed,edited] of [[run,manifest.script,false],...(replay?[[inspect,manifest.edit,true]]:[])])
-    check(isDeepStrictEqual(allowed,variants(probeScript(grant,edited))) && allowed.includes(hash(read(leaf))),'Changed script');
+    check(isDeepStrictEqual(allowed,variants(probeScript(grant,edited,cards))) && allowed.includes(hash(read(leaf))),'Changed script');
   for (const key of Object.keys(flags)) check(grant[key]===false && receipt[key]===false,'Approval forbidden');
   const model=read('export/'+id+'.b3d');
   check(model.subarray(0,4).toString()==='BZ85' && hash(model)===receipt.modelSha256 &&

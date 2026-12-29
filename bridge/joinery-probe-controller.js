@@ -111,6 +111,7 @@ function runJoineryProbe({grant,bench,edited},evidence) {
   verify();
   const cards=load('cards.json');
   evidence.checkCards(cards);
+  record.dowelBottomClearanceMm=evidence.dowelClearance(cards);
   attempt={probeId,grantSha256,at:validTime()};
   write(marker,attempt);
   try {
@@ -124,6 +125,8 @@ function runJoineryProbe({grant,bench,edited},evidence) {
       },
       recordSnapshot(label,snap) {record.diagnostic={label,snap};},
       confirmArticle(kind,data) {
+        // Both raw selections are already on disk. The declared Params.Name
+        // and the mounted object's nativeName are independent exact pins.
         return data.accepted===true && data.datum===3 && data.FindDatumMode===3 && data.errors.length===0 &&
           typeof data.FileName==='string' && (mode==='reference'||data.FileName===source(kind)) &&
           (mode==='f3d'&&data.Params===null || data.Params?.Name===cards[kind].label &&

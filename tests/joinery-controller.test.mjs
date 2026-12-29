@@ -13,20 +13,26 @@ const args=['--mode','reference','--authorize-lab','--authorize-save','--revisio
 const cards=Object.fromEntries(Object.entries(articles).map(([kind,article])=>[kind,{
   article,unit:'шт',label:article,name:article,code:'TEST-'+kind,source:'synthetic',witnessed:true,nativeName:article
 }]));
-function scratch(t) {
+const generic={
+  connector:{...cards.connector,article:'7x50',name:'Sample screw 7x50',
+    label:'Sample screw 7x50 (Артикул TEST-connector)',nativeName:'Sample screw 7x50\rTEST-connector'},
+  dowel:{...cards.dowel,name:'Sample dowel 8x30',label:'Sample dowel 8x30\rTEST-dowel',
+    nativeName:'Sample dowel 8x30 (Артикул TEST-dowel)',endDepthMm:20}
+};
+function scratch(t,selection=cards) {
   const root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'joinery-test-')));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  fs.writeFileSync(path.join(root,'cards.json'),JSON.stringify(cards));
+  fs.writeFileSync(path.join(root,'cards.json'),JSON.stringify(selection));
   return root;
 }
-function fixture(t,ref) {
-  const root=ref?.root??scratch(t);
+function fixture(t,ref,selection=ref?.attempt.cards??cards) {
+  const root=ref?.root??scratch(t,selection);
   const input=ref?ref.transferArgs:args;
   const [start,script]=prepareProbe(input,root,revision,seed,ref?.attempt);
   const dir=path.dirname(start),id=path.basename(dir),get=leaf=>path.join(dir,leaf);
   assert.equal(start,get('Start-JoineryProbe.b3d'));
   assert.equal(script,get('Run-JoineryProbe.js'));
-  const ctx=nativeContext(specimen(),cards),doc=ctx.currentFileData,events=ctx.events;
+  const ctx=nativeContext(specimen(false,selection),selection),doc=ctx.currentFileData,events=ctx.events;
   doc.filename=start;
   let saved,now=Date.now();
   const modelFile=get('export/'+id+'.b3d');
@@ -58,8 +64,8 @@ function fixture(t,ref) {
   const stop=()=>{now+=3600000;};
   return {root,dir,id,get,doc,ctx,events,io,read,override,run,stop,modelFile,capture,saved:()=>saved};
 }
-function completed(t) {
-  const f=fixture(t);
+function completed(t,selection=cards) {
+  const f=fixture(t,null,selection);
   f.run();
   assert.ok(!f.events.some(x=>x.startsWith('error:')),f.events.join('\n'));
   f.attempt=f.capture();
@@ -100,6 +106,7 @@ test('standalone probe checks two fresh loads, exclusive publication, empty anch
   f.run();
   assert.ok(!f.events.some(x=>x.startsWith('error:')),f.events.join('\n'));
   const r=f.capture().receipt;
+  assert.equal(r.dowelBottomClearanceMm,2);
   assert.deepEqual(f.events.filter(x=>x.startsWith('choose:')),['choose:connector','choose:dowel']);
   assert.deepEqual(f.events.filter(x=>/^(load:|commit|save)/.test(x)),['commit','save','load:candidate.b3d','load:'+f.id+'.b3d','load:anchor.b3d']);
   assert.equal(f.doc.model.Count,0);
@@ -194,8 +201,8 @@ test('commit, both reloads and anchor failures retain diagnostics without publis
   }
 });
 
-test('pinned transfer uses no dialogs and inspects only a separately changed copy after shutdown',t=>{
-  const ref=completed(t),f=fixture(t,ref);
+function transferAndEdit(t,ref) {
+  const f=fixture(t,ref);
   f.run();
   assert.ok(!f.events.some(x=>x.startsWith('error:')),f.events.join('\n'));
   assert.equal(f.capture().receipt.dialogs,0);
@@ -211,8 +218,57 @@ test('pinned transfer uses no dialogs and inspects only a separately changed cop
   assert.equal(edited.published.bores.filter(h=>h.carrier===String(carrier.UID)&&h.at[2]===118).length,2);
   assert.equal(edited.inputSha256,f.capture().receipt.modelSha256);
   assert.equal(f.events.filter(x=>x==='save').length,1);
+  return f;
+}
+
+test('pinned transfer uses no dialogs and inspects only a separately changed copy after shutdown',t=>{
+  const ref=completed(t),f=transferAndEdit(t,ref);
   ref.override('witness.json',{synthetic:false});
   assert.throws(f.capture,/Changed reference/);
+});
+
+test('confirmed 7x50 retains zero dowel clearance through reference, transfer and edit',t=>{
+  const ref=completed(t,generic),f=transferAndEdit(t,ref);
+  for (const r of [ref.attempt.receipt,f.capture().receipt,f.read('edited/receipt.json')]) {
+    assert.equal(r.dowelBottomClearanceMm,0);
+    for (const snap of r.route==='edited'?[r.published]:[r.mounted,r.candidate,r.published]) {
+      assert.equal(snap.bores.length,32);
+      assert.deepEqual(snap.countersinks,[]);
+      const ends=snap.bores.filter(h=>h.d===8&&!h.panelId.includes('/side-'));
+      assert.deepEqual(ends.map(h=>h.t),Array(8).fill(20));
+    }
+  }
+});
+
+test('both selections survive mismatched dialog names, mounted names and dowel depths',t=>{
+  for (const cause of ['connector','dowel','mounted','depth']) {
+    const f=fixture(t,null,generic),api=f.ctx.fastenerOperations;
+    const choose=api.ChooseFurnitureInfo,mount=api.MountFurniture;
+    api.ChooseFurnitureInfo=function(info,...rest){
+      const result=choose.call(this,info,...rest);
+      if (info.kind===cause) info.Params.Name=generic[cause].name;
+      return result;
+    };
+    api.MountFurniture=function(info,...rest){
+      const item=mount.call(this,info,...rest);
+      if (cause==='mounted'&&info.kind==='connector') item.Name=generic.connector.label;
+      if (cause==='depth'&&info.kind==='dowel') item.Holes.Items[1].Depth=22;
+      return item;
+    };
+    f.run();
+    const failure=f.read('failure.json');
+    assert.match(failure.message,cause==='depth'?/local definition/:
+      cause==='mounted'?/mounted article/:/Unsupported article/);
+    for (const kind of Object.keys(generic)) {
+      const data=f.read('selection-'+kind+'.json');
+      assert.equal(data.Params.Name,kind===cause?generic[kind].name:generic[kind].label);
+      assert.deepEqual(data,failure.selections[kind]);
+    }
+    assert.equal(f.events.some(x=>x.startsWith('mount:')),cause==='mounted'||cause==='depth');
+    assert.equal(failure.anchorRestored,true);
+    assert.equal(f.events.includes('commit')||f.events.includes('save'),false);
+    assert.equal(fs.existsSync(f.get('receipt.json')),false);
+  }
 });
 
 test('transfer rejects a changed source before mounting and drift from the approved reference',t=>{

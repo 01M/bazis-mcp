@@ -4,11 +4,25 @@ const xml = 'joinery XML retains eight physical articles per kind without adding
 const witness = 'joinery witnesses cover closed files, independent countersinks and every approval flag';
 const edit = 'joinery transfer rechecks its reference and the shifted copy in native and XML evidence';
 const ownership = 'property: changed native UIDs and order preserve seats but a substituted carrier never does';
+const dimensions = 'parametric cards bind exact sizes, codes and permitted end depths';
+const depth = 'parametric review binds zero clearance, card depth and explicit absence of a separate sink';
+const actual = 'property: a changed dowel depth or foreign size never matches a witnessed pair';
 
 export const joineryReviewMutations = [
   [cards,'unwitnessed','c.witnessed === true','true'],
   [cards,'contradictory-size','!printed.some(s =>','true || !printed.some(s =>'],
-  [cards,'native-code','[c.name,c.name+\'\\r\'+c.code].includes(c.nativeName)','true'],
+  [cards,'native-code','names.includes(c.nativeName)','true'],
+  [dimensions,'foreign-label-code','names.includes(c.label)','true'],
+  [dimensions,'other-screw',"['KON 7x50 IB','7x50'].includes(c.article)",'true'],
+  [dimensions,'other-dowel',"c.article === '8x30'",'true'],
+  [dimensions,'unconfirmed-size','printed.some(s => article.test(s))','true'],
+  [dimensions,'foreign-mechanism','/rastex|9059487|79467|J10/i.test(s)','false'],
+  [dimensions,'chained-size','(?:x\\d+(?:[.,]\\d+)?)+','x\\d+(?:[.,]\\d+)?'],
+  [dimensions,'arbitrary-depth','depth === 20 || depth === 22','true'],
+  [dimensions,'null-default',"Object.hasOwn(dowel,'endDepthMm')",'dowel.endDepthMm != null'],
+  [depth,'stale-end-plan','site.bores[1].t === dowelEndDepth(cards)','true'],
+  [depth,'invent-clearance','dowelEndDepth(cards) - (30 - 10)','2'],
+  [actual,'interchangeable-depth','near(h.t,b.t)','(near(h.t,b.t) || [20,22].includes(h.t))'],
   [snap,'nested','r.parentUid === null','true'],
   [snap,'local-frame','samePoint(p,localFrame[i])','true'],
   [snap,'contour','sameList(row.contour.map(segment).sort(),rectangle)','true'],
@@ -30,6 +44,14 @@ export const joineryReviewMutations = [
   'tests/joinery-review.test.mjs',title,[[from,to]]]);
 
 for (const [title,id,from,to] of [
+  [depth,'clearance-report','r.dowelBottomClearanceMm === dowelClearance(cards)','true'],
+  [depth,'clearance-summary','dowelBottomClearanceMm:dowelClearance(attempt.cards)','dowelBottomClearanceMm:2'],
+  [depth,'omit-edit-card','specimen(true,attempt.cards)','specimen(true)'],
+  [depth,'unwitnessed-absence','w.noSeparateCountersink === true','w.countersinks.length === 0'],
+  [depth,'hidden-sinks','!explicit && w.countersinks.length === 0','w.countersinks.length === 0'],
+  [depth,'contradictory-seats','!explicit && w.countersinks.length === 0','!explicit'],
+  [actual,'waive-xml-depth','matchBores(expected,row.holes).ok',
+    'matchBores(expected,row.holes).ok || row.holes.some(h => h.d===8 && [20,22].includes(h.t))'],
   [cards,'selection-label','p?.Name === cards[kind].label','true'],
   [cards,'choice-datum','s.FindDatumMode === 3','true'],
   [cards,'choice-errors','same(s.errors,[])','true'],

@@ -1,5 +1,13 @@
 # Historical defect property coverage
 
+## Parametric joinery cards
+
+Preserve all 2,281 mutation IDs on `e274747`. The [controller](../scripts/joinery-controller-mutations.mjs) adds three controls for dialog substitution, a stale generated plan and false clearance. [Oracle and review](../scripts/joinery-review-mutations.mjs) add 18 for article and code conflicts, unsupported sizes, hidden depth changes, clearance, edited plans, contradictory head observations and XML. The existing native-code mutation still removes the exact mounted name check.
+
+* [Controller regressions](../tests/joinery-controller.test.mjs) keep both raw selections before rejecting a name mismatch. Exercise the generic card through two reloads, transfer and edit with zero clearance.
+* [Seeded drilling](../tests/joinery-review.test.mjs) varies the card, panel, snapshot and size spelling. Change one clipped bore or one XML blind depth independently. Fixed cases cover both directions of 20 ↔ 22 mm, omitted depth, 32 versus 40 holes and conflicting absence evidence. [Real SAX](../tests/joinery-review-xml.test.mjs) repeats the XML substitutions with updated witness hashes.
+* For native reproduction use the [standalone procedure](joinery-probe.md). Compare raw dialog names and mounted names to their respective pins. Require the same declared end depth in local definitions, body drilling, both reloads and closed XML. Pilot depth, physical seating and the shop allowance remain separate checks.
+
 ## Package 2A
 
 Retain the 2,149 IDs on `0aa7d5d`, including the duplicate recipe key guard after indexing by identity. Run the [full gates](testing.md#automated-gates) with the default property seed. The following 132 additions cover synthetic evidence.

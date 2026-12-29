@@ -8,7 +8,7 @@ import {nativeContext} from './helpers/joinery-native.mjs';
 
 const source=readFileSync(new URL('../bridge/joinery-probe-runtime.js',import.meta.url),'utf8');
 const cards=Object.fromEntries(Object.entries(articles).map(([kind,article])=>[kind,
-  {label:'Synthetic '+article,nativeName:article+'\r'+kind}]));
+  {article,label:'Synthetic '+article,nativeName:article+'\r'+kind}]));
 function lab(crlf=false) {
   const bench=specimen(),ctx=nativeContext(bench,cards),log={},pins=[];
   const guard={

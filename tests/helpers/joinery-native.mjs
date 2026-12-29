@@ -66,7 +66,7 @@ export function nativeContext(bench,cards) {
       const dx=panel1.GabMin.x<panel2.GabMin.x?1:-1,screw=info.kind==='connector';
       const defs=screw?
         [bore(point(-dx*16,0,0),point(dx,0,0),8,16,1),bore(point(0,0,0),point(dx,0,0),5,35)]:
-        [bore(point(0,0,0),point(-dx,0,0),8,10),bore(point(0,0,0),point(dx,0,0),8,22)];
+        [bore(point(0,0,0),point(-dx,0,0),8,10),bore(point(0,0,0),point(dx,0,0),8,cards.dowel.endDepthMm??22)];
       const triangle=[point(0,0,0),point(1,0,0),point(0,1,0)];
       const f=Object.assign(object('fastener',furnOwner),{Position:position,Name:cards[info.kind].nativeName,
         DatumMode:3,Holes:list(defs),panels:[panel1,panel2],...mesh([triangle])});

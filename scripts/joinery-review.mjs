@@ -2,7 +2,7 @@
 // in the CLI. The source-only tests use the same SAX event reducer.
 import {join} from 'node:path';
 import {isDeepStrictEqual as same} from 'node:util';
-import {checkCards,checkSnapshot,compareSnapshots} from './joinery-evidence.mjs';
+import {dowelClearance,dowelEndDepth,checkSnapshot,compareSnapshots} from './joinery-evidence.mjs';
 import {specimen,flags,articles,hash,json} from './joinery-probe.mjs';
 import {projectPanelBores,matchBores} from './measured-xml-verify.mjs';
 
@@ -69,6 +69,7 @@ function verifyXml(bench,cards,explicit,{audit,panels,hardware}) {
 }
 
 function verifyExport({read,cards,grant,receipt},r,bench,parse,editing=false) {
+  check(r.dowelBottomClearanceMm === dowelClearance(cards), 'dowel clearance differs from card');
   const prefix = editing ? 'edited/' : '';
   const xml = read(prefix+'export.xml'), w = json(read(prefix+'witness.json'));
   check(w.probeId === grant.probeId && w.revision === grant.revision && w.route === r.route &&
@@ -80,20 +81,23 @@ function verifyExport({read,cards,grant,receipt},r,bench,parse,editing=false) {
     check(w.inputSha256 === receipt.modelSha256 && w.editedOnSeparateCopy === true &&
       w.propertiesEditable === true && w.savedAndReopened === true, 'missing edit witness');
   }
-  check(w.noInsideCups === true && w.countersinks.length === 8, 'countersink inventory');
-  for (const site of bench.sites.filter(s => s.kind === 'connector')) {
+  const explicit = r.published.countersinks.length === 8;
+  const absent = w.noSeparateCountersink === true;
+  check(w.noInsideCups === true && Array.isArray(w.countersinks) &&
+    (absent ? !explicit && w.countersinks.length === 0 :
+      [undefined,false].includes(w.noSeparateCountersink) && w.countersinks.length === 8), 'countersink inventory');
+  if (!absent) for (const site of bench.sites.filter(s => s.kind === 'connector')) {
     const a = w.countersinks.find(s => s.id === site.id), b = site.bores[0];
     check(a && a.panelId === b.panelId && same(a.at,b.at) && same(a.axis,b.axis) &&
       a.d === 10 && a.t === 1.5 && a.flush === true &&
       typeof a.observation === 'string' && a.observation.trim(), 'external countersink '+site.id);
   }
   const parsed = parse(new TextDecoder('utf-8',{fatal:true}).decode(xml),{measured:true});
-  verifyXml(bench,cards,r.published.countersinks.length === 8,parsed);
+  verifyXml(bench,cards,explicit,parsed);
 }
 
 function verifyAttempt(attempt,parse) {
-  const bench = specimen();
-  checkCards(attempt.cards);
+  const bench = specimen(false,attempt.cards);
   verifyMount(attempt,bench);
   verifyExport(attempt,attempt.receipt,bench,parse);
 }
@@ -113,7 +117,7 @@ export function reviewProbe(id,edited,load,parse) {
     compareSnapshots(ref.receipt.published,receipt.published);
   }
   if (edited) {
-    const r = json(read('edited/receipt.json')), model = read('edited/result.b3d'), bench = specimen(true);
+    const r = json(read('edited/receipt.json')), model = read('edited/result.b3d'), bench = specimen(true,attempt.cards);
     check(r.route === 'edited' && r.api === 9 && r.cleanStop === true && r.probeId === id && r.revision === grant.revision &&
       r.grantSha256 === receipt.grantSha256 && r.inputSha256 === receipt.modelSha256 &&
       r.modelSha256 !== r.inputSha256 && model.subarray(0,4).toString() === 'BZ85' &&
@@ -125,6 +129,7 @@ export function reviewProbe(id,edited,load,parse) {
   return {probeId:id,revision:grant.revision,route:grant.mode,modelSha256:receipt.modelSha256,
     referenceCompared:replay,editCompared:edited,panels:8,connectors:8,dowels:8,
     bores:receipt.published.bores.length,explicitCountersinks:receipt.published.countersinks.length,
+    dowelEndDepthMm:dowelEndDepth(attempt.cards),dowelBottomClearanceMm:dowelClearance(attempt.cards),
     fittingsWithoutMesh:receipt.published.tree.filter(r => r.kind === 'fastener' && !r.triangles).length,
     errors:0,...flags};
 }

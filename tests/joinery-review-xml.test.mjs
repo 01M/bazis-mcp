@@ -2,7 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {review} from '../scripts/Review-JoineryProbe.mjs';
 import {hash} from '../scripts/joinery-probe.mjs';
-import {sample,xmlText} from './helpers/joinery-review.mjs';
+import {parametric,sample,withoutSink,xmlText} from './helpers/joinery-review.mjs';
+
+test('real SAX review accepts 32 bores only at the declared dowel end depth', () => {
+  for (const depth of [20,22]) {
+    const a=withoutSink(sample('reference',null,xmlText,parametric(depth)));
+    const check=()=>review(a.grant.probeId,false,()=>a);
+    const result=check();
+    assert.deepEqual([result.bores,result.explicitCountersinks,result.dowelBottomClearanceMm],[32,0,depth-20]);
+    a.files['export.xml']=a.files['export.xml'].replace('<Глубина>'+depth+'<','<Глубина>'+(42-depth)+'<');
+    a.files['witness.json'].xmlSha256=hash(a.files['export.xml']);
+    assert.throws(check,/XML local drilling/);
+  }
+});
 
 test('real SAX joinery review checks all three witnessed documents and rejects stale edited drilling', () => {
   const ref=sample('reference',null,xmlText), a=sample('f3d',ref.grant.probeId,xmlText);

@@ -2,6 +2,12 @@
 
 **Stage 9 — C4 accepted for the tested support geometry.** [Next calibration](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
+## Parametric joinery cards
+
+**Offline scope.** `Bind witnessed joinery cards to exact dowel drilling and head evidence` has sole parent `e274747`. The [standalone probe](joinery-probe.md) now checks a witnessed generic 7×50 or marked KON 7×50 IB with an 8×30 dowel. The exact declared 20 or 22 mm end depth applies through edited XML. A 32-bore reference can record witnessed absence of a separate countersink. The 20 mm case reports zero bottom clearance. The shop allowance is +2 mm. No live selection, mount, seating or shop acceptance is established by this change.
+
+**Revision check.** Resolve this subject and parent to a single SHA. Inspect both Windows logs (Node 22.14.0 and 26) in one full validation attempt for 1,285 tests each, zero skips, all 2,281 previous mutation IDs plus [21 new controls](historical-property-coverage.md#parametric-joinery-cards) killed and both exits zero. Advance main only from that parent and verify `CI mode = reuse` names that validation run and SHA.
+
 ## Package 2A
 
 **Offline scope.** `Add measured display names and a one-shot joinery calibration probe` has sole parent `0aa7d5d`. [Optional names](operator-guide.md#display-names) reach native panel and block creation, numbering readback, grouped XML review and A3 captions. The [standalone probe](operator-guide.md#standalone-joinery-probe) isolates the two dialog selections, eight synthetic MDF panels, 16 placements, independent drilling and saved readback from the resident host. The [review](joinery-probe.md) requires witnessed exports of the reference, pinned file transfer and edited copy. Pilot depths 36 and 37 mm remain diagnostic failures against the 35 mm card. Native acceptance and production approval remain open.
@@ -114,7 +120,7 @@ Preserved as compatibility layer; full historical records live in [status-histor
 
 | Blocker | Current state | What is needed |
 | --- | --- | --- |
-| Carcass joints | KON 7×50 IB with 8×30 dowels remains calculated only. Access and concealed head coverage require installation evidence. | One separately authorized synthetic bench on 16 mm MDF at 187 and 219 mm. Verify datum, countersink, pilot depth, binding, closed XML, transfer and editability before enabling the pair. |
+| Carcass joints | 7×50 screws and 8×30 dowels still need native calibration. The calculated KON layout retains its +2 mm allowance. | One separately authorized synthetic bench on 16 mm MDF at 187 and 219 mm. Verify datum, head seating, pilot and dowel depths, binding, closed XML, transfer and editability. Resolve bottom clearance, access and concealment with the shop. |
 | Shelf supports | C4 confirmed geometry and drilling for the two tested assemblies. Its material match was provisional. | Check exact material, drill point, residual wall, load, bearing, retention and fit with the shop. |
 | Corner & lift-up engineering/shop approval | Native `90°` geometry, seam bearing, cutouts, rotated `MOVENTO 400`/`71B3550`, `doorLift` axes and closed XML accepted on `d1b0c3e`/`193ab1a` | Calibrated lift-up catalog hardware (AVENTOS/gas struts), force/load selection, real joint strength and site clearance review by human furniture engineer |
 | Saved edits and revision provenance | Synthetic API 9 capture, existing-order audit, three-way comparison and document drift passed offline | Verify measured keys, pose, real cuts and bores on one separately approved edited copy (`OrderReference.ps1` → `Review-Order.mjs`). Witness the closed export. A checksum alone cannot establish when a document was generated. |

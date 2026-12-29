@@ -1,6 +1,6 @@
 # Development handoff
 
-**Stage 9 — check the connector reference after separate authorization.** Identify `Add measured display names and a one-shot joinery calibration probe` by its sole parent `0aa7d5d`. Verify [both Windows logs and main reuse](docs/status.md#package-2a). Preserve all attempts outside Git. A, B3 and [C4](docs/archive/native-results.md#c4-shelf-supports) are closed for their tested scopes. Do not rerun them. C4 passed both native reloads on `c3c0552` and strict comparison of its unchanged export on `0aa7d5d`.
+**Stage 9 — check the connector reference after separate authorization.** Identify `Bind witnessed joinery cards to exact dowel drilling and head evidence` by its sole parent `e274747`. Verify [both Windows logs and main reuse](docs/status.md#parametric-joinery-cards). Preserve all attempts outside Git. A, B3 and [C4](docs/archive/native-results.md#c4-shelf-supports) are closed for their tested scopes. Do not rerun them. C4 passed both native reloads on `c3c0552` and strict comparison of its unchanged export on `0aa7d5d`.
 
 ```powershell
 node scripts/SessionBrief.mjs
@@ -11,7 +11,7 @@ node --test tests/display-name.test.mjs tests/joinery-controller.test.mjs tests/
 
 Run the private offline verifier and inspection self-test from the launch plan bound to the integrated revision. Review the [required contacts](docs/measured-design.md#required-carcass-contacts). Native preparation of a full order must list every unresolved contact even when the remaining geometry passes. Preserve the separate calculated and native totals. Do not add holes for spare positions.
 
-1. **Reference** · Confirm the shop cards for KON 7×50 IB and wood dowel 8×30 on 16 mm MDF. Follow [local preparation](docs/operator-guide.md#standalone-joinery-probe) outside the resident host. Capture both hands at depths 187 and 219 mm. Verify the outward Ø8 passage, countersink, observed Ø5 pilot depth, paired dowel holes, links, tree, two reloads and [closed XML](docs/joinery-probe.md). Preserve raw selections even on unsupported datum or article.
+1. **Reference** · Follow [local preparation](docs/operator-guide.md#standalone-joinery-probe) outside the resident host only with new permission. Check the witnessed 7×50 screw and 8×30 dowel on 16 mm MDF at depths 187 and 219 mm, both hands. Preserve raw selections and compare the two exact API names separately. Require Ø8 through, Ø5 × 35 pilots, paired Ø8 × 10 and Ø8 × 20 holes for the 20 mm card, links, tree, two reloads and [closed XML](docs/joinery-probe.md). For no separate head bore require 32 drills and witnessed absence. Stop on any mismatch. Zero bottom clearance leaves the +2 mm shop allowance unresolved.
 2. **Transfer** · After a matched reference and separate permission use two pinned `.f3d` fragments without a dialog. Check the 32 mm shift of both holes on an independently saved copy and preservation of both article quantities. Without the exact fragments keep automated mounting blocked.
 3. **Names** · On the next suitable new measured draft only, opt into [Russian display names](docs/operator-guide.md#display-names) and witness the native tree, grouped numbering, XML identities and A3 captions. This does not require a repeat of an accepted cabinet.
 

@@ -4,22 +4,27 @@ Use [the operator guide](operator-guide.md) for authorization and preparation. K
 
 ## Before preparation
 
-Create one UTF-8 `cards.json` in the bench root from two individually witnessed catalog entries. The following illustrates **synthetic data only**. Replace all example names, codes, labels and source notes with observed values. Preserve the literal `article` fields. Use the exact dialog label for `label`, the separate object and material name for `name` and the actual inventory code for `code`. The native name can be the name alone or the name followed by a carriage return and the same code. Both records must use pieces. The two names, labels and codes must distinguish the entries.
+Create one UTF-8 `cards.json` in the bench root from two individually witnessed catalog entries. The following illustrates **synthetic data only**. Replace all example names, codes, labels and source notes with observed values. Use the literal connector article `7x50` for a confirmed generic screw or `KON 7x50 IB` for the specifically marked variant. The dowel article is always `8x30`. A different size, a conflicting article or an unconfirmed choice blocks the probe.
+
+Keep `name` and `code` separate for both XML object and main material. Pin `label` to the exact `Params.Name` and `nativeName` to the exact mounted `o.Name`. Supported spellings are `Name`, `Name\rCode` (one carriage return) and `Name (Артикул Code)`. A distinct plain dialog label is also permitted. Each observation must match its own declared string, including case, spaces and the choice of `x`, `х` or `×`. Only size checks fold these characters. The two cards must have distinct labels, codes and native names and use pieces.
+
+The [API reference](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html) describes both name fields as strings. A catalog string alone cannot establish their live formatting. The controller writes each raw selection before article comparison. On mismatch keep `selection-connector.json`, `selection-dowel.json` and any mounted tree in the same attempt. Cancellation stops at the current choice. A pre-mount stop leaves the object name unobserved.
 
 ```json
 {
   "connector": {
-    "article": "KON 7x50 IB",
-    "label": "KON 7x50 IB",
-    "name": "Example KON 7x50 IB",
+    "article": "7x50",
+    "label": "Example screw 7x50 (Артикул EXAMPLE-S)",
+    "name": "Example screw 7x50",
     "code": "EXAMPLE-S",
-    "nativeName": "Example KON 7x50 IB\rEXAMPLE-S",
+    "nativeName": "Example screw 7x50\rEXAMPLE-S",
     "unit": "шт",
     "source": "Synthetic card S",
     "witnessed": true
   },
   "dowel": {
     "article": "8x30",
+    "endDepthMm": 20,
     "label": "8x30",
     "name": "Example wood dowel 8x30",
     "code": "EXAMPLE-D",
@@ -31,15 +36,22 @@ Create one UTF-8 `cards.json` in the bench root from two individually witnessed 
 }
 ```
 
-Keep the original card file byte-for-byte for transfer. Confirm the connector variant, wooden dowel length, drilling directions, tool depths and countersinks with the shop. Missing or contradictory data stops preparation.
+Keep the original card file byte-for-byte for transfer. The screw requires an Ø8 passage through 16 mm and an Ø5 × 35 mm end pilot. Each dowel has an Ø8 × 10 mm face hole. Its Ø8 end hole must match the card in local definitions, calculated drilling, both reloads, XML and the edited copy. Only the two numeric depths below are supported. Omission retains the original 22 mm expectation.
+
+| `dowel.endDepthMm` | `dowelBottomClearanceMm` in receipt and review | Meaning |
+| --- | --- | --- |
+| 20 | 0 | No bottom clearance. This misses the shop allowance by 2 mm. |
+| 22 or omitted | 2 | Nominal +2 mm allowance for the 20 mm remaining length. |
+
+The review compares calibration evidence only. Physical head seating, drill point, adhesive space and shop acceptance remain open.
 
 ## Closed export and witness
 
 For each attempt use its own `evidence/<probeId>/`. Read the attempt marker and receipt before touching the published copy. Keep the original ID and stop on failure, revocation, missing completion, inconsistent records or uncertainty. Never recreate a missing receipt by hand.
 
 1. After successful restoration and shutdown, hash the closed `export/<probeId>.b3d`. Open that exact file for native export without edits. Preserve identity properties, panel designations, dimensions, local drilling, materials, piece units and article codes. Export `export.xml` in UTF-8. Close the unchanged model. Hash both files and record the actual warning count.
-2. Record all eight observed external head seats separately, including position, axis, diameter, depth, flush seating and a short observation identifying the actual section or other evidence. Keep the evidence even if there is a mismatch. A triangle count or a target dimension alone cannot establish a countersink. If the native calculation includes separate Ø10 × 1.5 mm blind bores, all eight must also be present in XML. A partial set fails. Without a separate operation the comparison requires 32 bores and all eight independent seat observations.
-3. Write `witness.json` alongside the XML. Use lowercase hexadecimal SHA-256 values. The following **incomplete example** shows the first seat only. Supply every observed seat, including both hands and depths. `at` and `axis` refer to world coordinates in the probe, with positions measured in mm. Each `id` ends in `/connector/1` or `/connector/2` under `D187L`, `D187R`, `D219L` or `D219R`. Do not fill observations from the plan.
+2. Verify the outside heads and absence of inside cups. For **32 bores without separate countersinks**, after witnessing that absence, use `"noSeparateCountersink": true` and `"countersinks": []`. This records no flush-seat claim. If eight Ø10 × 1.5 mm external seats are actually observed, keep the original eight-seat witness instead. This also applies to **40 bores**, where all eight separate operations must appear in native drilling and XML. A partial set, a missing observation or contradictory absence fails.
+3. Write `witness.json` alongside the XML. Use lowercase hexadecimal SHA-256 values. The **incomplete example** shows one seat for the eight-seat case. For that case supply all eight observations, including both hands and depths. For the absence case replace the whole array with the two fields above. `at` and `axis` refer to world coordinates in the probe, with positions measured in mm. Each `id` ends in `/connector/1` or `/connector/2` under `D187L`, `D187R`, `D219L` or `D219R`. Do not fill observations from the plan.
 
 ```json
 {

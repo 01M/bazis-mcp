@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
 import {readSpecificationRows} from '../fixtures/specification-xml.mjs';
-import {sample} from './helpers/joinery-review.mjs';
+import {parametric,sample,withoutSink} from './helpers/joinery-review.mjs';
 import {checkSnapshot,checkCards,compareSnapshots} from '../scripts/joinery-evidence.mjs';
 import {specimen,hash} from '../scripts/joinery-probe.mjs';
 import {reviewProbe} from '../scripts/joinery-review.mjs';
@@ -40,6 +40,102 @@ test('joinery cards and observations bind both dialog choices to their native ar
   ]);
 });
 
+test('parametric cards bind exact sizes, codes and permitted end depths', () => {
+  const c=parametric(20);
+  for (const field of ['label','nativeName']) {
+    for (const suffix of ['','\r123',' (Артикул 123)'])
+      assert.equal(checkCards({...c,connector:{...c.connector,[field]:c.connector.name+suffix}}),true);
+    for (const suffix of ['\r124','\n123','\r\n123',' (Артикул 124)',' (Артикул 123) extra'])
+      assert.throws(()=>checkCards({...c,connector:{...c.connector,[field]:c.connector.name+suffix}}));
+  }
+  for (const kind of ['connector','dowel']) {
+    for (const bad of ['7x70','8x40','8x35','Rastex','9059487','79467','J10',kind==='dowel'?'7x50':'8x30']) {
+      for (const field of ['article','label','code']) {
+        const card={...c[kind],nativeName:c[kind].name,label:c[kind].name,[field]:bad};
+        assert.throws(()=>checkCards({...c,[kind]:card}),kind+' '+field+' '+bad);
+      }
+    }
+  }
+  for (const bad of ['7x50x70','7x50.1','17х50','7×500','7x50 8x35','7.5x50'])
+    assert.throws(()=>checkCards({...c,connector:{...c.connector,label:bad}}));
+  for (const endDepthMm of [0,19,21,23,'20',null,false,undefined,NaN,Infinity])
+    assert.throws(()=>checkCards(parametric(endDepthMm)),/end depth/);
+  assert.throws(()=>checkCards({...c,connector:{...c.connector,article:'KON 7x50 IB'}}));
+  const legacy=sample().cards;
+  legacy.connector.article='7x70';
+  assert.throws(()=>checkCards(legacy));
+  assert.throws(()=>checkCards({...c,connector:{...c.connector,name:'plain',nativeName:'plain',label:'plain'}}));
+});
+
+test('parametric review binds zero clearance, card depth and explicit absence of a separate sink', () => {
+  assert.equal(run(sample()).dowelBottomClearanceMm,2);
+  for (const depth of [20,22]) {
+    const c=parametric(depth), other=depth===20?22:20;
+    const ref=withoutSink(sample('reference',null,JSON.stringify,c));
+    const replay=withoutSink(sample('f3d',ref.grant.probeId,JSON.stringify,c));
+    for (const report of [run(ref),run(replay,ref,true)]) {
+      assert.deepEqual([report.bores,report.explicitCountersinks,report.dowelEndDepthMm],[32,0,depth]);
+      assert.equal(report.dowelBottomClearanceMm,depth===20?0:2);
+      assert.equal(report.productionApproved,false);
+    }
+    const wrong=parametric(other);
+    assert.throws(()=>checkSnapshot(specimen(false,wrong),ref.receipt.published,wrong),/local definition/);
+    assert.throws(()=>checkSnapshot(specimen(false,c),ref.receipt.published,wrong),/plan differs/);
+    reject(ref.receipt,r=>run({...ref,receipt:r}),[
+      r=>delete r.dowelBottomClearanceMm,r=>r.dowelBottomClearanceMm=other-20,
+      r=>r.selections.connector.Params.Name=c.connector.nativeName,
+      r=>r.published.tree[8].name=c.connector.label
+    ]);
+    const w=ref.files['witness.json'];
+    for (const value of [undefined,false,'true']) {
+      w.noSeparateCountersink=value;
+      assert.throws(()=>run(ref),/countersink inventory/);
+    }
+    w.noSeparateCountersink=true;
+    w.countersinks=sample().files['witness.json'].countersinks;
+    assert.throws(()=>run(ref),/countersink inventory/);
+    w.countersinks=[];
+    const doc=parse(ref.files['export.xml']);
+    const check=()=>run(ref,null,false,()=>doc);
+    for (const snap of snapshots(ref.receipt)) addSinks(snap);
+    assert.throws(check,/countersink inventory/);
+    w.noSeparateCountersink=false;
+    w.countersinks=sample().files['witness.json'].countersinks;
+    assert.throws(check,/XML local/);
+    for (const p of doc.panels.filter(p=>p.identity.includes('/side-'))) {
+      for (const h of p.holes.filter(h=>h.type==='Сквозное')) p.holes.push({...h,d:10,t:1.5,type:'Глухое'});
+    }
+    assert.equal(check().bores,40);
+  }
+});
+
+test('property: a changed dowel depth or foreign size never matches a witnessed pair', () => {
+  const pairs=[20,22].map(d=>withoutSink(sample('reference',null,JSON.stringify,parametric(d))));
+  property('parametric dowel drilling',16,({pick,int})=>{
+    const a=pick(pairs), {cards}=a, wrong=cards.dowel.endDepthMm===20?22:20;
+    const snap=structuredClone(pick(snapshots(a.receipt)));
+    const end=pick(snap.bores.filter(h=>h.d===8 && !h.panelId.includes('/side-')));
+    end.t=wrong;
+    assert.throws(()=>checkSnapshot(specimen(false,cards),snap,cards),/calculated bore/);
+    const doc=parse(a.files['export.xml']);
+    const p=pick(doc.panels.filter(p=>!p.identity.includes('/side-')));
+    pick(p.holes.filter(h=>h.d===8)).t=wrong;
+    assert.throws(()=>run(a,null,false,()=>doc),/XML local/);
+    const bad=structuredClone(cards);
+    bad[pick(['connector','dowel'])].label=int(5,10)+pick(['x','х','×'])+int(51,90);
+    assert.throws(()=>checkCards(bad),/contradictory/);
+  });
+});
+
+function addSinks(snap) {
+  for (const row of snap.tree.filter(r=>r.id.includes('/connector/'))) {
+    row.definitions.push({...row.definitions[0],d:10,t:1.5,drillMode:2});
+    const sink={...snap.bores.find(h=>h.carrier===row.uid && h.d===8),d:10,t:1.5,drillMode:2};
+    snap.bores.push(sink);
+    snap.countersinks.push(sink);
+  }
+}
+
 test('joinery snapshots enforce tree, local definitions, mesh, drilling and pair ownership', () => {
   const {receipt,cards} = sample(), snap=receipt.published, b=specimen();
   const verify = s=>checkSnapshot(b,s,cards);
@@ -64,12 +160,7 @@ test('joinery snapshots enforce tree, local definitions, mesh, drilling and pair
     bad.bores.find(h=>h.d===5).t=depth;
     assert.throws(()=>verify(bad),/calculated bore/);
   }
-  for (const row of snap.tree.filter(r=>r.id.includes('/connector/'))) {
-    row.definitions.push({...row.definitions[0],d:10,t:1.5,drillMode:2});
-    const sink={...snap.bores.find(h=>h.carrier===row.uid && h.d===8),d:10,t:1.5,drillMode:2};
-    snap.bores.push(sink);
-    snap.countersinks.push(sink);
-  }
+  addSinks(snap);
   assert.equal(verify(snap),true);
   snap.bores.at(-1).t=2;
   assert.throws(()=>verify(snap),/calculated bore/);

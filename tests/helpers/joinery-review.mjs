@@ -6,15 +6,27 @@ import {hash,flags,articles,specimen} from '../../scripts/joinery-probe.mjs';
 import {specificationObject as item} from '../../fixtures/specification-xml.mjs';
 
 const factory = new vm.Script(readFileSync(new URL('../../bridge/joinery-probe-runtime.js',import.meta.url),'utf8')+'\njoineryProbe');
-const cards = Object.fromEntries(Object.entries(articles).map(([kind,article]) => [kind,{
+const legacy = Object.fromEntries(Object.entries(articles).map(([kind,article]) => [kind,{
   article,label:article,name:'Test '+article,code:kind,nativeName:'Test '+article+'\r'+kind,
   unit:'шт',source:'Synthetic test',witnessed:true
 }]));
+export function parametric(depth) {
+  const cards=structuredClone(legacy);
+  const name='Sample 7х50';
+  Object.assign(cards.connector,{article:'7x50',name,code:'123',label:name+'\r123',nativeName:name+' (Артикул 123)'});
+  cards.dowel.endDepthMm=depth;
+  return cards;
+}
+export function withoutSink(attempt) {
+  for (const [key,w] of Object.entries(attempt.files)) if (key.endsWith('witness.json'))
+    Object.assign(w,{noSeparateCountersink:true,countersinks:[]});
+  return attempt;
+}
 const identity = id => ['ПользовательскиеСвойства',['Свойство',['Имя','bazis-mcp.measured.identity'],['Значение',id]]];
 const fields = o => Object.entries(o).map(([key,value]) => [key,value]);
 
 // Independent XML local coordinates for these two hands. No verifier projection.
-function xmlRows(bench) {
+function xmlRows(bench,cards) {
   const rows = bench.panels.map(p => {
     const [x,y,z] = p.panelOriginMm, side = p.identity.includes('/side-');
     const holes = bench.sites.flatMap(s => s.bores).filter(h => h.panelId === p.identity).map(h => {
@@ -40,21 +52,21 @@ export function xmlText(rows) {
   return render(['Проект',['Изделие',['СписокЭлементов',...rows],['Количество',1]]]);
 }
 
-export function sample(route='reference',referenceId=null,encode=JSON.stringify) {
+export function sample(route='reference',referenceId=null,encode=JSON.stringify,cards=legacy) {
   const suffix = route === 'reference' ? '1' : '2';
   const probeId = 'joinery-'+suffix.repeat(32), revision='a'.repeat(40), dir=join('test',probeId);
   const grant = {probeId,mode:route,referenceId,revision,cardsSha256:hash(JSON.stringify(cards)),seedSha256:hash('seed')};
   const files = {};
   function capture(edit) {
-    const bench = specimen(edit), ctx = nativeContext(bench,cards), prefix = edit?'edited/':'';
+    const bench = specimen(edit,cards), ctx = nativeContext(bench,cards), prefix = edit?'edited/':'';
     const model = 'BZ85-test-'+(edit?'edited':route);
     const record = {probeId,api:9,route:edit?'edited':route,revision,grantSha256:hash(JSON.stringify(grant)),
-      modelSha256:hash(model),cleanStop:true,...flags};
+      modelSha256:hash(model),dowelBottomClearanceMm:cards.dowel.endDepthMm===20?0:2,cleanStop:true,...flags};
     const probe = factory.runInNewContext(ctx)({verify:()=>true,filename:'start.b3d',confirmArticle:()=>true,
       recordSelection(){},confirmBefore:()=>true,checkPinnedFile:k=>join(dir,k+'.f3d')},bench);
     probe.buildPanels();
     const mounted = probe.mount(route);
-    const xml = encode(xmlRows(bench));
+    const xml = encode(xmlRows(bench,cards));
     files[prefix+'export.xml'] = xml;
     files[prefix+'witness.json'] = {probeId,revision,route:record.route,xmlSha256:hash(xml),exportWitnessed:true,
       modelBeforeExportSha256:record.modelSha256,modelAfterExportSha256:record.modelSha256,

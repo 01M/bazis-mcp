@@ -10,17 +10,35 @@ const samePoint = (v,w) => point(v) && point(w) && v.every((n,i) => near(n,w[i])
 const difference = (a,b) => a.map((v,i) => v-b[i]);
 const sameList = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 
+export function dowelEndDepth(cards) {
+  const {dowel} = cards;
+  const depth = Object.hasOwn(dowel,'endDepthMm') ? dowel.endDepthMm : 22;
+  requireEvidence(depth === 20 || depth === 22, 'unsupported dowel end depth');
+  return depth;
+}
+
+export function dowelClearance(cards) {
+  return dowelEndDepth(cards) - (30 - 10);
+}
+
 export function checkCards(cards) {
+  dowelEndDepth(cards);
   for (const kind of ['connector','dowel']) {
     const c = cards[kind], screw = kind === 'connector';
-    requireEvidence(c.article === (screw ? 'KON 7x50 IB' : '8x30') && c.witnessed === true &&
-      c.unit === 'шт' && [c.source,c.label,c.name,c.code].every(textField) &&
-      [c.name,c.name+'\r'+c.code].includes(c.nativeName), 'incomplete or inconsistent card ' + kind);
-    const printed = [c.name,c.label,c.code].map(s => s.replace(/[х×]/gi,'x')
+    const names = [c.name,c.name+'\r'+c.code,c.name+' (Артикул '+c.code+')'];
+    // The dialog may also have a separate plain label. A coded label must
+    // use the exact declared name and code. Never fold observed API strings.
+    const plain = v => textField(v) && !/\(\s*артикул/i.test(v);
+    requireEvidence((screw ? ['KON 7x50 IB','7x50'].includes(c.article) : c.article === '8x30') &&
+      c.witnessed === true && c.unit === 'шт' && textField(c.source) && plain(c.name) && plain(c.code) &&
+      (plain(c.label) || names.includes(c.label)) && names.includes(c.nativeName),
+      'incomplete or inconsistent card ' + kind);
+    const printed = [c.name,plain(c.label) ? c.label : c.name,c.code].map(s => s.replace(/[х×]/gi,'x')
       .replace(/[,.]0(?!\d)/g,'').replace(/\s/g,''));
-    const article = screw ? /KON7x50IB(?![a-z0-9])/i : /(?<!\d)8x30(?![\d.,])/i;
+    const article = !screw ? /(?<!\d)8x30(?![\d.,])/i :
+      c.article === '7x50' ? /(?<!\d)7x50(?![\d.,])/i : /KON7x50IB(?![a-z0-9])/i;
     requireEvidence(printed.some(s => article.test(s)) && !printed.some(s =>
-      /rastex|9059487|79467|J10/i.test(s) || (s.match(/\d+(?:[.,]\d+)?x\d+(?:[.,]\d+)?/gi) ?? [])
+      /rastex|9059487|79467|J10/i.test(s) || (s.match(/\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)+/gi) ?? [])
         .some(v => v.toLowerCase() !== (screw ? '7x50' : '8x30'))), 'contradictory article ' + kind);
   }
   requireEvidence(cards.connector.code !== cards.dowel.code && cards.connector.label !== cards.dowel.label &&
@@ -91,6 +109,8 @@ export function checkSnapshot(bench,snap,cards,empty=false) {
   if (empty) return true;
   for (const site of bench.sites) {
     const row = byId.get(site.id), world = inspectFrame(row);
+    requireEvidence(site.article === cards[site.kind].article &&
+      (site.kind !== 'dowel' || site.bores[1].t === dowelEndDepth(cards)), 'plan differs from card ' + site.id);
     requireEvidence(row.kind === 'fastener' && row.name === cards[site.kind].nativeName &&
       (row.datum === 3 || row.datum === null), 'mounted article or datum ' + site.id);
     const expected = [...site.bores];
