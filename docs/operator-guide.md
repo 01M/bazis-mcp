@@ -84,7 +84,9 @@ A resident grant is valid only on its authorized host route. Keep the script cop
 
 For a fresh `empty-seed` package open only the generated anchor and `host.js`. Leave the adjacent `measured-plan.js` untouched. It contains the complete measured library without private grants. The controller reconstructs both files from the checkout. Editor changes to the entrypoint require the existing AST comparison and exact running digest. The library must match byte for byte. The host checks the pinned size and SHA-256 and compiles that same buffer with the built-in VM before claiming a draft. No request can supply a source path. A missing library, failed check or unavailable VM stops the attempt. Preserve all evidence and do not retry.
 
-The legacy anchor keeps its workers and embedded library. The empty host has passed synthetic dispatch and reloads. Record actual editor load time separately from handshake and job execution during the next authorized batch.
+BAZIS 2026.12.3 ran the split `empty-seed` package on [`a62efeb`](archive/native-results.md#outward-motion-and-carrier-referenced-pockets). The operator reported under one second each for opening the editor and starting the host. The 75 kB entrypoint compiled the separate 612,698-byte plan via `vm.Script`. These timings apply to that launch only. The legacy anchor keeps its workers and embedded library.
+
+Preserve the accepted A and B3 results, including closed XML. For the next separately authorized calibration, queue **one fresh C job only** from its revision-bound private plan. C3 stopped before commit on a pocket datum mismatch. A recovered draft with a failed host does not authorize a retry. Require the Ø15 × 12 pockets 6.5 mm from the carrier faces, exactly 2 mm open at 1 mm side clearance. Check the four D5 pins at 1.25 mm clearance, both reloads, anchor restoration, clean host stop and all shelf edges. The witnessed closed XML must match 12 bores and exclude all eight virtual reserve positions.
 
 #### One real order
 

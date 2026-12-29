@@ -271,7 +271,7 @@ function supports(asm,b,shelf,f) {
         bores:[{panelId:side.identity,at:[x,mm(y-2.5),z],axis:[-s,0,0],d:5,t:9,drillMode:2}]};
       const mount=site(b,hand+'-'+edge,'shelfSupport',side,shelf,[x,y,z],[
         {panelId:side.identity,at:[x,mm(y+7),z],axis:[-s,0,0],d:5,t:smooth?13:9,drillMode:0,calculatedDrillMode:2},
-        {panelId:shelf.identity,at:[mm(edgeX+s*6.5),y,z],axis:[0,1,0],d:15,t:12,drillMode:2,edgeOpen:true}
+        {panelId:shelf.identity,at:[mm(x+s*6.5),y,z],axis:[0,1,0],d:15,t:12,drillMode:2,edgeOpen:true}
       ]);
       return smooth?{...mount,diagnosticStud:b.diagnosticStud,requiredMemberPatterns:['2574 20',b.diagnosticStud]}:mount;
     });

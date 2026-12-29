@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
 import {makeAssemblyTransfer} from '../fixtures/measured-transfer.mjs';
 import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
-import {compileMeasuredDraftRecipe,verifyMeasuredDraftReadback} from '../scripts/measured-draft-plan.mjs';
+import {compileMeasuredDraftRecipe,validateMeasuredDraftRecipe,verifyMeasuredDraftReadback} from '../scripts/measured-draft-plan.mjs';
 import {rotateAssembly,rotateVector,rotateFitting} from '../scripts/measured-corner.mjs';
-import {validateFittingLayout,verifyFittingEvidence} from '../scripts/measured-fittings.mjs';
+import {checkBoreSubstrate,validateFittingLayout,verifyFittingEvidence} from '../scripts/measured-fittings.mjs';
 import {evaluateCraftEngineering} from '../scripts/craft-engineering.mjs';
 import {auditPanelMachining} from '../scripts/machining-web.mjs';
 
@@ -58,14 +58,14 @@ function sample(gap=1,wall=16,frontFacing='+Z',turn=0) {
     const item={id:f.id,frame:'global',datumMode:'faceFace',float32Source:true,pose:pose(0,0)};
     if (!smooth) return {...item,name:'D5',vertices:pin,definitions:[side],
       rawDefinitions:[{...side,at:[0,2.5,0],axis:[-1,0,0]}]};
-    const pocket={at:point(gap+6.5,0,0),axis:[0,1,0],d:15,t:12,drillMode:2};
+    const pocket={at:point(6.5,0,0),axis:[0,1,0],d:15,t:12,drillMode:2};
     snapshot.bores.push({...pocket,panelId:f.panelIds[1],fittingId:f.id});
-    const plate=solid([gap,gap+15].map(a=>[point(a,0,-9),point(a,0,9),point(a,-1.2,9),point(a,-1.2,-9)]));
+    const plate=solid([0,15].map(a=>[point(a,0,-9),point(a,0,9),point(a,-1.2,9),point(a,-1.2,-9)]));
     const mount={parentIndex:0,kind:'fastener',carrier:true,boreCount:1};
     return {...item,assembly:'composite',carrierCount:2,vertices:[...plate,...pin],definitions:[pocket,side],
       rawDefinitions:[{...pocket,at:[6.5,0,0],axis:[0,-1,0]},{...side,at:[0,0,0],axis:[0,0,-1]}],
       members:[{kind:'assembly',parentIndex:null,carrier:false,boreCount:0,name:'kit',firstTriangle:0,triangleCount:0},
-        {...mount,name:'2574 20',firstTriangle:0,triangleCount:plate.length/3,pose:pose(gap,0)},
+        {...mount,name:'2574 20',firstTriangle:0,triangleCount:plate.length/3,pose:pose(0,0)},
         {...mount,name:'2574 50',firstTriangle:plate.length/3,triangleCount:pin.length/3,
           pose:[side.at,point(0,7,1),point(0,6,0),point(1,7,0)]}]};
   });
@@ -88,7 +88,8 @@ test('smooth FLIPPER and D5 reconcile local carriers, drilling, closed rings and
   assert.ok(hit.shelfPocket.intersectingTriangles>0);
   assert.ok(Math.abs(hit.shelfPocket.radialExcessMm-(Math.hypot(6.5,4.5)-7.5))<1e-6);
   assert.equal(original.read().issues.filter(i=>i.code==='FLIPPER_COLLAR_INTERFERENCE').length,4);
-  assert.equal(evaluateCraftEngineering(original.r).unverified.filter(i=>i.code==='FLIPPER_COLLAR_INTERFERENCE').length,4);
+  assert.equal(evaluateCraftEngineering(original.r).issues.filter(i=>i.code==='FLIPPER_COLLAR_INTERFERENCE').length,4);
+  assert.throws(()=>validateMeasuredDraftRecipe(original.r,{native:true}),/Blocked machining/);
   const {snapshot:s,r,inspect}=ok;
   for (const edit of [
     site=>site.members[2].name='2574 36',
@@ -99,7 +100,7 @@ test('smooth FLIPPER and D5 reconcile local carriers, drilling, closed rings and
     site=>site.definitions[1].at[1]--,
     site=>site.definitions[1].t=9,
     site=>site.vertices.pop(),
-    site=>site.vertices.forEach(p=>{if (p[0]===32) p[0]=31;}),
+    site=>site.vertices.forEach(p=>{if (p[0]===31) p[0]=32;}),
     site=>site.vertices.forEach(p=>{if (p[0]===27) p[0]=26;})
   ]) {
     const before=structuredClone(s.fittings[0]);
@@ -125,11 +126,13 @@ test('smooth FLIPPER and D5 reconcile local carriers, drilling, closed rings and
   loose.worldMinMm[0]-=.75;
   assert.throws(inspect,/collar clearance/);
   property('bound shelf calibration and hand',10,({pick,int})=>{
-    const gap=pick([0,.5,1]),wall=pick([16,18]),front=pick(['+Z','-Z']);
+    const gap=pick([0,.25,.5,1]),wall=pick([16,18]),front=pick(['+Z','-Z']);
     const {r,inspect,snapshot}=sample(gap,wall,front,int(-1,1));
     assert.equal(validateFittingLayout(r.fittings,r.assemblies,r),12);
     const evidence=inspect();
-    for (const p of evidence.slice(0,4)) assert.equal(p.physicalMeshVerified,gap===1);
+    // The synthetic ring is tangent at 0.5. The full collar still needs 1 mm.
+    for (const p of evidence.slice(0,4)) assert.equal(p.physicalMeshVerified,gap>=.5);
+    assert.equal(r.verdict.ok,gap===1);
     for (const {metrics:m} of evidence.slice(4)) {
       assert.deepEqual([m.collarDiameterMm,m.collarThicknessMm,m.projectionMm,m.depthMm,m.supportRadiusMm]
         .map(x=>Math.round(x*1000)/1000),[7,1,9,8,2.5]);
@@ -137,6 +140,43 @@ test('smooth FLIPPER and D5 reconcile local carriers, drilling, closed rings and
     snapshot.bores[0].t=9;
     assert.throws(inspect,/calculated bore mismatch/);
   });
+});
+
+test('smooth pockets stay on the carrier across gaps, returns and independent native drift',()=>{
+  function exercise(gap,wall,front,turn) {
+    const {r,snapshot,inspect}=sample(gap,wall,front,turn);
+    const parts=new Map(r.assemblies[0].panels.map(p=>[p.identity,p]));
+    const evidence=inspect();
+    for (const [i,site] of r.fittings.slice(0,4).entries()) {
+      const [pin,cup]=site.bores,[side,shelf]=site.panelIds.map(id=>parts.get(id));
+      const k=turn?2:0,s=-pin.axis[k];
+      const inner=(s>0?side.worldMaxMm:side.worldMinMm)[k];
+      const edge=(s>0?shelf.worldMinMm:shelf.worldMaxMm)[k];
+      assert.equal(cup.at[k],inner+s*6.5);
+      assert.ok(Math.abs(7.5-s*(cup.at[k]-edge)-(1+gap))<1e-9);
+      if (gap===1) assert.deepEqual(evidence[i].shelfPocket,{intersectingTriangles:0,radialExcessMm:0});
+      checkBoreSubstrate(shelf,cup,side,1);
+      const far=structuredClone(shelf);
+      (s>0?far.worldMinMm:far.worldMaxMm)[k]=inner+s*1.0005;
+      assert.throws(()=>checkBoreSubstrate(far,cup,side,1),/edge opening/);
+      for (const drift of [-.001,.001,1]) {
+        const moved=structuredClone(cup);
+        moved.at[k]+=s*drift;
+        assert.throws(()=>checkBoreSubstrate(shelf,moved,side,1),/edge opening|must open/);
+      }
+      const native=snapshot.fittings[i].definitions[0];
+      const calculated=snapshot.bores.find(b=>b.fittingId===site.id && b.panelId===shelf.identity);
+      for (const hole of [native,calculated]) {
+        const start=hole.at[k];
+        hole.at[k]+=s*.0005;
+        assert.throws(inspect,/native FLIPPER pocket datum/);
+        hole.at[k]=start;
+      }
+    }
+  }
+  exercise(1,16,'+Z',0);
+  property('smooth pocket opening at the actual carrier',9,({pick,int})=>
+    exercise(pick([0,.25,.5,.875,1]),pick([16,18]),pick(['-Z','+Z']),int(-1,1)));
 });
 
 test('smooth pins preserve blind wall, tip, opposed bores and eight virtual axes',()=>{

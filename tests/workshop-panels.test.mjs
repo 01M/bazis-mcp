@@ -68,7 +68,10 @@ test('diagnostic smooth stud and collared D5 preserve independent bases',()=>{
       detail(gap,2),{...detail(1.25,.8),identity:pin.panelId}]};
     input.transfer[0]=makeAssemblyTransfer({id:'a/b',widthMm:width,depthMm:350,clearHeights:[200,250,286]});
     const {recipe}=build(input,{frontFacing,frontEdgeBand:{material:'PVC',thicknessMm:1}});
-    validate(recipe,{native:true});
+    if (gap<1) {
+      assert.equal(recipe.verdict.ok,false);
+      assert.throws(()=>validate(recipe,{native:true}),/Blocked machining/);
+    } else validate(recipe,{native:true});
     assert.equal(recipe.totals.calculatedHoles,12);
     assert.ok(recipe.unverified.includes('FLIPPER_SMOOTH_CALIBRATION_REQUIRED'));
     for (const f of recipe.fittings) {
@@ -78,7 +81,7 @@ test('diagnostic smooth stud and collared D5 preserve independent bases',()=>{
       assert.equal(f.bores[0].at[0],f.id.includes('left')?16:width-16);
       if (smooth) {
         assert.deepEqual(f.requiredMemberPatterns,['2574 20','2574 50']);
-        assert.equal(Math.abs(f.bores[1].at[0]-f.bores[0].at[0]),6.5+gap);
+        assert.equal(Math.abs(f.bores[1].at[0]-f.bores[0].at[0]),6.5);
         assert.throws(()=>requireNativeCalibration([f],[{id:f.id,members:[{name:'2574 36'}]}]),/conflicting/);
         assert.throws(()=>requireNativeCalibration([{...f,diagnosticStud:undefined}]),/catalogCalibrationRequired/);
       }

@@ -315,7 +315,7 @@ test('property: pusher clearance and spring selection vary independently across 
 });
 
 test('FLIPPER spare drills share the installed level and preserve distinct pin depths',()=>{
-  const r=scene({shelfY:400,partition:true});
+  const r=scene({shelfY:400,partition:true,gap:1});
   r.workshopHardware={shelves:[shelf()]};
   const {layout,issues}=calc(r);
   assert.deepEqual(issues,[]);
@@ -329,6 +329,8 @@ test('FLIPPER spare drills share the installed level and preserve distinct pin d
   r.workshopHardware.shelves=[shelf({article:'2574 36'})];
   assert.throws(()=>audit(r),/adjustable/);
   delete r.workshopHardware.shelves[0].reserve;
+  assert.throws(()=>audit(r),/shelf contact/);
+  r.assemblies=scene({shelfY:400,partition:true}).assemblies;
   const tension=calc(r).layout;
   assert.deepEqual(tension.rows,[]);
   assert.equal(tension.sites[0].bores[0].at[1],407);
@@ -359,10 +361,11 @@ test('property: extra shelf rows follow both partition faces without multiplying
   property('workshop-flipper-rows',48,({pick,int})=>{
     const front=pick([1,-1]),turn=int(-1,1),shelfY=int(200,850),wall=pick([16,18]);
     const pitch=pick([30,32]),n=int(2,4),lo=int(0,n);
-    const r=scene({front,turn,shelfY,wall,partition:true,gap:pick([0,1])});
+    const gap=pick([0,1]),r=scene({front,turn,shelfY,wall,partition:true,gap});
     r.workshopHardware={shelves:[shelf({reserve:reserve(pitch,lo,n-lo)})]};
     const result=calc(r);
-    assert.deepEqual(result.issues,[]);
+    assert.equal(result.issues.length,gap?0:4);
+    assert.ok(result.issues.every(i=>i.code==='FLIPPER_COLLAR_INTERFERENCE'));
     const sites=result.layout.sites;
     const holes=sites.flatMap(f=>f.bores).filter(b=>b.panelId==='m/partition-1');
     assert.equal(holes.length,2*(n+1));
@@ -465,7 +468,7 @@ test('H05 open pockets cross only the mating edge and still need stock at every 
   function exercise(turn,front,left,gauge,gap) {
     const r=scene({turn,front,shelfY:400,gap});
     const p=r.assemblies[0].panels.find(p=>p.panelId==='shelf-1');
-    const row=shelf({reserve:undefined,frontInsetMm:7.5+gauge});
+    const row=shelf({article:gap?'2574 50':'2574 36',reserve:undefined,frontInsetMm:7.5+gauge});
     r.workshopHardware={shelves:[row]};
     const band={edge:'front',thicknessMm:gauge,clipPanel:true};
     p.bands=[band];

@@ -17,7 +17,22 @@ export const flipperBindingMutations=[
 
 const profile='smooth FLIPPER and D5 reconcile local carriers, drilling, closed rings and shelf clearance';
 const depth='smooth pins preserve blind wall, tip, opposed bores and eight virtual axes';
+const pocket='smooth pockets stay on the carrier across gaps, returns and independent native drift';
+const layout='smooth pocket openings follow both carrier faces in signed workshop frames';
+const rim='smooth rim audit rejects excess gap and measured shifts inside the general matching tolerance';
 export const supportCalibrationMutations=[
+  ['shelf-datum','mm(x+s*6.5)','mm(edgeX+s*6.5)','measured-hardware-bindings',pocket],
+  ['seat-datum','inner-sign*6.5','inner-sign*(gap+6.5)','measured-fittings',pocket],
+  ['edge-open','Math.abs(b.d/2-margin-(1+gap))<=1e-9','true','measured-fittings',pocket],
+  ['gap-limit','clearance===1 && gap>=-1e-9 && gap<=1+1e-9','clearance===1','measured-fittings',pocket],
+  ['definition-drift','[item.definitions[0],bores[1]]','[bores[1]]','measured-fittings',pocket],
+  ['bore-drift','[item.definitions[0],bores[1]]','[item.definitions[0]]','measured-fittings',pocket],
+  ['layout-datum','face(carrier)+s*6.5','x+s*6.5','hardware-layout',layout,'smooth-pocket-layout'],
+  ['layout-collar'," || f.kind==='shelfSupport' && f.article==='2574 50'",'','craft-engineering',layout,'smooth-pocket-layout'],
+  ['rim-offset','near(edgeOpenMm,1+sideGapMm)','true','machining-web',rim,'smooth-pocket-layout'],
+  ['rim-gap','sideGapMm<=1','sideGapMm<=1.001','machining-web',rim,'smooth-pocket-layout'],
+  ['rim-pin','near(entry.at[k],inner)','true','machining-web',rim,'smooth-pocket-layout'],
+  ['rim-closed','cup.edgeOpen===true','true','machining-web',rim,'smooth-pocket-layout'],
   ['binding-depth','t:smooth?13:9','t:9','measured-hardware-bindings',depth],
   ['reserve-depth',"diagnosticStud==='2574 50'?13:9",'9','hardware-layout',depth],
   ['layout-depth','5,smooth?13:9','5,9','hardware-layout',

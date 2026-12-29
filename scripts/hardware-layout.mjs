@@ -183,7 +183,9 @@ function shelfSites(ctx,shelf,row,rows) {
             mm(base+span(shelf,1))>carrier.worldMaxMm[1])
           issue(carrier,'SHELF_ROW_EDGE',pin.at);
         if (y===yMm) {
-          const cup={...bore(shelf,[x+s*6.5,bottom,z],[0,1,0],15,12),edgeOpen:true};
+          // The whole faceFace mount follows the carrier. The shelf gap
+          // changes the width of the pocket opening at the finished edge.
+          const cup={...bore(shelf,[face(carrier)+s*6.5,bottom,z],[0,1,0],15,12),edgeOpen:true};
           put(site(id,'shelfSupport',article,carrier,shelf,[pin,cup]));
         } else {
           put(site(id+'/reserve/'+y,'reserve',article,carrier,shelf,[pin]));

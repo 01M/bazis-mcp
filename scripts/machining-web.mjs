@@ -76,6 +76,29 @@ function communicating(a,b) {
     u.at.every((x,k)=>mm(x+20*u.axis[k])===mm(v.at[k]+8*v.axis[k]));
 }
 
+// Recheck the open rim against finished stock, including matched readback.
+// Use the pin direction in world space so a quarter turn exchanges X and Z.
+function checkSmoothRim(cut,shelf,parts,observedBores,issues) {
+  const {site,at,r}=cut,[pin,cup]=site.bores;
+  const carrier=parts.get(pin.panelId).p;
+  const k=pin.axis.findIndex(Boolean),s=-pin.axis[k],depth=2-k;
+  const inner=(s>0?carrier.worldMaxMm:carrier.worldMinMm)[k];
+  const edge=(s>0?shelf.worldMinMm:shelf.worldMaxMm)[k];
+  const sideGapMm=mm(s*(edge-inner)),edgeOpenMm=mm(r-s*(at[k]-edge));
+  const entry=observedBores?observedBores.get(pin):pin;
+  // Native transforms introduce sub-micron noise even at a half-millimetre datum.
+  const near=(a,b)=>Math.abs(a-b)<=1e-7;
+  if (!(cup.edgeOpen===true && k!==1 && cut.axis[1]===1 && !cut.through &&
+      near(r,7.5) && near(cut.t,12) && near(at[1],shelf.worldMinMm[1]) &&
+      near(entry.d,5) && near(entry.t,13) && near(entry.at[k],inner) &&
+      near(entry.at[1],at[1]+7) && near(entry.at[depth],at[depth]) &&
+      sideGapMm>=0 && sideGapMm<=1 && near(edgeOpenMm,1+sideGapMm) &&
+      cut.lo[depth]>=shelf.worldMinMm[depth]-1e-7 && cut.hi[depth]<=shelf.worldMaxMm[depth]+1e-7 &&
+      (s>0?cut.hi[k]<=shelf.worldMaxMm[k]+1e-7:cut.lo[k]>=shelf.worldMinMm[k]-1e-7)))
+    issues.push({code:'FLIPPER_POCKET_MISMATCH',id:shelf.identity,sites:[site.id],indices:[cut.index],
+      atMm:at,sideGapMm,edgeOpenMm});
+}
+
 export function auditPanelMachining(recipe,sites=[],{tipMm=recipe.craft?.engineering?.tipMm??recipe.tipMm,
   minWebMm=recipe.minWebMm??4,observedBores}={}) {
   if (!Number.isFinite(minWebMm) || minWebMm<=0 ||
@@ -108,6 +131,8 @@ export function auditPanelMachining(recipe,sites=[],{tipMm=recipe.craft?.enginee
     const cut=barrel(site,index,hole,tipMm??0);
     part.cuts.push(cut);
     const {p}=part,k=cut.k;
+    if (index===1 && site.kind==='shelfSupport' && (site.article==='2574 50' || site.diagnosticStud==='2574 50'))
+      checkSmoothRim(cut,p,parts,observedBores,issues);
     if (!cut.through && p.worldMinMm && p.worldMaxMm) {
       const webMm=mm(cut.axis[k]>0?p.worldMaxMm[k]-cut.hi[k]:cut.lo[k]-p.worldMinMm[k]);
       if (webMm<=0) issues.push({code:'MACHINING_BREAKTHROUGH',id:p.identity,sites:[site.id],

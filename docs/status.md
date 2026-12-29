@@ -1,20 +1,22 @@
 # Current implementation and evidence
 
-**Stage 9 — mirrored motion and shelf supports.** [Next calibration](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
+**Stage 9 — outward motion accepted, shelf supports pending.** [Next calibration](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
 ## Workshop canon v1
 
-**Offline implementation.** [Door planes](measured-design.md#workshop-canon-v1) separate conditional CAD positioning from installed depth, opening, adjacent inserts and drawings. [Workshop checks](workshop-standards.md) cover plate contact, pilot datums, shelf supports, edges, calculated joints, hinge placement, drawers, site measurements and revision evidence. The [regression matrix](historical-property-coverage.md#workshop-canon-v1) includes 51 new mutation controls. A current file set can still be technically incomplete. All four approvals remain false.
+**Offline implementation.** [Door planes](measured-design.md#workshop-canon-v1) separate conditional CAD positioning from installed depth, opening, adjacent inserts and drawings. [Workshop checks](workshop-standards.md) cover plate contact, pilot datums, shelf supports, edges, calculated joints, hinge placement, drawers, site measurements and revision evidence. See the [regression matrix](historical-property-coverage.md#workshop-canon-v1). All four approvals remain false.
 
-**[Native results on `75b5301`](archive/native-results.md#zero-seat-and-support-calibration).** The first two jobs passed independent readback and anchor restoration. The batch stopped on C.
+**[Native results on `a62efeb`](archive/native-results.md#outward-motion-and-carrier-referenced-pockets).** B3 passed before C3 stopped the batch. BAZIS 2026.12.3 ran the [compact empty host](operator-guide.md#compact-empty-host) and its separate plan via `vm.Script`. The operator reported under one second each for opening the editor and starting the host.
 
 | Case | Evidence on that revision | Next gate |
 | --- | --- | --- |
-| A · +Z | Accepted live, both leaves opened out and closed. Model seat 0 mm, working air 3 mm, 37 mm pilots and 76 mm bottom drilling. Strict closed XML matched 32/32 bores with zero export warnings. | Preserve the accepted case. No rerun. |
-| B · −Z and open insert | Geometry, drilling and strict closed XML passed with 16/16 bores. The operator saw the leaf swing inward. | Explicit hinge edge and signed outward velocity corrected offline. Witness outward travel, closing and closed XML on the new revision. |
-| C · supports | Smooth 2574 50 at +7 mm, Ø5 × 13. D5 collar Ø7 × 1. The old plan stopped at the first hole mismatch. Draft recovery reported `reopened-anchor-verified`. | Offline analysis found interference with the flush shelf. Check the pocket and housing at 1 mm side clearance, D5, all bands and 12 bores. No native C acceptance or XML yet. |
+| [A · +Z](archive/native-results.md#zero-seat-and-support-calibration) on `75b5301` | Accepted live, both leaves opened out and closed. Model seat 0 mm, working air 3 mm, 37 mm pilots and 76 mm bottom drilling. Strict closed XML matched 32/32 bores with zero export warnings. | Preserve the accepted case. No rerun. |
+| B3 · −Z with 250 mm open insert on `a62efeb` | Accepted live. Both reloads passed, `anchorRestored: true`. Operator witnessed outward opening. Model seat 0 mm, working air 3 mm, 37 mm pilots and 76 mm bottom drilling. Strict closed XML matched 16/16 bores with zero export warnings. | Preserve B3. No rerun. |
+| C3 · supports on `a62efeb` | Diagnostic only. The smooth 2574 50 collar clears the shelf at 1 mm per side. The Ø15 × 12 pocket stayed 6.5 mm from the carrier, 5.5 mm from the finished edge. The old expectation missed by 1 mm. Draft recovery reported `reopened-anchor-verified`, host status `host-failed`. | One fresh C job after authorization. Native publication, reloads and closed XML remain open. |
 
-**Revision check.** Identify `Verify outward leaf motion, calibrate shelf supports and split the empty host` by its sole parent `75b5301`. Check both Windows jobs on the same SHA and attempt, zero skips, all 2,040 previous mutation IDs plus the new controls, and both exit codes 0. Advance main only from that parent and check `CI mode = reuse` against the same validation run. Native B and C also exercise the [compact host](operator-guide.md#compact-empty-host). Actual editor latency remains unmeasured.
+**C3 offline replay.** All eight supports and 12 bores matched. Clipping 1,280 triangles against the six recipe panels found zero unexplained intersections. The [regressions](historical-property-coverage.md#smooth-flipper-carrier-datum) retain a zero-gap negative control.
+
+**Revision check.** Identify `Anchor smooth FLIPPER pockets to the carrier and record native B3 acceptance` by its sole parent `a62efeb`. Check both Windows jobs on the same SHA and attempt, zero skips, all 2,071 previous mutation IDs plus 12 new controls, and both exit codes 0. Advance main only from that parent and check `CI mode = reuse` against the same validation run.
 
 ## Tall magnetic bindings
 
@@ -39,6 +41,7 @@ The [resident controller](../scripts/resident-batch.mjs) accepts **1–8 distinc
 | `1381f02` · single-run evidence | Markdown diff only, code unchanged from `ba1e51a` | [52158096472](https://github.com/01M/bazis-mcp/actions/runs/52158096472) · `docs` |
 | `2dba9db` · workshop canon v1 | [52376750972](https://github.com/01M/bazis-mcp/actions/runs/52376750972) · 1219/1219 tests, 0 skips, 2019/2019 mutations killed, both exits 0 | [52378553551](https://github.com/01M/bazis-mcp/actions/runs/52378553551) · `reuse` |
 | `75b5301` · zero-seat cup and strike | [52487485317](https://github.com/01M/bazis-mcp/actions/runs/52487485317) · 1222/1222 tests, 0 skips, 2040/2040 mutations killed, both exits 0 | [52489046244](https://github.com/01M/bazis-mcp/actions/runs/52489046244) · `reuse` |
+| `a62efeb` · outward motion, shelf supports and split host | [52494653505](https://github.com/01M/bazis-mcp/actions/runs/52494653505) · 1231/1231 tests, 0 skips, 2071/2071 mutations killed, both exits 0 | [52496192088](https://github.com/01M/bazis-mcp/actions/runs/52496192088) · `reuse` |
 
 For each push, match the commit SHA and branch to the successful [CI gate](../scripts/ci-gate.mjs) log. `CI mode = docs` checks a regular Markdown-only diff. `reuse` on `main` identifies the exact successful validation run. For `full` inspect both Windows logs, including test totals, skips, named mutation kills and both exit codes. See [automated gates](testing.md#automated-gates) and [earlier SHA and CI records](archive/status-history-2026-12.md#verified-offline-revisions).
 
@@ -98,7 +101,7 @@ Preserved as compatibility layer; full historical records live in [status-histor
 
 | Blocker | Current state | What is needed |
 | --- | --- | --- |
-| Motion, supports and empty host | B opened inward on the parent. C provided diagnostic geometry only. The compact entrypoint passed a synthetic host run. | One authorized B → C batch. Confirm the built-in VM, both reloads, independent inspection, restoration, clean stop, playback and witnessed closed XML. Verify tool point, minimum wall, load, adhesion and fit separately. |
+| Shelf supports | C3 stopped before commit. The revised pocket datum needs native acceptance. | C only, under fresh authorization. Require both reloads, independent inspection, anchor restoration, clean stop, all shelf edges and strict closed XML with 12 bores. Verify tool point, minimum wall, load, adhesion and fit separately. |
 | Corner & lift-up engineering/shop approval | Native `90°` geometry, seam bearing, cutouts, rotated `MOVENTO 400`/`71B3550`, `doorLift` axes and closed XML accepted on `d1b0c3e`/`193ab1a` | Calibrated lift-up catalog hardware (AVENTOS/gas struts), force/load selection, real joint strength and site clearance review by human furniture engineer |
 | Saved edits and revision provenance | Synthetic API 9 capture, existing-order audit, three-way comparison and document drift passed offline | Verify measured keys, pose, real cuts and bores on one separately approved edited copy (`OrderReference.ps1` → `Review-Order.mjs`). Witness the closed export. A checksum alone cannot establish when a document was generated. |
 | Workshop `shop-profile.json` & blank allowances | Provisional local shop profile only; historical `.FDB` evidence pending exact article and explicit thickness checks under the new rules, no signed-off shop blank/enamel/edge policy | Confirm sheet limits, min bandable blank size, enamel blank allowances, unsupported span limits and preferred carcass/inter-module `.f3d` connectors with the workshop |

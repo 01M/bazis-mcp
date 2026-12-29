@@ -1,12 +1,20 @@
 # Historical defect property coverage
 
+## Smooth FLIPPER carrier datum
+
+[Native C3](archive/native-results.md#outward-motion-and-carrier-referenced-pockets) kept the housing and pocket on the carrier when the shelf moved. Reproduce the regression with `BAZIS_PROPERTY_SEED=12648430` and the following suites. The [mutation catalogue](../scripts/flipper-binding-mutations.mjs) keeps all 2,071 existing IDs and adds 12 controls.
+
+* [Bound sites](../tests/shelf-support-calibration.test.mjs) check both hands and front signs, both returns, the exact opening and independent displacement of a transformed definition or calculated bore. Keep the zero-gap collision and reject 2574 36, +6 mm or 9 mm on the smooth mount. [Native admission](../tests/workshop-panels.test.mjs) rejects an undersized collar gap before dispatch.
+* [Calculated sites and machining](../tests/smooth-pocket-layout.test.mjs) vary wall thickness, width, carrier hand, gap and turn. Moving only the shelf changes the opening. Moving only the hole, closing the rim, drifting the side pilot or exceeding 1 mm must fail. [Shared partitions](../tests/hardware-layout.test.mjs) retain reserve and purchasing checks.
+* Replay the private C3 failure against its original panel bounds. Check four 2574 20 housings, four smooth studs, four rigid D5 supports and all 12 holes. Require no unexplained intersections. Native acceptance still requires one fresh C result, both reloads and witnessed closed XML.
+
 ## Mirrored opening, support calibration and host size
 
 Reproduce with `BAZIS_PROPERTY_SEED=12648430` and the suites below. Preserve every mutation ID from `75b5301`. See the [native observations](archive/native-results.md#zero-seat-and-support-calibration).
 
 * [Runtime](../tests/measured-draft-runtime.test.mjs) covers both signs and hands, both returns, lift axes and a zero-seat sweep beyond 90°. Reverse only the angle, only the axis and then both. The first two must report inward motion. The third still fails exact signed endpoint comparison. Test candidate and published reload failures, a changed native frame and loss of the assembly transform. Nine new mutations include four named inward swings.
 * [Support evidence](../tests/shelf-support-calibration.test.mjs) exercises both hands, rotated carriers, the raw, transformed and calculated drill chains, closed rim meshes, substitution by 2574 36, +6 versus +7, 9 versus 13, pocket interference and D5 clearance. [Partition checks](../tests/partition-rack.test.mjs) and the [PDF regression](../tests/measured-workshop-pdf.test.mjs) separate opposed drilling from insufficient residual wall. Check all 48 thin walls even when the Z stagger resolves all 12 intersections. The [mutation suite](../scripts/flipper-binding-mutations.mjs) adds 17 targeted faults.
-* [Bundle](../tests/product-worker-bundle.test.mjs), [host](../tests/resident-host.test.mjs), [AST](../tests/resident-source-evidence.test.mjs) and runtime tests keep legacy dispatch, LF/CRLF, reconstruction and pinned bytes under test. Five new source-only edits exercise legacy leakage, fingerprint substitution, dispatch and restoration checks and the builder entrypoint. The generated host runs in a synthetic API 9 environment. Check native module availability and editor latency in the next B → C session.
+* [Bundle](../tests/product-worker-bundle.test.mjs), [host](../tests/resident-host.test.mjs), [AST](../tests/resident-source-evidence.test.mjs) and runtime tests keep legacy dispatch, LF/CRLF, reconstruction and pinned bytes under test. Five new source-only edits exercise legacy leakage, fingerprint substitution, dispatch and restoration checks and the builder entrypoint. The generated host runs in a synthetic API 9 environment. [B3 and C3](archive/native-results.md#outward-motion-and-carrier-referenced-pockets) subsequently confirmed native VM execution and provided operator timings.
 
 ## Zero-seat cup and adhesive strike
 

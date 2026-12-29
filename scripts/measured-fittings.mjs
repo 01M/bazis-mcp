@@ -128,10 +128,10 @@ function supportGap(f, panels, widthAxis = 0) {
     requireFit(near(b.at[widthAxis],(sign<0?side.worldMaxMm:side.worldMinMm)[widthAxis]) &&
       same(f.position,b.at.map((v,k)=>k===1?bottom:v)),'incorrect support datum');
     if (f.diagnosticStud) {
-      const cup=f.bores[1];
-      requireFit(smoothStudy(f) && gap<=1+eps && cup.panelId===shelf.identity &&
+      const cup=f.bores[1],inner=(sign<0?side.worldMaxMm:side.worldMinMm)[widthAxis];
+      requireFit(smoothStudy(f) && gap>=-1e-9 && gap<=1+1e-9 && cup.panelId===shelf.identity &&
         near(b.at[1],bottom+7) && same(cup.axis,[0,1,0]) &&
-        same(cup.at,f.position.map((v,k)=>k===widthAxis?v-sign*(gap+6.5):v)),
+        same(cup.at,f.position.map((v,k)=>k===widthAxis?inner-sign*6.5:v)),
         'incorrect smooth FLIPPER seat');
     } else {
       requireFit(f.bores.length===1 && b.d===5 && b.t===9 && b.drillMode===2 &&
@@ -383,7 +383,8 @@ function validateRunnerBox(f, panels, frontPlusZ = false) {
 }
 
 // An open pocket has one exception: the signed edge facing its mate.
-// The optional 1 mm clearance belongs to a sliding shelf pin only.
+// Only the smooth faceFace mount allows a gap. Its housing stays on
+// the carrier, so the opening grows by exactly the actual side gap.
 function pocketEdge({worldMinMm:min,worldMaxMm:max},b,mate,clearance) {
   const end=b.at.map((v,i)=>v+b.t*b.axis[i]);
   requireFit(inside(b.at,min,max) && inside(end,min,max) &&
@@ -406,6 +407,9 @@ function pocketEdge({worldMinMm:min,worldMaxMm:max},b,mate,clearance) {
   requireFit(mate && gap>=-eps && gap<=clearance+eps &&
     b.at.every((v,i)=>i===axis || (v>=mate.worldMinMm[i]-eps && v<=mate.worldMaxMm[i]+eps)),
     'edgeOpen bore must face the mating panel');
+  if (clearance) requireFit(clearance===1 && gap>=-1e-9 && gap<=1+1e-9 &&
+    b.d===15 && b.t===12 && same(b.axis,[0,1,0]) && Math.abs(b.d/2-margin-(1+gap))<=1e-9,
+    'incorrect smooth FLIPPER edge opening');
   return {axis,high};
 }
 
@@ -818,6 +822,11 @@ function smoothPocket(f,item,panels,k,bores,collisions,toleranceMm) {
     'unexpected FLIPPER carriers');
   supportDatum(item,0,housing.pose,[6.5,0,0],[0,-1,0],cup);
   supportDatum(item,1,stud.pose,[0,0,0],[0,0,-1],pin);
+  // Check both observations independently of the plan's general bore
+  // tolerance. Native transforms leave about 3.3e-8 mm of width noise.
+  const inner=(pin.axis[k]<0?side.worldMaxMm:side.worldMinMm)[k];
+  requireFit([item.definitions[0],bores[1]].every(h=>
+    Math.abs((inner-h.at[k])*pin.axis[k]-6.5)<=1e-7),'incorrect native FLIPPER pocket datum');
   const cut=stud.firstTriangle*3,plate=item.vertices.slice(0,cut);
   requireFit(plate.length && plate.length<item.vertices.length,'missing FLIPPER mesh');
   supportMesh(plate);

@@ -295,12 +295,13 @@ function checkBores(recipe,options,report,observedBores,observedPanels) {
   }
   for (const f of sites) {
     // The measured smooth stud has a 1 mm flange at the carrier.
-    // Shorter gaps require a mesh check against the actual open pocket.
-    if (f.diagnosticStud==='2574 50') {
+    // Keep the full collar clear before native dispatch, including on
+    // calculated sites. Readback still checks the actual clipped mesh.
+    if (f.diagnosticStud==='2574 50' || f.kind==='shelfSupport' && f.article==='2574 50') {
       const pin=f.bores[0],shelf=panels.get(f.panelIds[1]),k=pin.axis.findIndex(Boolean);
       const edge=pin.axis[k]<0?shelf.worldMinMm[k]:shelf.worldMaxMm[k];
       const gapMm=mm((pin.at[k]-edge)*pin.axis[k]);
-      if (gapMm<1) report.unverified.push({id:shelf.identity,site:f.id,code:'FLIPPER_COLLAR_INTERFERENCE',gapMm});
+      if (gapMm<1) report.issues.push({id:shelf.identity,site:f.id,code:'FLIPPER_COLLAR_INTERFERENCE',gapMm});
     }
     for (const plan of f.bores) {
       const b=observedBores?observedBores.get(plan):plan;
