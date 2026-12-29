@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
 import {readSpecificationRows} from '../fixtures/specification-xml.mjs';
-import {parametric,sample,withoutSink} from './helpers/joinery-review.mjs';
+import {pairedRows,parametric,sample,withoutSink} from './helpers/joinery-review.mjs';
 import {checkSnapshot,checkCards,compareSnapshots} from '../scripts/joinery-evidence.mjs';
 import {specimen,hash} from '../scripts/joinery-probe.mjs';
 import {reviewProbe} from '../scripts/joinery-review.mjs';
@@ -229,6 +229,135 @@ test('joinery XML retains eight physical articles per kind without adding materi
   assert.equal(verify({...doc,hardware:individual}).connectors,8);
   individual[2].identity=individual[3].identity;
   assert.throws(()=>verify({...doc,hardware:individual}),/repeated/);
+});
+
+test('paired articles require separate exact material pins and one row per split code', () => {
+  const codes={connector:'STOCK-S',dowel:'STOCK-D'};
+  const a=withoutSink(sample('reference',null,rows=>JSON.stringify(pairedRows(rows,codes)),parametric(20)));
+  const w=a.files['witness.json'],doc=parse(a.files['export.xml']);
+  const verify=xml=>run(a,null,false,()=>xml);
+  assert.throws(()=>run(a),/XML article/);
+  w.materialCodes=codes;
+  assert.equal(run(a).errors,0);
+  for (const [i,kind] of ['connector','dowel'].entries()) {
+    w.materialCodes=codes;
+    const item=doc.hardware[i], other=doc.hardware[1-i];
+    for (const patch of [
+      {objectCode:codes[kind]},{materialCode:item.objectCode},{materialCode:other.materialCode},
+      {hasMainMaterial:false},{hasPanelOperations:true},
+      {name:other.name},{materialName:other.materialName},{materialUnit:undefined},{materialUnit:'м'},
+      {materialModelUnit:'компл'},{unit:'м'},{materialQuantity:1}
+    ]) assert.throws(()=>verify({...doc,hardware:[{...item,...patch},other]}),/XML article/);
+    const split=specimen().sites.filter(s=>s.kind===kind).map(s=>({...item,
+      identity:s.id,quantity:1,ownQuantity:1,materialQuantity:1}));
+    assert.throws(()=>verify({...doc,hardware:[...split,other]}),/XML article/);
+    for (const invalid of ['',null,[],false,3,'test\x00bad',' ends','ends ',other.materialCode]) {
+      w.materialCodes={...codes,[kind]:invalid};
+      assert.throws(()=>verify({...doc,hardware:[{...item,materialCode:invalid},other]}),/material code/);
+    }
+  }
+  for (const invalid of [null,false,[],{connector:codes.connector},{...codes,extra:'unexpected'}]) {
+    w.materialCodes=invalid;
+    assert.throws(()=>run(a),/incomplete material codes/);
+  }
+  for (const kind of Object.keys(codes)) a.cards[kind].materialCode=codes[kind];
+  delete w.materialCodes;
+  assert.equal(run(a).errors,0);
+  w.materialCodes=codes;
+  assert.equal(run(a).errors,0);
+  a.cards.connector.materialCode='different';
+  assert.throws(()=>run(a),/contradictory material codes/);
+
+  const legacy=sample(), original=parse(legacy.files['export.xml']);
+  const pieces=specimen().sites.map(s=>({...original.hardware[s.kind==='connector'?0:1],
+    identity:s.id,quantity:1,materialQuantity:1,ownQuantity:1}));
+  const check=()=>run(legacy,null,false,()=>({...original,hardware:pieces}));
+  assert.equal(check().connectors,8);
+  legacy.files['witness.json'].materialCodes={connector:legacy.cards.connector.code,dowel:legacy.cards.dowel.code};
+  assert.throws(check,/XML article/);
+  delete legacy.files['witness.json'].materialCodes;
+  legacy.cards.connector.materialCode=legacy.cards.connector.code;
+  assert.throws(check,/XML article/);
+});
+
+test('four paired blanks preserve each local bore and every stock field for both sink inventories', () => {
+  const a=sample('reference',null,rows=>JSON.stringify(pairedRows(rows)));
+  const doc=parse(a.files['export.xml']), verify=xml=>run(a,null,false,()=>xml);
+  assert.equal(verify(doc).bores,32);
+  reject(doc,verify,[
+    x=>x.panels[0].designation=x.panels[0].identity,x=>x.panels[0].hasDesignation=false,
+    x=>x.panels[0].name='',x=>x.panels[0].identity='other',x=>x.panels[0].objectCode='foreign',
+    x=>x.panels[0].containerTag=true,x=>x.panels[0].hasChildren=true,x=>x.panels[0].parentMultiplier=2,
+    x=>x.panels[0].ownQuantity=1,x=>x.panels[0].material='other',x=>x.panels[0].materialCode='other',
+    x=>x.panels[1].thicknessMm++,x=>x.panels[0].rawLengthMm++,x=>x.panels[0].rawWidthMm++,
+    x=>x.panels[0].rectangular='N',x=>x.panels[1].rawThicknessMm++,x=>x.panels[0].materialThicknessMm=19,
+    x=>x.panels[0].cutLengthMm++,x=>x.panels[0].finishedLengthMm++,x=>x.panels[1].bands.push({}),
+    x=>x.panels[1].grooves.push({}),x=>x.panels[0].plastics.push({}),x=>x.panels[2]=x.panels[0],
+    x=>x.panels[1].holes.pop(),x=>x.panels[1].holes[0].t++,x=>x.panels[1].holes[0].dx*=-1,
+    x=>x.panels[0].holes[0].t=15,x=>x.panels[0].holes[1]=x.panels[0].holes[0],
+    x=>x.panels[0].holes[0].z=0,x=>x.panels[0].holes[0].dz=1,
+    x=>x.panels[0].holes.push(x.panels[1].holes.pop()),
+    x=>{for (const i of [0,1]) x.panels[i].quantity=x.panels[i].ownQuantity=1+2*i;}
+  ]);
+  for (const snap of snapshots(a.receipt)) addSinks(snap);
+  for (const p of doc.panels.filter(p=>p.identity.includes('/side-'))) {
+    for (const h of p.holes.filter(h=>h.type==='Сквозное')) p.holes.push({...h,d:10,t:1.5,type:'Глухое'});
+  }
+  assert.equal(verify(doc).bores,40);
+  doc.panels[0].holes.pop();
+  assert.throws(()=>verify(doc),/XML local/);
+});
+
+test('an edit on either member of a blank pair prevents merging both hands', () => {
+  const ref=sample(), a=sample('f3d',ref.grant.probeId);
+  const rows=JSON.parse(a.files['edited/export.xml']);
+  for (const reps of [[0,1,4,5],[2,3,6,7]]) {
+    const xml=JSON.stringify(pairedRows(rows,null,reps));
+    a.files['edited/export.xml']=xml;
+    a.files['edited/witness.json'].xmlSha256=hash(xml);
+    assert.throws(()=>run(a,ref,true),/noncongruent XML pair/);
+  }
+});
+
+test('paired XML source distinguishes absent labels and nested contradictions before projection', () => {
+  const a=sample(), rows=pairedRows(JSON.parse(a.files['export.xml']));
+  const verify=data=>run(a,null,false,()=>readSpecificationRows(...data));
+  assert.equal(verify(rows).bores,32);
+  reject(rows,verify,[
+    r=>r[0]=r[0].filter(f=>f[0]!=='Обозначение'),
+    r=>r[0][0]='Блок',r=>r[0].push(['Код','other']),r=>r[0].push(['Прямоугольная','N']),
+    r=>r[0].find(f=>f[0]==='ОсновнойМатериал').push(['Толщина',19]),
+    r=>r[0].push(['ОбщаяТолщина',16],['Толщина',16]),
+    r=>r[4].push(['Отверстия',['Отверстие']]),r=>r[5].push(['СписокПазов',['Паз']])
+  ]);
+  for (const [label,value] of [['Длина',187],['Ширина',128],['Толщина',16]]) {
+    const bad=structuredClone(rows);
+    bad[0].find(f=>f[0]===label)[1]++;
+    if (label==='Толщина') bad[0].push(['ОбщаяТолщина',value]);
+    else bad[0].push([label+'_готовой_детали',value],[label+'_детали_без_облицовки',value]);
+    assert.throws(()=>verify(bad),/XML stock/);
+  }
+});
+
+test('property: either representative preserves a full blank pair but isolated drill or article changes fail', () => {
+  const a=withoutSink(sample('reference',null,JSON.stringify,parametric(20)));
+  const rows=JSON.parse(a.files['export.xml']), witness=a.files['witness.json'];
+  property('unarranged XML pairs',20,({int,pick,shuffle})=>{
+    const codes={connector:'S-'+int(0,1000),dowel:'D-'+int(0,1000)};
+    const reps=[0,1,4,5].map(i=>i+pick([0,2]));
+    const doc=readSpecificationRows(...shuffle(pairedRows(rows,codes,reps)));
+    witness.materialCodes=codes;
+    const check=()=>run(a,null,false,()=>doc);
+    for (const p of doc.panels) p.holes=shuffle(p.holes);
+    assert.equal(check().bores,32);
+    const article=pick(doc.hardware),field=pick(['materialCode','objectCode']),original=article[field];
+    article[field]+='!';
+    assert.throws(check,/XML article/);
+    article[field]=original;
+    const p=pick(doc.panels),bore=pick(p.holes);
+    bore[pick(['x','y','z','dx','dy','dz','d'])]+=pick([-1,1])*int(1,3);
+    assert.throws(check,/XML local/);
+  });
 });
 
 test('joinery witnesses cover closed files, independent countersinks and every approval flag', () => {

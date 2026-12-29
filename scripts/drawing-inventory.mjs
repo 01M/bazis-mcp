@@ -23,6 +23,7 @@ function stock(raw) {
 }
 
 function article(f) {
+  if (f.donor) return [f.donor.objectCode,f.donor.materialCode].join(' / ');
   if (!f.requiredMemberPatterns?.length)
     return f.catalogId && /^[^a-z]+$/.test(f.catalogId) ? f.catalogId : 'Уточнить артикул';
   return f.requiredMemberPatterns.map(member => {
@@ -32,14 +33,14 @@ function article(f) {
 }
 
 export function expectedHardware(recipe) {
-  const physical=(recipe.fittings??[]).filter(f=>f.meshPolicy!=='drilling-only');
+  const physical=(recipe.fittings??[]).filter(f=>f.meshPolicy!=='drilling-only' || f.donor);
   const rows=[];
   for(const f of physical) {
     const kinds={pin:'Штифт',hinge:'Петля',connector:'Соединитель',ejector:'Толкатель',
       shelfSupport:'Полкодержатель',runner:'Направляющие',dowel:'Шкант'};
     const custom=f.name && ![f.kind,f.catalogId].includes(f.name);
     rows.push({catalogId:f.catalogId||'',kind:f.kind||'',article:article(f),
-      name:custom?f.name:kinds[f.kind]||'Фурнитура',qty:1,source:f});
+      name:f.donor?.name ?? (custom?f.name:kinds[f.kind]||'Фурнитура'),qty:1,source:f});
   }
   for(const {identity,hingeCount,ejector,hingeArticle} of recipe.doorHardware??[]) {
     if (hingeArticle) continue;

@@ -1,12 +1,20 @@
 # Current implementation and evidence
 
-**Stage 9 — C4 accepted for the tested support geometry.** [Next calibration](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
+**Stage 9 — the end-first reference is closed.** [Next measured order](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
+
+## Package 2B
+
+**Accepted reference on `904e37f`.** BAZIS 2026.12.3 mounted 16 rigid fasteners and drilled 32 holes on eight panels. All four panel pairs returned the expected links. Both reloads, independent readback, anchor restoration and clean stop passed. The operator witnessed zero export warnings, no inside cups and no separate countersink. [Closed review](joinery-probe.md#closed-end-first-reference) matches the unchanged XML with four congruent pairs and separate object and material codes. The 20 mm end hole gives `dowelBottomClearanceMm: 0`. See [native evidence](archive/native-results.md#end-first-reference).
+
+**Offline transfer.** The [measured donor](measured-design.md#pinned-joinery-donor) uses a pinned model without selection dialogs. Synthetic coverage includes the module tree, both hands, numbering, links, reloads, strict XML and four A3 sheets. No complete native donor order or production approval follows from the reference. All four flags remain false.
+
+**Revision check.** Resolve `Clone pinned joinery donors into measured assemblies and verify closed exports` with sole parent `904e37f`. Inspect raw logs on one full validation attempt for Windows Node 22.14.0 and 26, 1,322 passes each, no skips, [all 2,490 named mutations](historical-property-coverage.md#package-2b) killed and both exits zero. Advance main only from the stated parent. Confirm `CI mode = reuse` identifies that validation run and the identical SHA.
 
 ## Joinery panel order
 
 **Native diagnostic on `24a6e61`.** BAZIS 2026.12.3 API 9 mounted all eight screws and eight dowels. Exact names, datum 3, zero triangles and [local hole definitions](native-api9-observations.md#порядок-панелей-facebutt) were observed. Passing the side first produced eight 128 mm through holes along ±Y and no carrier links on any pair. The check stopped at `D187L/side-left` before commit. The empty anchor was restored, `cleanStop: false`, no retry.
 
-**Offline correction.** The [standalone mount](joinery-probe.md#facebutt-panel-order) takes the end panel first. Plans, link queries and review retain the side first. A fresh authorized reference must still confirm ±X drilling, links, reloads and witnessed closed XML. Zero dowel clearance leaves the +2 mm shop allowance open. All four approvals remain false.
+**Correction.** The [standalone mount](joinery-probe.md#facebutt-panel-order) takes the end panel first. Plans, link queries and review retain the side first. The [closed reference](#package-2b) confirms ±X drilling on the tested stock. Zero dowel clearance leaves the +2 mm shop allowance open.
 
 **Revision check.** Resolve `Mount standalone faceButt fasteners with the end panel first` with sole parent `24a6e61`. Inspect the full validation logs for Windows Node 22.14.0 and 26 in one attempt. Require 1,300 passes each, no skips, [all 2,340 mutation IDs](historical-property-coverage.md#joinery-panel-order) killed and both exits zero. Fast-forward only from that parent and verify that `CI mode = reuse` identifies that validation run and the identical SHA on main.
 
@@ -86,6 +94,7 @@ The [resident controller](../scripts/resident-batch.mjs) accepts **1–8 distinc
 | `c3c0552` · smooth pocket carrier datum | [52500570828](https://github.com/01M/bazis-mcp/actions/runs/52500570828) · 1234/1234 tests, 0 skips, 2083/2083 mutations killed, both exits 0 | [52502130498](https://github.com/01M/bazis-mcp/actions/runs/52502130498) · `reuse` |
 | `0aa7d5d` · grouped supports and required contacts | [52518982216](https://github.com/01M/bazis-mcp/actions/runs/52518982216) · 1248/1248 tests, 0 skips, 2149/2149 mutations killed, both exits 0 | [52520111334](https://github.com/01M/bazis-mcp/actions/runs/52520111334) · `reuse` |
 | `79ab49b` · split joinery loader | [52618596002](https://github.com/01M/bazis-mcp/actions/runs/52618596002) · 1291/1291 tests, 0 skips, 2315/2315 mutations killed, both exits 0 | [52620132744](https://github.com/01M/bazis-mcp/actions/runs/52620132744) · `reuse` |
+| `904e37f` · end-first mounting | [52627687514](https://github.com/01M/bazis-mcp/actions/runs/52627687514) · 1300/1300 tests, 0 skips, 2340/2340 mutations killed, both exits 0 | [52629588577](https://github.com/01M/bazis-mcp/actions/runs/52629588577) · `reuse` |
 
 For each push, match the commit SHA and branch to the successful [CI gate](../scripts/ci-gate.mjs) log. `CI mode = docs` checks a regular Markdown-only diff. `reuse` on `main` identifies the exact successful validation run. For `full` inspect both Windows logs, including test totals, skips, named mutation kills and both exit codes. See [automated gates](testing.md#automated-gates) and [earlier SHA and CI records](archive/status-history-2026-12.md#verified-offline-revisions).
 
@@ -145,7 +154,7 @@ Preserved as compatibility layer; full historical records live in [status-histor
 
 | Blocker | Current state | What is needed |
 | --- | --- | --- |
-| Carcass joints | The [side-first mount](#joinery-panel-order) failed on all four pairs. The calculated KON layout retains its +2 mm allowance. | Verify end-first mounting on 16 mm MDF at 187 and 219 mm with separate authorization. Check head seating, pilot and dowel depths, links, closed XML, transfer and editability. Resolve bottom clearance, access and concealment with the shop. |
+| Carcass joints | [End-first reference](#package-2b) passed at both depths. No spare dowel depth. | Check the measured clones in one authorized order, both reloads, numbered XML and editability. Resolve seating, bottom clearance, tool access and concealment with the shop. |
 | Shelf supports | C4 confirmed geometry and drilling for the two tested assemblies. Its material match was provisional. | Check exact material, drill point, residual wall, load, bearing, retention and fit with the shop. |
 | Corner & lift-up engineering/shop approval | Native `90°` geometry, seam bearing, cutouts, rotated `MOVENTO 400`/`71B3550`, `doorLift` axes and closed XML accepted on `d1b0c3e`/`193ab1a` | Calibrated lift-up catalog hardware (AVENTOS/gas struts), force/load selection, real joint strength and site clearance review by human furniture engineer |
 | Saved edits and revision provenance | Synthetic API 9 capture, existing-order audit, three-way comparison and document drift passed offline | Verify measured keys, pose, real cuts and bores on one separately approved edited copy (`OrderReference.ps1` → `Review-Order.mjs`). Witness the closed export. A checksum alone cannot establish when a document was generated. |

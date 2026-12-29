@@ -185,7 +185,7 @@ export function prepareProbe(args,root,revision,seed,reference) {
   return [path.join(dir,start),path.join(dir,run)];
 }
 
-export function readAttempt(id,root=process.cwd(),revision=currentCleanRevision({includeUntracked:true})) {
+export function readAttempt(id,root=process.cwd(),revision=currentCleanRevision({includeUntracked:true}),{closedReview=false}={}) {
   check(validId(id),'Invalid probe ID');
   const dir=privateDirectory(path.join(root,'evidence',id));
   const read=name=>{
@@ -199,7 +199,11 @@ export function readAttempt(id,root=process.cwd(),revision=currentCleanRevision(
     'Incomplete edited inspection');
   const grant=load('grant.json'),receipt=load('receipt.json'),cards=load('cards.json');
   const replay=grant.mode==='f3d';
-  check(grant.probeId===id && grant.dir===dir && grant.revision===revision && /^[a-f0-9]{40}$/.test(revision) &&
+  // The standalone CLI can recheck the closed end-first reference. This
+  // never authorizes a transfer and still rebuilds all source bytes below.
+  const archived=closedReview && grant.mode==='reference' &&
+    grant.revision==='904e37f61483d9c5e1e1e0743dc544aa33f60cfb';
+  check(grant.probeId===id && grant.dir===dir && (grant.revision===revision || archived) && /^[a-f0-9]{40}$/.test(revision) &&
     grant.authorizeLab===true && grant.authorizeSave===true && grant.expiresAt-grant.issuedAt===ttl &&
     grant.issuedAt<=Date.now() && Number.isSafeInteger(grant.issuedAt),'Wrong attempt scope');
   checkCards(cards);
@@ -219,7 +223,7 @@ export function readAttempt(id,root=process.cwd(),revision=currentCleanRevision(
   const model=read('export/'+id+'.b3d');
   check(model.subarray(0,4).toString()==='BZ85' && hash(model)===receipt.modelSha256 &&
     hash(read('candidate.b3d'))===receipt.modelSha256 && receipt.modelSha256!==grant.seedSha256,'Wrong model');
-  check(receipt.probeId===id && receipt.revision===revision && receipt.route===grant.mode &&
+  check(receipt.probeId===id && receipt.revision===grant.revision && receipt.route===grant.mode &&
     receipt.api===9 && receipt.dialogs===(replay?0:2) && receipt.cleanStop===true && receipt.publishedFile===true &&
     receipt.anchorRestored===true && receipt.independentReadback===true && receipt.candidateReopened===true &&
     receipt.publishedReopened===true,'Incomplete receipt');

@@ -181,10 +181,31 @@ function seamRecord(recipe,map,asm,receiver,edge,frontVector,eyeY,physical,calcu
   if (narrowSeam(lengthMm) && sites.some(f=>f.kind==='dowel')) blockers.push('NARROW_DOWEL');
   if (choice.reasons.includes('JOINT_AXIS_CONFLICT')) blockers.push('JOINT_AXIS_CONFLICT');
   if (calculated.length) blockers.push('CALIBRATION_REQUIRED');
-  // The only calibrated bindings today are PAD and TARGET. Generic pairs,
-  // a loose dowel or an article label cannot establish their bore semantics.
+  // The donor is a pair of dedicated articles on the proposed hidden-head
+  // grid. Never label the generic witnessed screw as a specific branded SKU.
+  const donors=physical.filter(f=>f.donor);
+  if (donors.length) {
+    const screws=donors.filter(f=>f.kind==='connector'),pins=donors.filter(f=>f.kind==='dowel');
+    const exact=(actual,expected)=>expected?.length===2 &&
+      JSON.stringify([...actual].sort((a,b)=>a-b))===JSON.stringify(expected);
+    if (choice.reasons.length || recipe.assemblyAccess?.stage!=='pre-assembled' ||
+        !exact(offsetsMm,choice.offsetsMm) || !exact(dowelOffsetsMm,choice.dowelOffsetsMm) ||
+        donors.length!==sites.length || screws.length!==2 || pins.length!==2 ||
+        !donors.every(f=>f.catalogId===donors[0].catalogId && f.sha256===donors[0].sha256 &&
+          f.panelIds[0]===receiver.identity && f.panelIds[1]===edge.identity))
+      blockers.push('DONOR_CONTACT_MISMATCH');
+    else {
+      choice.option=screws[0].donor.name;
+      choice.dowelArticle=pins[0].donor.name;
+      choice.dowelBottomClearanceMm=pins[0].bores[1].t-20;
+    }
+  }
   const articles=[];
   for (const f of physical) {
+    if (f.donor) {
+      articles.push(f.donor.name);
+      continue;
+    }
     const b=bindings.get(f.id);
     if (!b || b.panelId!==edge.identity || f.kind!=='connector' || f.catalogId!==b.catalogId ||
         f.sha256!==b.sha256 || !f.requiredMemberPatterns?.includes(b.article)) {
@@ -291,7 +312,12 @@ export function requireCarcassContacts(recipe,plan) {
     check(samePanelInventory(plan,recipe),'different planned panel inventory');
     check(JSON.stringify(plan.hardwareBindings??[])===JSON.stringify(recipe.hardwareBindings??[]),
       'different planned hardware bindings');
+    check(JSON.stringify((plan.joinery??[]).filter(g=>g.donor))===JSON.stringify(recipe.donorJoinery??[]),
+      'different planned donor groups');
   }
+  for (const f of recipe.fittings??[]) if (f.donor)
+    check(carcass.contacts.some(c=>!c.blockers.length && c.siteIds.includes(f.id)),
+      'unresolved donor contact '+f.id);
   if (orderScope==='full-order' && carcass.unresolved.length)
     throw Error('Unresolved required carcass contacts: '+carcass.unresolved.join(', '));
 }

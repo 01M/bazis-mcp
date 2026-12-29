@@ -7,6 +7,7 @@ import {usesOperationSigns} from './panel-finish-geometry.mjs';
 import { parseNum as num } from './specification-xml.mjs';
 import { checkedReceiptPositions } from './measured-receipt-positions.mjs';
 import { verifyReceiptRecord } from './measured-package-evidence.mjs';
+import { requireCarcassContacts } from './carcass-contacts.mjs';
 
 // XML can carry fractions of a micrometre. For those rows align the
 // decimals of the parsed numbers without rounding either operand to µm.
@@ -371,14 +372,16 @@ function matchingPanels(exp, artPos, ignoreNames, buckets) {
 // numeric code nor the database-local material ID identifies an article alone.
 const nickel = 'Полкодержатель D5 никель';
 
-function collarGroups(recipe, bindings, receipt, xml, readbackVerified, issues) {
-  const bySite = new Map(), unpinned = new Map();
+function boundGroups(recipe, bindings, donors, receipt, xml, readbackVerified, issues) {
+  const bySite = new Map(), unpinned = new Map(), donorSites = new Map();
+  const articles = new Map(), codes = new Set(), names = new Set();
   try {
-    if (!receipt) throw Error('Missing support receipt');
+    if (!receipt) throw Error('Missing hardware receipt');
     verifyReceiptRecord(receipt, recipe);
-    // Full readback re-resolves the binding and its file pin against the
-    // recipe, then checks every carrier, definition, calculated bore and mesh.
-    if (!readbackVerified) throw Error('Missing or contradictory support readback');
+    // Verify every carrier, definition and calculated bore before using a
+    // single XML representative for multiple native installations.
+    if (!readbackVerified) throw Error('Missing or contradictory hardware readback');
+    if (donors.length) requireCarcassContacts(recipe);
     const actual = new Map(receipt.inspection.fittings.map(item => [item.id, item]));
     for (const binding of bindings) {
       const owner = recipe.assemblies.find(a => a.panels.some(p => p.identity === binding.panelId));
@@ -393,40 +396,53 @@ function collarGroups(recipe, bindings, receipt, xml, readbackVerified, issues) 
         bySite.set(site.id, group);
       }
     }
-    if (xml.panels.some(p => bySite.has(p.identity))) throw Error('Support identity on a panel');
+    for (const f of donors) {
+      const {donor} = f, observed = actual.get(f.id);
+      const owner = observed.ownerAssemblyId;
+      // The recipe compiler enforces a single card and pin per kind. Keep
+      // identically numbered articles on different modules separate.
+      const key = JSON.stringify([owner, f.kind]);
+      if (!articles.has(key))
+        articles.set(key, {owner, donor, positions:new Map(), consumed:new Set()});
+      const group = articles.get(key);
+      group.positions.set(f.id, observed.articlePosition.trim());
+      donorSites.set(f.id, group);
+      codes.add(donor.objectCode).add(donor.materialCode);
+      names.add(donor.name);
+    }
+    if (xml.panels.some(p => bySite.has(p.identity) || donorSites.has(p.identity)))
+      throw Error('Hardware identity on a panel');
     // If a mixed order also contains anonymous rigid fittings, constrain
     // those allowances to the actual unpinned instances of this readback.
     for (const f of recipe.fittings) {
-      if (f.assembly !== 'composite' && !f.requiredMemberPatterns?.length)
+      if (f.assembly !== 'composite' && !f.donor && !f.requiredMemberPatterns?.length)
         unpinned.set(f.id, actual.get(f.id).name);
     }
   } catch (err) {
-    issues.push({code:'D5_READBACK_MISMATCH', reason:err.message});
+    issues.push({code:donors.length?'DONOR_READBACK_MISMATCH':'D5_READBACK_MISMATCH', reason:err.message});
     bySite.clear();
+    donorSites.clear();
   }
   const parents = new Map(xml.hardware.map(item => [item.path?.join('/'), item]));
-  return { bySite, parents, unpinned };
+  return { bySite, parents, unpinned, donorSites, articles, codes, names };
 }
 
-function takeUnpinned(item, collars) {
-  const name = collars.unpinned.get(item.identity);
+function takeUnpinned(item, bound) {
+  const name = bound.unpinned.get(item.identity);
   return item.quantity === 1 && !!name &&
     name === item.name + (item.code ? '\r'+item.code : '') &&
     (item.materialName === undefined || item.materialName === item.name) &&
     (item.materialCode === undefined || item.materialCode === item.code) &&
-    collars.unpinned.delete(item.identity);
+    bound.unpinned.delete(item.identity);
 }
 
-function takeCollarGroup(item, collars) {
-  const group = collars.bySite.get(item.identity);
-  if (!group || group.used || item.type !== 'Фурнитура' || item.containerTag !== false ||
-      item.hasChildren !== false || !item.hasMainMaterial ||
-      item.code !== item.objectCode || item.objectCode !== '16' || item.materialCode !== '16' ||
-      item.name !== nickel || item.materialName !== nickel || item.materialId !== '52' ||
+function boundLeaf(item, group, parents) {
+  if (item.type !== 'Фурнитура' || item.containerTag !== false ||
+      item.hasChildren !== false || item.hasMainMaterial !== true || item.code !== item.objectCode ||
       item.materialUnit !== 'шт' || (item.unit !== undefined && item.unit !== 'шт') ||
       (item.materialModelUnit !== undefined && item.materialModelUnit !== 'шт') ||
       !Number.isSafeInteger(item.ownQuantity) || item.materialQuantity !== item.ownQuantity ||
-      item.ownQuantity * item.parentMultiplier !== group.sites.length || item.quantity !== group.sites.length)
+      item.ownQuantity * item.parentMultiplier !== item.quantity)
     return;
   // A top-level representative is normal. Never borrow another module's
   // wrapper or count a material record as a second copy of the group.
@@ -435,12 +451,36 @@ function takeCollarGroup(item, collars) {
   if (path.length === 2) {
     if (item.parentMultiplier !== 1) return;
   } else {
-    const parent = collars.parents.get(path.slice(0,-1).join('/'));
+    const parent = parents.get(path.slice(0,-1).join('/'));
     if (path.length !== 3 || parent?.type !== 'Блок' || !parent.hasChildren ||
         parent.identity !== 'assembly:' + group.owner || item.parentMultiplier !== parent.quantity) return;
   }
+  return true;
+}
+
+function takeCollarGroup(item, bound) {
+  const group = bound.bySite.get(item.identity);
+  if (!group || group.used || !boundLeaf(item, group, bound.parents) ||
+      item.objectCode !== '16' || item.materialCode !== '16' ||
+      item.name !== nickel || item.materialName !== nickel || item.materialId !== '52' ||
+      item.quantity !== group.sites.length) return;
   group.used = true;
   return group.sites;
+}
+
+function takeDonorGroup(item, bound) {
+  const group = bound.donorSites.get(item.identity);
+  if (!group || item.hasPanelOperations !== false || !boundLeaf(item, group, bound.parents)) return;
+  const {donor, positions, consumed} = group;
+  if (item.objectCode !== donor.objectCode || item.materialCode !== donor.materialCode ||
+      item.name !== donor.name || item.materialName !== donor.name) return;
+  // Either one row for this module's complete article, or individual rows
+  // with distinct installed identities. The donor's source ID is never one.
+  const sites = item.quantity === 1 ? [item.identity] : [...positions.keys()];
+  if (sites.length !== item.quantity ||
+      sites.some(id => consumed.has(id) || positions.get(id) !== item.position)) return;
+  for (const id of sites) consumed.add(id);
+  return sites;
 }
 
 export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) {
@@ -461,20 +501,27 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   const signed=recipe.assemblies.some(a=>a.spec?.ledChannels || a.spec?.ledDrivers ||
     a.panels.some(p=>usesOperationSigns(p.grooves)));
   const collarBindings = recipe.hardwareBindings?.filter(b => b.article === 'D5-collar') ?? [];
+  const donors = recipe.fittings?.filter(f => f.donor !== undefined) ?? [];
+  const hasDonors = donors.length > 0 || recipe.donorJoinery !== undefined;
+  // An installed child of a module must never become quantity-only when
+  // both declarations are stripped from the supplied recipe.
+  const observed = options.receipt?.inspection?.fittings;
+  if (!hasDonors && Array.isArray(observed) && observed.some(f => f?.ownerAssemblyId !== undefined))
+    issues.push({code:'DONOR_PROFILE_MISMATCH'});
   // Renaming the profile must not demote a bound pin to a generic D5 token.
   if (recipe.hardwareBindings?.length && recipe.fittings?.some(f => f.kind === 'shelfSupport' &&
       f.requiredMemberPatterns?.includes('D5') && recipe.hardwareBindings.some(b =>
         b.panelId === f.panelIds[1] && b.article !== 'D5-collar')))
     issues.push({code:'D5_PROFILE_MISMATCH'});
   let meshVerified=false;
-  if ((signed || collarBindings.length) && options.receipt?.inspection) {
+  if ((signed || collarBindings.length || hasDonors) && options.receipt?.inspection) {
     try {
       meshVerified=verifyMeasuredDraftReadback(recipe,options.receipt.inspection).ok;
       if (signed && !meshVerified) issues.push({code:'GROOVE_RECEIPT_MISMATCH'});
-    } catch (err) { issues.push({code:signed?'GROOVE_RECEIPT_MISMATCH':'D5_RECIPE_MISMATCH',reason:err.message}); }
+    } catch (err) { issues.push({code:signed?'GROOVE_RECEIPT_MISMATCH':hasDonors?'DONOR_RECIPE_MISMATCH':'D5_RECIPE_MISMATCH',reason:err.message}); }
   }
-  const collars = collarBindings.length
-    ? collarGroups(recipe, collarBindings, options.receipt, parsedXml, meshVerified, issues) : null;
+  const bound = collarBindings.length || hasDonors
+    ? boundGroups(recipe, collarBindings, donors, options.receipt, parsedXml, meshVerified, issues) : null;
   // An export repeating a stale label is not evidence for a relocated notch.
   if (signed || recipe.wardrobeRails ||
       recipe.assemblies.some(a=>a.spec?.wardrobeRails || a.spec?.sections?.some(s=>s.wardrobeRails)) ||
@@ -620,7 +667,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     }
     if (f.assembly !== 'composite') {
       expectedRigidCount++;
-      if (!f.requiredMemberPatterns?.length) unpinnedRigid++;
+      if (!f.donor && !f.requiredMemberPatterns?.length) unpinnedRigid++;
     } else if (!f.requiredMemberPatterns?.length) {
       issues.push({code:'UNSPECIFIED_COMPOSITE_MEMBERS', id:f.id});
     }
@@ -634,7 +681,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     return { pattern, expectedCount, observedCount:0, re:new RegExp('(?:^|\\s)' + escaped + suffix + '(?=\\s|$)') };
   });
   const inventory = { expected: [], auxiliary: [], unexpected: [] };
-  const collarPattern = collars && patterns.find(p => p.pattern === 'D5');
+  const collarPattern = collarBindings.length && patterns.find(p => p.pattern === 'D5');
   const wrappers = [];
   let observedRigidFasteners = 0, anonymous = 0;
   let profileBudget = patterns.filter(p => /^760H\d+S$/.test(p.pattern))
@@ -649,9 +696,23 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       continue;
     }
     const rigid = item.type === 'Фурнитура';
-    if (collars && (collars.bySite.has(item.identity) || code === '16' || item.materialCode === '16' ||
+    // Never let a foreign representative or conflicting material consume
+    // an anonymous allowance, a generic article pattern or a service row.
+    if (hasDonors && (bound.donorSites.has(item.identity) || bound.codes.has(item.objectCode) ||
+        bound.codes.has(item.materialCode) || bound.codes.has(code) ||
+        bound.names.has(item.name) || bound.names.has(item.materialName))) {
+      const sites = takeDonorGroup(item, bound);
+      if (!sites) inventory.unexpected.push({...row, reason:'donor-group-mismatch'});
+      else {
+        observedRigidFasteners += q;
+        inventory.expected.push({...row, pattern:item.objectCode, materialCode:item.materialCode,
+          representative:item.identity, sites});
+      }
+      continue;
+    }
+    if (collarBindings.length && (bound.bySite.has(item.identity) || code === '16' || item.materialCode === '16' ||
         item.name === nickel || item.materialName === nickel || collarPattern?.re.test(label))) {
-      const sites = takeCollarGroup(item, collars);
+      const sites = takeCollarGroup(item, bound);
       if (!sites || !collarPattern) inventory.unexpected.push({...row, reason:'D5-group-mismatch'});
       else {
         collarPattern.observedCount += q;
@@ -686,7 +747,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       // Only the known MOVENTO zero-width companion; strict mode still rejects it.
       profileBudget -= q;
       inventory.auxiliary.push({...row, reason:'zero-width-companion'});
-    } else if (rigid && anonymous + q <= unpinnedRigid && (!collars || takeUnpinned(item, collars))) {
+    } else if (rigid && anonymous + q <= unpinnedRigid && (!bound || takeUnpinned(item, bound))) {
       anonymous += q;
       observedRigidFasteners += q;
       inventory.expected.push({...row, reason:'quantity-only'});
@@ -717,6 +778,12 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     }
     return {pattern, expectedCount, observedCount};
   });
+  for (const {owner,donor,positions,consumed} of bound?.articles.values() ?? []) {
+    const summary = {owner, pattern:donor.objectCode, materialCode:donor.materialCode,
+      expectedCount:positions.size, observedCount:consumed.size};
+    hardwareSummary.push(summary);
+    if (consumed.size !== positions.size) issues.push({code:'DONOR_COUNT_MISMATCH', ...summary});
+  }
   if (inventory.unexpected.length > 0) {
     issues.push({code:'UNEXPECTED_HARDWARE', rows:inventory.unexpected.length});
   }

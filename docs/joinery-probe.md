@@ -1,6 +1,15 @@
 # Standalone connector probe records
 
-Use [the operator guide](operator-guide.md) for authorization and preparation. Keep all cards, catalog fragments, attempts, measurements and exports outside Git. Run the CLIs from the private bench with the exact clean checkout used for preparation. None of these records grants permission to start a session.
+Use [the operator guide](operator-guide.md) for authorization and preparation. Keep all cards, catalog fragments, attempts, measurements and exports outside Git. Run the CLIs from the private bench with the exact clean checkout used for preparation, except for the closed review below. None of these records grants permission to start a session.
+
+## Closed end-first reference
+
+The [accepted standalone model](archive/native-results.md#end-first-reference) on `904e37f` supplies 16 installations, 32 bores, four verified pairs, both reloads, a restored anchor and clean stop. The closed export had no warnings, no inside cups and no separate Ø10 bore. The 20 mm pin depth gives `dowelBottomClearanceMm: 0`. Keep all four approvals false.
+
+From its bench run `node <checkout>/scripts/Review-JoineryProbe.mjs --id <probeId>`. Only this standalone read-only reference review can replay that specific prior SHA on a newer clean checkout. It still reconstructs the original manifest, loader and body, verifies the grant and evidence, and requires unchanged closed bytes. Preparation, fragment transfer and edited-copy review retain their revision checks.
+
+* Preserve the granted cards. If the main material uses another code, add `"materialCodes":{"connector":"MAT-S","dowel":"MAT-D"}` to the witness with the two actual observed strings. Future cards may declare `materialCode` directly. Conflicting declarations fail. With no declaration the material must use the object code. An explicit mapping requires one eight-piece row per mapped article. Check both names, codes, quantities, representative and piece units separately.
+* Accept eight individual designated panels or four groups of two with an explicit empty designation. For each pair require the representative identity and its exact local holes. Match the sole eligible partner by size on the same plain stock under one half-turn about the depth axis, transforming every origin and direction together. No tape, grooves, laminates or residual pieces. An asymmetric edit prevents grouping. Verify 32 operations, or 40 with the separately witnessed seats.
 
 ## Before preparation
 
@@ -67,7 +76,7 @@ For these two parametric fittings, pass the end panel as `panel1` and the side f
 | D187L, D219L | bottom | side-left | +X |
 | D187R, D219R | top | side-right | −X |
 
-The [side-first diagnostic](native-api9-observations.md#порядок-панелей-facebutt) returned 16 objects with the expected names and mounted datum 3. It produced eight 128 mm through holes along ±Y and no linked carriers. Stop on any such result. For the new reference require four distinct carriers per pair, 16 mm screw passages and matching local and calculated drilling for each fitting. Verify both reloads and the witnessed closed export independently. The corrected order has only synthetic coverage so far.
+The [side-first diagnostic](native-api9-observations.md#порядок-панелей-facebutt) returned 16 objects with the expected names and mounted datum 3. It produced eight 128 mm through holes along ±Y and no linked carriers. Stop on any such result. The corrected order passed on the [closed reference](#closed-end-first-reference).
 
 ## Editor and source verification
 

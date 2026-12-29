@@ -6,6 +6,9 @@ import {join} from 'node:path';
 import {property} from '../fixtures/property.mjs';
 import {syntheticCatalogBytes} from '../fixtures/resident-acceptance.mjs';
 import {tallMagneticExample} from '../fixtures/tall-magnetic.mjs';
+import {donorAccess,donorJoinery} from '../fixtures/measured-donors.mjs';
+import {buildMeasuredDrawingPack} from '../scripts/measured-drawings-model.mjs';
+import {verifyMeasuredDrawingPack} from '../scripts/measured-drawings-verify.mjs';
 import {compileMeasuredInput,prepareMeasuredArgs} from '../scripts/Prepare-MeasuredDraft.mjs';
 import {evaluateCraftEngineering} from '../scripts/craft-engineering.mjs';
 import {validateMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
@@ -89,6 +92,51 @@ test('tall magnetic pair passes engineering, empty-seed resident preparation and
   property('tall-magnetic-draft',3,({int,pick})=>replay(t,{
     width:int(1084,1108),height:int(1456,1486),depth:int(320,380),doorInsetMm:int(36,64)
   },pick(['+Z','-Z'])));
+});
+
+test('pinned frame, smooth supports and flush magnetic pair share one Russian A3 schedule',()=>{
+  const check=(width,height,frontFacing)=>{
+    const {measured:m,...opts}=tallMagneticExample({width,height,depth:220});
+    const cabinet=m.runs[0].levels[0].cabinet;
+    cabinet.finish.body='enamel';
+    cabinet.doors.insetsMm={bottom:0.25,top:2};
+    opts.shopProfile.shelfPolicy.sideGapMm=1;
+    Object.assign(opts.shopProfile.stockPolicy,{bodyMaterial:'mdf',bodyFinish:'enamel',doorFinish:'enamel'});
+    Object.assign(opts,{frontFacing,displayNames:'ru',displayNameByAssembly:{'one/cab':'Контрольный шкаф'},
+      displayNameByPanel:{'one/cab/door-left':'Фасад левый','one/cab/door-right':'Фасад правый'},
+      animateOpenings:true,comparePanelNames:false,frontEdgeBand:null});
+    m.assemblyAccess=donorAccess('one/cab');
+    m.joinery=donorJoinery('one/cab');
+    m.hardwareBindings=m.hardwareBindings.slice(0,6);
+    for (const b of [cabinet.doors,...m.hardwareBindings]) {
+      if (b.article==='FLIPPER') {
+        Object.assign(b,{diagnosticStud:'2574 50',catalogId:'smooth',sha256:'c'.repeat(64)});
+      } else {
+        delete b.gapMm;
+        Object.assign(b,{modelGapMm:0,workingGapMm:3});
+      }
+    }
+    const {recipe:r,kinematics,compliance}=compileMeasuredInput(m,opts);
+    assert.ok(compliance.ok && kinematics.ok && validateMeasuredDraftRecipe(r,{native:true}));
+    assert.deepEqual(r.carcass.unresolved,[]);
+    assert.equal(r.carcass.contacts.length,4);
+    assert.equal(r.totals.animatedBlocks,2);
+    assert.equal(r.totals.calculatedHoles,80);
+    assert.equal(r.fittings.length,32);
+    assert.ok(r.frontDatums.every(d=>d.installedDepthMm===220 && d.modelGapMm===0 && d.workingGapMm===3));
+    const options={layout:'compact-rd',paperFormat:'A3',shopProfile:opts.shopProfile,kinematics};
+    const pack=buildMeasuredDrawingPack(r,options), result=verifyMeasuredDrawingPack(r,pack,options);
+    assert.deepEqual(result.issues,[]);
+    assert.deepEqual([result.panelCount,result.sheetCount,result.expectedBoresTotal,result.labelOverlaps,result.outOfBounds],
+      [9,4,80,0,0]);
+    assert.equal(pack.workshop.paintedEdges.length,36);
+    assert.equal(pack.bom.hardware.reduce((n,f)=>n+f.qty,0),32);
+    assert.doesNotMatch(JSON.stringify(pack),/TARGETJ10/);
+    for(const p of r.assemblies[0].panels) assert.ok(JSON.stringify(pack.sheets).includes(p.displayName));
+    assert.ok(draftOnly(pack) && draftOnly(r));
+  };
+  check(1090,1310,'+Z');
+  property('pinned-magnetic-assembly',4,g=>check(g.int(1080,1100),g.int(1250,1360),g.pick(['+Z','-Z'])));
 });
 
 test('paired door datums close a measured niche including only an external back',()=>{

@@ -1344,8 +1344,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   if (assemblies.some(a=>a.panels.some(p=>p.plastics.length && !Number.isInteger(p.finishedThicknessMm))))
     compliance.unverified.push('FRACTIONAL_PACK_UNVERIFIED');
   const rawFittings = plan.fittings === undefined ? [] : plan.fittings;
+  check(!rawFittings.some(f=>f.donor!==undefined),'Donor fittings require joinery');
   const mirroredFittings = frontPlusZ ? rawFittings.map(f => mirrorFittingToFrontPlusZ(f, plan.depth)) : rawFittings;
   const joinerySpec = options.joinery ?? plan.joinery ?? null;
+  const donorGroups = joinerySpec?.filter(g=>g.donor!==undefined) ?? [];
   const joineryFittings = joinerySpec ? compileCarcassJoinery(assemblies, joinerySpec, { frontFacing }) : [];
   // Bind after the final world transform. Only explicit legacy XYZ is mirrored.
   const bindings = plan.hardwareBindings === undefined ? [] : plan.hardwareBindings;
@@ -1371,6 +1373,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       plan.roomEnvelope?{roomMotion:motionInputs}:hinges?{hingeMotion:motionInputs}:
       Object.keys(motionInputs).length?{openingMotion:motionInputs}:{}),
     ...(fittings.length ? {fittings} : {}),
+    ...(donorGroups.length ? {donorJoinery:JSON.parse(JSON.stringify(donorGroups))} : {}),
     ...(bindings.length ? {hardwareBindings:bindings} : {}),
     ...(mirroredBevelPairs.length ? { mirroredBevelPairs } : {}),
     ...(comparePanelNames === false ? { numbering: { comparePanelNames: false } } : {}),
@@ -2581,6 +2584,11 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
 
   const fittings = recipe.fittings === undefined ? [] : recipe.fittings;
   const holeCount = validateFittingLayout(fittings, recipe.assemblies, { frontFacing: recipe.frontFacing });
+  const donors=fittings.filter(f=>f.donor);
+  if (donors.length || recipe.donorJoinery!==undefined) {
+    const expected=compileCarcassJoinery(recipe.assemblies,recipe.donorJoinery,{frontFacing:recipe.frontFacing});
+    check(sameRecordValue(expected,donors),'Donor joinery differs from pinned sites');
+  }
   check(sameRecordValue(frontDatums(recipe),recipe.frontDatums??[]),'Installation front datum mismatch');
   for (const f of fittings) if (f.modelGapMm!==undefined) {
     const asm=recipe.assemblies.find(a=>a.panels.some(p=>p.identity===f.panelIds[1]));
@@ -2849,7 +2857,7 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
   if (snapshot.fixtureFree !== true) {
     fail('FIXTURE_NOT_REMOVED', { fixtureFree: snapshot.fixtureFree ?? null });
   }
-  const roots = recipe.assemblies.length + (recipe.fittings?.length ?? 0);
+  const roots = recipe.assemblies.length + (recipe.fittings?.filter(f=>!f.donor).length ?? 0);
   if (snapshot.rootCount !== roots) {
     fail('ROOT_COUNT_MISMATCH', { expected: roots, actual: snapshot.rootCount ?? null });
   }
@@ -2858,6 +2866,10 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
       check(snapshot.calculatedHoles === recipe.totals.calculatedHoles, 'Calculated count mismatch');
       const observedBores=new Map();
       const evidence = verifyFittingEvidence(recipe.fittings,recipe.assemblies,snapshot.fittings,snapshot.bores,observedBores);
+      if (requirePositions) for (const f of recipe.fittings) if (f.donor) {
+        const pos=snapshot.fittings.find(item=>item.id===f.id).articlePosition;
+        check(typeof pos==='string' && pos.trim(),'Missing donor article position '+f.id);
+      }
       for (const {id,shelfPocket} of evidence) if (shelfPocket?.intersectingTriangles)
         fail('FLIPPER_COLLAR_INTERFERENCE',{id,...shelfPocket});
       const audit=auditPanelMachining(recipe,[],{tipMm:recipe.craft?.engineering.tipMm??recipe.tipMm,observedBores});

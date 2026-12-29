@@ -52,6 +52,29 @@ export function xmlText(rows) {
   return render(['Проект',['Изделие',['СписокЭлементов',...rows],['Количество',1]]]);
 }
 
+// Model the unnumbered export using the independently generated coordinates
+// of the chosen representative. A missing through depth is native XML.
+export function pairedRows(rows,codes,indices=[0,1,4,5]) {
+  const field=(row,name)=>row.find(v=>Array.isArray(v) && v[0]===name);
+  const panels=indices.map(index=>{
+    const row=structuredClone(rows[index]);
+    field(row,'Обозначение').length=1;
+    field(row,'Количество')[1]=2;
+    for (const hole of field(row,'Отверстия').slice(1)) {
+      if (field(hole,'Тип')[1]==='Сквозное') hole.splice(hole.indexOf(field(hole,'Глубина')),1);
+    }
+    return row;
+  });
+  const hardware=structuredClone(rows.slice(8));
+  for (const [i,kind] of ['connector','dowel'].entries()) {
+    const row=hardware[i], material=field(row,'ОсновнойМатериал');
+    row.splice(row.indexOf(field(row,'ЕдИзм')),1);
+    material.push(['ЕдИзмСМодели','шт']);
+    if (codes) material[material.indexOf(field(material,'Код'))]=['Код',codes[kind]];
+  }
+  return [...panels,...hardware];
+}
+
 export function sample(route='reference',referenceId=null,encode=JSON.stringify,cards=legacy) {
   const suffix = route === 'reference' ? '1' : '2';
   const probeId = 'joinery-'+suffix.repeat(32), revision='a'.repeat(40), dir=join('test',probeId);

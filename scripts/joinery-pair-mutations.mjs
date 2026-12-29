@@ -1,0 +1,58 @@
+const pins='paired articles require separate exact material pins and one row per split code';
+const stock='four paired blanks preserve each local bore and every stock field for both sink inventories';
+const edit='an edit on either member of a blank pair prevents merging both hands';
+const property='property: either representative preserves a full blank pair but isolated drill or article changes fail';
+const xml='paired XML source distinguishes absent labels and nested contradictions before projection';
+const archive='only closed review can replay the pinned end-first reference across revisions';
+
+export const joineryPairMutations=[
+  [pins,'extra-material',"same(Object.keys(codes).sort(),['connector','dowel'])",'true'],
+  [pins,'override-card','codes[kind] === card.materialCode','true'],
+  [pins,'ignore-card',"Object.hasOwn(card,'materialCode') ? card.materialCode : card.code",'card.code'],
+  [pins,'blank-code','code.length && ',''],
+  [pins,'untrimmed','code.trim() === code','true'],
+  [pins,'reuse-pin','pins.connector.code !== pins.dowel.code','true'],
+  [pins,'single-pieces','!grouped || row.quantity === 8','expectedMaterialCode === card.code || row.quantity === 8'],
+  [pins,'lost-unit','row.materialUnit === card.unit','true'],
+  [pins,'model-unit','row.materialModelUnit === card.unit','true'],
+  [pins,'object-unit','row.unit === card.unit','true'],
+  [pins,'lost-material','row.hasMainMaterial && ',''],
+  [stock,'designated-pair',"row.designation === ''",'true'],
+  [stock,'mixed-quantities','row.quantity === (paired ? 2 : 1)','true'],
+  [stock,'row-quantity','row.ownQuantity === row.quantity && ',''],
+  [stock,'missing-name','!paired && !row.name','!row.name'],
+  [stock,'wrong-parent','row.parentMultiplier === 1 &&\n      !row.hasChildren','!row.hasChildren'],
+  [stock,'wrong-panel-pin','row.materialCode === bench.stock.code','true'],
+  [stock,'wrong-stock','row.material === bench.stock.material','true'],
+  [stock,'stock-gauge','row.thicknessMm === 16','true'],
+  [stock,'finished-size','same([row.finishedLengthMm,row.finishedWidthMm],p.faceSizeMm)','true'],
+  [stock,'cut-size','same([row.cutLengthMm,row.cutWidthMm],p.faceSizeMm)','true'],
+  [stock,'bands','!row.bands.length','true'],
+  [stock,'grooves','!row.grooves.length','true'],
+  [stock,'facing','!row.plastics.length','true'],
+  [stock,'count-once','drilling += row.quantity * row.holes.length','drilling += row.holes.length'],
+  [stock,'missing-sinks','explicit ? 40 : 32','32'],
+  [stock,'face','z:16-h.z','z:h.z'],
+  [stock,'end','x:width-h.x','x:h.x'],
+  [stock,'offset','y:height-h.y','y:h.y'],
+  [stock,'entry-sign','dx:-h.dx','dx:h.dx'],
+  [stock,'face-sign','dz:-h.dz','dz:h.dz'],
+  [edit,'merge-edit','matchBores(oppositeHand(p,expected),local(peers[0])).ok','true'],
+  [property,'wrong-hand','const side = panel.identity.includes','const side = !panel.identity.includes'],
+  [property,'ignore-witness','const codes = witness.materialCodes;','const codes = undefined;'],
+  [xml,'missing-designation',"hasDesignation: Object.hasOwn(row, 'Обозначение')",'hasDesignation: true'],
+  [xml,'container','objectCode: row.Код, containerTag: row.containerTag','objectCode: row.Код, containerTag: false'],
+  [xml,'panel-code','objectCode: row.Код','objectCode: undefined'],
+  [xml,'shape','rectangular: row.Прямоугольная','rectangular: undefined'],
+  [xml,'material-thickness','parseNum(row.ОсновнойМатериал.Толщина)','undefined'],
+  [xml,'raw-length','rawLengthMm: row.Длина === undefined ? undefined : parseNum(row.Длина)','rawLengthMm: undefined'],
+  [xml,'raw-width','rawWidthMm: row.Ширина === undefined ? undefined : parseNum(row.Ширина)','rawWidthMm: undefined'],
+  [xml,'raw-thickness','rawThicknessMm: row.Толщина === undefined ? undefined : parseNum(row.Толщина)','rawThicknessMm: undefined'],
+  [xml,'foreign-drills','panelOperations.some(name => row[name]?.length)','false'],
+  [archive,'broaden-archive',"closedReview && grant.mode==='reference' &&","closedReview &&"],
+  [archive,'ignore-revision','grant.revision===revision || archived','grant.revision===revision || closedReview'],
+  [archive,'receipt-revision','receipt.revision===grant.revision','true'],
+  [archive,'reuse-for-preparation',"closedReview && grant.mode==='reference'","grant.mode==='reference'"]
+].map(([title,id,from,to])=>['joinery-pair-'+id,
+  title===archive?'scripts/joinery-probe.mjs':title===xml?'scripts/specification-xml.mjs':'scripts/joinery-review.mjs',
+  title===archive?'tests/joinery-controller.test.mjs':'tests/joinery-review.test.mjs',title,[[from,to]]]);

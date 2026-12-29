@@ -45,6 +45,10 @@ import {displayNameMutations} from './display-name-mutations.mjs';
 import {joineryControllerMutations} from './joinery-controller-mutations.mjs';
 import {joineryReviewMutations} from './joinery-review-mutations.mjs';
 import {joineryRuntimeMutations} from './joinery-runtime-mutations.mjs';
+import {joineryPairMutations} from './joinery-pair-mutations.mjs';
+import {measuredDonorMutations} from './measured-donor-mutations.mjs';
+import {measuredDonorRuntimeMutations} from './measured-donor-runtime-mutations.mjs';
+import {donorXmlMutations} from './donor-xml-mutations.mjs';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
 const aperture='shared stock, pivot and explicit relief are required by the installed opening';
 const equipment='equipment keepout rejects foreign panels and mount datums while construction edits remain visible';
@@ -53,6 +57,7 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...joineryPairMutations,...measuredDonorMutations,...measuredDonorRuntimeMutations,...donorXmlMutations,
  ...displayNameMutations,...joineryControllerMutations,...joineryReviewMutations,...joineryRuntimeMutations,
  ...contactMutations,...finishPolicyMutations,...d5XmlMutations,
  ...['+Z','-Z'].flatMap(facing=>['Left','Right'].map(hand=>[
@@ -1078,7 +1083,7 @@ const mutations=[
  ["rear-inherit-veneer","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","uncoated rear and inset shelf depth are independently enforced",[["raw.panelId === 'back' ? null : bodyVeneer","bodyVeneer"]]],
  ["rear-skip-shelf-depth","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","uncoated rear and inset shelf depth are independently enforced",[["near(p.faceSizeMm[1],usableDepth-setback)","true"]]],
  ["shelf-waive-thickness","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","uncoated rear and inset shelf depth are independently enforced",[["p.finishedThicknessMm === (s.shelfThicknessMm ?? s.panelThicknessMm)","true"]]],
- ["fitting-bypass-pin","scripts/measured-draft-bundle.mjs","tests/measured-fittings.test.mjs","catalog manifest binds each unique local file to the recipe digest",[["digest !== pins.get(catalogId)","false"]]],
+ ["fitting-bypass-pin","scripts/measured-draft-bundle.mjs","tests/measured-fittings.test.mjs","catalog manifest binds each unique local file to the recipe digest",[["digest !== pin.sha256","false"]]],
  ["fitting-force-local","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","native mesh frame requires exactly one consistent interpretation",[["global !== local","true"]]],
  ["fitting-waive-policy","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","catalog topology rejects impossible bores and invalid mesh policy",[["(!composite && (f.kind === 'dowel' || f.kind === 'connector') && f.meshPolicy === 'drilling-only')","f.meshPolicy === 'drilling-only'"]]],
  ["fitting-ignore-receiver","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","native definitions and calculated holes require unique body and fastener associations",[["h.panelId===b.panelId && boreMatches(h,b,calcDrillMode)","boreMatches(h,b,calcDrillMode)"]]],

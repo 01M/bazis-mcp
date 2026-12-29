@@ -81,7 +81,7 @@ for (const [title,id,from,to] of [
   [xml,'panel-id','row.identity === p.identity','true'],
   [xml,'local-bore','matchBores(expected,row.holes).ok','true'],
   [xml,'object-code','row.objectCode === card.code','true'],
-  [xml,'material-code','row.materialCode === card.code','true'],
+  [xml,'material-code','row.materialCode === expectedMaterialCode','true'],
   [xml,'object-name','row.name === card.name','true'],
   [xml,'material-name','row.materialName === card.name','true'],
   [xml,'material-count','row.materialQuantity === row.ownQuantity','true'],

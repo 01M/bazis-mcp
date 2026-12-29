@@ -19,6 +19,7 @@ import {
   pin
 } from '../fixtures/measured-fittings.mjs';
 import { property } from '../fixtures/property.mjs';
+import { donorAccess, donorJoinery } from '../fixtures/measured-donors.mjs';
 import { stockFaces } from '../fixtures/measured-snapshot.mjs';
 import { runnerBinding, runnerProject } from '../fixtures/measured-runner-binding.mjs';
 import { golaSurvey } from '../fixtures/kitchen-gola.mjs';
@@ -121,7 +122,7 @@ function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelT
 let runtimeScript;
 function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roundStepsBefore = 11, roundStepsAfter = 7,
     clearDesignationsOnArrange = true, clearOnCheck = false, expiresMinutes = 30, residentHostActive = false,
-    residentAuthorized = false, seedBytes = null, firstUid = 300 }) {
+    residentAuthorized = false, seedBytes = null, firstUid = 300, donorFile = null }) {
   const runDirectory = winPath.join('C:\\Lab\\BazisMcpLab', seedBytes ? recipe.projectId : 'measured-' + 'b'.repeat(32));
   const startModelPath = winPath.join(runDirectory, 'Start-MeasuredDraft.b3d');
   const outputPath = winPath.join(runDirectory, 'export', recipe.projectId + '.b3d');
@@ -434,6 +435,22 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
   function attach(parent, obj) {
     parent.Objects.push(obj);
     return obj;
+  }
+
+  function donorCarrier(parent, data) {
+    const o = makeList('fastener',data.Name,nextUid++,parent);
+    Object.assign(o,structuredClone(data),{List:false,properties:new Map(data.properties),
+      isDonor:true,TriCount:()=>0,TriListsCount:0});
+    return attach(parent,o);
+  }
+  const saveCarrier = ({Name,DatumMode,Holes,properties,Position,axes,ArtPos}) =>
+    ({Name,DatumMode,Holes,properties:[...properties],Position,axes,ArtPos});
+  // Use the transformed drilling segment inside the stock, not the site's
+  // expected panelId, to associate this carrier with each of its two plates.
+  function enters(panel,carrier,hole) {
+    const point = carrier.ToGlobal(vec(...add(arr(hole.Position),arr(hole.Direction))));
+    const lo = panel.GabMin, hi = panel.GabMax;
+    return ['x','y','z'].every(k=>point[k]>lo[k] && point[k]<hi[k]);
   }
 
   function make2dContour() {
@@ -788,6 +805,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         name: b.Name,
         position: arr(b.Position),
         properties: [...b.properties],
+        donors: b.Objects.filter(o=>o.isDonor).map(saveCarrier),
         subBlocks: b.Objects.filter(o => o.kind === 'block').map(sb => ({
           name: sb.Name,
           position: arr(sb.Position),
@@ -872,6 +890,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         for (const p of sb.panels) deserializePanel(p, sub);
       }
       for (const p of asm.panels) deserializePanel(p, block);
+      for (const f of asm.donors) donorCarrier(block,f);
     }
     if (fault === 'bevel-lost-cut' && root.Objects[0]) {
       const cutPanel = root.Objects[0].Objects.find(p => p.Cuts?.Count > 0);
@@ -940,6 +959,12 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
   }
 
   const catalogEntries=[];
+  if (donorFile) {
+    const {catalogId,sha256}=recipe.fittings.find(f=>f.donor);
+    const filename=winPath.join(runDirectory,donorFile.name);
+    files.set(filename,donorFile.bytes);
+    catalogEntries.push({catalogId,sha256,filename,bytes:donorFile.bytes.length});
+  }
   if (hasRigid) catalogEntries.push({catalogId:'demo',filename,bytes:catalogBytes.length,sha256:pin});
   if (hasHinge) catalogEntries.push({catalogId:'hinge71b',filename:hingeFilename,bytes:compositeCatalogBytes.length,sha256:compositePin});
   if (hasMovento) catalogEntries.push({catalogId:'movento350',filename:moventoFilename,bytes:moventoCatalogBytes.length,sha256:moventoPin});
@@ -995,6 +1020,10 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     },
     objects3d: {
       PanelOrientation: { front: 1 },
+      CloneObject(o,parent) {
+        events.push('clone:'+o.properties.get(MEASURED_IDENTITY_KEY));
+        return donorCarrier(parent,saveCarrier(o));
+      },
       DeleteObject(o) {
         events.push('delete:' + o.UID);
         o.Owner.Objects.splice(o.Owner.Objects.indexOf(o), 1);
@@ -1058,6 +1087,13 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     },
     fastenerOperations: {
       datumMode,
+      FindConnectedFasteners(side,end) {
+        events.push('links:'+winPath.basename(nativeDoc.filename));
+        assert.ok(side.properties.get(MEASURED_IDENTITY_KEY).includes('/side-'));
+        assert.equal(side.Owner,end.Owner);
+        return side.Owner.Objects.filter(o=>o.isDonor &&
+          [side,end].every(panel=>o.Holes.Items.some(h=>enters(panel,o,h))));
+      },
       CreateFurnitureInfo(file) {
         const isHingeFile=file===hingeFilename;
         const isMoventoFile=file===moventoFilename;
@@ -1146,9 +1182,9 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
                 const hits=[];
                 const panelIdentity=o.properties.get(MEASURED_IDENTITY_KEY);
                 for (const f of mounted) {
-                  if (f.isJoineryRigid) {
+                  if (f.isJoineryRigid || f.isDonor) {
                     for (const h of f.Holes.Items) {
-                      if (h.targetPanelId !== panelIdentity) continue;
+                      if (f.isDonor ? !enters(o,f,h) : h.targetPanelId !== panelIdentity) continue;
                       const start = arr(f.ToGlobal(h.Position));
                       const end = arr(f.ToGlobal(vec(...add(arr(h.Position), arr(h.Direction)))));
                       hits.push({ Fastener: f, Body: o, Position: vec(...start),
@@ -1224,6 +1260,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
                 o.ArtPos = fault === 'bevel-collapsed-artpos' && o.Cuts?.Count > 0 ? '99' : String(pos++);
                 if (clearDesignationsOnArrange) o.Designation = '';
               }
+              for (const b of nativeDoc.model.Objects) for (const o of b.Objects??[])
+                if (o.isDonor) o.ArtPos=o.Name.includes('7x50')?'S':'D';
             } else {
               if (clearOnCheck) for (const panel of allPanels) panel.Designation = '';
               if (fault === 'check-artpos') allPanels[0].ArtPos = 'changed';
@@ -1254,6 +1292,20 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
       }
     },
     modelIOOperations: {
+      LoadFileIntoCurrentModel(filename,staging) {
+        events.push('donor:'+winPath.basename(filename));
+        assert.equal(staging.Owner,nativeDoc.model);
+        const hole=(x,sign,Diameter,Depth,DrillMode)=>({
+          Position:vec(x,0,0),Direction:vec(sign,0,0),Diameter,Depth,DrillMode
+        });
+        const nested=attach(staging,makeList('block','Samples',nextUid++,staging));
+        for (const [kind,Name,Items] of [
+          ['connector','Test screw 7x50\rSCREW-S',[hole(0,1,8,16,1),hole(16,1,5,35,2)]],
+          ['dowel','Test pin 8x30\rPIN-S',[hole(16,1,8,20,2),hole(16,-1,8,10,2)]]
+        ]) donorCarrier(nested,{Name,DatumMode:3,Holes:{Count:Items.length,Items},
+          properties:[[MEASURED_IDENTITY_KEY,'D187L/'+kind+'/1']]});
+        return true;
+      },
       SaveModelToFile(filepath) {
         events.push('save:' + winPath.basename(filepath));
         const serialized = serializeModel(nativeDoc.model);
@@ -3036,6 +3088,184 @@ test('zero seat calibration preserves current partial mesh evidence and stops be
       assert.equal(h.events.includes('drill-check'),false);
     } else assert.equal(d.observedFittings.find(f=>f.id==='magnet').vertices.length,39);
   }
+});
+
+function donorDraft({originMm=[25,30,7],frontFacing='+Z',depthMm=187,fault,
+    name='donor.b3d',bytes=Buffer.from('BZ85 synthetic drilling donor')}={}) {
+  const cab=makeAssemblyTransfer({id:'a/b',originMm,widthMm:600,heightMm:800,
+    depthMm,panelThicknessMm:16,clearHeights:[768]});
+  const sha256=crypto.createHash('sha256').update(bytes).digest('hex');
+  const joinery=donorJoinery('a/b',sha256);
+  if (depthMm===219) for (const group of joinery) group.zOffsetsFromFrontMm[1]+=32;
+  const {recipe}=compileMeasuredDraftRecipe({source:'synthetic drilling donor',orderScope:'full-order',
+    width:600+originMm[0],height:800+originMm[1],depth:depthMm+originMm[2],
+    assemblyAccess:donorAccess(),transfer:[cab],joinery},
+    {frontEdgeBand:null,frontFacing,displayNames:'ru'});
+  return createSyntheticBazisHarness({recipe,fault,donorFile:{name,bytes},clearOnCheck:true,
+    residentHostActive:true,residentAuthorized:true,seedBytes:Buffer.from('BZ85 empty start')});
+}
+
+test('one pinned donor import clones both hands inside the block and rechecks every contact through both reloads',()=>{
+  const h=donorDraft();
+  const receipt=h.run(), s=receipt.inspection;
+  assert.equal(receipt.anchorRestored,true);
+  assert.equal(s.rootCount,1);
+  assert.equal(s.fittings.length,16);
+  assert.equal(s.bores.length,32);
+  assert.ok(s.placement.every(p=>p.physicalMeshVerified===false));
+  assert.equal(verifyMeasuredDraftReadback(h.grant.recipe,s).ok,true);
+  assert.equal(h.events.filter(e=>e.startsWith('donor:')).length,1);
+  assert.equal(h.events.filter(e=>e.startsWith('delete:')).length,1);
+  assert.equal(h.events.includes('mount'),false);
+  for (const kind of ['connector','dowel'])
+    assert.equal(h.events.filter(e=>e==='clone:D187L/'+kind+'/1').length,8);
+  assert.ok(h.arrangeOptions.length===4 && h.arrangeOptions.every(o=>o.arrangeFasteners));
+  for (const filename of [h.candidatePath,h.outputPath])
+    assert.equal(h.events.filter(e=>e==='links:'+winPath.basename(filename)).length,8);
+  assert.equal(h.nativeDoc.model.Count,0);
+  for (const f of h.grant.recipe.fittings) {
+    const item=s.fittings.find(o=>o.id===f.id);
+    const left=f.panelIds[0].endsWith('left'), bottom=f.panelIds[1].endsWith('bottom');
+    assert.equal(item.ownerAssemblyId,'a/b');
+    assert.equal(item.nativeDatumMode,3);
+    assert.equal(item.articlePosition,f.kind==='connector'?'S':'D');
+    assert.deepEqual(Array.from(item.connectedPanelIds),f.panelIds);
+    assert.deepEqual(Array.from(item.pose[0]),[left?25:625,bottom?38:822,f.position[2]]);
+    assert.equal(item.pose[1][0]-item.pose[0][0],left?1:-1);
+    assert.equal(item.pose[2][1]-item.pose[0][1],-1);
+    assert.equal(item.pose[3][2]-item.pose[0][2],left?-1:1);
+    assert.deepEqual(Array.from(item.rawDefinitions,b=>b.t),f.kind==='connector'?[16,35]:[20,10]);
+    for (const b of f.bores) {
+      const actual=s.bores.find(hole=>hole.fittingId===f.id && hole.panelId===b.panelId);
+      assert.deepEqual(Array.from(actual.at),b.at);
+      assert.deepEqual(Array.from(actual.axis),b.axis);
+    }
+  }
+});
+
+function rejectDonor(h,stage,reason) {
+  assert.throws(()=>h.run(),reason);
+  const failure=h.reports.get('failure.json');
+  assert.equal(failure.stage,stage);
+  assert.equal(failure.recovery.status,'reopened-anchor-verified');
+  assert.equal(failure.retryAllowed,false);
+  assert.ok(!h.files.has(h.outputPath) && !h.reports.has('receipt.json'));
+  assert.equal(h.nativeDoc.model.Count,0);
+}
+
+test('donor pins and native definitions fail before cloning and import errors clean staging',()=>{
+  for (const [options,change,reason] of [
+    [{name:'donor.f3d'},()=>{},/Missing local catalog pin/],
+    [{bytes:Buffer.from([0xc2,90,56,53,0])},()=>{},/donor header/],
+    [{},h=>{h.files.get(h.grant.catalog[0].filename)[4]++;},/digest mismatch/],
+    [{},h=>{
+      const fs=h.ctx.require('fs'),stat=fs.statSync;
+      fs.statSync=p=>p===h.grant.catalog[0].filename?{...stat(p),nlink:2}:stat(p);
+    },/file state/]
+  ]) {
+    const h=donorDraft(options);
+    change(h);
+    assert.throws(()=>h.run(),reason);
+    assert.equal(h.events.length,0);
+  }
+  for (const [alter,reason] of [
+    [(s,d,group)=>group.Objects.push(s),/Ambiguous/],
+    [(s,d)=>d.properties.clear(),/Invalid native donor/],
+    [s=>{s.List=true;},/Invalid native donor/],
+    [s=>{s.kind='other';},/Invalid native donor/],
+    [s=>{s.Name+=' ';},/Invalid native donor/],
+    [s=>{s.DatumMode=0;},/Invalid native donor/],
+    [s=>{s.TriCount=()=>1;},/Invalid native donor/],
+    [s=>{s.TriListsCount=1;s.TriLists=[{Count:1}];},/Unexpected donor triangles/],
+    [s=>{s.Holes.Count=3;},/Invalid native donor/],
+    [s=>{s.Holes.Items[0].DrillMode=2;},/local donor holes/],
+    [s=>{s.Holes.Items[0].Diameter++;},/local donor holes/],
+    [s=>{s.Holes.Items[0].Position.x++;},/local donor holes/],
+    [s=>{s.Holes.Items[1].Depth++;},/local donor holes/],
+    [(s,d)=>{d.Holes.Items[0].Depth=22;},/local donor holes/],
+    [(s,d)=>{d.Holes.Items[0].Direction.x=-1;},/local donor holes/],
+    [(s,d)=>{d.Holes.Items[1].Direction.x=1;},/local donor holes/],
+    [(s,d)=>{d.Holes.Items[1].DrillMode=1;},/local donor holes/],
+    [(s,d)=>{d.Holes.Items[1].Diameter=5;},/local donor holes/],
+    [(s,d)=>{d.Holes.Items[1].Position.z=NaN;},/local donor holes/],
+    [(s,d,g,h)=>{h.files.get(h.grant.catalog[0].filename)[5]++;},/digest mismatch/],
+    [(s,d,g,h)=>{h.grant.expiresAt=0;},/expired before donor clone/],
+    [()=>false,/Native donor import failed/]
+  ]) {
+    const h=donorDraft(), io=h.ctx.modelIOOperations, load=io.LoadFileIntoCurrentModel;
+    io.LoadFileIntoCurrentModel=(file,stage)=>{
+      load(file,stage);
+      const group=stage.Objects[0];
+      return alter(...group.Objects,group,h)!==false;
+    };
+    rejectDonor(h,'mount-fittings',reason);
+    assert.equal(h.events.filter(e=>e.startsWith('clone:')).length,0);
+    assert.equal(h.events.filter(e=>e.startsWith('delete:')).length,1);
+  }
+});
+
+test('cloning verifies owner and identity and rejects residual donor roots and inconsistent links',()=>{
+  for (const [alter,reason] of [
+    [o=>{o.Name+=' ';},/Invalid native donor/],
+    [o=>{o.Owner.Objects.pop();},/outside mounting block/],
+    [o=>{o.Holes.Items.pop();o.Holes.Count--;},/Invalid native donor/],
+    [(o,h)=>{h.ctx.objectData.AddObjectUserProperties=()=>{};},/clone identity/],
+    [(o,h)=>{h.ctx.objects3d.DeleteObject=()=>{};},/staging or extra root/],
+    [(o,h)=>{h.files.get(h.grant.catalog[0].filename)[5]++;},/digest mismatch/]
+  ]) {
+    const h=donorDraft(), ops=h.ctx.objects3d, clone=ops.CloneObject;
+    ops.CloneObject=(source,owner)=>{
+      const o=clone(source,owner);
+      alter(o,h);
+      return o;
+    };
+    rejectDonor(h,'mount-fittings',reason);
+  }
+  for (const [phase,alter,reason] of [
+    ['pre-numbering-readback',hits=>hits.pop(),/Incomplete native donor links/],
+    ['reload-candidate',hits=>{hits[1]=hits[0];},/duplicate native donor link/],
+    ['reload-published',hits=>{hits[1]={UID:9999};},/duplicate native donor link/]
+  ]) {
+    const h=donorDraft(), api=h.ctx.fastenerOperations, links=api.FindConnectedFasteners;
+    const at=phase==='reload-candidate'?h.candidatePath:phase==='reload-published'?h.outputPath:h.startModelPath;
+    api.FindConnectedFasteners=(...args)=>{
+      const hits=links(...args);
+      if (h.nativeDoc.filename===at) alter(hits);
+      return hits;
+    };
+    rejectDonor(h,phase,reason);
+    const diagnostic=h.reports.get('failure.json').diagnostic;
+    assert.equal(diagnostic.stage,phase);
+    assert.equal(diagnostic.incomplete,true);
+    assert.equal(diagnostic.calculatedBores.length,32);
+  }
+});
+
+test('property: donor transforms and panel membership are rechecked on independently loaded copies',()=>{
+  property('resident-joinery-carriers',8,r=>{
+    const options={frontFacing:r.pick(['+Z','-Z']),depthMm:r.pick([187,219]),
+      originMm:[r.int(0,200),r.int(0,90),r.int(0,10)]};
+    const success=donorDraft(options).run();
+    assert.equal(success.inspection.bores.length,32);
+    const h=donorDraft(options), io=h.ctx.modelIOOperations, load=io.LoadModelFromFile;
+    const at=r.pick([h.outputPath,h.candidatePath]);
+    io.LoadModelFromFile=file=>{
+      const loaded=load(file);
+      if (file===at) {
+        const block=h.nativeDoc.model.Objects[0];
+        const clone=r.pick(block.Objects.filter(o=>o.isDonor));
+        r.pick([
+          o=>{o.ArtPos='';},o=>{o.Name+=' ';},o=>{o.DatumMode=0;},o=>{o.Position.z+=1;},
+          o=>{o.Holes.Items[0].Depth++;},o=>{o.axes[1][1]=1;},
+          o=>{block.Objects.splice(block.Objects.indexOf(o),1);h.nativeDoc.model.Objects.push(o);}
+        ])(clone);
+      }
+      return loaded;
+    };
+    rejectDonor(h,at===h.outputPath?'reload-published':'reload-candidate');
+  });
+  for (const [fault,stage] of [['wrong-owner','pre-numbering-readback'],['lost-bore','reload-candidate'],
+    ['changed-bore','reload-published']]) rejectDonor(donorDraft({fault}),stage);
 });
 
 test('compiled carcass joinery (PAD drilling-only + TARGET J10 cam+bolt) survives ArrangeObjects, commit and both native reloads', () => {

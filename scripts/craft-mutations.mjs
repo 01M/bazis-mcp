@@ -144,7 +144,7 @@ export const craftMutations=[
   ["compact-rd-skip-paint",...workshop,stock,[["paintedEdges.some(p=>p.identity===identity && p.edge===edge)","false"]]],
   ["compact-rd-paint-axis",...workshop,stock,[["lengthMm:edge==='L'||edge==='R'?panel.finishedWidthMm:panel.finishedLengthMm","lengthMm:panel.finishedWidthMm"]]],
   ["compact-rd-paint-deduction",...workshop,stock,[["material:'Эмаль',thicknessMm:0,deduct:false","material:'Эмаль',thicknessMm:0,deduct:true"]]],
-  ["compact-rd-skip-drill",...drawings,stock,[["if(f.meshPolicy==='drilling-only') continue;",""]]],
+  ["compact-rd-skip-drill",...drawings,stock,[["if(f.meshPolicy==='drilling-only' && !f.donor) continue;",""]]],
   ["compact-rd-drilling-sku",...workshop,stock,[["if(f.meshPolicy!=='drilling-only') for(const member","for(const member"]]],
   ["compact-rd-door-quantity",...workshop,stock,[["group.qty+=qty;","group.qty=qty;"]]],
   ["compact-rd-exclude-accessories",...workshop,stock,[["for(const a of recipe.accessories??[]) rows.push","for(const a of []) rows.push"]]],

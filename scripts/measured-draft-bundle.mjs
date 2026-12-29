@@ -129,8 +129,8 @@ function buildMeasuredDraftCore({
     stripEsmSyntax(curveSource), stripEsmSyntax(curveSpecSource),
     '  const prepareMesh = (() => {',stripEsmSyntax(meshSource),'return prepareMesh; })();',
     '  const verifyCatalogFittingPlacement = (() => {',stripEsmSyntax(placementSource),'return verifyCatalogFittingPlacement; })();',
-    '  const {fittingArticles,hingeDrillingError,shelfBearing,checkBoreSubstrate,requireNativeCalibration,verifyCompositeMembers,validateFittingLayout,resolveFittingMesh,verifyFittingEvidence} = (() => {',
-    stripEsmSyntax(fittingSource),'return {fittingArticles,hingeDrillingError,shelfBearing,checkBoreSubstrate,requireNativeCalibration,verifyCompositeMembers,validateFittingLayout,resolveFittingMesh,verifyFittingEvidence}; })();',
+    '  const {validateDonorCard,fittingArticles,hingeDrillingError,shelfBearing,checkBoreSubstrate,requireNativeCalibration,verifyCompositeMembers,validateFittingLayout,resolveFittingMesh,verifyFittingEvidence} = (() => {',
+    stripEsmSyntax(fittingSource),'return {validateDonorCard,fittingArticles,hingeDrillingError,shelfBearing,checkBoreSubstrate,requireNativeCalibration,verifyCompositeMembers,validateFittingLayout,resolveFittingMesh,verifyFittingEvidence}; })();',
     '  const {runnerSite,runnerCalibration,validateRunnerBinding} = (() => {',
     stripEsmSyntax(runnerSource),'return {runnerSite,runnerCalibration,validateRunnerBinding}; })();',
     '  const {avoidShelfLevels,MAX_HARDWARE_BINDINGS,PLATE_173L6100_SETBACK_MM,compileHardwareBindings,bindingOwns} = (() => {',
@@ -217,19 +217,26 @@ export function exactMeasuredDraftScript(actual, rebuilt) {
 }
 
 export function pinMeasuredCatalog(fittings, manifest) {
-  const pins = new Map(fittings.map(f=>[f.catalogId,f.sha256]));
+  const pins = new Map();
+  for (const f of fittings) {
+    const pin=pins.get(f.catalogId);
+    if (pin && (pin.sha256!==f.sha256 || pin.donor!==!!f.donor)) throw Error('Conflicting catalog pin');
+    pins.set(f.catalogId,{sha256:f.sha256,donor:!!f.donor});
+  }
   if (!Array.isArray(manifest) || manifest.length !== pins.size) throw Error('Catalog manifest inventory mismatch');
   return manifest.map(item=>{
     const {catalogId,filename} = item;
+    const pin=pins.get(catalogId);
     if (!pins.has(catalogId) || typeof filename !== 'string' || !path.isAbsolute(filename) ||
-        !/^\.(f3d|fr3d)$/i.test(path.extname(filename)) || /^[/\\\\]{2}/.test(filename) ||
+        !(pin.donor?/^\.b3d$/i:/^\.(f3d|fr3d)$/i).test(path.extname(filename)) || /^[/\\\\]{2}/.test(filename) ||
         filename.slice(2).includes(':')) throw Error('Invalid local catalog entry');
     assertCanonical(filename);
     const st = fs.statSync(filename);
     if (!st.isFile() || st.nlink!==1 || st.size<=4 || st.size>64*1024*1024) throw Error('Invalid catalog file');
-    const data = fs.readFileSync(filename);
+    const data = readSingleLinkFile(filename,st.size,{exactSize:true,nativeSpelling:false});
+    if (pin.donor && data.toString('latin1',0,4)!=='BZ85') throw Error('Invalid donor header');
     const digest = sha256(data);
-    if (data.length !== st.size || digest !== pins.get(catalogId)) throw Error('Catalog SHA-256 mismatch');
+    if (data.length !== st.size || digest !== pin.sha256) throw Error('Catalog SHA-256 mismatch');
     pins.delete(catalogId);
     return {catalogId,filename,bytes:data.length,sha256:digest};
   });

@@ -16,7 +16,7 @@ export const d5XmlMutations=[
   ['wrong-type',"item.type !== 'Фурнитура' || ",''],
   ['not-leaf','item.hasChildren !== false || ',''],
   ['repeat-group','group.used || ','',groups],
-  ['foreign-allowance','!collars || takeUnpinned(item, collars)','true',groups],
+  ['foreign-allowance','!bound || takeUnpinned(item, bound)','true',groups],
   ['skip-readback','if (!readbackVerified)','if (false)',receipt],
   ['skip-receipt','verifyReceiptRecord(receipt, recipe);','',receipt],
   ['rename-profile',"b.article !== 'D5-collar'",'false',receipt],

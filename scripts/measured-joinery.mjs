@@ -3,7 +3,7 @@
 // Never invents offsets, clearances, catalog pins or workshop preferences:
 // every seam pair, connector template, bore geometry and Z offset is explicit.
 import { linearAssembly,rotateFitting } from './measured-corner.mjs';
-import {checkBoreSubstrate} from './measured-fittings.mjs';
+import {checkBoreSubstrate,validateDonorCard} from './measured-fittings.mjs';
 
 const EPS = 0.001;
 const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= EPS;
@@ -31,6 +31,7 @@ function thicknessAxis(panel) {
 export function validateJoinerySpec(joinery) {
   req(Array.isArray(joinery) && joinery.length >= 1 && joinery.length <= 64, 'invalid joinery list');
   const seenPrefixes = new Set();
+  const cards = new Map();
   for (const group of joinery) {
     checkFields(group, [
       'idPrefix', 'catalogId', 'sha256', 'kind', 'assembly', 'requiredMemberPatterns',
@@ -38,7 +39,7 @@ export function validateJoinerySpec(joinery) {
       'seams', 'zOffsetsFromFrontMm', 'zOffsetsFromRearMm',
       'seamOffsetsFromStartMm', 'seamOffsetsFromEndMm',
       'yOffsetsFromBottomMm', 'yOffsetsFromTopMm',
-      'localBores'
+      'localBores', 'donor'
     ]);
     req(validId(group.idPrefix) && !seenPrefixes.has(group.idPrefix), 'invalid or duplicate idPrefix');
     seenPrefixes.add(group.idPrefix);
@@ -46,6 +47,21 @@ export function validateJoinerySpec(joinery) {
     req(typeof group.sha256 === 'string' && /^[0-9a-f]{64}$/.test(group.sha256), 'invalid sha256');
     req(group.kind === 'connector' || group.kind === 'dowel', 'joinery supports connector or dowel only');
     const jointType = group.jointType ?? 'perpendicular';
+    if (group.donor!==undefined) {
+      validateDonorCard(group);
+      const {kind,catalogId,sha256,donor}=group;
+      const previous=cards.get(kind);
+      const other=cards.get(kind==='connector'?'dowel':'connector');
+      req(!previous || previous.catalogId===catalogId && previous.sha256===sha256 &&
+        Object.keys(donor).every(k=>donor[k]===previous.donor[k]),'inconsistent donor card');
+      req(!other || other.sha256===sha256 && other.catalogId===catalogId &&
+        other.donor.objectCode!==donor.objectCode && other.donor.materialCode!==donor.materialCode,
+        'invalid donor pair');
+      cards.set(kind,group);
+      req(jointType==='perpendicular' && (group.panelOrder??'receiver-first')==='receiver-first' &&
+        group.zOffsetsFromFrontMm && (group.edgeFace??'mid')==='mid',
+        'donor requires side first and front offsets at mid thickness');
+    }
     req(jointType === 'perpendicular' || jointType === 'parallel', 'invalid jointType');
     const composite = group.assembly === 'composite';
     req(group.assembly === undefined || group.assembly === 'rigid' || composite, 'invalid assembly');
@@ -383,6 +399,7 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
     group.seams.forEach((seam, seamIdx) => {
       const {receiver,edge,turn} = seamPanels(seam);
       const edgeFaceMode = seam.edgeFace ?? group.edgeFace ?? 'mid';
+      if (group.donor) req(edgeFaceMode==='mid','invalid donor edge datum');
       const frame = resolveSeamFrame(receiver, edge, edgeFaceMode);
       if (useFront || useRear) {
         req(frame.seamAxis === 2, 'zOffsets require a seam running along world Z');
@@ -466,6 +483,7 @@ export function compileCarcassJoinery(assemblies, joinery, options = {}) {
         const id = `${group.idPrefix}_s${seamIdx + 1}_${offIdx + 1}`;
         sites.push(rotateFitting({
           id,
+          ...(group.donor ? {donor:{...group.donor}} : {}),
           catalogId: group.catalogId,
           sha256: group.sha256,
           kind: group.kind,

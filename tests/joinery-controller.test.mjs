@@ -26,10 +26,10 @@ function scratch(t,selection=cards) {
   fs.writeFileSync(path.join(root,'cards.json'),JSON.stringify(selection));
   return root;
 }
-function fixture(t,ref,selection=ref?.attempt.cards??cards) {
+function fixture(t,ref,selection=ref?.attempt.cards??cards,version=ref?.attempt.grant.revision??revision) {
   const root=ref?.root??scratch(t,selection);
-  const input=ref?ref.transferArgs:args;
-  const [start,script]=prepareProbe(input,root,revision,seed,ref?.attempt);
+  const input=ref?ref.transferArgs:args.map(arg=>arg===revision?version:arg);
+  const [start,script]=prepareProbe(input,root,version,seed,ref?.attempt);
   const dir=path.dirname(start),id=path.basename(dir),get=leaf=>path.join(dir,leaf);
   assert.equal(start,get('Start-JoineryProbe.b3d'));
   assert.equal(script,get('Run-JoineryProbe.js'));
@@ -39,7 +39,7 @@ function fixture(t,ref,selection=ref?.attempt.cards??cards) {
   const modelFile=get('export/'+id+'.b3d');
   const read=name=>json(fs.readFileSync(get(name)));
   const override=(name,data)=>fs.writeFileSync(get(name),JSON.stringify(data));
-  const capture=()=>readAttempt(id,root,revision);
+  const capture=()=>readAttempt(id,root,version);
   const load=file=>{
     events.push('load:'+path.basename(file));
     doc.filename=file;
@@ -65,8 +65,8 @@ function fixture(t,ref,selection=ref?.attempt.cards??cards) {
   const stop=()=>{now+=3600000;};
   return {root,dir,id,get,doc,ctx,events,io,read,override,run,stop,modelFile,capture,saved:()=>saved};
 }
-function completed(t,selection=cards) {
-  const f=fixture(t,null,selection);
+function completed(t,selection=cards,version=revision) {
+  const f=fixture(t,null,selection,version);
   f.run();
   assert.ok(!f.events.some(x=>x.startsWith('error:')),f.events.join('\n'));
   f.attempt=f.capture();
@@ -75,10 +75,29 @@ function completed(t,selection=cards) {
   f.override('witness.json',{synthetic:true});
   fs.writeFileSync(f.get('export.xml'),'<test/>');
   for (const kind of Object.keys(articles)) fs.writeFileSync(path.join(f.root,kind+'.f3d'),kind);
-  f.transferArgs=['--mode','f3d',...args.slice(2),'--reference',f.id,
+  f.transferArgs=['--mode','f3d',...args.slice(2).map(arg=>arg===revision?version:arg),'--reference',f.id,
     '--connector-sha256',hash('connector'),'--dowel-sha256',hash('dowel')];
   return f;
 }
+
+test('only closed review can replay the pinned end-first reference across revisions',t=>{
+  const prior='904e37f61483d9c5e1e1e0743dc544aa33f60cfb';
+  const ref=completed(t,generic,prior);
+  const inspect=f=>readAttempt(f.id,f.root,revision,{closedReview:true});
+  assert.equal(inspect(ref).receipt.revision,prior);
+  assert.throws(()=>readAttempt(ref.id,ref.root,revision),/scope/);
+  assert.throws(()=>inspect(completed(t,generic,'b'.repeat(40))),/scope/);
+  const transfer=fixture(t,ref);
+  transfer.run();
+  assert.equal(transfer.capture().receipt.revision,prior);
+  assert.throws(()=>inspect(transfer),/scope/);
+  const receipt=ref.read('receipt.json');
+  ref.override('receipt.json',{...receipt,revision});
+  assert.throws(()=>inspect(ref),/receipt/);
+  ref.override('receipt.json',receipt);
+  fs.appendFileSync(ref.get('joinery-body.js'),' ');
+  assert.throws(()=>inspect(ref),/Changed joinery-body/);
+});
 
 test('probe scope rejects missing grants, path input, stale revision, seed and replay substitutions',t=>{
   const root=scratch(t);

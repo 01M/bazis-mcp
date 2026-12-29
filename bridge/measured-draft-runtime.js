@@ -272,11 +272,18 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     const matches = SALON_TYPE_KEYS.filter(k => objectData.salonType[k] === value);
     return matches.length === 1 ? matches[0] : null;
   }
-  function walkAssemblyPanels(block, visitor) {
+  function walkAssemblyPanels(block, visitor, visitDonor) {
     for (let j = 0; j < block.Count; j++) {
       const child = block.Objects[j];
       if (objectTypeChecker.ObjectIsPanel(child)) {
         visitor(child, null);
+      } else if (rigid(child)) {
+        const id = identityOf(child);
+        const site = grant.recipe.fittings?.find(f=>f.id===id);
+        const owner = grant.recipe.assemblies.find(a=>'assembly:'+a.id===identityOf(block));
+        check(site?.donor && owner && site.panelIds.every(k=>owner.panels.some(p=>p.identity===k)),
+          'Unexpected or misplaced assembly fastener.');
+        visitDonor?.(child,owner.id);
       } else if (isAnimatedSubBlock(child)) {
         for (let k = 0; k < child.Count; k++) {
           const leaf = child.Objects[k];
@@ -293,18 +300,20 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
   function numberingState() {
     const model = currentFileData.model;
     const state = new Map();
+    const record = (panel,donor) => {
+      const uid = String(panel.UID);
+      const identity = identityOf(panel);
+      check(/^[1-9][0-9]*$/.test(uid) && !state.has(uid) && identity, 'Invalid numbering identity or UID.');
+      state.set(uid, { panel, identity, donor, designation: donor ? null : panel.Designation, article: panel.ArtPos });
+    };
     for (let i = 0; i < model.Count; i++) {
       const block = model.Objects[i];
       if (grant.recipe.fittings && (rigid(block) || isCompositeFittingRoot(block))) continue;
       check(objectTypeChecker.ObjectIsBlock(block) && block.List, 'Unexpected numbering root.');
-      walkAssemblyPanels(block, panel => {
-        const uid = String(panel.UID);
-        const identity = objectData.GetObjectUserProperties(panel).get(IDENTITY_KEY);
-        check(/^[1-9][0-9]*$/.test(uid) && !state.has(uid) && identity, 'Invalid numbering identity or UID.');
-        state.set(uid, { panel, identity, designation: panel.Designation, article: panel.ArtPos });
-      });
+      walkAssemblyPanels(block, panel=>record(panel,false), clone=>record(clone,true));
     }
-    check(state.size === grant.recipe.totals.panels, 'Numbering panel count changed.');
+    const donors = grant.recipe.fittings?.filter(f=>f.donor).length ?? 0;
+    check(state.size === grant.recipe.totals.panels + donors, 'Numbering inventory changed.');
     return state;
   }
 
@@ -315,11 +324,12 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     const after = numberingState();
     const evidence = { phase, mode, restored: 0, verified: false };
     numberingEvidence.push(evidence);
-    for (const [uid, { panel, identity, article }] of after) {
+    for (const [uid, { panel, identity, article, donor }] of after) {
       const prior = before.get(uid);
-      check(prior && prior.identity === identity, 'Numbering UID binding changed: ' + identity);
+      check(prior && prior.identity === identity && prior.donor === donor, 'Numbering UID binding changed: ' + identity);
       check(typeof article === 'string' && article.trim() &&
         (mode === 'allObjects' || article === prior.article), 'Invalid or changed ArtPos: ' + identity);
+      if (donor) continue;
       const expectedDesignation = prior.designation;
       if (panel.Designation !== expectedDesignation) {
         check(panel.Designation === '', 'Unexpected replacement Designation: ' + identity);
@@ -337,10 +347,96 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
   }
   function catalogFile(f) {
     const file = grant.catalog.find(c=>c.catalogId===f.catalogId);
-    check(file && file.sha256===f.sha256 && /\.(f3d|fr3d)$/i.test(file.filename) &&
+    const extension = f.donor ? /\.b3d$/i : /\.(f3d|fr3d)$/i;
+    check(file && file.sha256===f.sha256 && extension.test(file.filename) &&
       !/^[/\\]{2}/.test(file.filename) && !file.filename.slice(2).includes(':'), 'Missing local catalog pin.');
-    verifyFileMatches(file.filename,file);
+    const bytes = verifyFileMatches(file.filename,file);
+    if (f.donor) check(bytes.subarray(0,4).toString('latin1')==='BZ85','Invalid joinery donor header.');
     return file;
+  }
+
+  // The reference contains drilling-only rigid carriers. Inspect the native
+  // local definitions before cloning, independently of calculated drilling.
+  function checkDonor(o,f) {
+    check(o && rigid(o) && o.Name===f.donor.nativeName && o.DatumMode===3 &&
+      o.Holes?.Count===2 && o.TriCount()===0, 'Invalid native donor: '+f.id);
+    check(Number.isSafeInteger(o.TriListsCount) && o.TriListsCount>=0 && o.TriListsCount<=10000,
+      'Invalid donor mesh inventory: '+f.id);
+    for (let k=0;k<o.TriListsCount;k++)
+      check(o.TriLists[k].Count===0,'Unexpected donor triangles: '+f.id);
+    const [a,b] = [0,1].map(i=>readHole(o.Holes.Items[i]));
+    const screw = f.kind==='connector';
+    check(equalVec(a.at,[screw?0:16,0,0]) && equalVec(a.axis,[1,0,0]) &&
+      near(a.d,8) && near(a.t,screw?16:20) && a.drillMode===(screw?1:2) &&
+      equalVec(b.at,[16,0,0]) && equalVec(b.axis,[screw?1:-1,0,0]) &&
+      near(b.d,screw?5:8) && near(b.t,screw?35:10) && b.drillMode===2,
+      'Incorrect local donor holes: '+f.id);
+  }
+
+  function mountDonors(sites) {
+    verifyActiveDocument(grant.startModelPath);
+    const file = catalogFile(sites[0]);
+    const roots = () => {
+      verifyActiveDocument(grant.startModelPath);
+      const model = currentFileData.model;
+      return Array.from({length:model.Count},(_,i)=>model.Objects[i]);
+    };
+    const prior = new Set(roots().map(o=>String(o.UID)));
+    const staging = objects3d.NewBlock('Joinery donor staging',currentFileData.model);
+    staging.Position = vec([0,0,0]);
+    const uid = String(staging.UID);
+    check(/^[1-9][0-9]*$/.test(uid) && !prior.has(uid),'Invalid donor staging UID.');
+    // LoadFileIntoCurrentModel may invalidate native wrappers.
+    function findStaging() {
+      const found = roots().filter(o=>String(o.UID)===uid);
+      check(found.length===1 && found[0].List && objectTypeChecker.ObjectIsBlock(found[0]) &&
+        found[0].Name==='Joinery donor staging','Lost donor staging block.');
+      return found[0];
+    }
+    try {
+      check(Date.now()<grant.expiresAt,'Draft authorization expired before donor import.');
+      check(modelIOOperations.LoadFileIntoCurrentModel(file.filename,staging),'Native donor import failed.');
+      verifyFileMatches(file.filename,file);
+      const sources = new Map();
+      const requested = new Set(sites.map(f=>f.donor.identity));
+      let count = 0;
+      function walk(group,depth) {
+        check(depth<=100 && Number.isSafeInteger(group.Count) && group.Count>=0 &&
+          (count+=group.Count)<=50000,'Invalid donor tree.');
+        for (let i=0;i<group.Count;i++) {
+          const child = group.Objects[i], id = identityOf(child);
+          if (requested.has(id)) {
+            check(!sources.has(id),'Ambiguous native donor identity.');
+            sources.set(id,child);
+          }
+          if (child.List) walk(child,depth+1);
+        }
+      }
+      walk(findStaging(),0);
+      for (const f of sites) checkDonor(sources.get(f.donor.identity),f);
+      for (const f of sites) {
+        const asm = grant.recipe.assemblies.find(a=>f.panelIds.every(k=>a.panels.some(p=>p.identity===k)));
+        const owners = roots().filter(o=>isAssemblyBlock(o) && identityOf(o)==='assembly:'+asm?.id);
+        check(asm && owners.length===1,'Missing or ambiguous donor mounting block.');
+        const block = owners[0], before = block.Count;
+        check(Date.now()<grant.expiresAt,'Draft authorization expired before donor clone.');
+        const copy = objects3d.CloneObject(sources.get(f.donor.identity),block);
+        checkDonor(copy,f);
+        check(block.Count===before+1 && Array.from({length:block.Count},(_,i)=>String(block.Objects[i].UID))
+          .includes(String(copy.UID)),'Native clone outside mounting block.');
+        const x = f.bores[1].axis, origin = arr(block.ToGlobal(vec([0,0,0])));
+        copy.Orient(vec([x[2],0,-x[0]]),vec([0,-1,0]));
+        copy.Position = vec(f.position.map((v,i)=>v-16*x[i]-origin[i]));
+        objectData.AddObjectUserProperties(copy,new Map([[IDENTITY_KEY,f.id]]));
+        check(identityOf(copy)===f.id,'Unverified clone identity.');
+      }
+    } finally {
+      objects3d.DeleteObject(findStaging());
+      const after = roots();
+      check(after.length===prior.size && after.every(o=>prior.delete(String(o.UID))),
+        'Donor staging or extra root left in model.');
+    }
+    verifyFileMatches(file.filename,file);
   }
 
   function mountMode(f) {
@@ -467,10 +563,12 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     return raw;
   }
 
-  function inspectFitting(o,budget,seenUids,carriers,rawById,partial) {
+  function inspectFitting(o,budget,seenUids,carriers,rawById,partial,ownerAssemblyId) {
     const id = identityOf(o);
     const site = grant.recipe.fittings.find(f=>f.id===id);
     check(site, 'Unexpected fitting.');
+    check(Boolean(site.donor)===(ownerAssemblyId!==undefined),'Unexpected fitting owner: '+id);
+    if (site.donor) checkDonor(o,site);
     const modeName = mountMode(site);
     const expectedNativeMode = fastenerOperations.datumMode[modeName];
     if (site.assembly === 'composite') {
@@ -560,15 +658,37 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     check(pose.every(p=>p.every(Number.isFinite)), 'Invalid fitting pose.');
     rawById.set(id, Array.from({length:o.Holes.Count},(_,i)=>readHole(o.Holes.Items[i])));
     return {id,datumMode:site.datumMode,resolvedDatumMode:modeName,pose,name:o.Name,...mesh,
+      ...(site.donor ? {nativeDatumMode:o.DatumMode,ownerAssemblyId,articlePosition:o.ArtPos,
+        rawDefinitions:rawById.get(id)} : {}),
       ...(site.kind==='shelfSupport' && site.requiredMemberPatterns?.includes('D5') ? {rawDefinitions:rawById.get(id)} : {}),
       definitions:Array.from({length:o.Holes.Count},(_,i)=>readHole(o.Holes.Items[i],o))};
+  }
+
+  function checkDonorLinks(allPanels,carriers,fittings) {
+    const pairs = new Map();
+    for (const f of grant.recipe.fittings) if (f.donor) {
+      const key = JSON.stringify(f.panelIds);
+      if (!pairs.has(key)) pairs.set(key,{ids:f.panelIds,expected:new Set()});
+      pairs.get(key).expected.add(f.id);
+    }
+    for (const {ids,expected} of pairs.values()) {
+      const targets = ids.map(id=>allPanels.find(p=>identityOf(p)===id));
+      check(targets.every(Boolean),'Missing donor contact panel.');
+      const linked = fastenerOperations.FindConnectedFasteners(...targets);
+      check(linked?.length===expected.size,'Incomplete native donor links: '+ids.join(' / '));
+      for (let i=0;i<linked.length;i++) {
+        const id = carriers.get(String(linked[i].UID))?.fittingId;
+        check(expected.delete(id),'Foreign or duplicate native donor link: '+ids.join(' / '));
+        fittings.find(o=>o.id===id).connectedPanelIds = targets.map(identityOf);
+      }
+    }
   }
 
   function collectSnapshot(model) {
     const seenUids = new Set(), carriers = new Map(), rawById = new Map(), fittings = [], bores = [];
     // Never report an earlier document's complete mesh after a failed reload.
     // Only the current job's calibration evidence may include partial arrays.
-    const captureMeshes=grant.recipe.fittings?.some(f=>f.modelGapMm===0 || f.diagnosticStud==='2574 50');
+    const captureMeshes=grant.recipe.fittings?.some(f=>f.modelGapMm===0 || f.diagnosticStud==='2574 50' || f.donor);
     lastFittingDiagnostic=captureMeshes
       ? {stage,incomplete:true,observedFittings:fittings,calculatedBores:bores} : null;
     const budget = {left:500000};
@@ -747,6 +867,8 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
           bands,
           veneers
         });
+      }, (clone,ownerId) => {
+        fittings.push(inspectFitting(clone,budget,seenUids,carriers,rawById,lastFittingDiagnostic,ownerId));
       });
 
       assemblies.push({
@@ -787,6 +909,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     }
 
     if (grant.recipe.fittings) {
+      checkDonorLinks(allPanels,carriers,fittings);
       // Calibration may stop on a mesh discrepancy before a receipt exists.
       // Keep native triangles in the private failure report for that job.
       lastFittingDiagnostic = {
@@ -1077,11 +1200,18 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
 
     if (grant.recipe.fittings) {
       stage = 'mount-fittings';
+      const donors = new Map();
       for (const f of grant.recipe.fittings) {
+        if (f.donor) {
+          if (!donors.has(f.catalogId)) donors.set(f.catalogId,[]);
+          donors.get(f.catalogId).push(f);
+          continue;
+        }
         check(Date.now()<grant.expiresAt, 'Draft authorization expired before fitting mount.');
         verifyActiveDocument(grant.startModelPath);
         mountFitting(f);
       }
+      for (const sites of donors.values()) mountDonors(sites);
     }
     stage = 'pre-numbering-readback';
     const preSnapshot = collectSnapshot(currentFileData.model);
@@ -1094,7 +1224,8 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     arrangeAndVerify('check', stage);
     const numberedSnapshot = collectSnapshot(currentFileData.model);
     assertReadback(grant.recipe, numberedSnapshot, true, 'Post-numbering');
-    if (grant.recipe.fittings) check(JSON.stringify(preSnapshot.fittings)===JSON.stringify(numberedSnapshot.fittings) &&
+    const unnumbered = items=>JSON.stringify(items.map(({articlePosition,...item})=>item));
+    if (grant.recipe.fittings) check(unnumbered(preSnapshot.fittings)===unnumbered(numberedSnapshot.fittings) &&
       JSON.stringify(preSnapshot.bores)===JSON.stringify(numberedSnapshot.bores), 'Numbering changed fittings.');
     let expectedSnapshotJson = JSON.stringify(numberedSnapshot);
     function checkStable(snapshot, message, reloadLabel) {

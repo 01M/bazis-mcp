@@ -1,12 +1,25 @@
 # Historical defect property coverage
 
+## Package 2B
+
+Retain all 2,340 mutation IDs on `904e37f`. The [closed reference](archive/native-results.md#end-first-reference) verified 16 placements, 32 bores, four links, two reloads, restored anchor and zero XML warnings. Four congruent pairs and distinct object and material codes reproduce the original parser failures. `dowelBottomClearanceMm: 0` is part of the evidence. Run the [full gates](testing.md#automated-gates) with default seed 12648430 and retain the failing seed on any difference.
+
+| Named additions | Regression and generated invariant |
+| --- | --- |
+| [47 reference checks](../scripts/joinery-pair-mutations.mjs) | [Change the representative](../tests/joinery-review.test.mjs), require one consistent half-turn and 32 or 40 bores. Reject asymmetric edits, split-code substitution, absent fields and changed source evidence. |
+| [40 plan and drawing checks](../scripts/measured-donor-mutations.mjs) | [Vary width, depth and front](../tests/measured-donors.test.mjs). Preserve side entries, rows, links, material codes and BOM. Reject altered local drilling, visibility, tool access and digest. [Full-order integration](../tests/tall-magnetic-draft.test.mjs) checks the magnetic pair, smooth supports and Russian compact A3 sheets. |
+| [39 runtime checks](../scripts/measured-donor-runtime-mutations.mjs) | [Vary both hands and assembly origins](../tests/measured-draft-runtime.test.mjs). Reject import, owner, clone, pose, link and reload faults. No staging root may remain. |
+| [24 measured XML checks](../scripts/donor-xml-mutations.mjs) | [Generate grouped and individual rows](../tests/donor-xml.test.mjs). Keep each article, module, position and representative bound to the verified readback. A spare quantity allowance cannot absorb a conflicting row. |
+
+These are synthetic controls. On one new authorized measured draft verify numbered clones inside the module, local and calculated drilling, both reloads, clean stop and unchanged closed export. No new standalone probe is needed.
+
 ## Joinery panel order
 
 Retain all 2,340 mutation IDs from `24a6e61`. The [generated controller regression](../tests/joinery-controller.test.mjs) checks bottom before left side at the first screw. Inject the former order at the synthetic API boundary and require the specific pair failure, restored anchor and no commit, save or receipt.
 
 The [runtime property](../tests/joinery-runtime.test.mjs) shuffles panel roots and sites independently with `BAZIS_PROPERTY_SEED=12648430`. On both reference and pinned routes it checks all 16 calls against hand-specific panel identities, side-first records and the full snapshot. [joinery-native-reverse-pair](../scripts/joinery-runtime-mutations.mjs) restores the failed side-first call and must fail that property in the source-only sandbox.
 
-For [native comparison](joinery-probe.md#facebutt-panel-order) retain the failed reference with four empty link lists. Only a fresh authorized reference can confirm the corrected axes, four carriers per pair, drilling, both reloads and closed XML.
+For [native comparison](joinery-probe.md#facebutt-panel-order) retain the failed reference with four empty link lists alongside the accepted end-first reference.
 
 ## Joinery selection
 

@@ -21,11 +21,38 @@ function inside(p, min, max) {
   return triple(p) && p.every((v,i)=>v >= min[i]-eps && v <= max[i]+eps);
 }
 
+// Only the two measured faceButt cards are transferable. A path, an article
+// substring or the drilling-only mesh policy alone never selects this route.
+export function validateDonorCard(f) {
+  const c=f.donor, screw=f.kind==='connector';
+  fields(c,['identity','nativeName','name','objectCode','materialCode','unit']);
+  const text=s=>typeof s==='string' && s.length>0 && s.length<=120 && s.trim()===s && !/[\x00-\x1f\x7f]/.test(s);
+  requireFit((screw || f.kind==='dowel') && f.assembly==='rigid' && f.meshPolicy==='drilling-only' &&
+    f.datumMode==='faceButt' && f.requiredMemberPatterns===undefined &&
+    text(c.identity) && /^D(?:187|219)[LR]\/(?:connector|dowel)\/[12]$/.test(c.identity) &&
+    c.identity.split('/')[1]===f.kind && text(c.name) && text(c.objectCode) && text(c.materialCode) &&
+    c.unit==='шт' && c.nativeName===c.name+'\r'+c.objectCode &&
+    (screw?/(?:^|\s)7[xх×]50$/i:/(?:^|\s)8[xх×]30$/i).test(c.name),
+    'invalid donor card');
+}
+
+function donorDrilling(f) {
+  validateDonorCard(f);
+  const screw=f.kind==='connector',[side,end]=f.bores;
+  requireFit(f.bores.length===2 && f.panelIds.length===2 && side.panelId===f.panelIds[0] &&
+    end.panelId===f.panelIds[1] && end.axis[1]===0 && same(f.position,end.at) &&
+    f.bores.every(b=>b.edgeOpen===undefined && b.calculatedDrillMode===undefined && b.definitionStandoffMm===undefined) &&
+    side.d===8 && side.t===(screw?16:10) && side.drillMode===(screw?1:2) &&
+    end.d===(screw?5:8) && end.t===(screw?35:20) && end.drillMode===2 &&
+    same(side.axis,end.axis.map(v=>screw?v:-v)) &&
+    same(side.at,end.at.map((v,i)=>v-(screw?16:0)*end.axis[i])), 'invalid donor drilling');
+}
+
 export function validateFittingIntent(fittings) {
   requireFit(Array.isArray(fittings) && fittings.length <= MAX_FITTINGS, 'invalid fitting list');
   const ids = new Set(), pins = new Map();
   for (const f of fittings) {
-    fields(f,['id','catalogId','sha256','kind','assembly','mechanism','requiredMemberPatterns','meshPolicy','datumMode','panelIds','position','rotationAngle','boxSize','rotate180Y','bores','modelGapMm','workingGapMm','diagnosticStud']);
+    fields(f,['id','catalogId','sha256','kind','assembly','mechanism','requiredMemberPatterns','meshPolicy','datumMode','panelIds','position','rotationAngle','boxSize','rotate180Y','bores','modelGapMm','workingGapMm','diagnosticStud','donor']);
     requireFit(validId(f.id) && !ids.has(f.id) && validId(f.catalogId), 'invalid or duplicate ID');
     ids.add(f.id);
     requireFit(typeof f.sha256 === 'string' && /^[0-9a-f]{64}$/.test(f.sha256) &&
@@ -93,6 +120,7 @@ export function validateFittingIntent(fittings) {
           (b.definitionStandoffMm > 0 || f.modelGapMm===0 && b.definitionStandoffMm===0) &&
           b.definitionStandoffMm <= 10)), 'invalid bore');
     }
+    if (f.donor!==undefined) donorDrilling(f);
     if (f.kind === 'ejector') {
       requireFit(f.bores.some(b=>b.panelId === f.panelIds[0]), 'ejector requires bore on body panel');
     } else if (composite) {
@@ -193,7 +221,10 @@ export function requireNativeCalibration(fittings,actual=[]) {
   for (const f of fittings) {
     const observed=actual.find(item=>item?.id===f.id);
     const labels=fittingLabels(f,observed);
-    if (f.kind==='connector' && f.bores.some(b=>b.d===8 && (b.calculatedDrillMode??b.drillMode)===1))
+    if (f.donor!==undefined) {
+      donorDrilling(f);
+      requireFit(!observed || observed.name===f.donor.nativeName,'donor name mismatch');
+    } else if (f.kind==='connector' && f.bores.some(b=>b.d===8 && (b.calculatedDrillMode??b.drillMode)===1))
       requireFit(!f.bores.some(b=>b.d===5 && (b.calculatedDrillMode??b.drillMode)===2),
         'catalogCalibrationRequired '+f.id);
     for (const label of labels) {
@@ -209,7 +240,7 @@ export function requireNativeCalibration(fittings,actual=[]) {
 }
 
 function fittingLabels(f,observed) {
-  return [f.catalogId,f.article,f.plateArticle,...(f.requiredMemberPatterns??[]).map(p=>p.pattern??p),
+  return [f.catalogId,f.article,f.plateArticle,f.donor?.nativeName,...(f.requiredMemberPatterns??[]).map(p=>p.pattern??p),
     observed?.name,...(Array.isArray(observed?.members)?observed.members.map(m=>m?.name):[])]
     .filter(label=>typeof label==='string');
 }
@@ -461,6 +492,14 @@ export function validateFittingLayout(fittings, assemblies, options = {}) {
     else if (f.kind === 'ejector') validateEjectorPair(mount,carriers);
     else {
       const [a,b] = f.panelIds.map(id=>panels.get(id));
+      if (f.donor) {
+        const k=f.bores[1].axis.findIndex(v=>v!==0);
+        requireFit(assemblies.some(owner=>owner.panels.includes(a) && owner.panels.includes(b)) &&
+          panelSemantics(a).role==='side' && ['bottom','top'].includes(panelSemantics(b).role) &&
+          Math.abs(a.localZ[k])===1 && Math.abs(b.localZ[1])===1 &&
+          [a,b].every(p=>p.coreThicknessMm===16 && p.finishedThicknessMm===16 && !p.curve && !p.mitreCuts) &&
+          near(f.position[1],(b.worldMinMm[1]+b.worldMaxMm[1])/2),'invalid donor seam');
+      }
       const overlap = a.worldMinMm.map((v,i)=>Math.min(a.worldMaxMm[i],b.worldMaxMm[i])-Math.max(v,b.worldMinMm[i]));
       requireFit(overlap.filter(v=>near(v,0)).length===1 && overlap.every(v=>v>=-eps), 'panels do not mate');
       if (f.kind==='dowel') {
@@ -847,6 +886,23 @@ function smoothPocket(f,item,panels,k,bores,collisions,toleranceMm) {
   return {intersectingTriangles:hits.length,radialExcessMm};
 }
 
+function verifyDonor(f,item,assemblies) {
+  const x=f.bores[1].axis, origin=f.position.map((v,i)=>v-16*x[i]);
+  const owner=assemblies.find(a=>f.panelIds.every(id=>a.panels.some(p=>p.identity===id)));
+  const basis=[x,[0,-1,0],[x[2],0,-x[0]]];
+  requireFit(owner && item.ownerAssemblyId===owner.id && item.nativeDatumMode===3 &&
+    JSON.stringify(item.connectedPanelIds)===JSON.stringify(f.panelIds) &&
+    item.pose?.length===4 && same(item.pose[0],origin) &&
+    basis.every((axis,i)=>same(item.pose[i+1],axis.map((v,j)=>v+origin[j]))),
+    'donor owner, links, datum or pose mismatch '+f.id);
+  const local=(u,sign,d,t,drillMode)=>({at:[u,0,0],axis:[sign,0,0],d,t,drillMode});
+  const screw=f.kind==='connector';
+  const raw=screw?[local(0,1,8,16,1),local(16,1,5,35,2)]:[local(16,1,8,20,2),local(16,-1,8,10,2)];
+  requireFit(Array.isArray(item.rawDefinitions) && item.rawDefinitions.length===2 &&
+    raw.every((h,i)=>boreMatches(item.rawDefinitions[i],h) &&
+      boreMatches(item.definitions[i],f.bores[screw?i:1-i])), 'donor local definition mismatch '+f.id);
+}
+
 export function verifyFittingEvidence(fittings, assemblies, actual, calculated, observedBores) {
   requireFit(Array.isArray(actual) && actual.length===fittings.length && Array.isArray(calculated), 'inventory mismatch');
   requireNativeCalibration(fittings,actual);
@@ -859,6 +915,7 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated, 
     requireFit(item && item.datumMode===f.datumMode && Array.isArray(item.definitions) &&
       item.definitions.length===f.bores.length, 'missing fitting or native definitions');
     verifyCompositeMembers(f,item);
+    if (f.donor) verifyDonor(f,item,assemblies);
     const definitions = item.definitions.slice(), matched=[];
     let nativeHole;
     for (const b of f.bores) {

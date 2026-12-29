@@ -5,7 +5,7 @@ const scalar = new Set([
   'ID', 'ЕдИзм', 'ЕдИзмСМодели', 'Имя', 'Значение',
   'Длина', 'Ширина', 'Толщина', 'ОбщаяТолщина', 'Длина_готовой_детали', 'Ширина_готовой_детали',
   'Длина_детали_без_облицовки', 'Ширина_детали_без_облицовки', 'ДлинаБезСвеса', 'Подрезать',
-  'ОриентацияТекстуры', 'Название', 'Тип', 'Глубина', 'Диаметр',
+  'ОриентацияТекстуры', 'Прямоугольная', 'Название', 'Тип', 'Глубина', 'Диаметр',
   'ПозицияX', 'ПозицияY', 'ПозицияZ', 'НаправлениеX', 'НаправлениеY', 'НаправлениеZ'
 ]);
 // A container's element name is independent of its declared ТипОбъекта.
@@ -17,6 +17,7 @@ const groups = new Map([
   ['ОблицовкаПласти1', 'Пласть'], ['ОблицовкаПласти2', 'Пласть'],
   ['Отверстия', 'Отверстие'], ['СписокПазов', 'Паз']
 ]);
+const panelOperations = [...groups.keys()].filter(name => name !== 'ПользовательскиеСвойства');
 
 export function parseNum(raw) {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
@@ -66,9 +67,16 @@ function panel(row) {
     }
   }
   return {
+    objectCode: row.Код, containerTag: row.containerTag,
+    hasDesignation: Object.hasOwn(row, 'Обозначение'),
     designation: row.Обозначение ?? '',
     material: row.ОсновнойМатериал?.Наименование ?? '',
     materialCode: row.ОсновнойМатериал?.Код ?? '',
+    rectangular: row.Прямоугольная,
+    rawLengthMm: row.Длина === undefined ? undefined : parseNum(row.Длина),
+    rawWidthMm: row.Ширина === undefined ? undefined : parseNum(row.Ширина),
+    rawThicknessMm: row.Толщина === undefined ? undefined : parseNum(row.Толщина),
+    materialThicknessMm: row.ОсновнойМатериал?.Толщина === undefined ? undefined : parseNum(row.ОсновнойМатериал.Толщина),
     finishedLengthMm: parseNum(row.Длина_готовой_детали ?? row.Длина),
     finishedWidthMm: parseNum(row.Ширина_готовой_детали ?? row.Ширина),
     cutLengthMm: parseNum(row.Длина_детали_без_облицовки ?? row.Длина),
@@ -202,6 +210,7 @@ export function specificationReader({ measured = false, identity = item => item.
             // The main material is a parallel accounting record. Its quantity
             // shares the object's ancestor multiplier, never the object's count.
             else hardware.push({ ...item, code: code ?? '', widthMm, containerTag:row.containerTag,
+              hasPanelOperations:panelOperations.some(name => row[name]?.length),
               objectCode:row.Код, unit:row.ЕдИзм, materialId:material?.ID,
               materialCode:material?.Код, materialName:material?.Наименование,
               materialQuantity:materialQuantity(material),

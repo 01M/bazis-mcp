@@ -2,6 +2,18 @@
 
 Local identifiers and artifact fingerprints are abbreviated for privacy. Use the original private records for byte comparisons.
 
+## End-first reference
+
+BAZIS 2026.12.3 API 9, `904e37f`. The operator completed the standalone reference at 187 and 219 mm in 16 mm MDF on both hands. Two selections yielded eight 7×50 screws and eight 8×30 dowels. Each of four panel pairs returned its four exact carriers. Each column below represents eight calculated holes.
+
+| Screw, outer side | Screw, end | Dowel, side | Dowel, end |
+| --- | --- | --- | --- |
+| Ø8 through 16 mm | Ø5 blind 35 mm | Ø8 blind 10 mm | Ø8 blind 20 mm |
+
+Both saved copies reopened with independent readback, 32 bores and zero separate Ø10 seats. Anchor restored and clean stop. The operator reviewed four views, confirmed no inside cups or separate countersink, exported with zero warnings and closed without saving. The before and after model digests match.
+
+The [closed XML review](../joinery-probe.md#closed-end-first-reference) replays the original model and export. Four pairs of congruent blanks each retain one representative identity. Each hardware row reports eight pieces with `objectCode !== materialCode`. All 32 operations match. `dowelBottomClearanceMm: 0` leaves the +2 mm workshop allowance unresolved. This run did not use measured cloning or establish head seating, adhesion, editability or manufacturing readiness.
+
 The first entries cover [Stage 9](../status.md#workshop-canon-v1) and the preceding six-model run. Later sections preserve earlier observations, including superseded next steps. The [current handoff](../../NEXT_SESSION.md) governs any further work.
 
 ## C4 shelf supports

@@ -297,6 +297,7 @@ function drawingMark(p,asm,recipe) {
 }
 
 function fittingName(f) {
+  if (f.donor) return f.donor.name;
   if (f.name && f.name!==f.catalogId && f.name!==f.kind) return f.name;
   return ({runner:'Направляющие',hinge:'Петля',ejector:'Толкатель',shelfSupport:'Полкодержатель',
     connector:'Соединитель',dowel:'Шкант',pin:'Штифт'})[f.kind] || 'Фурнитура';
@@ -456,11 +457,11 @@ export function computeDrawingBom(recipe, receipt = null, kinematics = null) {
   // Hardware BOM summary grouped by catalogId + kind + member articles.
   const hwMap = new Map();
   for (const f of recipe.fittings ?? []) {
-    if(f.meshPolicy==='drilling-only') continue;
+    if(f.meshPolicy==='drilling-only' && !f.donor) continue;
     const patterns = (f.requiredMemberPatterns ?? []).map(p =>
       typeof p === 'string' ? p : `${p.pattern}${p.count > 1 ? ' ×' + p.count : ''}`
     );
-    const article = patterns.length ? patterns.join(' + ') :
+    const article = f.donor ? f.donor.objectCode+' / '+f.donor.materialCode : patterns.length ? patterns.join(' + ') :
       (f.catalogId && !/[a-z]/.test(f.catalogId) ? f.catalogId : 'Уточнить артикул');
     const name = fittingName(f);
     const key = JSON.stringify([f.catalogId || '', f.kind || '', article]);

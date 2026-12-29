@@ -24,6 +24,7 @@ function readJson(filePath) {
 
 export function compileMeasuredInput(input,options) {
   const plan = planMeasured(input,options);
+  if (options?.joinery && !plan.joinery && options.joinery.some(g=>g.donor)) plan.joinery=options.joinery;
   return {plan,...compileMeasuredDraftRecipe(plan,options)};
 }
 
