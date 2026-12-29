@@ -19,7 +19,7 @@ import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
 import {property} from '../fixtures/property.mjs';
 
 const fixtureBytes=Buffer.from('synthetic pinned fixture'),fixture=fileEvidence(fixtureBytes);
-const batchInput=()=>({source:'synthetic batch',width:650,height:810,depth:390,
+const batchInput=()=>({orderScope:'diagnostic',source:'synthetic batch',width:650,height:810,depth:390,
   runs:[{id:'one',width:650,levels:[{id:'cab',height:810,
     cabinet:{depthMm:390,panelThicknessMm:16,shelfCount:1}}]}]});
 function prepare(t,id){

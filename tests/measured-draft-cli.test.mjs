@@ -33,7 +33,7 @@ test('MCP and Prepare-MeasuredDraft CLI write identical shelf geometry for profi
   const seed = path.join(tmp.dir, 'empty.b3d');
   const input = path.join(tmp.dir, 'input.json');
   const profile = path.join(tmp.dir, 'shop.json');
-  const measured = { source: 'synthetic shelf', width: 834, height: 800, depth: 380,
+  const measured = { orderScope:'diagnostic',source: 'synthetic shelf', width: 834, height: 800, depth: 380,
     runs: [{ id: 'bay', width: 834, levels: [{ id: 'unit', height: 800,
       cabinet: { panelThicknessMm: 16, depthMm: 380, shelfCount: 1 } }] }] };
   const shopProfile = { preset: 'standard-rf', shelfPolicy: { sideGapMm: 1 } };
@@ -64,7 +64,7 @@ test('planMeasured integrates with compileMeasuredDraftRecipe and prepareMeasure
   const tmp = makeTempDir();
   try {
     const input = {
-      source: 'synthetic integrated elevation',
+      orderScope:'diagnostic',source: 'synthetic integrated elevation',
       width: 1200,
       height: 800,
       depth: 400,
@@ -229,7 +229,7 @@ test('measured input binds catalog grant privately with mixed shelves and inset 
     const site=fittingSite();
     site.panelIds=site.panelIds.map(id=>'r/'+id);
     site.bores[0].panelId=site.panelIds[0];
-    const plan=planMeasured({source:'synthetic catalog',width:600,height:800,depth:380,fittings:[site],
+    const plan=planMeasured({orderScope:'diagnostic',source:'synthetic catalog',width:600,height:800,depth:380,fittings:[site],
       runs:[{id:'r',width:600,levels:[{id:'a',height:800,cabinet:{depthMm:380,panelThicknessMm:16,
         shelfThicknessMm:25,shelfCount:1,clearHeights:[376,367],back:{mode:'inset',thicknessMm:10}}}]}]});
     const {recipe,compliance}=compileMeasuredDraftRecipe(plan,{removableShelfSideGapMm:1.25,shopProfile:{
@@ -253,7 +253,7 @@ test('multi-module door + MOVENTO drawer plan writes kinematics-report.json and 
   const tmp = makeTempDir();
   try {
     const baseSpec = (doorLimiters) => ({
-      source: 'Stage 5 multi-module combo test',
+      orderScope:'diagnostic',source: 'Stage 5 multi-module combo test',
       width: 1226, height: 800, depth: 400,
       kinematics: { enforce: true, doorMaxAngleDeg: 110, ...(doorLimiters ? { doorLimiters } : {}) },
       runs: [

@@ -12,6 +12,7 @@ import { MAX_HARDWARE_BINDINGS,compileHardwareBindings,bindingOwns } from './mea
 import { validateFittingLayout, verifyFittingEvidence, requireNativeCalibration } from './measured-fittings.mjs';
 import {auditPanelMachining} from './machining-web.mjs';
 import { compileCarcassJoinery } from './measured-joinery.mjs';
+import {resolveShelfRoles,carcassContacts,requireCarcassContacts} from './carcass-contacts.mjs';
 import {
   computePanelCutSizeMm,
   grooveRole,
@@ -32,7 +33,7 @@ import {compileLedChannels,verifyLedChannels,verifyLedClearance} from './led-cha
 import { analyzeOpeningKinematics, resolveDoorAngleDeg } from './opening-kinematics.mjs';
 import { syntheticCurvedPanels } from './curved-panel.mjs';
 import { verifyCurveEvidence } from '../bridge/curved-panel.js';
-import {craftProfile,craftPanel,craftEvidence,validateCraftInventory,wetZoneIssues} from './craft-defaults.mjs';
+import {craftProfile,craftPanel,craftEvidence,validateCraftInventory,wetZoneIssues,hingeSpacing,glassShelfIds} from './craft-defaults.mjs';
 import {evaluateCraftEngineering,observedBoreIssues} from './craft-engineering.mjs';
 
 export const DEFAULT_FRONT_FACING = '+Z';
@@ -696,6 +697,9 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const doorVeneer = options.doorVeneer === undefined ? bodyVeneer : normalizeVeneerConfig(options.doorVeneer);
   const drawerVeneer = options.drawerVeneer === undefined ? null : normalizeVeneerConfig(options.drawerVeneer);
   const shopProfile = craft?.profile ?? options.shopProfile ?? null;
+  const spacing=hingeSpacing(shopProfile,craft?.preset);
+  const glassShelves=glassShelfIds(plan);
+  const roles=resolveShelfRoles(plan.shelfRoles,craft?.profile.shelfPolicy?.beam?.fixedShelfIds);
   check(craft || shopProfile?.shelfPolicy?.beam===undefined,'Shelf beam policy requires a craft preset');
   const machining=shopProfile?.machiningPolicy;
   if (machining!==undefined) craftProfile({machiningPolicy:machining,
@@ -799,7 +803,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           'Inconsistent transfer role or owner on ' + raw.panelId);
       }
       const identity = `${entry.id}/${raw.panelId}`;
-      const isRemovableShelf = part.role === 'shelf' && !craft?.profile.shelfPolicy?.beam?.fixedShelfIds?.includes(identity);
+      const shelfRole=part.role==='shelf'?(roles.get(identity)??'removable'):undefined;
+      const isRemovableShelf = shelfRole==='removable';
       const detail=details.get(identity);
       check(!detail || isRemovableShelf &&
         (options.removableShelfSideGapMm===undefined || options.removableShelfSideGapMm===detail.sideGapMm),
@@ -945,7 +950,11 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
       const isVerticalFront = raw.localZ[2] !== 0;
       const frontBevelled = panelMitreCuts.some(c => cutHitsFrontEdge(raw, c, frontPlusZ));
-      const finish=craft && craftPanel(craft,entry.id,part,raw,thicknessInfo.coreMm,options,appliedDefaults);
+      const glass=glassShelves.has(identity);
+      if (glass) check(part.role==='shelf' && !detail?.edgesMm && !options.frontEdgeBand,
+        'Glass supports require a shelf without tape on '+identity);
+      const finish=glass?{defaultMaterial:'Стекло '+thicknessInfo.coreMm+' мм',band:null,textureOrientation:2}
+        :craft && craftPanel(craft,entry.id,part,raw,thicknessInfo.coreMm,options,appliedDefaults);
       const bandCfg=finish?normalizeBandConfig(finish.band):defaultBand;
       const bands = [];
       if (detail?.edgesMm) {
@@ -1079,6 +1088,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       const panelSpec = {
         panelId: raw.panelId,
         ...part,
+        ...(shelfRole?{shelfRole}:{}),
         ...(raw.sharedAssemblyIds?{sharedAssemblyIds:[...raw.sharedAssemblyIds]}:{}),
         ...(isDoor ? {openingAngleDeg:resolveDoorAngleDeg(
           {id:identity, maxAngleDeg:motionInputs.doorMaxAngleDeg}, motionInputs.doorLimiters)} : {}),
@@ -1302,11 +1312,13 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   // Bind after the final world transform. Only explicit legacy XYZ is mirrored.
   const bindings = plan.hardwareBindings === undefined ? [] : plan.hardwareBindings;
   const bound = compileHardwareBindings(assemblies,bindings,{frontFacing,manual:mirroredFittings,
-    shelfClearanceMm:craft?.profile.hingePreferences?.shelfClearanceMm??
-      (craft?.preset && craft.preset!=='standard-rf'?50:undefined)});
+    shelfClearanceMm:spacing.shelfClearanceMm});
   const fittings = [...mirroredFittings, ...bound, ...joineryFittings];
   const calculatedHoles = validateFittingLayout(fittings, assemblies, { frontFacing });
   const recipe = {
+    orderScope:plan.orderScope===undefined?'full-order':plan.orderScope,
+    ...(plan.shelfRoles!==undefined?{shelfRoles:JSON.parse(JSON.stringify(plan.shelfRoles))}:{}),
+    ...(plan.assemblyAccess!==undefined?{assemblyAccess:JSON.parse(JSON.stringify(plan.assemblyAccess))}:{}),
     ...(plan.shelfDetails?{shelfDetails:plan.shelfDetails}:{}),
     ...(plan.doorHardware?{doorHardware:plan.doorHardware}:{}),
     ...(plan.workshopHardware?{workshopHardware:plan.workshopHardware}:{}),
@@ -1363,7 +1375,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     recipe.deliveryAndErection=evaluateDelivery(plan.deliveryAndErection,recipe,siteCeilingYMm,
       Math.max(motionInputs.handleProjectionMm??0,plan.kinematics?.handleProjectionMm??0));
   if (craft || machining || fittings.length || recipe.doorHardware || recipe.workshopHardware) {
-    const {engineering,issues,missing}=craftEvidence(recipe,craft,options,appliedDefaults);
+    const {engineering,issues,missing}=craftEvidence(recipe,craft,options,appliedDefaults,spacing,glassShelves);
     const report=evaluateCraftEngineering(recipe,engineering);
     report.issues.push(...issues);
     report.ok=report.issues.length===0;
@@ -1379,6 +1391,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     if (audit.issues.length) compliance.ok=false;
     compliance.unverified=[...new Set([...compliance.unverified,...audit.unverified.map(i=>i.code)])];
   }
+  recipe.carcass=carcassContacts(recipe);
   const kinematics = analyzeMeasuredMotion(recipe,motionInputs);
   if (kinematics.hingeClearances) {
     recipe.hingeClearances=kinematics.hingeClearances;
@@ -2087,7 +2100,11 @@ export function verifyInstallationReports(recipe) {
 export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
   check(recipe && typeof recipe === 'object', 'Missing measured draft recipe');
   if (native) {
-    check(!recipe.doorHardware && !recipe.workshopHardware,'Calculated hardware requires a calibrated binding');
+    if (recipe.doorHardware || recipe.workshopHardware) {
+      const missing=recipe.orderScope==='full-order'?recipe.carcass?.unresolved:[];
+      throw Error('Calculated hardware requires a calibrated binding'+
+        (missing?.length?' / unresolved required carcass contacts: '+missing.join(', '):''));
+    }
     requireNativeCalibration(recipe.fittings??[]);
   }
   check(recipe.schemaVersion === MEASURED_DRAFT_SCHEMA_VERSION, 'Unsupported measured draft schemaVersion');
@@ -2319,7 +2336,8 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
       }
       const isFourEdgeFront = !!detail?.edgesMm || ['door','drawer-facade','dishwasher-facade'].includes(panelSemantics(p, slots).role);
       const seenBandEdges = new Set();
-      if (isFourEdgeFront && (p.bands.length > 0 || p.hingeSide === 'top')) {
+      // Enamel requires a separate, complete LRBT inventory in validateCraftInventory.
+      if (isFourEdgeFront && (p.bands.length > 0 || p.hingeSide === 'top' && recipe.craft?.policies?.[asm.id]?.door!=='enamel')) {
         check(p.bands.length === 4, 'Door edge banding must cover all four edges');
       }
       for (const b of p.bands) {
@@ -2589,6 +2607,12 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
 
   verifyInstallationReports(recipe);
   if (!recipe.roomEnvelope && !recipe.hingeClearances && (lifts || kitchen)) verifyLiftClearance(recipe);
+  // Historical schema-1 receipts remain readable offline only.
+  if (native || recipe.orderScope!==undefined || recipe.carcass!==undefined) {
+    const actual=carcassContacts(recipe);
+    if (native) requireCarcassContacts({...recipe,carcass:actual});
+    check(sameRecordValue(actual,recipe.carcass),'Carcass contact or visibility evidence mismatch');
+  }
   return true;
 }
 

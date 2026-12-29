@@ -57,7 +57,7 @@ test('verifyPreparedMeasuredDraft and verifyMeasuredDraftArtifact independently 
     const fixtureBytes = Buffer.from('BZ85 synthetic resident fixture bytes');
     const expectedFixture = { bytes: fixtureBytes.length, sha256: sha256(fixtureBytes) };
     const plan = planMeasured({
-      source: 'synthetic resident measured artifact',
+      orderScope:'diagnostic',source: 'synthetic resident measured artifact',
       width: 600,
       height: 800,
       depth: 400,

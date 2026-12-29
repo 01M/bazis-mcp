@@ -13,6 +13,34 @@ Start with [a measured input](#measured-planning-and-editing-decisions), inspect
 
 The [six-model run](archive/native-results.md#resident-host-lifecycle-zero-root-seed--anchor-restoration-d1b0c3e) and [single 3 mm cabinet](archive/native-results.md#tall-two-door-cabinet) establish specific native results. New kitchen, LED, wardrobe, site, delivery and workshop calculations have offline evidence. Keep all four approvals false.
 
+## Required carcass contacts
+
+The measured input defaults to `orderScope: "full-order"`. A mechanism sample can declare `"diagnostic"` or `"calibration"` in its original input. These scopes waive completeness only. The [registry](../scripts/carcass-contacts.mjs) is built from finished panels after rotation. Preparation checks the assembly specifications, panel IDs in the transfer and its placements, hardware bindings, scope, roles and access against the plan before opening catalog files. A recipe without a planned partition cannot omit its two contacts. The generated worker recomputes the evidence in `recipe.carcass` on admission. Old unscoped output remains readable offline.
+
+Assign `shelfRoles` by full panel identity. A fixed shelf spans the opening and adds two contacts. Its role also drives the beam calculation. A removable shelf uses its own gap and requires bound supports for a full order. Older beam `fixedShelfIds` are translated at input. A conflicting explicit role fails. Unspecified shelves retain the removable default. Deleting the supports leaves an unresolved entry.
+
+```json
+{
+  "orderScope": "full-order",
+  "shelfRoles": [{"panelId": "bay/unit/shelf-1", "role": "removable"}],
+  "assemblyAccess": {
+    "stage": "pre-assembled",
+    "finishedFloorYMm": 0,
+    "eyeHeightMm": 1600,
+    "surfaces": [
+      {"panelId": "bay/unit/side-left", "face": "+Z", "source": "niche", "toleranceMm": 1, "toolAccess": true},
+      {"panelId": "bay/unit/side-right", "face": "-Z", "source": "niche", "toleranceMm": 1, "toolAccess": true}
+    ]
+  }
+}
+```
+
+This fragment assumes both side normals point left. Verify the actual world normals in `carcass.surfaces`. Every panel has two local faces ±Z and four ends ±X, ±Y. The source is `wall`, `niche`, `adjacent`, `ceiling`, `plinth`, `open`, `visible` or `unknown`. On a covered surface, optional `coverageMm` gives two [min, max] intervals in increasing world axis order, omitting the normal axis. Without intervals the declaration covers the entire face. Allow for the full head radius and the specified tolerance. Unknown overlap, unavailable tools and a visible exit disqualify a screw. `toolAccess` records confirmed access along that surface normal at the declared stage. In `in-situ` mode a covered face is unavailable. The older `workshopHardware.sideVisibility` cannot supply this evidence or be mixed with the new map.
+
+Each key combines both identities, the local mating face and end, and the purpose. The registry covers sides against bottom, top or rails, appliance supports and fixed shelves, and partition ends against the corresponding horizontals. Doors, removable shelves and an overlay back add no frame connectors. Inspect `contacts[].choice`, `siteIds`, `range`, `blockers` and the complete `unresolved` list. On a suitable hidden 16 mm side the proposal is an outward KON 7×50 IB with no interior cups. For a concealed alternative compare both faces at eye height relative to finished floor, including whether the seam lies behind a door or drawer front. An exposed surface marked `visible` is excluded even when facing away. `ask` requires an explicit design decision. The view estimate cannot certify sight lines, tool travel or lifting clearance.
+
+Only confirmed PAD and TARGET bindings with admissible contacts currently close frame joints. Calculated pairs stay separate from native fittings. The selection creates no extra holes or purchases. Inspect the engineering and machining reports for actual conflicts. Raw joinery and arbitrary catalog labels require separate calibration. Recompute after a change to the room, panels, hand, access or fastener. See [shop limits](workshop-standards.md) and [admission](operator-guide.md#one-real-order).
+
 ## Workshop canon v1
 
 Choose `preset: "workshop-v1"` for a 2 mm contour and a 3 mm free seam, or `"italian-2-4"` for 2 and 4 mm. Both allow an explicit 2, 3 or 4 mm seam. `standard-rf` below preserves its earlier defaults. Record shop choices under `reveals`, `openingPreferences` and `hingePreferences`. Explicit project geometry takes precedence. [Workshop checks](workshop-standards.md) describe the physical limits.
@@ -783,6 +811,8 @@ Provide all ten `calibration` measurements for this exact file. `bodyDepthMm`, `
 These checks establish offline consistency. Neither supplied offsets nor a previous recipe demonstrate the contents of a licensed catalog file. Keep independent native readback, save and reload, publication, final reload, closed XML and engineering review.
 
 ## Scope of the measured XML and catalog checks
+
+For the tested `D5-collar` binding the verifier replays all four pinned sites and the independent receipt before crediting a single leaf. Both object and main material must identify `Полкодержатель D5 никель` with code `16`. The material record, piece unit, own counts and parent multiplier must agree. One representative `bazis-mcp.measured.identity` consumes the entire group once. An assembly parent must identify the same module. Numeric code alone has no alias. A mixed anonymous allowance is restricted to the corresponding readback identity and name. The standalone check relies on the supplied recipe for its catalog pin. Verify package provenance separately. See [C4 evidence](archive/native-results.md#c4-shelf-supports).
 
 The length index and detailed stock checks include both endpoints of the ±1 µm interval. Preserve finer parsed values when comparing them. Ordinary legacy grooves allow ±50 µm per dimension. Through cuts and C1 signed operations retain ±1 µm checks on reported geometry. The machining totals count mitres and multiply grouped groove quantities by panel multiplicity. A signed C1 operation still requires its own row with quantity one.
 

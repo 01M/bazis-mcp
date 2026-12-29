@@ -38,6 +38,9 @@ import {hingeMotionMutations} from './hinge-motion-mutations.mjs';
 import {workshopPolicyMutations} from './workshop-policy-mutations.mjs';
 import {workshopPanelMutations} from './workshop-panel-mutations.mjs';
 import {workshopCanonMutations} from './workshop-canon-mutations.mjs';
+import {d5XmlMutations} from './d5-xml-mutations.mjs';
+import {finishPolicyMutations} from './finish-policy-mutations.mjs';
+import {contactMutations} from './carcass-contact-mutations.mjs';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
 const aperture='shared stock, pivot and explicit relief are required by the installed opening';
 const equipment='equipment keepout rejects foreign panels and mount datums while construction edits remain visible';
@@ -46,6 +49,7 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...contactMutations,...finishPolicyMutations,...d5XmlMutations,
  ...['+Z','-Z'].flatMap(facing=>['Left','Right'].map(hand=>[
    'anim-inward-'+(facing==='+Z'?'plus':'minus')+'-z-'+hand.toLowerCase(),
    'bridge/measured-draft-runtime.js','tests/measured-draft-runtime.test.mjs',
@@ -979,7 +983,7 @@ const mutations=[
  ["drawer-match-bounds-prefix","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["const boxParts = asm.panels.filter(p => p.drawerId === dr.id);","const boxParts = asm.panels.filter(p => p.panelId.startsWith(dr.id+'-'));"]]],
  ["drawer-bypass-owner","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["p[key] === expected[key]","key === 'drawerId' || p[key] === expected[key]"]]],
  ["drawer-bypass-block-id","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["ab.id === drawerMotionId(asm.id, asm.panels, first.drawerId) &&",""]]],
- ["drawer-spurious-shelf","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["const isRemovableShelf = part.role === 'shelf'","const isRemovableShelf = raw.panelId.startsWith('shelf-')"]]],
+ ["drawer-spurious-shelf","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["const shelfRole=part.role==='shelf'","const shelfRole=raw.panelId.startsWith('shelf-')"]]],
  ["drawer-misclassify-door","scripts/measured-panel-semantics.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["if (drawer) return drawer;","if (drawer && !panelId.startsWith('door-left-')) return drawer;"]]],
  ["drawer-name-alias","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","a drawer sharing the door block name has a distinct motion and an independently checked angle",[["panels.some(p => p.panelId === id)","false"]]],
  ["drawer-missing-box","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","a drawer sharing the door block name has a distinct motion and an independently checked angle",[["owned.length === (dr.front ? 6 : 5) &&",""]]],

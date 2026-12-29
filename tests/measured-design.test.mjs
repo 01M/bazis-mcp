@@ -163,6 +163,9 @@ test('glass support audit uses a real ten millimetre setback from the measured i
     c.shelfFrontInsetMm=inset;
     const result=compileMeasuredDraftRecipe(planMeasured(m,{frontFacing}),
       {frontFacing,frontEdgeBand:null,removableShelfSideGapMm:0.5});
+    const shelf=result.recipe.assemblies[0].panels.find(p=>p.role==='shelf');
+    assert.equal(shelf.material,'Стекло 6 мм');
+    assert.ok(result.recipe.unverified.includes('GLASS_PAD_AND_RETENTION_UNVERIFIED'));
     assert.equal(result.verdict.issues.some(i=>i.code==='GLASS_FRONT_SETBACK'),inset!==10);
     assert.equal(result.ok,inset===10);
   }

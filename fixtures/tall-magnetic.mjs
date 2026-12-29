@@ -4,6 +4,13 @@ import {magneticProject,magnet,autoConnector} from './measured-magnetic.mjs';
 // Generated dimensions, materials and non-CAD pins for offline checks only.
 export function tallMagneticExample({width=1094,height=1474,depth=341,doorInsetMm=50}={}) {
   const measured=magneticProject();
+  measured.shelfRoles=[1,2].map(n=>({panelId:'one/cab/shelf-'+n,role:'removable'}));
+  // Explicit access to PAD on the inner faces and TARGET behind the doors.
+  measured.assemblyAccess={stage:'pre-assembled',surfaces:[
+    {panelId:'one/cab/side-left',face:'-Z',source:'open',toolAccess:true},
+    {panelId:'one/cab/side-right',face:'+Z',source:'open',toolAccess:true},
+    {panelId:'one/cab/top',face:'-Z',source:'open',toolAccess:true}
+  ]};
   const run=measured.runs[0],level=run.levels[0],cabinet=level.cabinet;
   measured.width=run.width=width;
   measured.height=level.height=height;

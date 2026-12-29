@@ -5,6 +5,7 @@ import {PLATE_173L6100_SETBACK_MM} from './measured-hardware-bindings.mjs';
 import {auditPanelMachining} from './machining-web.mjs';
 import {assessShelves,validateBeamPolicy} from './shelf-deflection.mjs';
 import {workshopLayout} from './hardware-layout.mjs';
+import {hingeLimits} from './craft-defaults.mjs';
 
 // Draft guidance for two specific 110° families. Height on the CLIP diagram
 // is approximate. Never extrapolate, select a catalog file or move a bore.
@@ -30,10 +31,10 @@ function fields(row,keys) {
 
 export function validateEngineeringOptions(options) {
   fields(options,['doorMaterial','bodyMaterial','densityKgM3','extraMassKg','hingeTable','openingKind',
-    'minWallMm','driftMm','tipMm','shelfBeam','shelfClearanceMm','drawerSetbackMm']);
-  for (const [k,min,max] of [['shelfClearanceMm',50,60],['drawerSetbackMm',80,100]]) {
+    'minWallMm','driftMm','tipMm','shelfBeam',...Object.keys(hingeLimits)]);
+  for (const [k,{accepts}] of Object.entries(hingeLimits)) {
     const value=options[k];
-    requireData(value===undefined || finite(value) && value>=min && value<=max,k);
+    requireData(value===undefined || accepts(value),k);
   }
   requireData(options.openingKind===undefined ||
     ['handle','buffer',...Object.keys(plateAir)].includes(options.openingKind),'openingKind');

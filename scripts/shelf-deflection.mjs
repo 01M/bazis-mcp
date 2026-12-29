@@ -68,10 +68,12 @@ export function assessShelves(recipe,options,report) {
   for (const a of recipe.assemblies) for (const p of a.panels) {
     if (p.role!=='shelf') continue;
     const id=p.identity;
-    const restrained=fixed.delete(id);
+    const legacyFixed=fixed.delete(id);
+    const restrained=p.shelfRole===undefined?legacyFixed:p.shelfRole==='fixed';
     const contradiction=restrained && (removable.has(id) || p.appliedSideGapMm!==0);
     if (contradiction) report.issues.push({id,code:'SHELF_FIXITY_CONFLICT'});
-    const material=options.bodyMaterial;
+    const glass=recipe.workshopHardware?.shelves?.some(s=>s.identity===id && s.article==='glass');
+    const material=glass?undefined:options.bodyMaterial;
     const extent=k=>Math.round((p.worldMaxMm[k]-p.worldMinMm[k])*1000)/1000;
     const axis=a.quarterTurn?2:0;
     const result=shelfDeflection({spanMm:extent(axis),depthMm:extent(2-axis),

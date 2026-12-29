@@ -28,7 +28,7 @@ import {
   MEASURED_IDENTITY_KEY,
   validateMeasuredDraftRecipe,
   verifyMeasuredDraftReadback,
-  compileMeasuredDraftRecipe
+  compileMeasuredDraftRecipe as compile
 } from '../scripts/measured-draft-plan.mjs';
 import {
   bundleMeasuredDraftScript,
@@ -36,6 +36,8 @@ import {
 } from '../scripts/measured-draft-bundle.mjs';
 
 const winPath = path.win32;
+// These isolated native API doubles exercise individual mechanisms.
+const compileMeasuredDraftRecipe=(plan,options)=>compile({orderScope:'diagnostic',...plan},options);
 const vec = (x, y, z) => ({ x, y, z });
 const arr = v => [v.x, v.y, v.z];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];

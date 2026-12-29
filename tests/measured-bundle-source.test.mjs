@@ -27,7 +27,7 @@ test('standalone reconstruction verifies source before following even a pinned c
   const site = fittingSite();
   site.panelIds = site.panelIds.map(id => 'r/' + id);
   site.bores[0].panelId = site.panelIds[0];
-  const plan = planMeasured({source:'synthetic catalog', width:600, height:800, depth:380, fittings:[site],
+  const plan = planMeasured({orderScope:'diagnostic',source:'synthetic catalog', width:600, height:800, depth:380, fittings:[site],
     runs:[{id:'r', width:600, levels:[{id:'a', height:800, cabinet:{depthMm:380,
       panelThicknessMm:16, shelfCount:1, clearHeights:[376,376]}}]}]});
   const {recipe, compliance} = compileMeasuredDraftRecipe(plan, {removableShelfSideGapMm:1.25});

@@ -88,7 +88,7 @@ test('authorized handle preparation recompiles the same project in a fresh lab',
   process.env.LOCALAPPDATA=temp;
   const data=Buffer.from('BZ85 synthetic');
   const pin={expectedFixture:{bytes:data.length,sha256:digest(data)}};
-  const draft=await plan({measured:survey(),compact:true});
+  const draft=await plan({measured:{...survey(),orderScope:'diagnostic'},compact:true});
   const options={...key(draft),fixtureBase64:data.toString('base64')};
   await assert.rejects(prepare(options,pin));
   await assert.rejects(prepare({...options,authorizeLocalLabWrite:true,revision:2},pin),{code:'DRAFT_MISMATCH'});

@@ -1,6 +1,6 @@
 # Current implementation and evidence
 
-**Stage 9 — outward motion accepted, shelf supports pending.** [Next calibration](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
+**Stage 9 — C4 accepted for the tested support geometry.** [Next calibration](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
 ## Workshop canon v1
 
@@ -12,11 +12,16 @@
 | --- | --- | --- |
 | [A · +Z](archive/native-results.md#zero-seat-and-support-calibration) on `75b5301` | Accepted live, both leaves opened out and closed. Model seat 0 mm, working air 3 mm, 37 mm pilots and 76 mm bottom drilling. Strict closed XML matched 32/32 bores with zero export warnings. | Preserve the accepted case. No rerun. |
 | B3 · −Z with 250 mm open insert on `a62efeb` | Accepted live. Both reloads passed, `anchorRestored: true`. Operator witnessed outward opening. Model seat 0 mm, working air 3 mm, 37 mm pilots and 76 mm bottom drilling. Strict closed XML matched 16/16 bores with zero export warnings. | Preserve B3. No rerun. |
-| C3 · supports on `a62efeb` | Diagnostic only. The smooth 2574 50 collar clears the shelf at 1 mm per side. The Ø15 × 12 pocket stayed 6.5 mm from the carrier, 5.5 mm from the finished edge. The old expectation missed by 1 mm. Draft recovery reported `reopened-anchor-verified`, host status `host-failed`. | One fresh C job after authorization. Native publication, reloads and closed XML remain open. |
+| C3 · supports on `a62efeb` | Diagnostic stop before commit. The pocket was 6.5 mm from the carrier and 5.5 mm from the shelf end. The old expectation missed by 1 mm. Draft recovery reported `reopened-anchor-verified`, host status `host-failed`. | Retain this attempt separately from C4. |
+| [C4 · supports](archive/native-results.md#c4-shelf-supports) on `c3c0552` | Two native reloads, independent readback, 6 panels, 12 edges, 12 bores, 1,280 triangles, 0 unexplained intersections, anchor restored and clean stop. Original strict XML review rejected the grouped nickel D5 row. | Standalone strict replay on the revision below passed the unchanged export. No rerun. |
 
 **C3 offline replay.** All eight supports and 12 bores matched. Clipping 1,280 triangles against the six recipe panels found zero unexplained intersections. The [regressions](historical-property-coverage.md#smooth-flipper-carrier-datum) retain a zero-gap negative control.
 
-**Revision check.** Identify `Anchor smooth FLIPPER pockets to the carrier and record native B3 acceptance` by its sole parent `a62efeb`. Check both Windows jobs on the same SHA and attempt, zero skips, all 2,071 previous mutation IDs plus 12 new controls, and both exit codes 0. Advance main only from that parent and check `CI mode = reuse` against the same validation run.
+**Standalone XML replay.** The revision titled `Verify grouped D5 supports and bind required contacts to planned panels` with sole parent `c3c0552` passed `Verify-MeasuredXml.mjs --strict-zero-width` on the original C4 export. 6/6 panels, 12/12 edges with verified sides, 12/12 bores, 4/4 each of 2574 20, 2574 50 and D5, zero unexpected rows and zero issues. A, B3 and the earlier tall pair also passed. The historical receipt and original rejection remain unchanged.
+
+**Offline contact checks.** [Full-order preparation](measured-design.md#required-carcass-contacts) now requires the actual frame joints, suitable visibility and tool access. In the [synthetic regression](../tests/tall-magnetic-draft.test.mjs), removing four joints leaves 48 bound bores. All four contacts still block preparation. Adding the 32 calculated bores gives 80 in the machining check and zero calibrated KON joints. The lift enamel, glass stock and common hinge clearances have [offline controls](historical-property-coverage.md#carcass-contacts-and-grouped-supports).
+
+**Revision check.** Find the exact SHA above by parent and subject. Inspect both Windows jobs on the same attempt for zero skips, the 2,083 previous mutation IDs and 66 additions, and both exit codes 0. Advance main only from that parent and check `CI mode = reuse` against the same validation run.
 
 ## Tall magnetic bindings
 
@@ -42,6 +47,7 @@ The [resident controller](../scripts/resident-batch.mjs) accepts **1–8 distinc
 | `2dba9db` · workshop canon v1 | [52376750972](https://github.com/01M/bazis-mcp/actions/runs/52376750972) · 1219/1219 tests, 0 skips, 2019/2019 mutations killed, both exits 0 | [52378553551](https://github.com/01M/bazis-mcp/actions/runs/52378553551) · `reuse` |
 | `75b5301` · zero-seat cup and strike | [52487485317](https://github.com/01M/bazis-mcp/actions/runs/52487485317) · 1222/1222 tests, 0 skips, 2040/2040 mutations killed, both exits 0 | [52489046244](https://github.com/01M/bazis-mcp/actions/runs/52489046244) · `reuse` |
 | `a62efeb` · outward motion, shelf supports and split host | [52494653505](https://github.com/01M/bazis-mcp/actions/runs/52494653505) · 1231/1231 tests, 0 skips, 2071/2071 mutations killed, both exits 0 | [52496192088](https://github.com/01M/bazis-mcp/actions/runs/52496192088) · `reuse` |
+| `c3c0552` · smooth pocket carrier datum | [52500570828](https://github.com/01M/bazis-mcp/actions/runs/52500570828) · 1234/1234 tests, 0 skips, 2083/2083 mutations killed, both exits 0 | [52502130498](https://github.com/01M/bazis-mcp/actions/runs/52502130498) · `reuse` |
 
 For each push, match the commit SHA and branch to the successful [CI gate](../scripts/ci-gate.mjs) log. `CI mode = docs` checks a regular Markdown-only diff. `reuse` on `main` identifies the exact successful validation run. For `full` inspect both Windows logs, including test totals, skips, named mutation kills and both exit codes. See [automated gates](testing.md#automated-gates) and [earlier SHA and CI records](archive/status-history-2026-12.md#verified-offline-revisions).
 
@@ -101,7 +107,8 @@ Preserved as compatibility layer; full historical records live in [status-histor
 
 | Blocker | Current state | What is needed |
 | --- | --- | --- |
-| Shelf supports | C3 stopped before commit. The revised pocket datum needs native acceptance. | C only, under fresh authorization. Require both reloads, independent inspection, anchor restoration, clean stop, all shelf edges and strict closed XML with 12 bores. Verify tool point, minimum wall, load, adhesion and fit separately. |
+| Carcass joints | KON 7×50 IB with 8×30 dowels remains calculated only. Access and concealed head coverage require installation evidence. | One separately authorized synthetic bench on 16 mm MDF at 187 and 219 mm. Verify datum, countersink, pilot depth, binding, closed XML, transfer and editability before enabling the pair. |
+| Shelf supports | C4 confirmed geometry and drilling for the two tested assemblies. Its material match was provisional. | Check exact material, drill point, residual wall, load, bearing, retention and fit with the shop. |
 | Corner & lift-up engineering/shop approval | Native `90°` geometry, seam bearing, cutouts, rotated `MOVENTO 400`/`71B3550`, `doorLift` axes and closed XML accepted on `d1b0c3e`/`193ab1a` | Calibrated lift-up catalog hardware (AVENTOS/gas struts), force/load selection, real joint strength and site clearance review by human furniture engineer |
 | Saved edits and revision provenance | Synthetic API 9 capture, existing-order audit, three-way comparison and document drift passed offline | Verify measured keys, pose, real cuts and bores on one separately approved edited copy (`OrderReference.ps1` → `Review-Order.mjs`). Witness the closed export. A checksum alone cannot establish when a document was generated. |
 | Workshop `shop-profile.json` & blank allowances | Provisional local shop profile only; historical `.FDB` evidence pending exact article and explicit thickness checks under the new rules, no signed-off shop blank/enamel/edge policy | Confirm sheet limits, min bandable blank size, enamel blank allowances, unsupported span limits and preferred carcass/inter-module `.f3d` connectors with the workshop |

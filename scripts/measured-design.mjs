@@ -84,6 +84,9 @@ const kinematicsSchema=z.strictObject({
   obstacles:z.array(kinObstacle).max(64).optional()
 });
 const schema=z.strictObject({fittings:z.array(z.unknown()).max(MAX_FITTINGS).optional(),
+  orderScope:z.enum(['full-order','diagnostic','calibration']).default('full-order'),
+  shelfRoles:z.array(z.strictObject({panelId:evidence,role:z.enum(['fixed','removable'])})).max(1024).optional(),
+  assemblyAccess:z.record(z.string(),z.unknown()).optional(),
   shelfDetails:z.array(z.unknown()).optional(),
   doorHardware:z.array(z.unknown()).min(1).max(1024).optional(),
   workshopHardware:z.unknown().refine(v=>v && typeof v==='object' && !Array.isArray(v),'Invalid workshop hardware').optional(),
@@ -398,6 +401,9 @@ export function planMeasured(input,options={}){
       finishedMm:Math.round((shelf.faceSizeMm[0]-row.totalDeductionMm)*1000)/1000,status:'closed'});
   }
   return {source,width:width/1000,height:height/1000,depth:corner?.B.lengthMm??depth/1000,
+    orderScope:parsed.orderScope,
+    ...(parsed.shelfRoles?{shelfRoles:parsed.shelfRoles}:{}),
+    ...(parsed.assemblyAccess?{assemblyAccess:parsed.assemblyAccess}:{}),
     ...(details.size?{shelfDetails:parsed.shelfDetails}:{}),
     ...(craft?{craft,appliedDefaults}:{}),
     ...(parsed.doorHardware?{doorHardware:parsed.doorHardware}:{}),

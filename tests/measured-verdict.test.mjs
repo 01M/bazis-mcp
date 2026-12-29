@@ -8,7 +8,7 @@ import {planMeasuredProject as plan,editMeasuredProject as edit,generateMeasured
 import {fileEvidence} from '../scripts/local-preparation.mjs';
 import {prepareMeasuredDraftDirectory} from '../scripts/measured-draft-bundle.mjs';
 
-const base=()=>({source:'synthetic',width:900,height:800,depth:450,runs:[{id:'one',width:900,
+const base=()=>({orderScope:'diagnostic',source:'synthetic',width:900,height:800,depth:450,runs:[{id:'one',width:900,
   levels:[{id:'body',height:800,cabinet:{depthMm:450,panelThicknessMm:16,shelfCount:0}}]}]});
 const operations=[{op:'resize',moduleId:'one/body',width:900}];
 function prepare(t,compiled,allowPartial) {

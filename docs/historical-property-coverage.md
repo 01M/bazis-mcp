@@ -1,12 +1,20 @@
 # Historical defect property coverage
 
+## Carcass contacts and grouped supports
+
+Run with `BAZIS_PROPERTY_SEED=12648430`. The source-only gate adds 66 variants to the previous 2,083 IDs.
+
+* [19 XML mutations](../scripts/d5-xml-mutations.mjs) exercise [grouped D5 accounting](../tests/d5-xml.test.mjs). Independently vary code, name, material, piece unit, ancestor, count, identity, receipt and actual drilling. Test fractional counts, another module, a reused group and a stray numeric row even with an anonymous allowance. [C4](archive/native-results.md#c4-shelf-supports) is the preserved native example.
+* [32 contact mutations](../scripts/carcass-contact-mutations.mjs) cover [scope, shelf roles, signed faces, visibility, assembly access and offsets](../tests/carcass-contacts.test.mjs). Substitute a recipe without a planned partition, vary each panel inventory independently and drop one planned binding. Vary depth, front and quarter turns, clip only one edge of a head or cup, move eye and floor separately and leave an adjacent section open. Reject a rear remainder of 22 mm, crossed axes and narrow dowels. The separate [compiled replay](../tests/tall-magnetic-draft.test.mjs) removes four seams while retaining the other 48 bores. [Direct deflection tests](../tests/shelf-deflection.test.mjs) retain the unknown shelf guard independently of the new registry.
+* [15 finish and spacing mutations](../scripts/finish-policy-mutations.mjs) exercise [stock and placement](../tests/finish-policy.test.mjs). Compare explicit and default clearances, drop an enamel end without changing the lift blank, and vary body finish independently of glass thickness, support and modulus. Native paint, glass retention and lifting hardware still require physical evidence.
+
 ## Smooth FLIPPER carrier datum
 
 [Native C3](archive/native-results.md#outward-motion-and-carrier-referenced-pockets) kept the housing and pocket on the carrier when the shelf moved. Reproduce the regression with `BAZIS_PROPERTY_SEED=12648430` and the following suites. The [mutation catalogue](../scripts/flipper-binding-mutations.mjs) keeps all 2,071 existing IDs and adds 12 controls.
 
 * [Bound sites](../tests/shelf-support-calibration.test.mjs) check both hands and front signs, both returns, the exact opening and independent displacement of a transformed definition or calculated bore. Keep the zero-gap collision and reject 2574 36, +6 mm or 9 mm on the smooth mount. [Native admission](../tests/workshop-panels.test.mjs) rejects an undersized collar gap before dispatch.
 * [Calculated sites and machining](../tests/smooth-pocket-layout.test.mjs) vary wall thickness, width, carrier hand, gap and turn. Moving only the shelf changes the opening. Moving only the hole, closing the rim, drifting the side pilot or exceeding 1 mm must fail. [Shared partitions](../tests/hardware-layout.test.mjs) retain reserve and purchasing checks.
-* Replay the private C3 failure against its original panel bounds. Check four 2574 20 housings, four smooth studs, four rigid D5 supports and all 12 holes. Require no unexplained intersections. Native acceptance still requires one fresh C result, both reloads and witnessed closed XML.
+* Replay the private C3 failure against its original panel bounds. Check four 2574 20 housings, four smooth studs, four rigid D5 supports and all 12 holes. Require no unexplained intersections. [C4](archive/native-results.md#c4-shelf-supports) supplied both reloads and the witnessed closed XML.
 
 ## Mirrored opening, support calibration and host size
 

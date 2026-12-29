@@ -6,6 +6,7 @@ import {validateMeasuredDraftRecipe,verifyMeasuredDraftReadback} from './measure
 import {usesOperationSigns} from './panel-finish-geometry.mjs';
 import { parseNum as num } from './specification-xml.mjs';
 import { checkedReceiptPositions } from './measured-receipt-positions.mjs';
+import { verifyReceiptRecord } from './measured-package-evidence.mjs';
 
 // XML can carry fractions of a micrometre. For those rows align the
 // decimals of the parsed numbers without rounding either operand to µm.
@@ -83,11 +84,15 @@ function expectedCutSizeMm(panel, quarterTurn) {
 // Specification rows describe stock. Cross-check a lift's local blank
 // against its finished world envelope before matching rows. Hinge motion
 // requires separate evidence.
-function liftStockMatches(p, quarterTurn) {
+function liftStockMatches(p, {id,quarterTurn}, recipe) {
   const span = i => relativeMm(p.worldMaxMm?.[i], p.worldMinMm?.[i], 0);
   const width = span(quarterTurn ? 2 : 0), height = span(1), thickness = span(quarterTurn ? 0 : 2);
   if (p.role !== 'door' || !near(width,p.faceSizeMm[0]) || !near(height,p.faceSizeMm[1]) ||
-      !near(thickness,p.finishedThicknessMm) || p.bands?.length !== 4) return false;
+      !near(thickness,p.finishedThicknessMm)) return false;
+  const paint=recipe.paintedEdges?.filter(e=>e.identity===p.identity)??[];
+  if (recipe.craft?.policies?.[id]?.door==='enamel')
+    return p.bands?.length===0 && paint.length===1 && JSON.stringify(paint[0].edges)==='["L","R","B","T"]';
+  if (paint.length || p.bands?.length !== 4) return false;
   return ['left','right','bottom','top'].every(edge => p.bands.some(b =>
     b.edge === edge && near(b.widthMm,thickness) &&
     near(b.lengthMm,edge === 'left' || edge === 'right' ? height : width)));
@@ -359,6 +364,82 @@ function matchingPanels(exp, artPos, ignoreNames, buckets) {
   return matches.sort((a, b) => a - b);
 }
 
+// Only the bound nickel collar has this XML representation. Neither the
+// numeric code nor the database-local material ID identifies an article alone.
+const nickel = 'Полкодержатель D5 никель';
+
+function collarGroups(recipe, bindings, receipt, xml, readbackVerified, issues) {
+  const bySite = new Map(), unpinned = new Map();
+  try {
+    if (!receipt) throw Error('Missing support receipt');
+    verifyReceiptRecord(receipt, recipe);
+    // Full readback re-resolves the binding and its file pin against the
+    // recipe, then checks every carrier, definition, calculated bore and mesh.
+    if (!readbackVerified) throw Error('Missing or contradictory support readback');
+    const actual = new Map(receipt.inspection.fittings.map(item => [item.id, item]));
+    for (const binding of bindings) {
+      const owner = recipe.assemblies.find(a => a.panels.some(p => p.identity === binding.panelId));
+      const sites = recipe.fittings.filter(f => f.kind === 'shelfSupport' && f.panelIds[1] === binding.panelId);
+      const group = { owner:owner.id, sites:sites.map(f => f.id), used:false };
+      if (sites.length !== 4) throw Error('Incomplete support group');
+      for (const site of sites) {
+        const observed = actual.get(site.id);
+        if (observed?.name !== nickel + '\r16' || observed.resolvedDatumMode !== 'faceFace' ||
+            !site.position.every((v,i) => near(v, observed.pose[0][i])))
+          throw Error('Unexpected native support or seat');
+        bySite.set(site.id, group);
+      }
+    }
+    if (xml.panels.some(p => bySite.has(p.identity))) throw Error('Support identity on a panel');
+    // If a mixed order also contains anonymous rigid fittings, constrain
+    // those allowances to the actual unpinned instances of this readback.
+    for (const f of recipe.fittings) {
+      if (f.assembly !== 'composite' && !f.requiredMemberPatterns?.length)
+        unpinned.set(f.id, actual.get(f.id).name);
+    }
+  } catch (err) {
+    issues.push({code:'D5_READBACK_MISMATCH', reason:err.message});
+    bySite.clear();
+  }
+  const parents = new Map(xml.hardware.map(item => [item.path?.join('/'), item]));
+  return { bySite, parents, unpinned };
+}
+
+function takeUnpinned(item, collars) {
+  const name = collars.unpinned.get(item.identity);
+  return item.quantity === 1 && !!name &&
+    name === item.name + (item.code ? '\r'+item.code : '') &&
+    (item.materialName === undefined || item.materialName === item.name) &&
+    (item.materialCode === undefined || item.materialCode === item.code) &&
+    collars.unpinned.delete(item.identity);
+}
+
+function takeCollarGroup(item, collars) {
+  const group = collars.bySite.get(item.identity);
+  if (!group || group.used || item.type !== 'Фурнитура' || item.containerTag !== false ||
+      item.hasChildren !== false || !item.hasMainMaterial ||
+      item.code !== item.objectCode || item.objectCode !== '16' || item.materialCode !== '16' ||
+      item.name !== nickel || item.materialName !== nickel || item.materialId !== '52' ||
+      item.materialUnit !== 'шт' || (item.unit !== undefined && item.unit !== 'шт') ||
+      (item.materialModelUnit !== undefined && item.materialModelUnit !== 'шт') ||
+      !Number.isSafeInteger(item.ownQuantity) || item.materialQuantity !== item.ownQuantity ||
+      item.ownQuantity * item.parentMultiplier !== group.sites.length || item.quantity !== group.sites.length)
+    return;
+  // A top-level representative is normal. Never borrow another module's
+  // wrapper or count a material record as a second copy of the group.
+  const path = item.path;
+  if (!Array.isArray(path) || path[0] !== 0 || !path.every(i => Number.isSafeInteger(i) && i >= 0)) return;
+  if (path.length === 2) {
+    if (item.parentMultiplier !== 1) return;
+  } else {
+    const parent = collars.parents.get(path.slice(0,-1).join('/'));
+    if (path.length !== 3 || parent?.type !== 'Блок' || !parent.hasChildren ||
+        parent.identity !== 'assembly:' + group.owner || item.parentMultiplier !== parent.quantity) return;
+  }
+  group.used = true;
+  return group.sites;
+}
+
 export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) {
   if(recipe?.panelLab)throw Error('Panel lab does not support production XML verification');
   if (!recipe || !Array.isArray(recipe.assemblies)) {
@@ -374,13 +455,21 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   const issues = [];
   const signed=recipe.assemblies.some(a=>a.spec?.ledChannels || a.spec?.ledDrivers ||
     a.panels.some(p=>usesOperationSigns(p.grooves)));
+  const collarBindings = recipe.hardwareBindings?.filter(b => b.article === 'D5-collar') ?? [];
+  // Renaming the profile must not demote a bound pin to a generic D5 token.
+  if (recipe.hardwareBindings?.length && recipe.fittings?.some(f => f.kind === 'shelfSupport' &&
+      f.requiredMemberPatterns?.includes('D5') && recipe.hardwareBindings.some(b =>
+        b.panelId === f.panelIds[1] && b.article !== 'D5-collar')))
+    issues.push({code:'D5_PROFILE_MISMATCH'});
   let meshVerified=false;
-  if (signed && options.receipt?.inspection) {
+  if ((signed || collarBindings.length) && options.receipt?.inspection) {
     try {
       meshVerified=verifyMeasuredDraftReadback(recipe,options.receipt.inspection).ok;
-      if (!meshVerified) issues.push({code:'GROOVE_RECEIPT_MISMATCH'});
-    } catch (err) { issues.push({code:'GROOVE_RECEIPT_MISMATCH',reason:err.message}); }
+      if (signed && !meshVerified) issues.push({code:'GROOVE_RECEIPT_MISMATCH'});
+    } catch (err) { issues.push({code:signed?'GROOVE_RECEIPT_MISMATCH':'D5_RECIPE_MISMATCH',reason:err.message}); }
   }
+  const collars = collarBindings.length
+    ? collarGroups(recipe, collarBindings, options.receipt, parsedXml, meshVerified, issues) : null;
   // An export repeating a stale label is not evidence for a relocated notch.
   if (signed || recipe.wardrobeRails ||
       recipe.assemblies.some(a=>a.spec?.wardrobeRails || a.spec?.sections?.some(s=>s.wardrobeRails)) ||
@@ -399,7 +488,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   const bores = indexBores(recipe.fittings);
   for (const asm of recipe.assemblies) {
     for (const p of asm.panels) {
-      if (p.hingeSide === 'top' && !liftStockMatches(p, asm.quarterTurn))
+      if (p.hingeSide === 'top' && !liftStockMatches(p, asm, recipe))
         issues.push({code:'LIFT_STOCK_PROJECTION', identity:p.identity});
       const [cutLengthMm, cutWidthMm] = expectedCutSizeMm(p, asm.quarterTurn ?? (p.frontAxis === 0));
       const bands = p.bands ?? [];
@@ -524,6 +613,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     return { pattern, expectedCount, observedCount:0, re:new RegExp('(?:^|\\s)' + escaped + suffix + '(?=\\s|$)') };
   });
   const inventory = { expected: [], auxiliary: [], unexpected: [] };
+  const collarPattern = collars && patterns.find(p => p.pattern === 'D5');
   const wrappers = [];
   let observedRigidFasteners = 0, anonymous = 0;
   let profileBudget = patterns.filter(p => /^760H\d+S$/.test(p.pattern))
@@ -538,6 +628,17 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       continue;
     }
     const rigid = item.type === 'Фурнитура';
+    if (collars && (collars.bySite.has(item.identity) || code === '16' || item.materialCode === '16' ||
+        item.name === nickel || item.materialName === nickel || collarPattern?.re.test(label))) {
+      const sites = takeCollarGroup(item, collars);
+      if (!sites || !collarPattern) inventory.unexpected.push({...row, reason:'D5-group-mismatch'});
+      else {
+        collarPattern.observedCount += q;
+        observedRigidFasteners += q;
+        inventory.expected.push({...row, pattern:'D5', representative:item.identity, sites});
+      }
+      continue;
+    }
     const matches = patterns.filter(p => p.re.test(label));
     if (matches.length > 1) {
       inventory.unexpected.push({...row, reason:'ambiguous'});
@@ -564,7 +665,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       // Only the known MOVENTO zero-width companion; strict mode still rejects it.
       profileBudget -= q;
       inventory.auxiliary.push({...row, reason:'zero-width-companion'});
-    } else if (rigid && anonymous + q <= unpinnedRigid) {
+    } else if (rigid && anonymous + q <= unpinnedRigid && (!collars || takeUnpinned(item, collars))) {
       anonymous += q;
       observedRigidFasteners += q;
       inventory.expected.push({...row, reason:'quantity-only'});

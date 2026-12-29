@@ -14,7 +14,7 @@ const wire=o=>JSON.parse(JSON.stringify(o));
 const limit=customSpecMaxMm=>({basis:'drawing',customSpecMaxMm});
 function cabinet(doors) {
   const offset=doors?doors.thicknessMm+2:0;
-  return {source:'synthetic',width:600,height:800,depth:360+offset,
+  return {orderScope:'diagnostic',source:'synthetic',width:600,height:800,depth:360+offset,
     transfer:[makeAssemblyTransfer({id:'a',originMm:[0,0,offset],doors})]};
 }
 const pair=(centerGapMm=3,perimeterGapMm=1)=>cabinet({mode:'overlay-double',thicknessMm:18,

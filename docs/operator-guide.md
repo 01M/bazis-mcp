@@ -86,9 +86,11 @@ For a fresh `empty-seed` package open only the generated anchor and `host.js`. L
 
 BAZIS 2026.12.3 ran the split `empty-seed` package on [`a62efeb`](archive/native-results.md#outward-motion-and-carrier-referenced-pockets). The operator reported under one second each for opening the editor and starting the host. The 75 kB entrypoint compiled the separate 612,698-byte plan via `vm.Script`. These timings apply to that launch only. The legacy anchor keeps its workers and embedded library.
 
-Preserve the accepted A and B3 results, including closed XML. For the next separately authorized calibration, queue **one fresh C job only** from its revision-bound private plan. C3 stopped before commit on a pocket datum mismatch. A recovered draft with a failed host does not authorize a retry. Require the Ø15 × 12 pockets 6.5 mm from the carrier faces, exactly 2 mm open at 1 mm side clearance. Check the four D5 pins at 1.25 mm clearance, both reloads, anchor restoration, clean host stop and all shelf edges. The witnessed closed XML must match 12 bores and exclude all eight virtual reserve positions.
+Preserve the accepted A, B3 and [C4](archive/native-results.md#c4-shelf-supports) results. Do not repeat these jobs. A recovered draft with a failed host does not authorize a retry. The next connector experiment requires a separate authorized probe outside the resident host. Never open a catalog selection dialog in the host.
 
 #### One real order
+
+Leave `orderScope` at `full-order`. Before any host preparation, review [the contact list](measured-design.md#required-carcass-contacts) in `recipe.carcass`. Resolve each entry in `unresolved`, including absent connectors, unknown tool access and unbound removable shelf supports. The offline design verdict can pass while native preparation remains blocked. Neither partial preparation nor a compliance override releases these contacts. Use `diagnostic` or `calibration` only for a separately scoped sample. Historical recipes without scope remain available for offline review.
 
 Use one PowerShell 7 session after [preflight](#1-environment--preflight). Set `BAZIS_EMPTY_SEED` as described under [private inputs](#private-inputs). Set `BAZIS_ORDER`, `BAZIS_PANEL_MATERIALS`, `BAZIS_SHOP_PROFILE`, `BAZIS_MATERIAL_CATALOG` and `BAZIS_CATALOG_MANIFEST` to absolute private JSON paths for the measured design, complete panel map, shop rules, materials and exact fitting files. This example uses a front band with confirmed thickness `BAZIS_BAND_MM` and material `BAZIS_BAND_MATERIAL` (name, carriage return, article).
 

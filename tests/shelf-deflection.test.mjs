@@ -4,7 +4,7 @@ import {property} from '../fixtures/property.mjs';
 import {makeAssemblyTransfer} from '../fixtures/measured-transfer.mjs';
 import {craftProfile} from '../scripts/craft-defaults.mjs';
 import {compileMeasuredDraftRecipe,validateMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
-import {shelfDeflection} from '../scripts/shelf-deflection.mjs';
+import {shelfDeflection,assessShelves} from '../scripts/shelf-deflection.mjs';
 import {compactMeasuredResult} from '../scripts/measured-compact.mjs';
 
 const sample={depthMm:350,coreThicknessMm:16,spanMm:800,loadKgM2:40,material:'particleboard',modulusMPa:2000};
@@ -86,6 +86,10 @@ test('compiled spans preserve restraint per shelf and carry the block into compa
   assert.ok(report.warnings.some(i=>i.id===other && i.code==='SHELF_DEFLECTION_WARNING'));
   assert.ok(report.unverified.some(i=>i.id===fixed && i.code==='SHELF_RESTRAINT_UNVERIFIED'));
   assert.throws(()=>draft(40,['wrong']),/identity/);
+  // The independent contact inventory also rejects a missing shelf. Exercise
+  // the beam policy directly so that it cannot mask a lost beam check.
+  assert.throws(()=>assessShelves(warning.recipe,{shelfBeam:{fixedShelfIds:[fixed,'wrong']}},
+    {issues:[],warnings:[],unverified:[]}),/Unknown fixed shelf identity/);
   const blocked=draft(55,[fixed]);
   assert.equal(blocked.ok,false);
   const [issue]=blocked.verdict.issues;

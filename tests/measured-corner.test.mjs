@@ -130,6 +130,7 @@ test('corner depth and return fillers follow installed air independently of mode
   function check(turn,frontFacing,wing,top,modelGapMm,workingGapMm) {
     const p=cornerProject(turn);
     p.kinematics={doorMaxAngleDeg:1};
+    p.orderScope='diagnostic';
     for (const row of [p,p.corner]) {
       row.depth=top?590:576+workingGapMm;
       const body=base(row);

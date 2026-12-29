@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import {requireNativeCalibration} from './measured-fittings.mjs';
+import {requireCarcassContacts} from './carcass-contacts.mjs';
 import { canonical as assertCanonical, localLabPath, privateDirectory, readSingleLinkFile } from './local-files.mjs';
 import { emptySeedPin } from './empty-seed.mjs';
 import {
@@ -56,6 +57,7 @@ export function loadMeasuredDraftSources() {
     bindingSource: read('./measured-hardware-bindings.mjs'),
     runnerSource: read('./measured-runner-binding.mjs'),
     joinerySource: read('./measured-joinery.mjs'),
+    contactSource: read('./carcass-contacts.mjs'),
     kinematicsSource: read('./opening-kinematics.mjs'),
     gostSource: read('./gost-rules.mjs'),
     finishSource: read('./panel-finish-geometry.mjs'),
@@ -75,7 +77,7 @@ function buildMeasuredDraftCore({
   roomSource, deliverySource,
   carcassSource, golaSource, dishwasherSource,
   cornerSource, semanticsSource, curveSource, curveSpecSource, bindingSource, runnerSource,
-  meshSource, placementSource, fittingSource, joinerySource, kinematicsSource,
+  meshSource, placementSource, fittingSource, joinerySource, contactSource, kinematicsSource,
   gostSource,
   finishSource,
   complianceSource,
@@ -100,6 +102,7 @@ function buildMeasuredDraftCore({
     ['curves',toLf(curveSource)], ['curveSpec',toLf(curveSpecSource)],
     ['mesh',toLf(meshSource)], ['placement',toLf(placementSource)], ['fittings',toLf(fittingSource)],
     ['bindings',toLf(bindingSource)], ['runners',toLf(runnerSource)], ['joinery',toLf(joinerySource)],
+    ['contacts',toLf(contactSource)],
     ['kinematics', toLf(kinematicsSource)],
     ['gost', toLf(gostSource)],
     ['finish', toLf(finishSource)],
@@ -119,8 +122,8 @@ function buildMeasuredDraftCore({
     stripEsmSyntax(machiningSource),'return auditPanelMachining; })();',
     '  const workshopLayout = (() => {',
     stripEsmSyntax(hardwareLayoutSource),'return workshopLayout; })();',
-    '  const {craftProfile,craftPanel,craftEvidence,validateCraftInventory,wetZoneIssues} = (() => {',
-    stripEsmSyntax(craftSource),'return {craftProfile,craftPanel,craftEvidence,validateCraftInventory,wetZoneIssues}; })();',
+    '  const {craftProfile,craftPanel,craftEvidence,validateCraftInventory,wetZoneIssues,hingeLimits,hingeSpacing,glassShelfIds} = (() => {',
+    stripEsmSyntax(craftSource),'return {craftProfile,craftPanel,craftEvidence,validateCraftInventory,wetZoneIssues,hingeLimits,hingeSpacing,glassShelfIds}; })();',
     '  const {evaluateCraftEngineering,observedBoreIssues} = (() => {',
     stripEsmSyntax(engineeringSource),'return {evaluateCraftEngineering,observedBoreIssues}; })();',
     stripEsmSyntax(curveSource), stripEsmSyntax(curveSpecSource),
@@ -134,6 +137,8 @@ function buildMeasuredDraftCore({
     stripEsmSyntax(bindingSource),'return {avoidShelfLevels,MAX_HARDWARE_BINDINGS,PLATE_173L6100_SETBACK_MM,compileHardwareBindings,bindingOwns}; })();',
     '  const {validateJoinerySpec,compileCarcassJoinery,resolveSeamFrame} = (() => {',
     stripEsmSyntax(joinerySource),'return {validateJoinerySpec,compileCarcassJoinery,resolveSeamFrame}; })();',
+    '  const {resolveShelfRoles,carcassContacts,requireCarcassContacts,surfaceMap,headExposure,narrowSeam,edgeLimits} = (() => {',
+    stripEsmSyntax(contactSource),'return {resolveShelfRoles,carcassContacts,requireCarcassContacts,surfaceMap,headExposure,narrowSeam,edgeLimits}; })();',
     '  const {analyzeOpeningKinematics,resolveDoorAngleDeg,movingEnvelope,analyzeWardrobeMotion,doorBlocksService} = (() => {',
     stripEsmSyntax(kinematicsSource),'return {analyzeOpeningKinematics,resolveDoorAngleDeg,movingEnvelope,analyzeWardrobeMotion,doorBlocksService}; })();',
     '  const __finish = (() => {',
@@ -258,6 +263,7 @@ export function prepareMeasuredDraftDirectory({
   sources = loadMeasuredDraftSources()
 }) {
   validateMeasuredDraftRecipe(recipe);
+  requireCarcassContacts(recipe,plan);
   const empty = emptySeedBytes !== undefined;
   let start;
   if (empty) {

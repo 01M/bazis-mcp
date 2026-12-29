@@ -89,7 +89,7 @@ export const machiningWebMutations=[
     ['restrained',installed,'fixed.delete(id)','false'],
     ['unknown',installed,'if (fixed.size)','if (false)'],
     ['gate',installed,"status==='block'?report.issues:report.warnings","report.warnings"],
-    ['measured',installed,'!craft?.profile.shelfPolicy?.beam?.fixedShelfIds?.includes(identity)','true','measured-draft-plan'],
+    ['measured',installed,"shelfRole==='removable'","part.role==='shelf'",'measured-draft-plan'],
     ['world','a rotated board frame cannot exchange support span and shelf depth','spanMm:extent(axis)','spanMm:p.faceSizeMm[0]'],
     ['replay',installed,'...report.issues,...wetZoneIssues','...wetZoneIssues','measured-draft-plan'],
     ['compact',installed,"'criticalSpanMm','deflectionMm'","'deflectionMm'",'measured-compact']

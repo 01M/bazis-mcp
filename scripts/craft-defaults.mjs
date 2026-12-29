@@ -24,6 +24,20 @@ function fields(group, value, rules) {
   return true;
 }
 const group = (name,rules) => v => fields(name,v,rules);
+// The lower bounds are defaults only for the opt-in workshop presets.
+const interval=(min,max)=>Object.freeze({min,accepts:n=>mm(n)&&n>=min&&n<=max});
+export const hingeLimits=Object.freeze({
+  shelfClearanceMm:interval(50,60),drawerSetbackMm:interval(80,100)
+});
+export function hingeSpacing(profile,preset) {
+  const defaults=preset==='workshop-v1' || preset==='italian-2-4';
+  const spacing={};
+  for (const [key,{min}] of Object.entries(hingeLimits)) {
+    const value=profile?.hingePreferences?.[key];
+    if (value!==undefined || defaults) spacing[key]=value===undefined?min:value;
+  }
+  return spacing;
+}
 const profileRules = {
   preset:oneOf('standard-rf','workshop-v1','italian-2-4'),
   sheetSizeMm:v => Array.isArray(v) ? v.length===2 && v.every(positive)
@@ -40,7 +54,7 @@ const profileRules = {
     beam:validateBeamPolicy}),
   jointPreferences:group('jointPreferences',{kind:oneOf('concealed','through','demountable')}),
   hingePreferences:group('hingePreferences',{table:oneOf('clip-110','sensys-110'),
-    shelfClearanceMm:n=>mm(n)&&n>=50&&n<=60,drawerSetbackMm:n=>mm(n)&&n>=80&&n<=100}),
+    ...Object.fromEntries(Object.entries(hingeLimits).map(([key,{accepts}])=>[key,accepts]))}),
   openingPreferences:group('openingPreferences',{kind:oneOf('handle','magnet-adhesive','magnet-screw','buffer'),
     gapMm:positive,modelGapMm:oneOf(0,2,3),workingGapMm:positive}),
   // Original flat production options stay valid.
@@ -167,6 +181,10 @@ export function resolveCraftDefaults(input,options={}) {
 
 const finishRole=role=>['door','drawer-facade','dishwasher-facade'].includes(role)?'door':'body';
 
+export function glassShelfIds(project) {
+  return new Set(project.workshopHardware?.shelves?.filter(s=>s.article==='glass').map(s=>s.identity));
+}
+
 export function craftPanel(craft,id,part,raw,coreMm,options,log) {
   const {profile,policies}=craft;
   const role=finishRole(part.role);
@@ -202,7 +220,7 @@ export function wetZoneIssues(assemblies,policies,missing=new Set()) {
   return issues;
 }
 
-export function craftEvidence(recipe,craft,options,log) {
+export function craftEvidence(recipe,craft,options,log,spacing,glassShelves) {
   const paintedEdges=[], missing=new Set();
   const details=new Map(recipe.shelfDetails?.map(d=>[d.identity,d]));
   const {profile,policies}=craft??{profile:options.shopProfile??{}};
@@ -211,6 +229,7 @@ export function craftEvidence(recipe,craft,options,log) {
   for (const {id,panels} of craft?recipe.assemblies:[]) {
     const policy=policies[id];
     for (const p of panels) {
+      if (glassShelves.has(p.identity)) continue;
       const role=finishRole(p.role);
       if (policy[role]==='mdf') missing.add('MDF_FINISH_UNVERIFIED');
       if (policy[role]==='enamel') {
@@ -250,11 +269,10 @@ export function craftEvidence(recipe,craft,options,log) {
   const canon=craft?.preset && craft.preset!=='standard-rf';
   const prefs=profile.hingePreferences;
   const engineering={densityKgM3,extraMassKg,doorMaterial,bodyMaterial,minWallMm,driftMm,tipMm,hingeTable,
-    shelfClearanceMm:prefs?.shelfClearanceMm??(canon?50:undefined),
-    drawerSetbackMm:prefs?.drawerSetbackMm??(canon?80:undefined),
+    ...spacing,
     openingKind:profile.openingPreferences?.kind,shelfBeam:profile.shelfPolicy?.beam};
   if (canon) {
-    for (const key of ['shelfClearanceMm','drawerSetbackMm'])
+    for (const key of Object.keys(spacing))
       decision(log,'project',key,engineering[key],prefs?.[key]!==undefined,['hingeEnvelope','openingTravel']);
     for (const d of log) if (d.basis==='standard-rf') d.basis=craft.preset;
   }
@@ -263,6 +281,17 @@ export function craftEvidence(recipe,craft,options,log) {
 
 export function validateCraftInventory(recipe) {
   const {assemblies,accessories,paintedEdges}=recipe;
+  const glassShelves=glassShelfIds(recipe);
+  for (const a of assemblies) for (const p of a.panels??[]) if (p.role==='shelf') {
+    const name=p.material.split('\r')[0].trim();
+    const glass=/^(?:Стекло|Glass)(?:\s|$)/iu.test(name);
+    requireValue(glass===glassShelves.has(p.identity),'glass shelf material and support on '+p.identity);
+    if (glass) {
+      const gauge=name.match(/(?:^|\s)(\d+(?:[.,]\d+)?)\s*(?:мм|mm)(?:\s|$)/iu);
+      requireValue(gauge && Number(gauge[1].replace(',','.'))===p.coreThicknessMm,
+        'glass shelf thickness on '+p.identity);
+    }
+  }
   if (accessories!==undefined) {
     requireValue(Array.isArray(accessories) && accessories.length>0 && accessories.length<=512,'accessories');
     const label=v=>typeof v==='string' && v.trim().length>0 && v.length<=96 && !/[\x00-\x1f]/.test(v);
@@ -289,7 +318,7 @@ export function validateCraftInventory(recipe) {
       const role=finishRole(p.role);
       const surface=recipe.craft?.policies?.[a.id]?.[role];
       requireValue(finish(surface),'panel finish');
-      return surface==='enamel';
+      return surface==='enamel' && !glassShelves.has(p.identity);
     }).map(p=>p.identity));
     const actual=new Set(paintedEdges?.map(e=>e.identity));
     requireValue(expected.length===actual.size && expected.every(id=>actual.has(id)),'incomplete enamel inventory');

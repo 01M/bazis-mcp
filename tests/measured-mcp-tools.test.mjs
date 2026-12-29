@@ -17,7 +17,7 @@ function sha256(buf) {
 
 function sampleMeasuredInput() {
   return {
-    source: 'synthetic mcp measured pipeline',
+    orderScope:'diagnostic',source: 'synthetic mcp measured pipeline',
     width: 1000,
     height: 900,
     depth: 420,

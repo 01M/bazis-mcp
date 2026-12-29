@@ -10,7 +10,7 @@ Start with the [automated gates](#automated-gates) and [coverage limits](#what-t
 
 ## Automated gates
 
-The [verified revisions](status.md#verified-offline-revisions) include the 2,019 named controls on `2dba9db`. For the [zero-seat corrections](historical-property-coverage.md#zero-seat-cup-and-adhesive-strike), compare the exact SHA, totals, skipped tests, original IDs, 21 new kills and both exit codes in both Windows logs.
+The [verified revisions](status.md#verified-offline-revisions) include the 2,083 mutations on `c3c0552`. For [carcass contacts and grouped supports](historical-property-coverage.md#carcass-contacts-and-grouped-supports), compare the exact SHA, totals, skipped tests, all original IDs, 66 new kills and both exit codes in both Windows logs.
 
 For executable changes, install dependencies and check mutation targets before the full gates.
 
@@ -117,6 +117,8 @@ Each rehearsal uses a fresh temporary directory, IDs and deadlines. It checks se
 The measured runtime VM rejects a wrong execution route, ordinary bridge and prior resident evidence before native changes. The batch CLI test runs a real child process in a synthetic lab with checkout, host and artifact boundaries replaced. It distinguishes a pre-dispatch refusal from a dispatched failure, and checks terminal and native receipts, request cleanup and revocation. The external package checker independently validates policy, numbering, both model files and the resident chain. SessionBrief reports markers only. [Manual launch and normal restoration](#empty-seed-regression-scope) have live evidence. Unattended startup and recovery from injected failures still require separate native evidence.
 
 ## Measured XML containers and numbered edges
+
+Run `node --test tests/d5-xml.test.mjs tests/carcass-contacts.test.mjs tests/finish-policy.test.mjs` in the source-only sandbox. After the TypeScript build, include `tests/tall-magnetic-draft.test.mjs` for the 48/80 bore regression and a positive complete-order path. [The acceptance archive](archive/native-results.md#c4-shelf-supports) distinguishes the later standalone XML comparison from live evidence.
 
 Run the [XML regressions](historical-property-coverage.md#measured-xml-containers-and-numbered-edges) with synthetic data only.
 

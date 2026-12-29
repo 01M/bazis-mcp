@@ -122,7 +122,7 @@ function compileCases({lab,cores,edge,materials,catalog,pins,modern},stage) {
     stage('recipe and materials / '+id);
     const projectId=newId(),outDir=path.join(lab,projectId);
     const options={projectId,frontFacing,animateOpenings:true,frontEdgeBand:{thicknessMm:1,material:edge}};
-    const {plan,recipe:geometry}=compileMeasuredInput(measured,options);
+    const {plan,recipe:geometry}=compileMeasuredInput({orderScope:'calibration',...measured},options);
     const materialByPanel=Object.fromEntries(geometry.assemblies.flatMap(a=>a.panels.map(p=>
       [p.identity,{coreMm:p.coreThicknessMm,material:cores[p.coreThicknessMm]}])));
     const {recipe,compliance,kinematics}=compileMeasuredDraftRecipe(plan,{...options,materialByPanel});

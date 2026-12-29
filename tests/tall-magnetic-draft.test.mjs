@@ -9,6 +9,7 @@ import {tallMagneticExample} from '../fixtures/tall-magnetic.mjs';
 import {compileMeasuredInput,prepareMeasuredArgs} from '../scripts/Prepare-MeasuredDraft.mjs';
 import {evaluateCraftEngineering} from '../scripts/craft-engineering.mjs';
 import {validateMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
+import {prepareMeasuredDraftDirectory} from '../scripts/measured-draft-bundle.mjs';
 import {draftOnly} from '../scripts/measured-package-evidence.mjs';
 import {verifyPreparedMeasuredDraft} from '../scripts/measured-resident-artifact.mjs';
 import {generateMeasuredDrawingsDirectory} from '../scripts/Generate-MeasuredDrawings.mjs';
@@ -133,4 +134,63 @@ test('a valid 3 mm air gap cannot hide a strike below the enamel front',()=>{
     id:'one/cab/door-'+hand,code:'STRIKE_PLATE_OVERHANG',overhangMm:0.5
   })));
   assert.equal(observed.ok,false);
+});
+
+test('a joined recipe cannot substitute for a full plan with two additional partition contacts',()=>{
+  const {measured,shopProfile}=tallMagneticExample();
+  delete measured.shelfRoles;
+  const joined=compileMeasuredInput(structuredClone(measured),{shopProfile});
+  assert.equal(validateMeasuredDraftRecipe(joined.recipe,{native:true}),true);
+  const c=measured.runs[0].levels[0].cabinet;
+  delete c.shelfCount;
+  delete c.doors;
+  c.sections=['left','right'].map((hand,i)=>({id:i?'b':'a',openingWidthMm:523,shelfCount:0,
+    doors:{thicknessMm:22,gapMm:3,mode:'overlay-single-'+hand}}));
+  measured.hardwareBindings=measured.hardwareBindings.slice(-2);
+  const partitioned=compileMeasuredInput(measured,{shopProfile});
+  assert.equal(partitioned.recipe.carcass.unresolved.filter(k=>k.includes('/partition-1|')).length,2);
+  assert.throws(()=>prepareMeasuredDraftDirectory({...joined,plan:partitioned.plan}),/different planned panel inventory/);
+  const stale=structuredClone(joined.plan);
+  stale.hardwareBindings.pop();
+  assert.throws(()=>prepareMeasuredDraftDirectory({...joined,plan:stale}),/different planned hardware bindings/);
+});
+
+test('a complete order cannot lose four seams while retaining 48 valid hinge and shelf bores',()=>{
+  const {measured:m,...options}=tallMagneticExample({width:1088,height:1202,depth:220});
+  const c=m.runs[0].levels[0].cabinet;
+  options.shopProfile.preset='workshop-v1';
+  options.frontFacing='+Z';
+  options.shopProfile.shelfPolicy.sideGapMm=1;
+  m.hardwareBindings.splice(-2);
+  for (const row of [c.doors,...m.hardwareBindings.filter(b=>b.panelId.includes('door'))]) {
+    delete row.gapMm;
+    Object.assign(row,{modelGapMm:0,workingGapMm:3});
+  }
+  for (const b of m.hardwareBindings.filter(b=>b.article==='FLIPPER'))
+    Object.assign(b,{diagnosticStud:'2574 50',frontInsetMm:28,rearInsetMm:31,reserveLevels:[-32,32]});
+  m.assemblyAccess.surfaces=['left','right'].map((hand,i)=>({panelId:'one/cab/side-'+hand,
+    face:i?'-Z':'+Z',source:'niche',toleranceMm:1,toolAccess:true}));
+  const partial=compileMeasuredInput(m,options);
+  const {contacts,unresolved}=partial.recipe.carcass;
+  assert.equal(contacts.length,4);
+  assert.equal(unresolved.length,4);
+  const joints=contacts.map(({receiverId,edgeId:identity,choice})=>({identity,receiverId,article:choice.option,
+    offsetsMm:choice.offsetsMm,dowelOffsetsMm:choice.dowelOffsetsMm}));
+  const r=compileMeasuredInput({...m,workshopHardware:{joints}},options);
+  assert.equal(r.recipe.craft.machining.boreCount,80);
+  assert.deepEqual(r.verdict.issues,[]);
+  assert.ok(r.recipe.carcass.contacts.every(c=>c.blockers.includes('CALIBRATION_REQUIRED')));
+  assert.throws(()=>validateMeasuredDraftRecipe(r.recipe,{native:true}),/calibrated binding/);
+  const missing=e=>unresolved.every(k=>e.message.includes(k));
+  assert.equal(partial.recipe.totals.calculatedHoles,48);
+  assert.equal(partial.compliance.craftEngineering.machining.boreCount,48);
+  assert.throws(()=>validateMeasuredDraftRecipe(partial.recipe,{native:true}),missing);
+  assert.throws(()=>prepareMeasuredDraftDirectory({...partial,complianceOverride:true,allowPartial:true}),missing);
+  assert.equal(validateMeasuredDraftRecipe(compileMeasuredInput({...m,orderScope:'calibration'},options).recipe,
+    {native:true}),true);
+  const pinned=tallMagneticExample();
+  pinned.measured.hardwareBindings.splice(-4,2);
+  delete pinned.measured.shelfRoles;
+  assert.throws(()=>validateMeasuredDraftRecipe(compileMeasuredInput(pinned.measured,pinned).recipe,
+    {native:true}),/unbound-supports/);
 });

@@ -71,6 +71,9 @@ export function compactMeasuredResult(result) {
   };
   const sweeps=result.kinematics?.liftSweeps?.filter(s=>s.hingeSide!=='bottom' && !s.dishwasher);
   const room=recipe?.roomEnvelope, delivery=recipe?.deliveryAndErection;
+  if (recipe?.carcass && Array.isArray(recipe.carcass.contacts) && Array.isArray(recipe.carcass.unresolved))
+    summary.carcass={fullOrder:recipe.orderScope==='full-order',contacts:recipe.carcass.contacts.length,
+      unresolved:recipe.carcass.unresolved.length};
   if (room) summary.roomEnvelope={ok:room.ok===true,scribeCount:room.scribes.length,
     ...numbers(room,['floorDeltaMm','ceilingDeltaMm','ceilingYMm','floorYMm','leftDriftMm','rightDriftMm'])};
   if (delivery) summary.deliveryAndErection={verdict:delivery.verdict,clearHeightMm:delivery.clearHeightMm,

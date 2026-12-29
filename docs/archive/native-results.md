@@ -4,6 +4,23 @@ Local identifiers and artifact fingerprints are abbreviated for privacy. Use the
 
 The first entries cover [Stage 9](../status.md#workshop-canon-v1) and the preceding six-model run. Later sections preserve earlier observations, including superseded next steps. The [current handoff](../../NEXT_SESSION.md) governs any further work.
 
+## C4 shelf supports
+
+**Live evidence on `c3c0552` in BAZIS 2026.12.3.** The separate C4 calibration completed candidate and published reloads, independent readback, anchor restoration and a clean stop. The six panels carried eight installations, twelve fitting members, twelve bores and twelve edge bands. The mesh report covered 1,280 triangles with zero unexplained intersections. Four smooth 2574 50 studs used Ø5 × 13 at +7 mm. Each 2574 20 pocket lay 6.5 mm from the carrier and 5.5 mm from the finished shelf end. At 1 mm side clearance the opening was 2 mm. The four nickel D5 pins had Ø5 × 9 holes 2.5 mm below the shelf and 1.25 mm side clearance. Eight reserve positions remained virtual. The material check matched by name only.
+
+**Original XML result.** The closed export matched the panel, edge and bore inventories. The comparator rejected the D5 group because its numeric code did not identify the required article. Preserve that failed report.
+
+**Later standalone comparison.** On `Verify grouped D5 supports and bind required contacts to planned panels` (parent `c3c0552`), the unchanged C4 export passed with its original recipe and receipt under `--strict-zero-width`. The grouped support was credited once to four confirmed sites. The two 2574 articles and D5 each matched 4/4. All four comparisons below exited 0 with zero unexpected rows, zero zero-width profiles and zero issues. No new worker or cross-revision batch ran.
+
+| Saved export | Panels | Edge bands | Bores |
+| --- | --- | --- | --- |
+| C4 | 6/6 | 12/12, `edgeSideStatus: verified` | 12/12 |
+| A | 7/7 | 0/0 | 32/32 |
+| B3 | 11/11 | 0/0 | 16/16 |
+| Earlier tall pair | 9/9 | 0/0 | 72/72 |
+
+This evidence applies to the tested pins and gaps. Shop approval, joint strength and attachment remain open.
+
 ## Outward motion and carrier-referenced pockets
 
 **BAZIS 2026.12.3 · `a62efeb` · B3 followed by C3.** The [split empty-seed host](../operator-guide.md#compact-empty-host) reached ready state and ran the measured library via `vm.Script`. The operator reported editor opening and host startup each under one second. These observations exclude model execution. The saved `host.js` was 74,926 bytes (about 75 kB). The reported 1,514 lines correspond to 1,514 CRLF endings. Eight additional LF endings bring the physical count to 1,522. The separate `measured-plan.js` was 612,698 bytes.
@@ -18,7 +35,7 @@ The first entries cover [Stage 9](../status.md#workshop-canon-v1) and the preced
 
 Offline replay regenerated only the expected mounts. All four old pocket centres differed by 1 mm. The revised checks matched 8/8 sites, all 12 composite members, 12 local and transformed definitions and 12 calculated bores. Independent clipping against all six recipe panels checked 7,680 triangle–panel pairs. None of the 320 housing, 448 stud or 512 D5 triangles penetrated stock outside its bore. Restoring zero clearance in the comparison produced 56 intersecting stud triangles.
 
-C3 had no publication or XML. Draft recovery reported `reopened-anchor-verified`. The host stopped with `host-failed` and `retryAllowed: false`. Preserve this attempt. Only C remains pending under separate authorization. All four approval flags remain false.
+C3 had no publication or XML. Draft recovery reported `reopened-anchor-verified`. The host stopped with `host-failed` and `retryAllowed: false`. Preserve this attempt separately from [C4](#c4-shelf-supports). All four approval flags remain false.
 
 ## Zero-seat and support calibration
 

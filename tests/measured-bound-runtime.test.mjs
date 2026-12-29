@@ -91,7 +91,7 @@ test('bundled worker verifies resized TIP-ON, PAD and TARGET J10 drilling and re
     assert.deepEqual(recipe.verdict.issues,[{id:'one/cab/door-left',code:'EJECTOR_GAP_TOO_SMALL',gapMm:2,minGapMm:2.6}]);
     const carcass={'pad-right-front':884,'j10-right-front':884};
     checkReadback(recipe,data,{tipleft:399,...carcass},/Blocked machining or shelf design/);
-    const clear=editMeasuredProject(magneticProject(),[
+    const clear=editMeasuredProject({...magneticProject(),orderScope:'calibration'},[
       add(autoConnector()),add(autoConnector(false)),resize('one/cab',920)
     ],config(frontFacing));
     assert.equal(clear.ok,true);
@@ -102,6 +102,7 @@ test('bundled worker verifies resized TIP-ON, PAD and TARGET J10 drilling and re
 test('bundled worker verifies both MOVENTO articles and rejects old opening coordinates',()=>{
   for(const frontFacing of ['+Z','-Z'])for(const nl of [350,400]){
     const p=runnerProject(nl),width=p.width+20;
+    p.orderScope='calibration';
     const {recipe}=editMeasuredProject(p,[add(runnerBinding(nl)),resize('r/a',width)],config(frontFacing));
     const bores=surveyedRunnerBores(nl,width,frontFacing);
     const [x,y,z]=bores[0].at;

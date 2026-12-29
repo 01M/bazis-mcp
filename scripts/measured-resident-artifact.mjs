@@ -7,6 +7,7 @@ import {check,canonical,read,same,hash,fileEvidence} from './local-preparation.m
 import {localLabPath,privateDirectory,readSingleLinkFile} from './local-files.mjs';
 import {currentCleanRevision} from './product-worker-bundle.mjs';
 import {verifyFormatting} from './resident-source-evidence.mjs';
+import {requireCarcassContacts} from './carcass-contacts.mjs';
 import {PINNED_SYNTHETIC_FIXTURE,validateMeasuredDraftRecipe,
   verifyMeasuredDraftReadback} from './measured-draft-plan.mjs';
 import {bundleMeasuredDraftScript,exactMeasuredDraftScript,loadMeasuredDraftSources,pinMeasuredCatalog} from './measured-draft-bundle.mjs';
@@ -110,7 +111,9 @@ export function readMeasuredPackage(dir,{expectedFixture=PINNED_SYNTHETIC_FIXTUR
       'Resident evidence in a standalone package.');
   }
   const optional=name=>names.includes(name)?json(name):undefined;
-  verifyPackagePolicy(m,recipe,json('plan.json',128*MiB),json('compliance-report.json'),
+  const plan=json('plan.json',128*MiB);
+  requireCarcassContacts(recipe,plan);
+  verifyPackagePolicy(m,recipe,plan,json('compliance-report.json'),
     optional('kinematics-report.json'),optional('material-catalog-report.json'));
   stage(empty?'empty-seed':'fixture');
   const model=bytes('Start-MeasuredDraft.b3d',empty?64*MiB:16*MiB);

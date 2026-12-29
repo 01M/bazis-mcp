@@ -5,7 +5,7 @@ import {panelSemantics} from './measured-panel-semantics.mjs';
 import {checkBoreSubstrate,requireNativeCalibration} from './measured-fittings.mjs';
 import {PLATE_173L6100_SETBACK_MM,avoidShelfLevels} from './measured-hardware-bindings.mjs';
 import {resolveSeamFrame} from './measured-joinery.mjs';
-import {coversReturnOutlet,revealStop} from './room-envelope.mjs';
+import {surfaceMap,headExposure,narrowSeam,edgeLimits} from './carcass-contacts.mjs';
 import {evaluateProductionCompliance} from './gost-rules.mjs';
 
 const mm=n=>Math.round(n*1e6)/1e6;
@@ -214,9 +214,12 @@ function jointSites(ctx,edge,row) {
   const offsets=a=>Array.isArray(a) && a.length>0 && a.length<=32 &&
     Array.from(a).every(positive) && new Set(a).size===a.length;
   check(offsets(offsetsMm),'connector offsets');
+  const length=mm(seamMax-seamMin),narrow=narrowSeam(length);
   if (kon) {
-    check(cam===undefined && (legacy?[16,18]:[long?25:16]).includes(span(side,0)) && offsets(dowelOffsetsMm) &&
-      dowelOffsetsMm.length===offsetsMm.length && ['8x30','10x30'].includes(dowel) && [10,12].includes(seat),
+    check(cam===undefined && (legacy?[16,18]:[long?25:16]).includes(span(side,0)) &&
+      (narrow?dowelOffsetsMm===undefined && row.dowelArticle===undefined && row.dowelSeatMm===undefined:
+        offsets(dowelOffsetsMm) && dowelOffsetsMm.length===offsetsMm.length &&
+        ['8x30','10x30'].includes(dowel) && [10,12].includes(seat)),
       'KON requires matching carrier and dowel');
     if (legacy) unverified(side,'KON_SUFFIX_UNVERIFIED');
     else unverified(side,'KON_COUNTERSINK_UNVERIFIED');
@@ -230,6 +233,8 @@ function jointSites(ctx,edge,row) {
       d<span(edge,1) && (article==='MINIFIX'?a>D/2 && positive(b) && b<D && b<span(edge,1):
         a<D/2 && b===undefined),'cam machining dimensions');
   }
+  if ((ctx.full || offsetsMm.length>1) && !edgeLimits(offsetsMm,length,dowelOffsetsMm).ok)
+    issue(edge,'JOINT_EDGE_DISTANCE');
   const id=edge.identity+'/'+side.panelId;
   for (const [mode,distances] of [['connector',offsetsMm],['dowel',dowelOffsetsMm??[]]]) {
     for (const [i,distance] of distances.entries()) {
@@ -329,7 +334,7 @@ function hingeClearance(assembly,sites,rows,front,issue,options,report) {
 // world joint, even if a different assembly owns the first fitting panel.
 function checkExposure(recipe,sites,exposure,report) {
   const panels=new Map(recipe.assemblies.flatMap(a=>a.panels.map(p=>[p.identity,p])));
-  const room=recipe.roomEnvelope?.survey;
+  const surfaces=recipe.assemblyAccess?surfaceMap(recipe):null;
   for (const f of sites) {
     if (f.kind!=='connector') continue;
     for (const b of f.bores) {
@@ -346,16 +351,12 @@ function checkExposure(recipe,sites,exposure,report) {
           role(mate)==='side' && role(p)==='side' && f.bores.length===2 &&
           f.bores.every(h=>h.d===5 && h.axis[k] && (h.calculatedDrillMode??h.drillMode)===1 &&
             h.at.every((v,i)=>i===k || v===b.at[i]))) continue;
-      const atMm=[...b.at],cover=exposure.get(p.identity);
+      const atMm=[...b.at];
       if (low!==high) atMm[k]=(low?p.worldMinMm:p.worldMaxMm)[k];
-      const hand=low?'left':'right';
-      const plus=recipe.frontFacing==='+Z',length=recipe.projectBoundsMm?.depth;
-      const stop=room && k===0 && revealStop(room,hand,plus,length,-room.toleranceMm);
-      const depth=stop && stop.sign*atMm[2];
       const radius=(f.headDiameterMm??b.d)/2;
-      if (low===high || !['wall','niche','adjacent'].includes(cover) || cover!=='adjacent' && room &&
-          (k===2 ? !coversReturnOutlet(room,plus,length,atMm,low?-1:1,radius) :
-            stop && !(mm(depth+radius)<=stop.zMm)))
+      const head=headExposure(recipe,surfaces,p,k,low,atMm,radius,exposure.get(p.identity));
+      if (!head.accessible) report.issues.push({id:p.identity,code:'TOOL_INACCESSIBLE',atMm});
+      if (low===high || head.visible)
         report.issues.push({id:p.identity,code:'VISIBLE_CONFIRMAT',atMm});
       else report.unverified.push({id:p.identity,code:'SIDE_CONCEALMENT_UNVERIFIED'});
     }
@@ -397,6 +398,7 @@ export function workshopLayout(recipe,options,report,geometry) {
   const exposure=new Map(),claimed=new Set();
   const assemblies=recipe.assemblies.map(a=>({...linearAssembly(a),quarterTurn:a.quarterTurn??0}));
   const owners=new Map(assemblies.flatMap(a=>a.panels.map(p=>[p.identity,[a,p]])));
+  check(!recipe.assemblyAccess || !spec?.sideVisibility,'conflicting surface and side visibility');
   for (const row of spec?.sideVisibility??[]) {
     fields(row,['identity','exposure']);
     const p=owners.get(row.identity)?.[1];
@@ -425,7 +427,7 @@ export function workshopLayout(recipe,options,report,geometry) {
     };
     const edgeWall=(options.minWallMm?.[options.bodyMaterial]??0)+(options.driftMm??0);
     const unverified=(p,code)=>report.unverified.push({id:p.identity,code});
-    return {assembly,front,put,issue,edgeWall,unverified};
+    return {assembly,front,put,issue,edgeWall,unverified,full:recipe.orderScope==='full-order'};
   };
   for (const row of doors) {
     const [a,p]=owners.get(row.identity);

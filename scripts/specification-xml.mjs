@@ -2,6 +2,7 @@
 // comparison, not a second XML document or an expanded copy of each quantity.
 const scalar = new Set([
   'ТипОбъекта', 'Позиция', 'Обозначение', 'Наименование', 'Код', 'Количество',
+  'ID', 'ЕдИзм', 'ЕдИзмСМодели', 'Имя', 'Значение',
   'Длина', 'Ширина', 'Толщина', 'ОбщаяТолщина', 'Длина_готовой_детали', 'Ширина_готовой_детали',
   'Длина_детали_без_облицовки', 'Ширина_детали_без_облицовки', 'ДлинаБезСвеса', 'Подрезать',
   'ОриентацияТекстуры', 'Название', 'Тип', 'Глубина', 'Диаметр',
@@ -10,6 +11,7 @@ const scalar = new Set([
 // A container's element name is independent of its declared ТипОбъекта.
 const itemTags = new Set(['Объект', 'Блок', 'Сборка']);
 const groups = new Map([
+  ['ПользовательскиеСвойства', 'Свойство'],
   ['СписокКромок1', 'Кромка'], ['СписокКромок2', 'Кромка'],
   ['СписокКромок3', 'Кромка'], ['СписокКромок4', 'Кромка'],
   ['ОблицовкаПласти1', 'Пласть'], ['ОблицовкаПласти2', 'Пласть'],
@@ -25,11 +27,20 @@ export function parseNum(raw) {
   return Number.isFinite(n) ? n : NaN;
 }
 
+const wholeCount = /^\d+(?:[.,]0+)?$/;
 function quantityOf(raw) {
   const n = parseNum(raw);
-  if (!Number.isSafeInteger(n) || n <= 0 || !/^\d+(?:[.,]0+)?$/.test(raw))
+  if (!Number.isSafeInteger(n) || n <= 0 || !wholeCount.test(raw))
     throw new Error('Invalid XML quantity');
   return n;
+}
+
+function materialQuantity(material) {
+  const raw = material?.Количество;
+  if (raw === undefined) return;
+  // Do not round a fractional piece count into a valid integer.
+  if (material.ЕдИзм === 'шт' && !wholeCount.test(raw)) return NaN;
+  return parseNum(raw);
 }
 
 function panel(row) {
@@ -163,7 +174,8 @@ export function specificationReader({ measured = false, identity = item => item.
           if (!type) throw new Error('Missing item type');
           const path = [...parentPath, index];
           const children = row.СписокЭлементов ?? [];
-          const code = row.Код || row.ОсновнойМатериал?.Код;
+          const material = row.ОсновнойМатериал;
+          const code = row.Код || material?.Код;
           let widthMm;
           if (type === 'Фурнитура' || type === 'Профиль') {
             const item = { product, type, position: row.Позиция, name: row.Наименование, code, quantity };
@@ -181,10 +193,19 @@ export function specificationReader({ measured = false, identity = item => item.
             }
           }
           if (measured) {
-            const item = { path, ownQuantity, parentMultiplier, quantity, hasChildren: children.length > 0,
+            const item = { type, path, ownQuantity, parentMultiplier, quantity, hasChildren: children.length > 0,
               name: row.Наименование ?? '', position: row.Позиция ?? '' };
+            for (const prop of row.ПользовательскиеСвойства ?? []) {
+              if (prop.Имя === 'bazis-mcp.measured.identity') setField(item, 'identity', prop.Значение);
+            }
             if (type === 'Панель') panels.push({ ...item, ...panel(row) });
-            else hardware.push({ ...item, type, code: code ?? '', widthMm, containerTag:row.containerTag,
+            // The main material is a parallel accounting record. Its quantity
+            // shares the object's ancestor multiplier, never the object's count.
+            else hardware.push({ ...item, code: code ?? '', widthMm, containerTag:row.containerTag,
+              objectCode:row.Код, unit:row.ЕдИзм, materialId:material?.ID,
+              materialCode:material?.Код, materialName:material?.Наименование,
+              materialQuantity:materialQuantity(material),
+              materialUnit:material?.ЕдИзм, materialModelUnit:material?.ЕдИзмСМодели,
               hasMainMaterial: Object.hasOwn(row, 'ОсновнойМатериал') });
           }
           if (children.length) visit(children, quantity, path);

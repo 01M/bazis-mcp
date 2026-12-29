@@ -14,7 +14,7 @@ import {expectedHardware} from '../scripts/drawing-inventory.mjs';
 const panelId='a/b/shelf-1';
 const detail=(sideGapMm,front=.4,rear=.4)=>({identity:panelId,source:'project',sideGapMm,
   totalDeductionMm:2*sideGapMm,edgesMm:{left:.4,right:.4,front,rear}});
-const design=(wall=16,width=600,depth=350)=>({source:'synthetic',width,depth,height:800,
+const design=(wall=16,width=600,depth=350)=>({orderScope:'calibration',source:'synthetic',width,depth,height:800,
   transfer:[makeAssemblyTransfer({id:'a/b',widthMm:width,depthMm:depth,panelThicknessMm:wall,
     clearHeights:[320,480-3*wall]})]});
 const shelf=recipe=>recipe.assemblies[0].panels.find(p=>p.identity===panelId);
