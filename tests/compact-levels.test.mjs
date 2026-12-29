@@ -54,7 +54,7 @@ test('compact levels use the body datum on both supports and keep reserves out o
     const layout=()=>workshopLayout(recipe,{},{issues:[],unverified:[]});
     recipe.craft={layout:layout()};
     const before=buildMeasuredDrawingPack(recipe,opts).bom;
-    const yMm=460,levelsMm=Array.from({length:below+above+1},(_,i)=>yMm+(i-below)*pitchMm);
+    const yMm=461,levelsMm=Array.from({length:below+above+1},(_,i)=>yMm+(i-below)*pitchMm);
     shelf.reserve={pitchMm,below,above};
     recipe.craft={layout:layout()};
     recipe.verdict.issues.push({code:'MACHINING_WEB_BELOW_MIN',id:'m/side-left',
@@ -67,7 +67,7 @@ test('compact levels use the body datum on both supports and keep reserves out o
     const printed=table(body,'reserve').rows;
     const sign=below && above?'±':below?'−':'+';
     const heights=levelsMm.map(y=>y-7).join(' / ');
-    assert.deepEqual(printed,[['5','1 / 2','453',sign+pitchMm,heights,z+' / 243']]);
+    assert.deepEqual(printed,[['5','1 / 2','454',sign+pitchMm,heights,z+' / 243']]);
     assert.deepEqual(table(body,'conflicts').rows,[['1','Тонкая перемычка',
       '16 / '+(levelsMm[0]-7)+' / '+(front==='+Z'?z:301-z),'1,75 / 3']]);
     const axes=marks(body,'shelf-level'),scale=body.scaleRatio;

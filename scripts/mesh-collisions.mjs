@@ -49,7 +49,7 @@ export function meshPanelCollisions(vertices, panel) {
 // Clip each triangle to the rectangular panel volume before testing cylindrical bores.
 // Because a finite cylinder is convex, every vertex of a clipped polygon must fit inside
 // the SAME bore to be considered clear of panel material.
-function collisions(vertices, lo, hi, { min, max, holes = [], toleranceMm = 0 }) {
+function collisions(vertices, lo, hi, { min, max, holes = [], toleranceMm = 0, onIntersection }) {
   // Clip to the actual stock first. Allow only bounded face contact noise
   // and radial/axial deviations within one finite cylinder.
   if (!Number.isFinite(toleranceMm) || toleranceMm < 0 || toleranceMm > 0.001) {
@@ -97,7 +97,10 @@ function collisions(vertices, lo, hi, { min, max, holes = [], toleranceMm = 0 })
     if (!poly.length || min.some((x, k) =>
       poly.every(p => Math.abs(p[k] - x) <= toleranceMm) ||
       poly.every(p => Math.abs(p[k] - max[k]) <= toleranceMm))) continue;
-    if (!contains.some(inside => poly.every(inside))) hits.push(i / 3);
+    if (!contains.some(inside => poly.every(inside))) {
+      hits.push(i / 3);
+      onIntersection?.(poly);
+    }
   }
   return hits;
 }

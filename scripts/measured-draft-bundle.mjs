@@ -187,9 +187,10 @@ export function bundleMeasuredDraftLibrary(sources) {
   if (entry <= 0 || normalizedRuntime.indexOf(STANDALONE_ENTRY) !== entry) {
     throw new Error('Missing or ambiguous measured draft standalone entry.');
   }
-  const code = `${planBundle}\n${normalizedRuntime.slice(0, entry)}\n`;
+  const runtime = normalizedRuntime.slice(0, entry);
+  const code = `${planBundle}\n${runtime}\n`;
   new vm.Script(code, { filename: 'MeasuredDraftLibrary.js' });
-  return { code, implementationSha256 };
+  return { code, runtime, planBundle, implementationSha256 };
 }
 
 export function bundleMeasuredDraftScript({grant,...sources}) {

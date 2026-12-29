@@ -1,5 +1,13 @@
 # Historical defect property coverage
 
+## Mirrored opening, support calibration and host size
+
+Reproduce with `BAZIS_PROPERTY_SEED=12648430` and the suites below. Preserve every mutation ID from `75b5301`. See the [native observations](archive/native-results.md#zero-seat-and-support-calibration).
+
+* [Runtime](../tests/measured-draft-runtime.test.mjs) covers both signs and hands, both returns, lift axes and a zero-seat sweep beyond 90°. Reverse only the angle, only the axis and then both. The first two must report inward motion. The third still fails exact signed endpoint comparison. Test candidate and published reload failures, a changed native frame and loss of the assembly transform. Nine new mutations include four named inward swings.
+* [Support evidence](../tests/shelf-support-calibration.test.mjs) exercises both hands, rotated carriers, the raw, transformed and calculated drill chains, closed rim meshes, substitution by 2574 36, +6 versus +7, 9 versus 13, pocket interference and D5 clearance. [Partition checks](../tests/partition-rack.test.mjs) and the [PDF regression](../tests/measured-workshop-pdf.test.mjs) separate opposed drilling from insufficient residual wall. Check all 48 thin walls even when the Z stagger resolves all 12 intersections. The [mutation suite](../scripts/flipper-binding-mutations.mjs) adds 17 targeted faults.
+* [Bundle](../tests/product-worker-bundle.test.mjs), [host](../tests/resident-host.test.mjs), [AST](../tests/resident-source-evidence.test.mjs) and runtime tests keep legacy dispatch, LF/CRLF, reconstruction and pinned bytes under test. Five new source-only edits exercise legacy leakage, fingerprint substitution, dispatch and restoration checks and the builder entrypoint. The generated host runs in a synthetic API 9 environment. Check native module availability and editor latency in the next B → C session.
+
 ## Zero-seat cup and adhesive strike
 
 The [diagnostic stop](archive/native-results.md#zero-seat-diagnostic-a) has two offline regressions. Run `node --test tests/workshop-mesh.test.mjs tests/craft-engineering.test.mjs` with `BAZIS_PROPERTY_SEED=12648430`. The [mutation catalog](../scripts/workshop-canon-mutations.mjs) keeps the previous 2,019 IDs and adds 21 controls.
@@ -7,7 +15,7 @@ The [diagnostic stop](archive/native-results.md#zero-seat-diagnostic-a) has two 
 - [Member checks](../tests/workshop-mesh.test.mjs) translate both hands and signs. Test the measured 0.1 mm rim, a deeper or misplaced cup with independent drill drift, an installed obstruction and the same triangle under either link or the cross plate.
 - Exercise both signed strike conventions, a 36-triangle extrusion, reversed caps, a missing or duplicated wall, a false pose, 1.5 mm penetration, detachment, an inclined axis missing the installed plate, carrier contact and 0.5 mm overhang at each edge. [Engineering readback](../tests/craft-engineering.test.mjs) pairs reversed site order with rotated leaves and rejects contradictory summaries.
 
-The fresh native case must verify the same geometry after both reloads. Mirrored meshes in tests provide no native −Z result.
+The [subsequent native run](archive/native-results.md#zero-seat-and-support-calibration) checked the same geometry after both reloads. B established mirrored geometry and exposed a separate playback defect.
 
 ## Workshop canon v1
 

@@ -1189,13 +1189,16 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         if (p.role !== 'door') continue;
         const lift = p.hingeSide === 'top';
         const isLeft = p.hingeSide === 'left';
-        // The local +X top axis rotates the hanging edge towards -Z for a
-        // positive angle. Rotate both endpoints with the wing afterwards.
-        const negative = lift ? frontPlusZ : corner && isLeft===frontPlusZ;
+        // +Y turns +X towards -Z. Rotate the two local endpoints with the
+        // wing only once. A rear pivot past 90° sweeps the hinge-side
+        // thickness back through the seating plane at zero model gap.
+        const negative = lift ? frontPlusZ : isLeft === frontPlusZ;
         const doorAngleDeg = negative ? -p.openingAngleDeg : p.openingAngleDeg;
+        const outer = lift || p.openingAngleDeg > 90;
+        const z = (outer === frontPlusZ ? p.worldMaxMm : p.worldMinMm)[2];
         const pivot=edge=>(lift
-          ? [edge[0],p.worldMaxMm[1],(frontPlusZ?p.worldMaxMm:p.worldMinMm)[2]]
-          : [(isLeft?p.worldMinMm:p.worldMaxMm)[0],edge[1],(frontPlusZ?p.worldMinMm:p.worldMaxMm)[2]]
+          ? [edge[0],p.worldMaxMm[1],z]
+          : [(isLeft?p.worldMinMm:p.worldMaxMm)[0],edge[1],z]
         ).map((n,i)=>Math.round((n-blockOriginMm[i])*1000)/1000);
         animatedBlocks.push({
           id: p.identity,
@@ -1205,7 +1208,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           animation: {
             kind: 'rotate',
             doorAngleDeg,
-            ...(lift || corner ? {axisStartMm:pivot(p.worldMinMm),axisEndMm:pivot(p.worldMaxMm)} : {}),
+            axisStartMm:pivot(p.worldMinMm),axisEndMm:pivot(p.worldMaxMm),
             doorShiftMm: 0,
             durationSec: 1
           }
@@ -1982,6 +1985,27 @@ function verifyBoundHardware(recipe) {
   }
 }
 
+// Use the actual endpoints and the opposite edge in the same world frame.
+// The assembly origin is the sole translation. The leaf and axis already
+// include any quarter turn, but the design normal starts in the primary frame.
+function opensOutward(frontFacing, turn, side, min, max, origin, animation) {
+  const {axisStartMm:start, axisEndMm:end, doorAngleDeg:angle} = animation;
+  if (![min,max,origin,start,end].every(v=>Array.isArray(v) && v.length===3 &&
+      [0,1,2].every(i=>Number.isFinite(v[i]))) || !Number.isFinite(angle)) return false;
+  const normal = rotateVector([0,0,frontFacing==='+Z'?1:-1],turn);
+  const width = turn ? 2 : 0;
+  const free = min.map((v,i)=>(v+max[i])/2);
+  if (side==='top') free[1]=min[1];
+  else if (side==='bottom') free[1]=max[1];
+  else free[width]=((side==='left')!==(turn===1)?max:min)[width];
+  const axis = end.map((n,i)=>n-start[i]);
+  const length = Math.hypot(...axis);
+  if (!Number.isFinite(length) || length<=0.1) return false;
+  const lever = free.map((v,i)=>v-origin[i]-(start[i]+end[i])/2);
+  const speed = dot(cross(axis.map(n=>n/length),lever),normal)*Math.sign(angle);
+  return Number.isFinite(speed) && speed > 0;
+}
+
 function verifyLiftRotation(asm, leaf, block, facing) {
   const a = block.animation;
   const width = facing[1] === 'Z' ? 0 : 2, depth = 2 - width;
@@ -2399,6 +2423,8 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
         }
         const a = ab.animation;
         check(ab.salonType !== 'doorLift' || lifts, 'Lift animation requires a lift door');
+        check(a?.kind!=='rotate' || (typed && recipe.frontFacing!==undefined),
+          'Rotating fronts require panel roles and frontFacing');
         if (typed) {
           const members = asm.panels.filter(p => ab.panelIdentities.includes(p.identity));
           const first = members[0];
@@ -2419,22 +2445,25 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
             check(members.length === 1 && first.role === 'door' && ab.id === first.identity,
               'Inconsistent animated door membership');
             if (first.hingeSide === 'top') verifyLiftRotation(asm,first,ab,asm.frontFacing ?? recipe.frontFacing);
-            else check(ab.salonType === (first.hingeSide === 'left' ? 'doorLeft' : 'doorRight') &&
-              (corner?Math.abs(a.doorAngleDeg):a.doorAngleDeg) === first.openingAngleDeg, 'Inconsistent animated door');
-            if (corner && first.hingeSide !== 'top') {
-              const width=asm.wing==='B'?2:0, depth=2-width;
-              const positive=asm.frontFacing[0]==='+';
+            else {
+              check(ab.salonType === (first.hingeSide === 'left' ? 'doorLeft' : 'doorRight') &&
+                Math.abs(a.doorAngleDeg) === first.openingAngleDeg, 'Inconsistent animated door');
+              const width=asm.quarterTurn?2:0, depth=2-width;
+              const positive=(asm.frontFacing ?? recipe.frontFacing)[0]==='+';
               const low=(first.hingeSide==='left')!==(asm.quarterTurn===1);
               const axis=[0,0,0];
               axis[width]=(low?first.worldMinMm:first.worldMaxMm)[width];
-              axis[depth]=(positive?first.worldMinMm:first.worldMaxMm)[depth];
-              const point=y=>axis.map((n,i)=>(i===1?y:n)-asm.blockOriginMm[i]);
-              const sign=(low===positive?-1:1)*(width===2?-1:1);
-              check(a.doorAngleDeg===sign*first.openingAngleDeg && a.doorShiftMm===0 &&
-                equalVec(a.axisStartMm,point(first.worldMinMm[1])) && equalVec(a.axisEndMm,point(first.worldMaxMm[1])),
-                'Corner hinge axis or direction mismatch');
+              const rear=first.openingAngleDeg<=90;
+              axis[depth]=(positive===rear?first.worldMinMm:first.worldMaxMm)[depth];
+              const point=y=>axis.map((n,i)=>Math.round(((i===1?y:n)-asm.blockOriginMm[i])*1000)/1000);
+              check(a.doorShiftMm===0 &&
+                equalVec(a.axisStartMm,point(first.worldMinMm[1]),0) && equalVec(a.axisEndMm,point(first.worldMaxMm[1]),0),
+                'Corner or linear hinge axis mismatch');
             }
           }
+          if (a?.kind==='rotate') check(opensOutward(recipe.frontFacing,asm.quarterTurn,
+            first.role==='dishwasher-facade'?'bottom':first.hingeSide,first.worldMinMm,first.worldMaxMm,asm.blockOriginMm,a),
+            'Corner or linear animated door must open outward');
         }
         check(a && typeof a === 'object' && typeof a.durationSec === 'number' &&
           Number.isFinite(a.durationSec) && a.durationSec > 0 && a.durationSec <= 60,
@@ -2762,6 +2791,8 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
       check(snapshot.calculatedHoles === recipe.totals.calculatedHoles, 'Calculated count mismatch');
       const observedBores=new Map();
       const evidence = verifyFittingEvidence(recipe.fittings,recipe.assemblies,snapshot.fittings,snapshot.bores,observedBores);
+      for (const {id,shelfPocket} of evidence) if (shelfPocket?.intersectingTriangles)
+        fail('FLIPPER_COLLAR_INTERFERENCE',{id,...shelfPocket});
       const audit=auditPanelMachining(recipe,[],{tipMm:recipe.craft?.engineering.tipMm??recipe.tipMm,observedBores});
       audit.issues.push(...observedBoreIssues(recipe,observedBores,snapshot));
       if (audit.issues.length) fail('MACHINING_READBACK_CONFLICT',{issues:audit.issues});
@@ -3072,21 +3103,13 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
             fail('ANIMATION_SLIDE_MISMATCH', { id: expAb.id, expected: ea, actual: aa });
           }
         } else {
-          const explicitAxis = Boolean(ea.axisStartMm && ea.axisEndMm);
-          const axisLen = Array.isArray(aa.axisStartMm) && Array.isArray(aa.axisEndMm)
-            ? Math.hypot(
-                aa.axisEndMm[0] - aa.axisStartMm[0],
-                aa.axisEndMm[1] - aa.axisStartMm[1],
-                aa.axisEndMm[2] - aa.axisStartMm[2]
-              )
-            : 0;
-          const angleOk = explicitAxis
-            ? near(aa.doorAngleDeg, ea.doorAngleDeg)
-            : near(Math.abs(aa.doorAngleDeg), Math.abs(ea.doorAngleDeg));
-          const axisOk = explicitAxis
-            ? equalVec(aa.axisStartMm, ea.axisStartMm) && equalVec(aa.axisEndMm, ea.axisEndMm)
-            : Number.isFinite(axisLen) && axisLen > 0.1;
-          if (!angleOk || !axisOk || !near(aa.doorShiftMm, ea.doorShiftMm)) {
+          const leaf=panelByIdentity.get(expPids[0]);
+          const side=expectedAsm.panels.find(p=>p.identity===expPids[0]).hingeSide;
+          if (!opensOutward(recipe.frontFacing,expectedAsm.quarterTurn,side??'bottom',
+              leaf?.boundsMinMm,leaf?.boundsMaxMm,actualAsm.originMm,aa))
+            fail('ANIMATION_NOT_OUTWARD', {id:expAb.id});
+          if (!near(aa.doorAngleDeg,ea.doorAngleDeg) || !near(aa.doorShiftMm,ea.doorShiftMm) ||
+              !equalVec(aa.axisStartMm,ea.axisStartMm) || !equalVec(aa.axisEndMm,ea.axisEndMm)) {
             fail('ANIMATION_ROTATE_MISMATCH', { id: expAb.id, expected: ea, actual: aa });
           }
         }

@@ -73,7 +73,8 @@ test('diagnostic smooth stud and collared D5 preserve independent bases',()=>{
     assert.ok(recipe.unverified.includes('FLIPPER_SMOOTH_CALIBRATION_REQUIRED'));
     for (const f of recipe.fittings) {
       const smooth=f.assembly==='composite';
-      assert.equal(f.bores[0].at[1],smooth?222:479.5);
+      assert.equal(f.bores[0].at[1],smooth?223:479.5);
+      assert.equal(f.bores[0].t,smooth?13:9);
       assert.equal(f.bores[0].at[0],f.id.includes('left')?16:width-16);
       if (smooth) {
         assert.deepEqual(f.requiredMemberPatterns,['2574 20','2574 50']);

@@ -314,17 +314,17 @@ test('property: pusher clearance and spring selection vary independently across 
   });
 });
 
-test('FLIPPER spare drills share one four-support shelf and preserve distinct pin heights',()=>{
+test('FLIPPER spare drills share the installed level and preserve distinct pin depths',()=>{
   const r=scene({shelfY:400,partition:true});
   r.workshopHardware={shelves:[shelf()]};
   const {layout,issues}=calc(r);
   assert.deepEqual(issues,[]);
-  assert.deepEqual(layout.rows[0],{identity:'m/shelf-1',yMm:406,pitchMm:32,below:1,above:1,
-    levelsMm:[374,406,438],carrierIds:[side,'m/partition-1']});
+  assert.deepEqual(layout.rows[0],{identity:'m/shelf-1',yMm:407,pitchMm:32,below:1,above:1,
+    levelsMm:[375,407,439],carrierIds:[side,'m/partition-1']});
   assert.equal(layout.sites.length,12);
   assert.equal(layout.sites.flatMap(f=>f.bores).length,16);
   assert.deepEqual(layout.sites.find(f=>f.kind==='shelfSupport').bores.map(b=>[b.at,b.d,b.t]),
-    [[[16,406,263],5,9],[[22.5,400,263],15,12]]);
+    [[[16,407,263],5,13],[[22.5,400,263],15,12]]);
   assert.deepEqual(plannedHardware(r).map(p=>[p.article,p.qty]),[['2574 20',4],['2574 50',4]]);
   r.workshopHardware.shelves=[shelf({article:'2574 36'})];
   assert.throws(()=>audit(r),/adjustable/);
@@ -332,6 +332,7 @@ test('FLIPPER spare drills share one four-support shelf and preserve distinct pi
   const tension=calc(r).layout;
   assert.deepEqual(tension.rows,[]);
   assert.equal(tension.sites[0].bores[0].at[1],407);
+  assert.equal(tension.sites[0].bores[0].t,9);
   assert.equal(tension.sites.length,4);
   for (const change of [{reserve:reserve(31)},{reserve:reserve(30,2,3)},{reserve:reserve(30,0,1)},
     {article:'OTHER'},{frontInsetMm:7},{identity:'m/side-right'}]) {
@@ -366,7 +367,8 @@ test('property: extra shelf rows follow both partition faces without multiplying
     const holes=sites.flatMap(f=>f.bores).filter(b=>b.panelId==='m/partition-1');
     assert.equal(holes.length,2*(n+1));
     for (let i=0;i<=n;i++) {
-      const y=shelfY+6+(i-lo)*pitch;
+      const y=shelfY+7+(i-lo)*pitch;
+      assert.ok(holes.every(b=>b.t===13));
       assert.equal(holes.filter(b=>b.at[1]===y).length,2);
       assert.ok(holes.every(b=>rotateVector(b.at,-turn)[0]===440 && rotateVector(b.axis,-turn)[0]===1));
     }

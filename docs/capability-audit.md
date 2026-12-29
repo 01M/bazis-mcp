@@ -8,6 +8,12 @@ The [vendor API catalogue](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Scrip
 
 The 2026-12-14 review after CI #109 assessed `da1ba8f`, Stage 6b/7, vendor API and implementation constraints. The table includes subsequent native observations through `ba1e51a`. The chronology of observed changes is retained in [native transfer history](archive/cabinet-native-transfer.md); [status](status.md) is the current evidence matrix. A current restriction is not proof of technical impossibility. **Observed** means native evidence in our tested scope, **documented** means vendor contract but not necessarily native acceptance, **candidate** means further investigation, **policy** means deliberate safety boundary.
 
+## Native animation
+
+The [Script API 9 catalogue](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html) describes `TAnimBlock3D.SalonType` as capable of assigning a default animation. Call `HasAnimation()` before reading `Animation`, which creates one if missing. For rotation `TFurnAnimation.AxisStart` and `AxisEnd` define a normalized direction. For translation the vector gives the displacement. `DoorAngle`, `DoorShift` and `Duration` control angle, shift and time.
+
+The reference does not specify a mirrored cabinet frame, an automatically chosen hinge depth or an outward sign for each hand. Block-local axes, degree values and the right-hand sign convention in [our checks](measured-design.md#signed-native-rotation) are based on [observed poses and playback](archive/native-results.md#zero-seat-and-support-calibration). Opening in the native application remains an independent check.
+
 ## Capability matrix
 
 | Capability | Current evidence | Remaining use / limitation |

@@ -8,6 +8,8 @@ import {emptySeedPin} from './empty-seed.mjs';
 export {canonical};
 import {prepareWorkerBundle,workerFingerprint,bundleResidentHost,currentCleanRevision} from './product-worker-bundle.mjs';
 import {loadMeasuredDraftSources,bundleMeasuredDraftLibrary} from './measured-draft-bundle.mjs';
+import {PINNED_SYNTHETIC_FIXTURE} from './measured-draft-plan.mjs';
+import vm from 'node:vm';
 
 export const check=(ok,message)=>{if(!ok)throw Error(message);};
 export const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
@@ -60,7 +62,20 @@ export function verifyAnchorBinding(host,draft){
     (!empty||(!Object.hasOwn(draft,'fixture')&&host.AnchorFile&&isDeepStrictEqual(host.AnchorFile,draft.emptySeed))),
     'Measured draft seed differs from the host anchor.');
 }
-export function residentHostSource(dir,file,revision,allowEmptyStartup=false,anchorMode){
+// Same pure assembly for the synthetic API 9 harness and real preparation.
+// Keep the full validator graph. Only the editor-facing entrypoint needs to
+// stay small. The plan has no grants, paths, imports or startup call.
+export function bundleEmptyHost({directory,anchor,file,revision,allowEmptyStartup=false},measured,host,worker){
+  check(/^[a-f0-9]{40}$/.test(revision),'Invalid worker revision.');
+  const plan=Buffer.from(`(geometry2d => {\n${measured.planBundle}\nreturn measuredDraftPlan;\n})\n`);
+  new vm.Script(plan.toString('utf8'),{filename:'measured-plan.js'});
+  const config={directory,anchor,file,anchorMode:'empty-seed',revision,fingerprints:{measured:measured.implementationSha256},
+    allowEmptyStartup:allowEmptyStartup===true,plan:fileEvidence(plan)};
+  const script=bundleResidentHost({worker,measuredRuntime:measured.runtime,fixture:PINNED_SYNTHETIC_FIXTURE},host,config);
+  new vm.Script(script,{filename:'host.js'});
+  return {script,plan};
+}
+export function residentHostBundle(dir,file,revision,allowEmptyStartup=false,anchorMode){
   if(anchorMode!==undefined){
     check(anchorMode==='empty-seed'&&/^host-[a-f0-9]{32}$/.test(path.basename(dir))&&
       same(path.dirname(dir),localLabPath()),'Invalid private empty host directory.');
@@ -68,21 +83,29 @@ export function residentHostSource(dir,file,revision,allowEmptyStartup=false,anc
   }
   const model=path.join(dir,'anchor.b3d');
   const measured=bundleMeasuredDraftLibrary(loadMeasuredDraftSources());
+  const host=source('../bridge/resident-host.js');
+  const common={directory:dir,anchor:model,file,anchorMode,revision};
+  if(anchorMode==='empty-seed')
+    return bundleEmptyHost({...common,allowEmptyStartup},measured,host,source('../bridge/product-worker.js'));
   const fingerprints={
     ...Object.fromEntries([['movento',{}],['hinged',{family:'hinged'}],['project',{mode:'project'}]]
       .map(([family,grant])=>[family,workerFingerprint(workerSources(grant),revision)])),
     measured:measured.implementationSha256
   };
-  const config={directory:dir,anchor:model,file,anchorMode,revision,fingerprints,allowEmptyStartup:allowEmptyStartup===true};
-  return bundleResidentHost({...workerSources({all:true}),extensionRuntime:source('../bridge/section-extension.js'),measuredRuntime:measured.code},source('../bridge/resident-host.js'),config);
+  const config={...common,fingerprints,allowEmptyStartup:allowEmptyStartup===true};
+  return {script:bundleResidentHost({...workerSources({all:true}),extensionRuntime:source('../bridge/section-extension.js'),measuredRuntime:measured.code},host,config)};
+}
+export function residentHostSource(...args){
+  return residentHostBundle(...args).script;
 }
 export function prepareResidentHost(dir,data,revision=currentCleanRevision(),allowEmptyStartup=false,anchorMode){
   const model=path.join(dir,'anchor.b3d'),scriptPath=path.join(dir,'host.js');
   const file=anchorMode==='empty-seed'?emptySeedPin(data):fileEvidence(data);
-  const script=residentHostSource(dir,file,revision,allowEmptyStartup,anchorMode);
+  const {script,plan}=residentHostBundle(dir,file,revision,allowEmptyStartup,anchorMode);
   fs.writeFileSync(model,data,{flag:'wx'});
   if(anchorMode==='empty-seed')
     check(readSingleLinkFile(model,file.bytes,{exactSize:true}).equals(data),'Empty anchor copy differs.');
+  if(plan)fs.writeFileSync(path.join(dir,'measured-plan.js'),plan,{flag:'wx'});
   fs.writeFileSync(scriptPath,script,{flag:'wx'});
   const session={RunDirectory:dir,ModelPath:model,ScriptPath:scriptPath,Revision:revision,ScriptSha256:hash(script),EditorScriptSha256:hostScriptVariants(script),AnchorFile:file,
     ...(anchorMode?{AnchorMode:anchorMode}:{}),LaunchEmptyAuthorized:allowEmptyStartup===true};

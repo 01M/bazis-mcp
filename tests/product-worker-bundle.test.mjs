@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {createHash} from 'node:crypto';
 import {bundleProductWorker,prepareWorkerBundle} from '../scripts/product-worker-bundle.mjs';
+import {bundleEmptyHost,hash} from '../scripts/local-preparation.mjs';
+import {loadMeasuredDraftSources,bundleMeasuredDraftLibrary} from '../scripts/measured-draft-bundle.mjs';
 const read=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
 const sources={
   runtime:read('../bridge/build-reference-movento.js'),
@@ -58,6 +60,37 @@ test('resident bundle embeds fixed adapters without automatically starting ordin
  assert.doesNotThrow(()=>new vm.Script(script));assert.ok(!script.includes('\nstartBazisBridge();'));
  assert.ok(script.includes('startResidentHost({"test":true});'));
  assert.ok(script.includes('function runHingedProduct')&&script.includes('function runNativeComposition')&&script.includes('function runCleanSectionedCabinet')&&script.includes('function createNativeDowelMount')&&script.includes('function createNativeSectionHinges')&&script.includes('function runNativeSectionExtension'));
+});
+
+test('compact empty host keeps the readable builder and pins the complete grant-free plan without legacy adapters',()=>{
+  const directory='C:\\Lab\\BazisMcpLab\\host-'+'0'.repeat(32),anchor=directory+'\\anchor.b3d';
+  const input={directory,anchor,revision:'a'.repeat(40),file:{bytes:32,sha256:'0'.repeat(64)}};
+  const host=read('../bridge/resident-host.js'),raw=loadMeasuredDraftSources();
+  const library=bundleMeasuredDraftLibrary(raw);
+  const {script,plan}=bundleEmptyHost(input,library,host,sources.worker);
+  assert.ok(script.includes(library.runtime));
+  assert.ok(script.includes('function nativeWorkerIO('));
+  assert.ok(script.includes('sourceVerificationRequired:true'));
+  assert.ok(plan.includes(library.planBundle));
+  assert.doesNotMatch(plan.toString(),/runMeasuredDraftBuild|BAZIS_MEASURED_DRAFT_GRANT|require\(|\beval\(/);
+  assert.doesNotMatch(script,/startBazisBridge|runNativeSectionExtension|runMovento|runHingedProduct|runNativeComposition|runCleanSectionedCabinet|runDowelCalibrationProbe|nativeWorkerSession|function compileMeasuredDraftRecipe|BAZIS_MEASURED_DRAFT_GRANT/);
+  const config=JSON.parse(script.match(/\nstartResidentHost\((.+)\);\n$/)[1]);
+  assert.deepEqual(config.fingerprints,{measured:library.implementationSha256});
+  assert.deepEqual(config.plan,{bytes:plan.length,sha256:hash(plan)});
+  const full=Buffer.byteLength(library.code);
+  assert.ok(Buffer.byteLength(script)<full/5);
+  assert.ok(script.split('\n').length<library.code.split('\n').length/5);
+  for(const invalid of [host.replace('// BAZIS_LEGACY_END',''),host+'\n// BAZIS_LEGACY_BEGIN\n'])
+    assert.throws(()=>bundleEmptyHost(input,library,invalid,sources.worker),/legacy host boundaries/);
+  for(const invalid of ['',sources.worker+'\n'+sources.worker])
+    assert.throws(()=>bundleEmptyHost(input,library,host,invalid),/native worker IO/);
+  property('empty-host-bundle-eol',8,r=>{
+    const normalize=s=>s.replace(/\r?\n/g,r.pick(['\n','\r\n']));
+    const mixed=Object.fromEntries(Object.entries(raw).map(([k,v])=>[k,normalize(v)]));
+    const actual=bundleEmptyHost(input,bundleMeasuredDraftLibrary(mixed),normalize(host),normalize(sources.worker));
+    assert.equal(hash(actual.script),hash(script));
+    assert.equal(hash(actual.plan),hash(plan));
+  });
 });
 
 test('property: independent LF/CRLF source variants produce identical trusted implementation',()=>{

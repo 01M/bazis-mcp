@@ -35,6 +35,19 @@ test('empty host preparation creates an isolated lab and binds host and measured
  assert.equal(h.ModelPath,path.join(h.RunDirectory,'anchor.b3d'));
  assert.equal(verifyResidentSource(h.RunDirectory,h,revision),h.ScriptSha256);
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h.RunDirectory,'host.json'))),h);
+ const planFile=path.join(h.RunDirectory,'measured-plan.js');
+ const plan=fs.readFileSync(planFile),entry=fs.readFileSync(h.ScriptPath,'utf8');
+ const forged=Buffer.from(plan);
+ forged[forged.indexOf('validateMeasuredDraftRecipe')]^=1;
+ fs.writeFileSync(planFile,forged);
+ assert.throws(()=>verifyResidentSource(h.RunDirectory,h,revision),/plan reconstruction differs/);
+ fs.writeFileSync(planFile,plan);
+ const formatted='\uFEFF'+entry.replace('function withMeasuredPlan(','function withMeasuredPlan (').replaceAll('\n','\r\n');
+ fs.writeFileSync(h.ScriptPath,formatted);
+ assert.equal(verifyResidentSource(h.RunDirectory,h,revision),hash(formatted));
+ fs.writeFileSync(h.ScriptPath,formatted.replace(hash(plan),hash(forged)));
+ assert.throws(()=>verifyResidentSource(h.RunDirectory,h,revision),/source token differs/);
+ fs.writeFileSync(h.ScriptPath,entry);
  if(process.platform==='win32'){
    // Run the unedited bundled entrypoint against the isolated synthetic lab.
    // Only startup is exercised, with no timer, bridge, native loads or sockets.

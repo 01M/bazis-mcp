@@ -76,7 +76,8 @@ function communicating(a,b) {
     u.at.every((x,k)=>mm(x+20*u.axis[k])===mm(v.at[k]+8*v.axis[k]));
 }
 
-export function auditPanelMachining(recipe,sites=[],{tipMm,minWebMm=recipe.minWebMm??4,observedBores}={}) {
+export function auditPanelMachining(recipe,sites=[],{tipMm=recipe.craft?.engineering?.tipMm??recipe.tipMm,
+  minWebMm=recipe.minWebMm??4,observedBores}={}) {
   if (!Number.isFinite(minWebMm) || minWebMm<=0 ||
       (tipMm!==undefined && (!Number.isFinite(tipMm)||tipMm<0))) throw Error('Invalid machining limits');
   const parts=new Map(),issues=[],unverified=[];

@@ -137,7 +137,7 @@ function shelfSites(ctx,shelf,row,rows) {
   flat(shelf,1);
   check(span(shelf,1)>=14 && positive(f) && positive(r) && f>=7.5 && r>=7.5 &&
     mm(span(shelf,2)-f-r)>=15,'FLIPPER dimensions');
-  const bottom=shelf.worldMinMm[1],yMm=mm(bottom+(smooth?6:7));
+  const bottom=shelf.worldMinMm[1],yMm=mm(bottom+7);
   const {below=0,above=0,pitchMm,minEdgeMm}=reserve??{};
   if (reserve!==undefined) {
     fields(reserve,['below','above','pitchMm','minEdgeMm']);
@@ -175,7 +175,7 @@ function shelfSites(ctx,shelf,row,rows) {
     for (const [j,z] of zs.entries()) {
       const id=identity+'/'+(s>0?'left':'right')+'/'+(j?'rear':'front');
       for (const y of levelsMm) {
-        const pin=bore(carrier,[face(carrier),y,z],[-s,0,0],5,9);
+        const pin=bore(carrier,[face(carrier),y,z],[-s,0,0],5,smooth?13:9);
         const margin=Math.min(y-carrier.worldMinMm[1],carrier.worldMaxMm[1]-y,
           z-carrier.worldMinMm[2],carrier.worldMaxMm[2]-z);
         const base=mm(bottom+y-yMm);
@@ -371,14 +371,15 @@ export function workshopLayout(recipe,options,report,geometry) {
     try { requireNativeCalibration([f]); }
     catch { report.unverified.push({id:f.id,code:'catalogCalibrationRequired'}); }
   }
-  // The pinned 2574 36 supplies only the installed pin. Keep prospective
+  // A pinned FLIPPER supplies only the installed pin. Keep prospective
   // rows on its actual world axis, including manual depth adjustments,
   // out of native fittings, calculated machining and purchase quantities.
-  for (const {article,panelId:id,reserveLevels} of recipe.hardwareBindings??[]) {
+  for (const {article,panelId:id,reserveLevels,diagnosticStud} of recipe.hardwareBindings??[]) {
     if (article!=='FLIPPER' || reserveLevels===undefined) continue;
     const pins=physical.filter(f=>f.kind==='shelfSupport' && f.panelIds[1]===id)
       .map(f=>f.bores.find(b=>b.panelId===f.panelIds[0]));
-    check(pins.length===4 && pins.every(b=>b?.d===5 && b.t===9),'FLIPPER reserve requires four installed pins');
+    const pinDepth=diagnosticStud==='2574 50'?13:9;
+    check(pins.length===4 && pins.every(b=>b?.d===5 && b.t===pinDepth),'FLIPPER reserve requires four installed pins');
     const bores=pins.flatMap(({panelId,at:[x,y,z],axis,d,t})=>
       reserveLevels.map(dy=>({panelId,at:[x,mm(y+dy),z],axis:[...axis],d,t})));
     report.unverified.push({id,code:'FLIPPER_RESERVE_NOT_DRILLED',bores});

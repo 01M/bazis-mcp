@@ -294,6 +294,14 @@ function checkBores(recipe,options,report,observedBores,observedPanels) {
     report.unverified.push({id:identity,code:'EJECTOR_BORE_DEPTH_UNVERIFIED'});
   }
   for (const f of sites) {
+    // The measured smooth stud has a 1 mm flange at the carrier.
+    // Shorter gaps require a mesh check against the actual open pocket.
+    if (f.diagnosticStud==='2574 50') {
+      const pin=f.bores[0],shelf=panels.get(f.panelIds[1]),k=pin.axis.findIndex(Boolean);
+      const edge=pin.axis[k]<0?shelf.worldMinMm[k]:shelf.worldMaxMm[k];
+      const gapMm=mm((pin.at[k]-edge)*pin.axis[k]);
+      if (gapMm<1) report.unverified.push({id:shelf.identity,site:f.id,code:'FLIPPER_COLLAR_INTERFERENCE',gapMm});
+    }
     for (const plan of f.bores) {
       const b=observedBores?observedBores.get(plan):plan;
       const id=b.panelId,p=panels.get(id);

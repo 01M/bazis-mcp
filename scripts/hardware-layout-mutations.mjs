@@ -2,7 +2,7 @@ const hinge='workshop hinges use the named screw line, actual overlay and shelf 
 const datum='173L6100 identifies the system row and the measured catalog offset on both signed fronts';
 const frame='property: cup setback, count and plate drilling follow signed axes and finished edges';
 const push='buffer and magnetic pushers separate flange, bore, spring and plate air';
-const shelf='FLIPPER spare drills share one four-support shelf and preserve distinct pin heights';
+const shelf='FLIPPER spare drills share the installed level and preserve distinct pin depths';
 const rows='property: extra shelf rows follow both partition faces without multiplying procurement';
 const kon='through screws require concealed sides and paired dowels, concealed joints keep their cam contract';
 const hand='property: through machining follows the actual receiving hand and explicit exposure';
@@ -64,8 +64,8 @@ export const hardwareLayoutMutations=[
   ['native-label',native,'175H3100|257450|','', 'measured-fittings'],
   ['actual-members',native,'observed.members.map(m=>m?.name)','[]','measured-fittings'],
   ['native-through',native,"f.kind==='connector' && f.bores.some(b=>b.d===8","false && f.bores.some(b=>b.d===8",'measured-fittings'],
-  ['pin',shelf,'smooth?6:7','7'],
-  ['fixing',shelf,'smooth?6:7','6'],
+  ['pin',shelf,'mm(bottom+7)','mm(bottom+(smooth?6:7))'],
+  ['fixing',shelf,'mm(bottom+7)','mm(bottom+(smooth?7:6))'],
   ['housing',shelf,'[0,1,0],15,12','[0,1,0],15,11'],
   ['smooth-only',shelf,'check(smooth && [below,above]','check([below,above]'],
   ['pitch',shelf,'[30,32].includes(pitchMm)','true'],
@@ -74,7 +74,7 @@ export const hardwareLayoutMutations=[
   ['spare',shelf,"put(site(id+'/reserve/'","if (false) put(site(id+'/reserve/'"],
   ['extra-studs',shelf,"f.kind==='shelfSupport'","['reserve','shelfSupport'].includes(f.kind)",'drawing-workshop'],
   ['independent-count',shelf,"planned('shelfSupport','Полкодержатель','2574 20',4)","planned('shelfSupport','Полкодержатель','2574 20',5)",'drawing-inventory'],
-  ['divider',rows,'[-s,0,0],5,9','[-1,0,0],5,9'],
+  ['divider',rows,'[-s,0,0],5,smooth?13:9','[-1,0,0],5,smooth?13:9'],
   ['range',rows,'above+below+1','above+below'],
   ['pair',kon,'dowelOffsetsMm.length===offsetsMm.length','true'],
   ['dowel',kon,'face(8,10),end(8,22)','face(8,10),end(8,20)'],

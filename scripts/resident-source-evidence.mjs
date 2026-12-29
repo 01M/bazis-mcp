@@ -5,7 +5,8 @@
 import ts from 'typescript';
 import vm from 'node:vm';
 import path from 'node:path';
-import {check,same,read,hash,residentHostSource,fileEvidence} from './local-preparation.mjs';
+import {check,same,read,hash,residentHostBundle,fileEvidence} from './local-preparation.mjs';
+import {readSingleLinkFile} from './local-files.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {readEmptySeed} from './empty-seed.mjs';
 
@@ -53,8 +54,13 @@ export function verifyResidentSource(dir,manifest,revision){
   const anchor=manifest.AnchorMode==='empty-seed'?readEmptySeed(manifest.ModelPath):
     read(manifest.ModelPath,64*1024*1024,{singleLink:true});
   check(isDeepStrictEqual(fileEvidence(anchor),manifest.AnchorFile),'Host anchor bytes differ.');
-  const expected=Buffer.from(residentHostSource(dir,manifest.AnchorFile,revision,manifest.LaunchEmptyAuthorized,manifest.AnchorMode),'utf8');
+  const {script,plan}=residentHostBundle(dir,manifest.AnchorFile,revision,manifest.LaunchEmptyAuthorized,manifest.AnchorMode);
+  const expected=Buffer.from(script,'utf8');
   check(hash(expected)===manifest.ScriptSha256,'Trusted host reconstruction differs.');
+  // Only host.js passes through the editor. Require byte equality for the
+  // complete checkout-built plan, even if the host itself is byte-identical.
+  if(plan)check(readSingleLinkFile(path.join(dir,'measured-plan.js'),plan.length,{exactSize:true}).equals(plan),
+    'Trusted measured plan reconstruction differs.');
   const actual=read(manifest.ScriptPath,16*1024*1024,{singleLink:true});
   if(hash(expected)!==hash(actual))verifyFormatting(expected,actual);
   return hash(actual);

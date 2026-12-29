@@ -45,6 +45,22 @@ export function prepareWorkerBundle(input,revision=currentCleanRevision()){
 // Build one trusted resident host. It executes only compiled-in adapters,
 // never the code in a prepared worker file or a request.
 export function bundleResidentHost(input,hostSource,config){
+  if(config.anchorMode==='empty-seed'){
+    const lf=s=>s.replace(/\r\n?/g,'\n');
+    // The worker's shared IO gate is the sole legacy dependency of this host.
+    const io=lf(input.worker).match(/^function nativeWorkerIO\(fs,path,crypto\)\{[\s\S]*?^\}$/gm);
+    if(io?.length!==1)throw Error('Missing or ambiguous native worker IO.');
+    let regions=0;
+    const host=lf(hostSource).replace(/^ *\/\/ BAZIS_LEGACY_BEGIN\n[\s\S]*?^ *\/\/ BAZIS_LEGACY_END\n/gm,()=>{
+      regions++;return '';
+    });
+    if(regions!==6||host.includes('BAZIS_LEGACY_'))throw Error('Invalid legacy host boundaries.');
+    return [io[0],
+      'const measuredDraftPlan={PINNED_SYNTHETIC_FIXTURE:'+JSON.stringify(input.fixture)+'};',
+      'function withMeasuredPlan(measuredDraftPlan){',lf(input.measuredRuntime),
+      'return runMeasuredDraftBuild;','}',host,
+      'startResidentHost('+JSON.stringify(config)+');',''].join('\n');
+  }
   const script=bundleProductWorker({...input,grant:null});
   const marker='\nstartBazisBridge();';
   if(script.split(marker).length!==2)throw Error('Missing or ambiguous bridge startup.');

@@ -654,13 +654,13 @@ test('plan.kinematics enforces multi-module door-vs-drawer limiter without separ
   const rightDoorAnim = anim.recipe.assemblies[0].animatedBlocks.find(b => b.id === 'left/cab/door-right');
   const drawerAnim = anim.recipe.assemblies[1].animatedBlocks[0];
   assert.equal(leftDoorAnim.animation.doorAngleDeg, 110);
-  assert.equal(rightDoorAnim.animation.doorAngleDeg, 86);
+  assert.equal(rightDoorAnim.animation.doorAngleDeg, -86);
   assert.deepEqual(drawerAnim.animation.axisEndMm, [0, 0, -350]);
 
   const snap = exactSnapshotFromRecipe(anim.recipe);
   snap.assemblies[0].animatedBlocks = anim.recipe.assemblies[0].animatedBlocks.map(ab => ({
     id: ab.id, name: ab.name, salonType: ab.salonType, hasAnimation: true, panelIdentities: ab.panelIdentities,
-    animation: { axisStartMm: [0, 0, 0], axisEndMm: [0, 800, 0], doorAngleDeg: ab.animation.doorAngleDeg, doorShiftMm: 0, durationSec: 1 }
+    animation: { ...ab.animation }
   }));
   snap.assemblies[1].animatedBlocks = anim.recipe.assemblies[1].animatedBlocks.map(ab => ({
     id: ab.id, name: ab.name, salonType: ab.salonType, hasAnimation: true, panelIdentities: ab.panelIdentities,
@@ -958,6 +958,8 @@ test('a drawer sharing the door block name has a distinct motion and an independ
   assert.equal(door(build(false)).openingAngleDeg,86);
   const recipe=build(true);
   assert.deepEqual(recipe.assemblies[0].animatedBlocks.map(b=>b.id),['m/drawer/door-left','m/door-left']);
+  door(recipe).openingAngleDeg=85;
+  assert.throws(()=>validateMeasuredDraftRecipe(recipe),/animated door/);
   door(recipe).openingAngleDeg=110;
   assert.throws(()=>validateMeasuredDraftRecipe(recipe),/animated door/);
   const incomplete=structuredClone(recipe);

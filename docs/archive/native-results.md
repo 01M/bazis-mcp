@@ -4,6 +4,23 @@ Local identifiers and artifact fingerprints are abbreviated for privacy. Use the
 
 The first entries cover [Stage 9](../status.md#workshop-canon-v1) and the preceding six-model run. Later sections preserve earlier observations, including superseded next steps. The [current handoff](../../NEXT_SESSION.md) governs any further work.
 
+## Zero-seat and support calibration
+
+On `75b5301`, A and B completed both native reloads, independent readback and anchor restoration. Standalone strict checks of the two witnessed **closed** exports found no issues, duplicate candidates or zero-width profiles. The subsequent failure on C prevents a successful batch claim.
+
+| Case | Geometry and machining | Operator observation |
+| --- | --- | --- |
+| A · +Z | 7 panels, 8 fittings, 32 bores. Twelve Ø2 pilots 37 mm from the side front, two Ø10 × 76 bottom bores. Model seat 0 mm and working air 3 mm. Both 955.1008 contact patches had zero overhang and about 0.25 mm lower margin. | Live acceptance. Both hands opened outward and closed. Zero export warnings. XML matched 7 panels and 32 bores. |
+| B · −Z | 11 panels including an open insert, 4 fittings, 16 bores. Six pilots at 37 mm and one bottom bore at 76 mm. The modeled front sits 3 mm behind the aligned installed faces. | Geometry, drilling and XML passed. The leaf moved into the cabinet. Motion rejected. |
+
+Both salon defaults had +75° angle and 18 mm shift. The saved angle was +110° with zero shift. For A the local axis depth 187 plus block origin 8 gives world Z = 195 at the rear. Left used −Y and right +Y. For B the left axis at local −22 plus origin 25 gives world Z = 3, the outer face. The default −Y axis acting on the +X lever produced +Z motion, opposite to the required −Z. Earlier +Z and rotated lift observations agree with using block-local endpoints. The new [motion checks](../measured-design.md#signed-native-rotation) require a fresh B playback.
+
+**C stopped before commit.** The first smooth stud failed the native hole comparison. No publication or XML. Draft recovery was `reopened-anchor-verified`. The host reported `host-failed`. Retain this attempt without retry.
+
+* Four 2574 20 / 2574 50 pairs supplied 80 + 112 triangles each. The underside flange spanned 15 × 1.2 × 18 mm. The stud spanned 11 × 9 × 9 mm. Side definition mode 0 became calculated mode 2, Ø5 × 13 at +7 from shelf bottom. The open underside bore ran +Y, Ø15 × 12 at 6.5 mm from the end.
+* Four D5 pins supplied 128 triangles each. Mode 2, Ø5 × 9 at −2.5. Each mesh has an 8 mm shaft in the carrier, a 1 mm collar of diameter 7 and 8 mm of bearing past the collar.
+* Offline reconstruction checked all 1,280 triangles, member ranges, 12 local definitions, 12 transformed definitions and 12 calculated bores. At zero clearance the smooth stud flange extended 0.406 mm radially beyond the pocket. Each stud had 14 intersecting triangles, including four reaching the core behind the 0.4 mm edge. The full readback blocks this geometry. Moving the shelf, housing and pocket together by 1 mm per side while holding the stud fixed cleared the reconstructed mesh. Native mounting at that separation is unverified.
+
 ## Zero-seat diagnostic A
 
 On `2dba9db`, case A used +Z, both hands, a 0 mm model seat and 3 mm working air. The failure snapshot contained all eight fittings and 32 calculated bores. Distances below reference **recipe panel planes** because the partial readback did not contain measured panels.

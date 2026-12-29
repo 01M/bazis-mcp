@@ -9,7 +9,7 @@ export const workshopPanelMutations=[
   ['edge-profile',edges,'b.thicknessMm===detail.edgesMm[side]','true','measured-draft-plan'],
   ['d5-seat',bindings,'gap(p)===1.25','gap(p)>=0','measured-hardware-bindings'],
   ['d5-height',bindings,'mm(y-2.5)','mm(y-3)','measured-hardware-bindings'],
-  ['smooth-axis',bindings,'mm(y+(smooth?6:7))','mm(y+7)','measured-hardware-bindings'],
+  ['smooth-axis',bindings,'mm(y+7)','mm(y+(smooth?6:7))','measured-hardware-bindings'],
   ['smooth-conflict',bindings,"!code.includes('257436')",'true','measured-fittings'],
   ['collar',seats,'if (gap(side)<collarMm)','if (false)'],
   ['play',seats,'projectionMm-total','projectionMm-total/2'],

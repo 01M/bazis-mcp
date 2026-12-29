@@ -53,8 +53,12 @@ test('one shared partition binds all opposed rows, rejected levels and purchase 
     ex.shopProfile.machiningPolicy.minWebMm=limit;
     ex.measured.workshopHardware.shelves=r.shuffle(ex.measured.workshopHardware.shelves);
     const c=build(ex,r.pick(['+Z','-Z']));
-    assert.equal(c.ok,staggerMm>=5+limit);
-    assert.equal(c.verdict.issues.length,c.ok?0:12);
+    const thinWall=thickness===16,web=staggerMm<5+limit;
+    assert.equal(c.ok,!thinWall && !web);
+    const walls=c.verdict.issues.filter(i=>i.code==='BORE_WALL_BELOW_MIN');
+    assert.equal(walls.length,thinWall?48:0);
+    assert.ok(walls.every(i=>i.remainingMm===2.5 && i.minWallMm===3));
+    assert.equal(c.verdict.issues.length,walls.length+(web?12:0));
     assert.equal(c.compliance.craftEngineering.shelves.length,4);
     assert.ok(validateMeasuredDraftRecipe(JSON.parse(JSON.stringify(c.recipe))));
   });

@@ -123,6 +123,21 @@ function supportGap(f, panels, widthAxis = 0) {
   requireFit(isShelf && Math.abs(b.axis[widthAxis]) === 1 && gap >= -eps && yOk &&
     b.at[depthAxis] >= shelf.worldMinMm[depthAxis] - eps &&
     b.at[depthAxis] <= shelf.worldMaxMm[depthAxis] + eps, 'invalid shelf support');
+  if (f.diagnosticStud || f.requiredMemberPatterns?.includes('D5')) {
+    const bottom=shelf.worldMinMm[1],sign=b.axis[widthAxis];
+    requireFit(near(b.at[widthAxis],(sign<0?side.worldMaxMm:side.worldMinMm)[widthAxis]) &&
+      same(f.position,b.at.map((v,k)=>k===1?bottom:v)),'incorrect support datum');
+    if (f.diagnosticStud) {
+      const cup=f.bores[1];
+      requireFit(smoothStudy(f) && gap<=1+eps && cup.panelId===shelf.identity &&
+        near(b.at[1],bottom+7) && same(cup.axis,[0,1,0]) &&
+        same(cup.at,f.position.map((v,k)=>k===widthAxis?v-sign*(gap+6.5):v)),
+        'incorrect smooth FLIPPER seat');
+    } else {
+      requireFit(f.bores.length===1 && b.d===5 && b.t===9 && b.drillMode===2 &&
+        near(b.at[1],bottom-2.5) && near(gap,1.25),'incorrect D5 seat or collar clearance');
+    }
+  }
   return Math.max(0, gap);
 }
 
@@ -166,8 +181,10 @@ function smoothStudy(f) {
   return f.diagnosticStud==='2574 50' && f.kind==='shelfSupport' && f.assembly==='composite' &&
     f.meshPolicy==='required' && f.datumMode==='faceFace' &&
     JSON.stringify(f.requiredMemberPatterns)==='["2574 20","2574 50"]' &&
-    f.bores?.length===2 && f.bores[0]?.d===5 && f.bores[0].t===9 &&
-    f.bores[1]?.d===15 && f.bores[1].t===12 && f.bores[1].edgeOpen===true;
+    f.bores?.length===2 && f.bores[0]?.d===5 && f.bores[0].t===13 &&
+    f.bores[0].drillMode===0 && f.bores[0].calculatedDrillMode===2 &&
+    f.bores[1]?.d===15 && f.bores[1].t===12 && f.bores[1].drillMode===2 && f.bores[1].edgeOpen===true &&
+    near(f.bores[0].at?.[1]-f.bores[1].at?.[1],7);
 }
 
 // A digest identifies a file. It cannot certify an unmeasured drilling
@@ -754,6 +771,73 @@ function verifyDoorMembers(f,item,owner,bores,collisions,toleranceMm,allPanels) 
   }
 }
 
+// Check the local definition on its own carrier before trusting the
+// transformed definition or the independently resolved machining.
+function supportDatum(item,index,pose,at,axis,bore) {
+  const raw=item.rawDefinitions?.[index];
+  requireFit(item.rawDefinitions?.length===item.definitions.length && raw &&
+    boreMatches(raw,{...bore,at,axis}) && pose?.length===4 && pose.every(triple),
+    'incorrect local support bore '+item.id);
+  const transform=(v,origin)=>pose[0].map((x,k)=>v.reduce((sum,c,i)=>sum+c*(pose[i+1][k]-x),origin?x:0));
+  requireFit(boreMatches(item.definitions[index],{...bore,at:transform(raw.at,true),axis:transform(raw.axis,false)}),
+    'incorrect support carrier pose '+item.id);
+}
+
+// Work in the signed pin frame. Match all rings, not just the overall
+// cylinder bounds. Weld sub-micrometre transform noise for edge pairing.
+function supportMesh(vertices,pin,k,rings) {
+  const edges=new Set(),seen=new Set();
+  for (let i=0;i<vertices.length;i+=3) {
+    const ids=vertices.slice(i,i+3).map(p=>{
+      if (rings) {
+        const along=(pin.at[k]-p[k])*pin.axis[k],radius=Math.hypot(p[1]-pin.at[1],p[2-k]-pin.at[2-k]);
+        const ring=rings.findIndex(([a,r])=>near(a,along) && near(r,radius));
+        requireFit(ring>=0,'unexpected shelf pin profile');
+        seen.add(ring);
+      }
+      return p.map(x=>Math.round(x*1e6)).join(',');
+    });
+    for (let j=0;j<3;j++) {
+      const a=ids[j],b=ids[(j+1)%3],edge=a+'|'+b;
+      requireFit(a!==b && !edges.has(edge),'invalid support triangle');
+      edges.add(edge);
+    }
+  }
+  requireFit((!rings || seen.size===rings.length) &&
+    [...edges].every(edge=>edges.has(edge.split('|').reverse().join('|'))),'incomplete support mesh');
+}
+
+function smoothPocket(f,item,panels,k,bores,collisions,toleranceMm) {
+  supportGap(f,panels,k);
+  const [root,housing,stud]=item.members,[pin,cup]=f.bores;
+  const [side,shelf]=f.panelIds.map(id=>panels.get(id));
+  requireFit(item.members.length===3 && root.kind==='assembly' && root.triangleCount===0 &&
+    root.boreCount===0 && root.carrier===false && item.carrierCount===2 &&
+    [housing,stud].every(m=>m.parentIndex===0 && m.kind==='fastener' && m.carrier && m.boreCount===1) &&
+    articlePatternRegex('2574 20').test(housing.name) && articlePatternRegex('2574 50').test(stud.name),
+    'unexpected FLIPPER carriers');
+  supportDatum(item,0,housing.pose,[6.5,0,0],[0,-1,0],cup);
+  supportDatum(item,1,stud.pose,[0,0,0],[0,0,-1],pin);
+  const cut=stud.firstTriangle*3,plate=item.vertices.slice(0,cut);
+  requireFit(plate.length && plate.length<item.vertices.length,'missing FLIPPER mesh');
+  supportMesh(plate);
+  supportMesh(item.vertices.slice(cut),pin,k,[[0,4.5],[1,4.5],[1,2.9],[11,2.9]]);
+  const coords=plate.map(p=>[(cup.at[k]-p[k])*pin.axis[k],p[1]-cup.at[1],p[2-k]-cup.at[2-k]]);
+  const bounds=op=>[0,1,2].map(i=>coords.reduce((v,p)=>op(v,p[i]),coords[0][i]));
+  requireFit(same(bounds(Math.min),[-6.5,-1.2,-9]) && same(bounds(Math.max),[8.5,0,9]),
+    'incorrect FLIPPER housing envelope');
+  const stock=(p,b)=>({min:p.worldMinMm,max:p.worldMaxMm,holes:[{...b,entry:b.at}],toleranceMm});
+  requireFit(!collisions(stock(side,bores[0])).length,'FLIPPER cuts carrier');
+  let radialExcessMm=0;
+  const pocket=bores[1];
+  const hits=collisions({...stock(shelf,pocket),onIntersection:poly=>{
+    for (const p of poly) radialExcessMm=Math.max(radialExcessMm,
+      Math.hypot(p[0]-pocket.at[0],p[2]-pocket.at[2])-pocket.d/2);
+  }});
+  // Preserve the diagnostic geometry. A full readback rejects every hit.
+  return {intersectingTriangles:hits.length,radialExcessMm};
+}
+
 export function verifyFittingEvidence(fittings, assemblies, actual, calculated, observedBores) {
   requireFit(Array.isArray(actual) && actual.length===fittings.length && Array.isArray(calculated), 'inventory mismatch');
   requireNativeCalibration(fittings,actual);
@@ -796,13 +880,16 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated, 
     }
     const toleranceMm = item.float32Source === true ? 1e-4 : 0;
     const collisions = prepareMesh(vertices);
+    const supportWidth = f.kind==='shelfSupport' &&
+      assemblies.some(a=>a.quarterTurn && a.panels.includes(panels.get(f.panelIds[1]))) ? 2 : 0;
     if (composite) {
       requireFit(vertices.length>0 && vertices.length%3===0 && ['global','local','mixed'].includes(frame), 'physical mesh required');
       const strike=fittingArticles(f,item).includes('955.1008');
       requireFit(!strike || f.kind==='ejector','955.1008 requires an ejector');
       requireFit(!strike || fittingArticles(f).includes('955.1008'),'unexpected adhesive strike');
-      if (strike || f.modelGapMm===0 || item.members.some(m=>m.firstTriangle!==undefined || m.triangleCount!==undefined))
+      if (strike || f.modelGapMm===0 || f.diagnosticStud || item.members.some(m=>m.firstTriangle!==undefined || m.triangleCount!==undefined))
         checkMemberRanges(item);
+      const shelfPocket=f.diagnosticStud && smoothPocket(f,item,panels,supportWidth,matched,collisions,toleranceMm);
       const detail=(strike || f.kind==='hinge') && verifyDoorMembers(f,item,
         assemblies.find(a=>a.panels.includes(panels.get(f.panelIds[1]))),matched,collisions,toleranceMm,panels);
       for (const [id,p] of panels) {
@@ -810,7 +897,8 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated, 
         requireFit(collisions({id,min:p.worldMinMm,max:p.worldMaxMm,toleranceMm}).length===0,
           'composite mesh cuts foreign panel ' + f.id + ' ' + id);
       }
-      return {id:f.id,assembly:'composite',physicalMeshVerified:true,frame,toleranceMm,
+      return {id:f.id,assembly:'composite',physicalMeshVerified:!shelfPocket?.intersectingTriangles,frame,toleranceMm,
+        ...(shelfPocket?{shelfPocket}:{}),
         memberCount:item.members.length,carrierCount:item.carrierCount,...detail};
     }
     requireFit(vertices.length>0 && ['global','local'].includes(frame), 'physical mesh required');
@@ -831,8 +919,6 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated, 
       }
       return {id:f.id,physicalMeshVerified:true,frame,toleranceMm};
     }
-    const supportWidth = f.kind==='shelfSupport' &&
-      assemblies.some(a=>a.quarterTurn && a.panels.includes(panels.get(f.panelIds[1]))) ? 2 : 0;
     const gap = f.kind==='shelfSupport' ? supportGap(f,panels,supportWidth) : null;
     const result = verifyCatalogFittingPlacement({vertices,nativeHole,expectedBore:f.bores[0],
       collarClearanceMm:gap,foreignPanels});
@@ -840,6 +926,13 @@ export function verifyFittingEvidence(fittings, assemblies, actual, calculated, 
     if (gap!==null) {
       const shelf = panels.get(f.panelIds[1]);
       result.metrics.supportRadiusMm = verifyShelfContact(vertices,nativeHole,shelf,supportWidth);
+      if (f.requiredMemberPatterns?.includes('D5')) {
+        supportDatum(item,0,item.pose,[0,2.5,0],[-1,0,0],f.bores[0]);
+        supportMesh(vertices,f.bores[0],supportWidth,[[-8,2.5],[0,2.5],[0,3.5],[1,3.5],[1,2.5],[9,2.5]]);
+        const m=result.metrics;
+        requireFit(near(m.collarDiameterMm,7) && near(m.collarThicknessMm,1) && near(m.depthMm,8) &&
+          near(m.projectionMm,9) && near(m.shaftDiameterMm,5) && near(m.supportRadiusMm,2.5),'incorrect D5 mesh');
+      }
     }
     return {id:f.id,physicalMeshVerified:true,frame,toleranceMm,metrics:result.metrics};
   });

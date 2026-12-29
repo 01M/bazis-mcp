@@ -545,6 +545,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         vertices,
         frame,
         ...(meshLeaves ? { float32Source: float32Leaves === meshLeaves } : {}),
+        ...(site.diagnosticStud ? {rawDefinitions} : {}),
         definitions
       };
     }
@@ -559,6 +560,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     check(pose.every(p=>p.every(Number.isFinite)), 'Invalid fitting pose.');
     rawById.set(id, Array.from({length:o.Holes.Count},(_,i)=>readHole(o.Holes.Items[i])));
     return {id,datumMode:site.datumMode,resolvedDatumMode:modeName,pose,name:o.Name,...mesh,
+      ...(site.kind==='shelfSupport' && site.requiredMemberPatterns?.includes('D5') ? {rawDefinitions:rawById.get(id)} : {}),
       definitions:Array.from({length:o.Holes.Count},(_,i)=>readHole(o.Holes.Items[i],o))};
   }
 
@@ -622,6 +624,13 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
             doorShiftMm: a.DoorShift,
             durationSec: a.Duration
           };
+          // The readback oracle adds only the assembly origin to each
+          // endpoint. Confirm that the native owner really uses this frame.
+          const origin = arr(root.ToGlobal(vec([0,0,0])));
+          for (const point of [animData.axisStartMm,animData.axisEndMm]) {
+            check(equalVec(arr(member.ToGlobal(vec(point))),point.map((n,i)=>n+origin[i])),
+              'Unexpected animation coordinate frame on ' + subId);
+          }
         }
         animatedBlocks.push({
           id: subId,
@@ -1054,19 +1063,10 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
           anim.AxisEnd = vec(ab.animation.axisEndMm);
           anim.Duration = ab.animation.durationSec;
         } else {
-          // A lift always carries its finished top edge. A salon default may
-          // have a different axis, sign or direction on the return wing.
-          if (ab.salonType === 'doorLift') {
-            check(ab.animation.axisStartMm && ab.animation.axisEndMm, 'Missing explicit lift axis.');
-          }
-          if (ab.animation.axisStartMm && ab.animation.axisEndMm) {
-            anim.AxisStart = vec(ab.animation.axisStartMm);
-            anim.AxisEnd = vec(ab.animation.axisEndMm);
-            anim.DoorAngle = ab.animation.doorAngleDeg;
-          } else {
-            const sign = defaultAnim && typeof defaultAnim.doorAngleDeg === 'number' && defaultAnim.doorAngleDeg < 0 ? -1 : 1;
-            anim.DoorAngle = sign * ab.animation.doorAngleDeg;
-          }
+          // Salon defaults are diagnostic only, even for linear cabinets.
+          anim.AxisStart = vec(ab.animation.axisStartMm);
+          anim.AxisEnd = vec(ab.animation.axisEndMm);
+          anim.DoorAngle = ab.animation.doorAngleDeg;
           anim.DoorShift = ab.animation.doorShiftMm;
           anim.Duration = ab.animation.durationSec;
         }

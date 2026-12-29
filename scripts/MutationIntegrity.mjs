@@ -32,7 +32,7 @@ import {craftMutations} from './craft-mutations.mjs';
 import {machiningWebMutations} from './machining-web-mutations.mjs';
 import {compactRdMutations} from './compact-rd-mutations.mjs';
 import {hardwareLayoutMutations} from './hardware-layout-mutations.mjs';
-import {flipperBindingMutations} from './flipper-binding-mutations.mjs';
+import {flipperBindingMutations,supportCalibrationMutations} from './flipper-binding-mutations.mjs';
 import {tallMagneticMutations} from './tall-magnetic-mutations.mjs';
 import {hingeMotionMutations} from './hinge-motion-mutations.mjs';
 import {workshopPolicyMutations} from './workshop-policy-mutations.mjs';
@@ -46,8 +46,27 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...['+Z','-Z'].flatMap(facing=>['Left','Right'].map(hand=>[
+   'anim-inward-'+(facing==='+Z'?'plus':'minus')+'-z-'+hand.toLowerCase(),
+   'bridge/measured-draft-runtime.js','tests/measured-draft-runtime.test.mjs',
+   'side hinges reject inward velocity on both hands, front signs and native reloads',
+   [['anim.DoorAngle = ab.animation.doorAngleDeg;',
+     `anim.DoorAngle = ab.animation.doorAngleDeg * (grant.recipe.frontFacing==='${facing}' && ab.salonType==='door${hand}' ? -1 : 1);`]]
+ ])),
+ ...[
+   ['admit-inward','speed > 0','speed !== 0'],
+   ['readback-ignore-inward','if (!opensOutward(recipe.frontFacing,expectedAsm.quarterTurn','if (false && !opensOutward(recipe.frontFacing,expectedAsm.quarterTurn'],
+   ['ignore-quarter-turn',"rotateVector([0,0,frontFacing==='+Z'?1:-1],turn)","[0,0,frontFacing==='+Z'?1:-1]",
+     'property: corner return velocity follows the actual free edge after either quarter turn'],
+   ['wide-rear-pivot','lift || p.openingAngleDeg > 90','lift',
+     'property: wide swings clear the zero-seat side and preserve the finished hinge edge']
+ ].map(([id,from,to,title])=>['anim-'+id,'scripts/measured-draft-plan.mjs','tests/measured-draft-runtime.test.mjs',
+   title??'side hinges reject inward velocity on both hands, front signs and native reloads',[[from,to]]]),
+ ['anim-discard-native-frame','bridge/measured-draft-runtime.js','tests/measured-draft-runtime.test.mjs',
+   'side hinges reject inward velocity on both hands, front signs and native reloads',
+   [['equalVec(arr(member.ToGlobal(vec(point))),point.map((n,i)=>n+origin[i]))','true']]],
  ...workshopPanelMutations,...workshopCanonMutations,
- ...flipperBindingMutations,
+ ...flipperBindingMutations,...supportCalibrationMutations,
  ...tallMagneticMutations,
  ...[
    ['implicit-zero','shelfGap: undefined','shelfGap: 0'],
@@ -291,6 +310,11 @@ const mutations=[
  ["empty-draft-reload","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","empty draft detects seed changes at each reload and never retries an uncertain restore",[["verifyFileMatches(candidatePath, candidateFile);\n    if (empty) verifyStartFile();","verifyFileMatches(candidatePath, candidateFile);"]]],
  ["empty-draft-uid","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","empty draft starts without deletion, allows fresh UIDs and verifies both reloads and restoration",[["if (!empty && (rootUid === '105'","if ((rootUid === '105'"]]],
  ["empty-draft-owner","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","empty draft checks bytes before loading and refuses to restore over an unrelated document",[["[grant.startModelPath, candidatePath, grant.outputPath].some(file => same(file, currentFileData.filename))","true"]]],
+ ["compact-host-legacy-worker","scripts/product-worker-bundle.mjs","tests/product-worker-bundle.test.mjs","compact empty host keeps the readable builder and pins the complete grant-free plan without legacy adapters",[["return [io[0],","return [lf(input.worker),"]]],
+ ["compact-host-relabel-plan","scripts/local-preparation.mjs","tests/product-worker-bundle.test.mjs","compact empty host keeps the readable builder and pins the complete grant-free plan without legacy adapters",[["fingerprints:{measured:measured.implementationSha256}","fingerprints:{measured:hash(plan)}"]]],
+ ["compact-host-swap-plan","bridge/resident-host.js","tests/resident-host.test.mjs","empty host rechecks plan bytes at dispatch before claiming a job and after restoring the anchor",[["const source=readPlan();","const source=read(path.join(dir,'measured-plan.js'),16*1024*1024);"]]],
+ ["compact-host-late-plan","bridge/resident-host.js","tests/resident-host.test.mjs","empty host rechecks plan bytes at dispatch before claiming a job and after restoring the anchor",[["if(empty)readPlan();",""]]],
+ ["compact-host-ignore-builder","bridge/resident-host.js","tests/measured-draft-runtime.test.mjs","compact host entrypoint runs the checked plan and native builder through both synthetic reloads",[["const build=empty?measuredBuilder():runMeasuredDraftBuild;","const build=runMeasuredDraftBuild;"]]],
  ["empty-host-startup","bridge/resident-host.js","tests/resident-host.test.mjs","empty host requires a pinned empty document at startup and before dispatch",[["else verifyEmptyDocument();","else {}"]]],
  ["empty-host-pin","bridge/resident-host.js","tests/resident-host.test.mjs","empty host refuses foreign seeds and legacy routes before loading",[["!Object.hasOwn(o,'fixture')&&sameSeed(o.emptySeed)","!Object.hasOwn(o,'fixture')"]]],
  ["empty-host-mixed","bridge/resident-host.js","tests/resident-host.test.mjs","empty host refuses foreign seeds and legacy routes before loading",[["!Object.hasOwn(o,'fixture')&&sameSeed(o.emptySeed)","sameSeed(o.emptySeed)"]]],
@@ -360,7 +384,7 @@ const mutations=[
  ["corner-residual","scripts/measured-corner.mjs","tests/measured-draft-runtime.test.mjs","corner admission distrusts declarations, wall closure and moving datums",[["eq(start+row.spanMm,row.lengthMm)","true"]]],
  ["corner-filler-gap","scripts/measured-corner.mjs","tests/measured-draft-runtime.test.mjs","corner admission distrusts declarations, wall closure and moving datums",[["projection+handle+c.clearanceMm","projection+c.clearanceMm"]]],
  ["corner-hinge-hand","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","corner admission distrusts declarations, wall closure and moving datums",[["asm.quarterTurn===1?(p.hingeSide","false?(p.hingeSide"]]],
- ["corner-hinge-axis","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","corner admission distrusts declarations, wall closure and moving datums",[["equalVec(a.axisStartMm,point(first.worldMinMm[1]))","true"]]],
+ ["corner-hinge-axis","scripts/measured-draft-plan.mjs","tests/measured-draft-runtime.test.mjs","corner admission distrusts declarations, wall closure and moving datums",[["equalVec(a.axisStartMm,point(first.worldMinMm[1]),0)","true"]]],
  ["corner-edge-plane","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","corner leaf pivots, edge indices and panel frames survive both stored copies",[["inspectContourSegments(panel, p.frontPlaneZ, p.frontAxis)","inspectContourSegments(panel, p.frontPlaneZ)"]]],
  ["corner-band-readback","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","corner leaf pivots, edge indices and panel frames survive both stored copies",[["const axis = facing === '+X' || facing === '-X' ? 0 : 2;","const axis = 2;"]]],
  ["corner-movento-basis","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","corner MOVENTO follows both perpendicular axes through numbering and reloads",[["reverse ? -turn : turn","turn"]]],
@@ -747,7 +771,7 @@ const mutations=[
  ["mount-middle-shift","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","calibrated unsprung hinges use the measured cup and pilot coordinates",[["mm(door.worldMinMm[1]+h/2)","mm(door.worldMinMm[1]+h/2+1)"]]],
  ["mount-no-third","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","calibrated unsprung hinges use the measured cup and pilot coordinates",[["if (count === 3) levels.push","if (false) levels.push"]]],
  ["mount-flipper-pocket","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["mm(edgeX+s*6.5)","mm(edgeX+s*5.5)"]]],
- ["mount-flipper-pin","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["mm(y+(smooth?6:7))","mm(y+6)"]]],
+ ["mount-flipper-pin","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["mm(y+7)","mm(y+6)"]]],
  ["mount-flipper-through","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["calculatedDrillMode:2","calculatedDrillMode:1"]]],
  ["mount-flipper-rear","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","FLIPPER bindings follow the actual shelf edges and drilling modes",[["rear+f*(b.rearInsetMm","rear-f*(b.rearInsetMm"]]],
  ["mount-wrong-pitch","scripts/measured-hardware-bindings.mjs","tests/measured-hardware-bindings.test.mjs","hardware bindings reject unsupported doors, carriers and ambiguous calibration",[["equal(c.pilotOffsetMm-c.cupOffsetMm,9.5)","true"]]],
@@ -959,7 +983,7 @@ const mutations=[
  ["drawer-misclassify-door","scripts/measured-panel-semantics.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["if (drawer) return drawer;","if (drawer && !panelId.startsWith('door-left-')) return drawer;"]]],
  ["drawer-name-alias","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","a drawer sharing the door block name has a distinct motion and an independently checked angle",[["panels.some(p => p.panelId === id)","false"]]],
  ["drawer-missing-box","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","a drawer sharing the door block name has a distinct motion and an independently checked angle",[["owned.length === (dr.front ? 6 : 5) &&",""]]],
- ["door-angle-drift","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","a drawer sharing the door block name has a distinct motion and an independently checked angle",[["(corner?Math.abs(a.doorAngleDeg):a.doorAngleDeg) === first.openingAngleDeg","true"]]],
+ ["door-angle-drift","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","a drawer sharing the door block name has a distinct motion and an independently checked angle",[["Math.abs(a.doorAngleDeg) === first.openingAngleDeg","true"]]],
  ["drawer-facade-alias","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","unfronted drawer motion never aliases another drawer facade",[["panels.some(p => p.panelId === id)","panels.some(p => p.panelId === id && p.role === 'door')"]]],
  ["drawer-detached-spec","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","drawer slot ownership survives reserved names, common prefixes and changed animated membership",[["if (raw.role !== undefined) {","if (false) {"]]],
  ["plan-movento-runner-typo","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","compileMeasuredDraftRecipe rejects MOVENTO 760H drawer finished sides exceeding 16 mm via spec.drawers.runner",[["if (dr?.runner === 'blum-movento-760h') {","if (dr?.system === 'blum-movento-760h') {"]]],
@@ -989,7 +1013,7 @@ const mutations=[
  ["front-plus-z-drawer-slide","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","plan.kinematics enforces multi-module door-vs-drawer limiter without separate compiler option",[["axisEndMm: [0, 0, frontPlusZ ? dr.nominalLengthMm : -dr.nominalLengthMm],","axisEndMm: [0, 0, -dr.nominalLengthMm],"]]],
  ["front-plus-z-runner-box","scripts/measured-fittings.mjs","tests/measured-draft-runtime.test.mjs","native BAZIS +Z face-forward orientation places fronts at +Z, unrotates MOVENTO, slides drawers +Z, and survives both reloads",[["const zOk = frontPlusZ\n    ? f.position[2] <= sideMaxZ + eps && f.position[2] - f.boxSize[2] >= sideMinZ - eps\n    : f.position[2] >= sideMinZ - eps && f.position[2] + f.boxSize[2] <= sideMaxZ + eps;","const zOk = f.position[2] >= sideMinZ - eps && f.position[2] + f.boxSize[2] <= sideMaxZ + eps;"]]],
  ["anim-skip-salon-type","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","animated drawers and doors with kinematics limiters and geometry-grouped numbering survive ArrangeObjects and both native reloads",[["sub.SalonType = objectData.salonType[ab.salonType];","/* skipped salonType */"]]],
- ["anim-skip-door-angle","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","animated drawers and doors with kinematics limiters and geometry-grouped numbering survive ArrangeObjects and both native reloads",[["anim.DoorAngle = sign * ab.animation.doorAngleDeg;","/* skipped doorAngle */"]]],
+ ["anim-skip-door-angle","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","animated drawers and doors with kinematics limiters and geometry-grouped numbering survive ArrangeObjects and both native reloads",[["anim.DoorAngle = ab.animation.doorAngleDeg;","/* skipped doorAngle */"]]],
  ["anim-skip-drawer-slide","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","animated drawers and doors with kinematics limiters and geometry-grouped numbering survive ArrangeObjects and both native reloads",[["        if (ab.animation.kind === 'slide') {\n          anim.AxisStart = vec(ab.animation.axisStartMm);\n          anim.AxisEnd = vec(ab.animation.axisEndMm);","        if (ab.animation.kind === 'slide') {\n          anim.AxisStart = vec(ab.animation.axisStartMm);\n          /* skipped drawerSlide */"]]],
  ["numbering-ignore-group-mode","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","animated drawers and doors with kinematics limiters and geometry-grouped numbering survive ArrangeObjects and both native reloads",[["opts.comparePanelNames = grant.recipe.numbering?.comparePanelNames !== false;","opts.comparePanelNames = true;"]]],
  ["xml-verify-ignore-group-names","scripts/measured-xml-verify.mjs","tests/measured-xml-verify.test.mjs","supports grouped XML panel rows with quantity > 1 for identical parts",[["const ignoreNames = options.ignoreNames === true || recipe.numbering?.comparePanelNames === false;","const ignoreNames = false;"]]],

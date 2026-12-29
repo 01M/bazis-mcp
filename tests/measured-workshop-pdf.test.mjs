@@ -249,23 +249,33 @@ test('compact partition PDF separates opposed drilling by Z and retains all bloc
     const {measured,shopProfile}=partitionRack({staggerMm,thickness,pitchMm});
     const opts={layout:'compact-rd',shopProfile};
     const {recipe,ok}=compileMeasuredDraftRecipe(planMeasured(measured,opts),opts);
-    assert.equal(ok,staggerMm>0);
+    // The stagger can resolve opposing bores but cannot restore the wall
+    // lost to a 13 mm pin bore and the 0.5 mm drill point.
+    const thin=thickness===16;
+    assert.equal(ok,!thin && staggerMm>0);
     const pack=buildMeasuredDrawingPack(recipe,opts);
     assert.deepEqual(verifyMeasuredDrawingPack(recipe,pack,opts).issues,[]);
-    assert.equal(pack.sheets.length,staggerMm?4:5);
+    assert.equal(pack.sheets.length,thin?6:staggerMm?4:5);
     const body=pack.sheets[3],rows=body.tables.find(t=>t.id==='rd-reserve-1').rows;
     const pair=(45+staggerMm)+' / '+(291-staggerMm);
     assert.deepEqual(rows.map(r=>r[5]),['45 / 291','45 / 291',pair,pair]);
     assert.deepEqual(rows.map(r=>r[1]),['1 / 5','1 / 5','5 / 2','5 / 2']);
     const issues=pack.sheets.flatMap(s=>s.tables.filter(t=>t.id.startsWith('rd-conflicts-')).flatMap(t=>t.rows));
-    assert.equal(issues.length,staggerMm?0:12);
-    assert.ok(issues.every(r=>r[0]==='5' && r[1]==='Пересечение' && r[3]==='0 / 4'));
+    const walls=issues.filter(r=>r[1]==='Тонкая стенка · 2574 50');
+    const opposed=issues.filter(r=>r[1]==='Пересечение');
+    assert.equal(walls.length,thin?48:0);
+    assert.ok(walls.every(r=>r[3]==='2,5 / 3'));
+    assert.equal(opposed.length,staggerMm?0:12);
+    assert.ok(opposed.every(r=>r[0]==='5' && r[3]==='0 / 4'));
+    assert.equal(issues.length,walls.length+opposed.length);
     const sheets=pack.sheets.slice(3);
     const ink=pdfCells(renderDrawingAlbumPdf({...pack,sheets}));
     for(const [i,s] of sheets.entries()) assertInstallationCells(s,ink[i].filter(p=>p.x>=224),'PDF');
   }
   check(16,18,32);
   check(0,18,32);
+  check(16,16,32);
+  check(0,16,32);
   property('compact opposite Z pairs',3,({int,pick})=>check(int(12,48),pick([16,18]),pick([30,32])));
 });
 

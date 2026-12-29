@@ -80,6 +80,12 @@ Legacy packages retain their original checkout and start mode. Only legacy hosts
 
 A resident grant is valid only on its authorized host route. Keep the script copy for evidence. Never run it manually, convert it to standalone, clear a marker or replace a job after a timeout. Stop the ordinary bridge before either route.
 
+#### Compact empty host
+
+For a fresh `empty-seed` package open only the generated anchor and `host.js`. Leave the adjacent `measured-plan.js` untouched. It contains the complete measured library without private grants. The controller reconstructs both files from the checkout. Editor changes to the entrypoint require the existing AST comparison and exact running digest. The library must match byte for byte. The host checks the pinned size and SHA-256 and compiles that same buffer with the built-in VM before claiming a draft. No request can supply a source path. A missing library, failed check or unavailable VM stops the attempt. Preserve all evidence and do not retry.
+
+The legacy anchor keeps its workers and embedded library. The empty host has passed synthetic dispatch and reloads. Record actual editor load time separately from handshake and job execution during the next authorized batch.
+
 #### One real order
 
 Use one PowerShell 7 session after [preflight](#1-environment--preflight). Set `BAZIS_EMPTY_SEED` as described under [private inputs](#private-inputs). Set `BAZIS_ORDER`, `BAZIS_PANEL_MATERIALS`, `BAZIS_SHOP_PROFILE`, `BAZIS_MATERIAL_CATALOG` and `BAZIS_CATALOG_MANIFEST` to absolute private JSON paths for the measured design, complete panel map, shop rules, materials and exact fitting files. This example uses a front band with confirmed thickness `BAZIS_BAND_MM` and material `BAZIS_BAND_MATERIAL` (name, carriage return, article).

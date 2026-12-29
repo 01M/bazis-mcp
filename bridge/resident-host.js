@@ -30,11 +30,30 @@ function startResidentHost(config){
   }
   check((empty||!Object.hasOwn(config,'anchorMode'))&&manifest.AnchorMode===config.anchorMode&&
     sameSeed(manifest.AnchorFile),'Host anchor pin or mode differs.');
+  function readPlan(){
+    const file=path.join(dir,'measured-plan.js');
+    check(same(fs.realpathSync.native(file),file)&&Number.isSafeInteger(config.plan?.bytes)&&
+      config.plan.bytes<=16*1024*1024,'Invalid measured plan path or size.');
+    return bytes(file,config.plan);
+  }
+  function measuredBuilder(){
+    // The controller has checked the entrypoint and the complete plan against
+    // its checkout. Compile the pinned bytes themselves, never reopen by path.
+    const source=readPlan();
+    const script=new (require('vm').Script)(source.toString('utf8'),{filename:'measured-plan.js'});
+    const plan=script.runInThisContext()({
+      VectorMake:(x,y)=>geometry2d.VectorMake(x,y),NewContour:()=>geometry2d.NewContour()
+    });
+    check(plan.PINNED_SYNTHETIC_FIXTURE.sha256===measuredDraftPlan.PINNED_SYNTHETIC_FIXTURE.sha256,
+      'Measured plan fixture differs.');
+    return withMeasuredPlan(plan);
+  }
   function verifyAnchorFile(){
     const data=bytes(config.anchor,config.file);
     if(empty)check(same(fs.realpathSync.native(config.anchor),config.anchor)&&
       data.subarray(0,4).toString('latin1')==='BZ85'&&
       config.file.sha256!==measuredDraftPlan.PINNED_SYNTHETIC_FIXTURE.sha256,'Wrong empty anchor format.');
+    if(empty)readPlan();
   }
   function verifyEmptyDocument(){
     if(empty)check(currentFileData.model?.Count===0,'Expected an empty native document.');
@@ -86,6 +105,7 @@ function startResidentHost(config){
     try{write(path.join(dir,'host-stopped.json'),failure);}catch{}
     console.error('[RESIDENT HOST]',failure.message);stop();
   }
+  // BAZIS_LEGACY_BEGIN
   // This route runs only compiled-in private extension code. The exact
   // data grant is reconstructed independently by the local controller.
   function startExtension(r,wd){
@@ -142,6 +162,7 @@ function startResidentHost(config){
     write(path.join(wd,'host-complete.json'),expected);
     fs.unlinkSync(request);pendingExtension=null;active=false;
   }
+  // BAZIS_LEGACY_END
   // This route runs only compiled-in universal measured-draft code. The exact
   // data grant is verified independently by the local controller before and after.
   function startMeasuredDraft(r,wd){
@@ -169,13 +190,14 @@ function startResidentHost(config){
       }
     };
     verifyInputs();
+    const build=empty?measuredBuilder():runMeasuredDraftBuild;
     claim(r,wd);
     active=true;
     check(modelIOOperations.LoadModelFromFile(g.startModelPath)&&same(currentFileData.filename,g.startModelPath),'Cannot open measured draft start model.');
     verifyEmptyDocument();
     if(empty)verifyInputs();
     admissionOpen(r);
-    runMeasuredDraftBuild(g,true);
+    build(g,true);
     notRevoked();
     const receiptData=read(receiptPath,256*1024*1024),draftReceipt=JSON.parse(receiptData.toString('utf8'));
     check(draftReceipt.status==='MeasuredDraftReopened'&&draftReceipt.projectId===r.measuredId&&draftReceipt.anchorRestored===true&&
@@ -221,6 +243,7 @@ function startResidentHost(config){
     write(path.join(wd,'host-complete.json'),expected);
     fs.unlinkSync(request);pendingMeasured=null;active=false;
   }
+  // BAZIS_LEGACY_BEGIN
   // Controller acknowledgement is a local, exact request-bound admission,
   // not a remote grant. Once acknowledged, normal jobs may outlive the startup deadline.
   function acknowledged(r,wd){
@@ -246,14 +269,19 @@ function startResidentHost(config){
     if(acknowledged(r,wd))return true;
     admissionOpen(r);return false;
   }
+  // BAZIS_LEGACY_END
   function tick(){
     if(stopped)return;
     let workerDir;
     try{
+      // BAZIS_LEGACY_BEGIN
       if(pendingExtension){workerDir=pendingExtension.directory;completeExtension();return;}
+      // BAZIS_LEGACY_END
       if(pendingMeasured){workerDir=pendingMeasured.directory;completeMeasuredDraft();return;}
       if(active){
+        // BAZIS_LEGACY_BEGIN
         if(activeWorker){workerDir=activeWorker.wd;workerAuthorized(activeWorker.r,workerDir);}
+        // BAZIS_LEGACY_END
         return;
       }
       notRevoked();
@@ -272,18 +300,21 @@ function startResidentHost(config){
       const r=json(request);
       admissionOpen(r);
       check(!empty||Object.hasOwn(r,'measuredId'),'Empty host accepts measured drafts only.');
+      // BAZIS_LEGACY_BEGIN
       if(Object.hasOwn(r,'extensionId')){
         check(Object.keys(r).length===4&&typeof r.extensionId==='string'&&/^extension-probe-[a-f0-9]{32}$/.test(r.extensionId)&&
           /^[a-f0-9]{64}$/.test(r.grantSha256??'')&&r.hostScriptSha256===scriptHash&&digest(read(manifest.ScriptPath,16*1024*1024))===scriptHash,
           'Host extension request identity differs.');
         workerDir=path.join(lab,r.extensionId);canonical(workerDir);startExtension(r,workerDir);return;
       }
+      // BAZIS_LEGACY_END
       if(Object.hasOwn(r,'measuredId')){
         check(Object.keys(r).length===4&&typeof r.measuredId==='string'&&/^measured-[a-f0-9]{32}$/.test(r.measuredId)&&
           /^[a-f0-9]{64}$/.test(r.grantSha256??'')&&r.hostScriptSha256===scriptHash&&digest(read(manifest.ScriptPath,16*1024*1024))===scriptHash,
           'Host measured draft request identity differs.');
         workerDir=path.join(lab,r.measuredId);canonical(workerDir);startMeasuredDraft(r,workerDir);return;
       }
+      // BAZIS_LEGACY_BEGIN
       check(Object.keys(r).length===3&&typeof r.workerId==='string'&&/^movento-worker-[a-f0-9]{32}$/.test(r.workerId)&&
         r.hostScriptSha256===scriptHash&&digest(read(manifest.ScriptPath,16*1024*1024))===scriptHash,
         'Host source verification or request identity differs.');
@@ -334,6 +365,7 @@ function startResidentHost(config){
           }catch(error){failed(error,workerDir);}
         }
       });
+      // BAZIS_LEGACY_END
     }catch(error){failed(error,workerDir);}
   }
   globalThis[symbol]=true;

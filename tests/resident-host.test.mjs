@@ -23,18 +23,29 @@ function fixture(start='anchor',editor=x=>x,options={}){
  put(script,editor(trusted));
  const config={directory:dir,anchor,file,revision,fingerprints:{movento:fingerprint,hinged:fingerprint,project:fingerprint,measured:fingerprint},allowEmptyStartup:start!=='anchor',
    ...(empty?{anchorMode:'empty-seed'}:{})};
+ const planFile=p.join(dir,'measured-plan.js');
+ if(empty){
+   const plan=Buffer.from('(() => ({PINNED_SYNTHETIC_FIXTURE:'+JSON.stringify(PINNED_SYNTHETIC_FIXTURE)+'}))');
+   config.plan={bytes:plan.length,sha256:sha(plan)};
+   put(planFile,plan);
+ }
  const native=start==='anchor'?{filename:anchor,model:{Count:count}}:{filename:start==='foreign'?'C:\\Customer\\order.b3d':'',model:{Count:start==='nonempty'?1:0}};let tick,continued=0,cancelled=0,links=1,now=Date.now(),afterLoad=()=>{},deferReady=false,aborted=0,measuredReceiptPatch={};
  const fake={existsSync:f=>files.has(f)||folders.has(f),lstatSync:()=>({isSymbolicLink:()=>false}),realpathSync:f=>f,
    statSync:f=>({isFile:()=>files.has(f),size:files.get(f)?.length,nlink:f===p.join(dir,'request.json')?links:1}),
-   readFileSync:f=>{if(!files.has(f))throw Error('missing '+f);return files.get(f);},
+   readFileSync:f=>{
+     if(!files.has(f))throw Error('missing '+f);
+     if(f===p.join(dir,'request.json')&&options.swapAtRequest)options.swapAtRequest(files,planFile);
+     return files.get(f);
+   },
    writeFileSync(f,b,o){assert.equal(o.flag,'wx');assert.ok(!files.has(f),'overwrite '+f);put(f,b);},
    unlinkSync:f=>{assert.ok(files.delete(f));}};
  fake.realpathSync.native=f=>f;
- const ctx={Date:{now:()=>now},require:n=>n==='fs'?fake:n==='path'?path:n==='crypto'?crypto:null,process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Lab'}},
+ const ctx={Date:{now:()=>now},require:n=>({fs:fake,path,crypto,vm})[n],process:{platform:'win32',env:{LOCALAPPDATA:'C:\\Lab'}},
    apiVersion:{GetRealScriptApiVersion:()=>9},currentFileData:native,console:{error(){}},
    execution:{ContinueExecution(){continued++;},CancelExecution(){cancelled++;}},
    setInterval(f){tick=f;return 1;},clearInterval(){tick=null;},
    productPlanner:{projectBaseIndex:()=>0},measuredDraftPlan:{PINNED_SYNTHETIC_FIXTURE},
+   withMeasuredPlan(plan){assert.deepEqual(plan.PINNED_SYNTHETIC_FIXTURE,PINNED_SYNTHETIC_FIXTURE);return ctx.runMeasuredDraftBuild;},
    modelIOOperations:{LoadModelFromFile(f){calls.push(f);native.filename=f;native.model={Count:f===anchor?count:0};afterLoad();return files.has(f);}},
    runNativeSectionExtension(g,authorized){assert.equal(authorized,true);assert.equal(native.filename,g.base.path);
     put(p.join(g.directory,'candidate.b3d'),'BZ85 private extension');const b=files.get(p.join(g.directory,'candidate.b3d'));
@@ -163,6 +174,34 @@ test('native auto-start may load the exact private anchor from an empty new docu
 });
 
 const emptyHost=(options={},start='anchor')=>fixture(start,undefined,{empty:true,...options});
+test('empty host rechecks plan bytes at dispatch before claiming a job and after restoring the anchor',()=>{
+ const change=(files,key)=>{
+   const data=files.get(key);
+   const changed=Buffer.from(data.toString().replace('() =>','()=> '));
+   assert.equal(data.length,changed.length);assert.notDeepEqual(data,changed);
+   files.set(key,changed);
+ };
+ const denied=emptyHost({swapAtRequest:change}),job=denied.measured('b');denied.run();
+ assert.deepEqual(denied.calls,[]);
+ assert.equal(denied.files.has(p.join(job.wd,'host-claimed')),false);
+ assert.match(denied.get(p.join(denied.dir,'host-stopped.json')).message,/hash mismatch/);
+ const late=emptyHost(),m=late.measured('b');late.run();late.acceptMeasured(m);
+ change(late.files,p.join(late.dir,'measured-plan.js'));late.run();
+ assert.equal(late.files.has(p.join(m.wd,'host-complete.json')),false);
+ assert.match(late.get(p.join(late.dir,'host-stopped.json')).message,/hash mismatch/);
+});
+test('property: any altered byte in the host plan stops dispatch before native work',()=>{
+ property('empty-host-plan-byte',24,r=>{
+   const f=emptyHost({swapAtRequest(files,key){
+     const data=files.get(key);
+     data[r.int(0,data.length-1)]^=r.int(1,255);
+   }});
+   const m=f.measured('a');f.run();
+   assert.equal(f.files.has(p.join(m.wd,'host-claimed')),false);
+   assert.deepEqual(f.calls,[]);
+   assert.match(f.get(p.join(f.dir,'host-stopped.json')).message,/hash mismatch/);
+ });
+});
 test('one measured order restores its empty anchor and stops cleanly only without a pending request',()=>{
  for(const pending of [false,true]){
    const f=emptyHost(),m=f.measured('b');

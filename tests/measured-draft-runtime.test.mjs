@@ -1288,6 +1288,14 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
           const lift = subBlocks.find(s => s._salonType === salonTypeEnum.doorLift);
           if (fault === 'lift-axis' && filepath === candidatePath) lift._animation.AxisStart.y--;
           if (fault === 'lift-sign' && filepath === outputPath) lift._animation.DoorAngle *= -1;
+          for (const [type,path] of [['doorLeft',candidatePath],['doorRight',outputPath]]) {
+            if (fault==='inward-'+type && filepath===path)
+              subBlocks.find(s=>s._salonType===salonTypeEnum[type])._animation.DoorAngle*=-1;
+          }
+          if (fault==='animation-frame' && filepath===candidatePath) {
+            const sub=subBlocks[0], transform=sub.ToGlobal.bind(sub);
+            sub.ToGlobal=v=>{const point=transform(v);point.x+=1;return point;};
+          }
           if (fault === 'anim-lost-reload' && filepath === candidatePath) subBlocks[0]._animation = null;
           if (fault === 'anim-wrong-angle' && filepath === outputPath) {
             const doorSub = subBlocks.find(s => s._salonType === salonTypeEnum.doorRight || s._salonType === salonTypeEnum.doorLeft);
@@ -1457,6 +1465,62 @@ test('empty draft starts without deletion, allows fresh UIDs and verifies both r
     assert.equal(h.nativeDoc.model.Count, 0);
     assert.throws(() => h.run(), /attempt already consumed/);
   }
+});
+
+test('compact host entrypoint runs the checked plan and native builder through both synthetic reloads', async () => {
+  const {readFileSync}=await import('node:fs');
+  const {bundleEmptyHost,hash,hostScriptVariants}=await import('../scripts/local-preparation.mjs');
+  const {bundleMeasuredDraftLibrary}=await import('../scripts/measured-draft-bundle.mjs');
+  const read=file=>readFileSync(new URL('../bridge/'+file,import.meta.url),'utf8');
+  const h=emptyDraft({resident:true}),{grant:g,files,reports}=h;
+  const directory=winPath.join(winPath.dirname(g.runDirectory),'host-'+'d'.repeat(32));
+  const here=file=>winPath.join(directory,file),job=file=>winPath.join(g.runDirectory,file);
+  const put=(file,data)=>files.set(file,Buffer.from(JSON.stringify(data)));
+  const anchor=here('anchor.b3d'),revision=g.revision;
+  const measured=bundleMeasuredDraftLibrary(loadMeasuredDraftSources());
+  const {script,plan}=bundleEmptyHost({directory,anchor,file:g.emptySeed,revision},
+    measured,read('resident-host.js'),read('product-worker.js'));
+  files.set(here('host.js'),Buffer.from(script));
+  files.set(here('measured-plan.js'),plan);
+  files.set(anchor,files.get(h.startModelPath));
+  files.set(g.catalog[0].filename,catalogBytes);
+  put(here('host.json'),{Revision:revision,ModelPath:anchor,RunDirectory:directory,
+    AnchorFile:g.emptySeed,AnchorMode:'empty-seed',ScriptPath:here('host.js'),ScriptSha256:hash(script),
+    LaunchEmptyAuthorized:false,EditorScriptSha256:hostScriptVariants(script)});
+  put(job('measured-grant.json'),g);
+  const manifest=JSON.parse(files.get(job('manifest.json')));
+  put(job('manifest.json'),{...manifest,implementationSha256:measured.implementationSha256});
+  const measuredId=g.recipe.projectId,grantSha256=manifest.grantSha256;
+  const load=h.ctx.modelIOOperations.LoadModelFromFile;
+  const loads=[];
+  let tick;
+  h.nativeDoc.filename=anchor;
+  const context={...h.ctx,require:n=>n==='vm'?vm:h.ctx.require(n),
+    execution:{ContinueExecution(){},CancelExecution(){}},setInterval:f=>{tick=f;return 1;},clearInterval(){},
+    modelIOOperations:{...h.ctx.modelIOOperations,LoadModelFromFile(file){
+      loads.push(file);
+      if(file!==anchor)return load(file);
+      h.nativeDoc.filename=anchor;
+      return true;
+    }}};
+  // No fallback to the harness's standalone program or pre-set host marker.
+  delete context.runMeasuredDraftBuild;
+  delete context[Symbol.for('bazis-mcp.resident-host')];
+  vm.runInNewContext(script,context);
+  assert.equal(reports.get('host-ready.json').sourceVerificationRequired,true);
+  put(here('request.json'),{measuredId,grantSha256,hostScriptSha256:hash(script),startBefore:Date.now()+20000});
+  tick();
+  assert.equal(reports.get('host-stopped.json'),undefined);
+  assert.deepEqual(loads,[h.startModelPath,h.candidatePath,h.outputPath,h.startModelPath,anchor]);
+  const receipt=reports.get('receipt.json');
+  assert.equal(verifyMeasuredDraftReadback(g.recipe,receipt.inspection).ok,true);
+  put(job('host-measured-acceptance.json'),{measuredId,revision,grantSha256,independentReadbackVerified:true,
+    receiptSha256:hash(files.get(job('receipt.json'))),candidateSha256:hash(files.get(h.candidatePath)),
+    outputSha256:hash(files.get(h.outputPath)),engineeringApproved:false,productionApproved:false,
+    manufacturingBlankSizesVerified:false,attachmentVerified:false});
+  tick();
+  assert.equal(reports.get('host-complete.json').anchorRestored,true);
+  assert.equal(files.has(here('request.json')),false);
 });
 
 function refusedBeforeStart(h, reason) {
@@ -2268,6 +2332,7 @@ test('lift admission rejects altered top axes, signs, metadata, opening limits a
     (r,p,b,a)=>a.axisStartMm[1]--,
     (r,p,b,a)=>{delete a.axisStartMm;delete a.axisEndMm;},
     (r,p,b,a)=>a.doorAngleDeg*=-1,
+    (r,p,b,a)=>a.doorAngleDeg+=1,
     (r,p,b,a)=>a.doorShiftMm=1,
     (r,p,b,a)=>{p.openingAngleDeg++;a.doorAngleDeg--;},
     (r,p,b)=>b.salonType='doorFlap',
@@ -2583,7 +2648,7 @@ test('animated drawers and doors with kinematics limiters and geometry-grouped n
   assert.equal(leftAnim.length, 2);
   assert.equal(rightAnim.length, 1);
   assert.equal(leftAnim.find(b => b.id === 'left/door-left').animation.doorAngleDeg, 110);
-  // Preserves BAZIS default sign (-90 -> -86) when axis is native default.
+  // Local +Y, right hinge and -Z require a negative signed limiter.
   assert.equal(leftAnim.find(b => b.id === 'left/door-right').animation.doorAngleDeg, -86);
   assert.deepEqual(Array.from(rightAnim[0].animation.axisStartMm), [0, 0, 0]);
   assert.deepEqual(Array.from(rightAnim[0].animation.axisEndMm), [0, 0, -350]);
@@ -2604,6 +2669,82 @@ test('animated drawers and doors with kinematics limiters and geometry-grouped n
     assert.equal(fh.reports.get('failure.json').stage, expectedStage, fault);
     assert.equal(fh.reports.get('failure.json').recovery.status, 'reopened-anchor-verified', fault);
   }
+});
+
+test('side hinges reject inward velocity on both hands, front signs and native reloads',()=>{
+  for (const frontFacing of ['+Z','-Z']) {
+    const recipe=animatedComboRecipe({frontFacing});
+    const inspection=createSyntheticBazisHarness({recipe}).run().inspection;
+    for (const type of ['doorLeft','doorRight']) {
+      const block=data=>data.assemblies[0].animatedBlocks.find(b=>b.salonType===type);
+      const copy=structuredClone(recipe);
+      block(copy).animation.doorAngleDeg*=-1;
+      assert.throws(()=>validateMeasuredDraftRecipe(copy),/must open outward/);
+      const snap=structuredClone(inspection);
+      const a=block(snap).animation;
+      a.doorAngleDeg*=-1;
+      const fails=()=>verifyMeasuredDraftReadback(recipe,snap).issues.map(i=>i.code);
+      assert.ok(fails().includes('ANIMATION_NOT_OUTWARD'));
+      a.doorAngleDeg*=-1;
+      [a.axisStartMm,a.axisEndMm]=[a.axisEndMm,a.axisStartMm];
+      assert.ok(fails().includes('ANIMATION_NOT_OUTWARD'));
+      a.doorAngleDeg*=-1;
+      assert.deepEqual(fails(),['ANIMATION_ROTATE_MISMATCH']);
+      const h=createSyntheticBazisHarness({recipe,fault:'inward-'+type});
+      assert.throws(()=>h.run(),/ANIMATION_NOT_OUTWARD/);
+      const failure=h.reports.get('failure.json');
+      assert.equal(failure.stage,type==='doorLeft'?'reload-candidate':'reload-published');
+      assert.equal(failure.recovery.status,'reopened-anchor-verified');
+      assert.equal(h.files.has(h.outputPath),false);
+    }
+    const shifted=createSyntheticBazisHarness({recipe,fault:'animation-frame'});
+    assert.throws(()=>shifted.run(),/animation coordinate frame/);
+  }
+});
+
+test('property: wide swings clear the zero-seat side and preserve the finished hinge edge',()=>{
+  property('swing-seated-side',8,({int})=>{
+    const thicknessMm=22, widthMm=int(400,585), angle=int(91,110);
+    for (const frontFacing of ['+Z','-Z']) for (const hand of ['left','right']) {
+      const recipe=seatedMagneticRecipe({frontFacing,hand,widthMm,angle});
+      const asm=recipe.assemblies[0], a=asm.animatedBlocks[0].animation;
+      const side=hand==='left'?1:-1, normal=frontFacing==='+Z'?1:-1;
+      const world=a.axisStartMm.map((n,i)=>n+asm.blockOriginMm[i]);
+      assert.deepEqual(world,[side===1?2:widthMm-2,0.25,normal===1?260+thicknessMm:3]);
+      assert.deepEqual(a.axisEndMm.map((x,i)=>x-a.axisStartMm[i]),[0,1097.75,0]);
+      assert.equal(a.doorAngleDeg,-normal*side*angle);
+      // Extremes of a rigid rectangle occur at its four vertices.
+      for(let tick=0;tick<=angle;tick++){
+        const theta=Math.sign(a.doorAngleDeg)*tick*Math.PI/180;
+        for(const dx of [0,side*(widthMm-4)]) for(const dz of [0,-normal*thicknessMm]) {
+          const advance=normal*(dz*Math.cos(theta)-dx*Math.sin(theta));
+          assert.ok(advance>=-thicknessMm-1e-9);
+        }
+      }
+      for (const endpoint of [a.axisStartMm,a.axisEndMm]) endpoint[2]-=normal*thicknessMm;
+      assert.throws(()=>validateMeasuredDraftRecipe(recipe),/hinge axis/);
+    }
+  });
+});
+
+test('property: corner return velocity follows the actual free edge after either quarter turn',()=>{
+  property('swing-return',4,({int})=>{
+    for (const turn of ['left','right']) for (const facing of ['+Z','-Z']) {
+      const {recipe}=compileMeasuredDraftRecipe(cornerDoorPlan(turn,facing),
+        {animateOpenings:true,kinematics:{doorMaxAngleDeg:int(15,45)}});
+      const asm=recipe.assemblies.find(a=>a.wing==='B');
+      for (const block of asm.animatedBlocks) {
+        const a=block.animation, p=asm.panels.find(p=>p.identity===block.id);
+        const start=a.axisStartMm.map((v,i)=>v+asm.blockOriginMm[i]);
+        const dz=p.worldMinMm[2]+p.worldMaxMm[2]-2*start[2];
+        const speed=(a.axisEndMm[1]-a.axisStartMm[1])*dz*Math.sign(a.doorAngleDeg);
+        assert.equal(Math.sign(speed),turn==='left'?1:-1);
+        a.doorAngleDeg*=-1;
+        assert.throws(()=>validateMeasuredDraftRecipe(recipe),/must open outward/);
+        a.doorAngleDeg*=-1;
+      }
+    }
+  });
 });
 
 test('property: animated opening blocks preserve slide vectors, limiter angles and reload identity', () => {
@@ -2810,17 +2951,17 @@ test('composite FLIPPER (edgeOpen + auto drillMode) and faceEdge TIP-ON ejector 
   }
 });
 
-test('zero seat calibration preserves current partial mesh evidence and stops before drilling on a lost member',()=>{
+function seatedMagneticRecipe({frontFacing='+Z',hand='left',widthMm=480,angle}={}) {
   const pair={modelGapMm:0,workingGapMm:3};
-  const cabinet=makeAssemblyTransfer({id:'a',originMm:[0,0,25],widthMm:480,heightMm:1100,
+  const cabinet=makeAssemblyTransfer({id:'a',originMm:[0,0,25],widthMm,heightMm:1100,
     depthMm:260,panelThicknessMm:16,clearHeights:[1068],
-    doors:{mode:'overlay-single-left',thicknessMm:22,gapMm:0,perimeterGapMm:2}});
+    doors:{mode:'overlay-single-'+hand,thicknessMm:22,gapMm:0,perimeterGapMm:2}});
   delete cabinet.spec.doors.gapMm;
   Object.assign(cabinet.spec.doors,pair,{insetsMm:{bottom:0.25}});
   const panel=cabinet.layout.placements.at(-1);
   panel.ownerOriginMm[1]=panel.worldMinMm[1]=0.25;
   panel.faceSizeMm[1]+=1.75;
-  const base={...pair,panelId:'a/door-left'};
+  const base={...pair,panelId:'a/door-'+hand};
   const hardwareBindings=[
     {...base,id:'clip',article:'70T3550',catalogId:'hinge71b',sha256:compositePin,
       calibration:{cupOffsetMm:6.5,pilotOffsetMm:16,pilotPitchMm:45,platePitchMm:32}},
@@ -2828,8 +2969,13 @@ test('zero seat calibration preserves current partial mesh evidence and stops be
       sha256:crypto.createHash('sha256').update('FR3D TIPON 956A synthetic').digest('hex'),
       calibration:{doorInsetMm:50,boreFromInnerMm:9,mountFromInnerMm:0,mountFromDoorRearMm:1}}
   ];
-  const {recipe}=compileMeasuredDraftRecipe({source:'synthetic magnetic calibration',width:480,
-    height:1100,depth:285,transfer:[cabinet],hardwareBindings},{frontFacing:'+Z',frontEdgeBand:null});
+  return compileMeasuredDraftRecipe({source:'synthetic magnetic calibration',width:widthMm,
+    height:1100,depth:285,transfer:[cabinet],hardwareBindings},{frontFacing,frontEdgeBand:null,
+      ...(angle?{animateOpenings:true,kinematics:{doorMaxAngleDeg:angle}}:{})}).recipe;
+}
+
+test('zero seat calibration preserves current partial mesh evidence and stops before drilling on a lost member',()=>{
+  const recipe=seatedMagneticRecipe();
   const receipt=createSyntheticBazisHarness({recipe}).run();
   assert.equal(receipt.status,'MeasuredDraftReopened');
   assert.equal(receipt.inspection.placement.find(p=>p.id==='magnet').strikePlate.lowerMarginMm,0.25);
