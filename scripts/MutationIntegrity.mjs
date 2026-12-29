@@ -41,6 +41,10 @@ import {workshopCanonMutations} from './workshop-canon-mutations.mjs';
 import {d5XmlMutations} from './d5-xml-mutations.mjs';
 import {finishPolicyMutations} from './finish-policy-mutations.mjs';
 import {contactMutations} from './carcass-contact-mutations.mjs';
+import {displayNameMutations} from './display-name-mutations.mjs';
+import {joineryControllerMutations} from './joinery-controller-mutations.mjs';
+import {joineryReviewMutations} from './joinery-review-mutations.mjs';
+import {joineryRuntimeMutations} from './joinery-runtime-mutations.mjs';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
 const aperture='shared stock, pivot and explicit relief are required by the installed opening';
 const equipment='equipment keepout rejects foreign panels and mount datums while construction edits remain visible';
@@ -49,6 +53,7 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...displayNameMutations,...joineryControllerMutations,...joineryReviewMutations,...joineryRuntimeMutations,
  ...contactMutations,...finishPolicyMutations,...d5XmlMutations,
  ...['+Z','-Z'].flatMap(facing=>['Left','Right'].map(hand=>[
    'anim-inward-'+(facing==='+Z'?'plus':'minus')+'-z-'+hand.toLowerCase(),
@@ -687,7 +692,7 @@ const mutations=[
  ["xml-drift-groove-sign","scripts/measured-xml-verify.mjs","tests/audit-xml.test.mjs","XML dimensioned grooves require both identifying fields",[["act.sign !== exp.sign || act.name !== exp.name","act.sign !== exp.sign && act.name !== exp.name"]]],
  ["xml-overwrite-position","scripts/measured-receipt-positions.mjs","tests/audit-xml.test.mjs","XML supplied receipt cannot lose or overwrite semantic identity",[[" || receiptArtPos.has(id)",""]]],
  ["xml-omit-position","scripts/measured-receipt-positions.mjs","tests/audit-xml.test.mjs","XML supplied receipt cannot lose or overwrite semantic identity",[["if (!receiptArtPos.has(id))","if (false)"]]],
- ["xml-duplicate-recipe-id","scripts/measured-receipt-positions.mjs","tests/audit-xml.test.mjs","XML supplied receipt cannot lose or overwrite semantic identity",[["identities.size !== expectedPanels.length || ",""]]],
+ ["xml-duplicate-recipe-id","scripts/measured-receipt-positions.mjs","tests/audit-xml.test.mjs","XML supplied receipt cannot lose or overwrite semantic identity",[[" || identities.has(panel.identity)",""]]],
  ["xml-foreign-receipt-project","scripts/measured-receipt-positions.mjs","tests/audit-xml.test.mjs","XML supplied receipt cannot lose or overwrite semantic identity",[["recipe.projectId !== projectId","false"]]],
  ["inventory-skip-boards","scripts/drawing-inventory.mjs","tests/audit-inventory.test.mjs","drawing stock groups separate articles and edge widths at equal totals",[["!same(materials, observedMaterials)","false"]]],
  ["inventory-skip-bands","scripts/drawing-inventory.mjs","tests/audit-inventory.test.mjs","drawing stock groups separate articles and edge widths at equal totals",[["!same(bands, bom.edgeBands)","false"]]],

@@ -10,7 +10,7 @@ Start with the [automated gates](#automated-gates) and [coverage limits](#what-t
 
 ## Automated gates
 
-The [verified revisions](status.md#verified-offline-revisions) include the 2,083 mutations on `c3c0552`. For [carcass contacts and grouped supports](historical-property-coverage.md#carcass-contacts-and-grouped-supports), compare the exact SHA, totals, skipped tests, all original IDs, 66 new kills and both exit codes in both Windows logs.
+The [verified revisions](status.md#verified-offline-revisions) include the 2,083 mutations on `c3c0552` and 66 further [carcass and support controls](historical-property-coverage.md#carcass-contacts-and-grouped-supports) on `0aa7d5d`. For [Package 2A](historical-property-coverage.md#package-2a), compare the exact SHA, totals, skipped tests, all original IDs, 132 new kills and both exit codes in both Windows logs.
 
 For executable changes, install dependencies and check mutation targets before the full gates.
 

@@ -64,7 +64,7 @@ function planned(recipe) {
       edges:p.bands.map(b=>({...b,resolvedSide:resolvePanelBandSide(p,a.blockOriginMm,b.edge)})),
       contour:p.curve??null,grooves:p.grooves??[],mitres:p.mitreCuts??[],
       holes:holes(drilling.get(p.identity)??[],origin,axes),hardware:sorted(hardware.get(p.identity)??[]),
-      name:p.name,opening:p.openingAngleDeg??null,
+      name:p.displayName??p.name,opening:p.openingAngleDeg??null,
       installation:role==='door'?doorGaps(doorSpecFor(a,p)):null
     }});
   }

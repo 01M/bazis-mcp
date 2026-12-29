@@ -922,7 +922,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     let activeMaterialKey = null;
 
     for (const asm of grant.recipe.assemblies) {
-      const block = objects3d.NewBlock(asm.blockName, model);
+      const block = objects3d.NewBlock(asm.displayName ?? asm.blockName, model);
       block.Position = vec(asm.blockOriginMm);
       objectData.AddObjectUserProperties(block, new Map([[IDENTITY_KEY, 'assembly:' + asm.id]]));
 
@@ -946,7 +946,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         }
         const panelOwner = subBlockByPanelId.get(p.identity) ?? block;
         const panel = objects3d.NewPanel(p.faceSizeMm[0], p.faceSizeMm[1], objects3d.PanelOrientation.front, panelOwner);
-        panel.Name = p.name;
+        panel.Name = p.displayName ?? p.name;
         panel.Designation = p.designation;
         panel.Orient(vec(p.localZ), vec(p.localY));
         panel.Position = vec(p.panelOriginMm);

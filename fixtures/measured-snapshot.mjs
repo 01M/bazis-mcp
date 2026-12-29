@@ -6,11 +6,11 @@ export function exactSnapshotFromRecipe(recipe, { withPositions = true } = {}) {
     calculatedHoles: 0,
     assemblies: recipe.assemblies.map(asm => ({
       id: asm.id,
-      blockName: asm.blockName,
+      blockName: asm.displayName ?? asm.blockName,
       originMm: [...asm.blockOriginMm],
       panels: asm.panels.map(p => ({
         identity: p.identity,
-        name: p.name,
+        name: p.displayName ?? p.name,
         designation: p.designation,
         articlePosition: withPositions ? String(pos++) : '',
         material: p.material,

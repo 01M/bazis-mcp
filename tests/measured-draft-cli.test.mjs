@@ -10,6 +10,8 @@ import { planMeasured } from '../scripts/measured-design.mjs';
 import { compileMeasuredDraftRecipe } from '../scripts/measured-draft-plan.mjs';
 import { prepareMeasuredDraftDirectory } from '../scripts/measured-draft-bundle.mjs';
 import { prepareMeasuredArgs } from '../scripts/Prepare-MeasuredDraft.mjs';
+import { parseMeasuredBazisXml } from '../scripts/Verify-MeasuredXml.mjs';
+import { verifyMeasuredXmlAgainstRecipe } from '../scripts/measured-xml-verify.mjs';
 import { prepareMeasuredDraft } from '../dist/measured-tools.js';
 
 const cliPath = fileURLToPath(new URL('../scripts/Prepare-MeasuredDraft.mjs', import.meta.url));
@@ -58,6 +60,54 @@ test('MCP and Prepare-MeasuredDraft CLI write identical shelf geometry for profi
     assert.equal(panel.faceSizeMm[0], width);
     assert.deepEqual(shelf(cli), panel);
   }
+});
+
+test('MCP and CLI carry display labels into the recipe and match measured XML user properties', async t => {
+  const tmp=makeTempDir();
+  const saved={LOCALAPPDATA:process.env.LOCALAPPDATA,BAZIS_EMPTY_SEED:process.env.BAZIS_EMPTY_SEED};
+  t.after(()=>{
+    for (const [key,value] of Object.entries(saved)) {
+      if (value===undefined) delete process.env[key];
+      else process.env[key]=value;
+    }
+    tmp.close();
+  });
+  const write=(filename,value)=>{
+    const target=path.join(tmp.dir,filename);
+    fs.writeFileSync(target,typeof value==='string'?value:JSON.stringify(value));
+    return target;
+  };
+  process.env.LOCALAPPDATA=tmp.dir;
+  const seed=process.env.BAZIS_EMPTY_SEED=write('empty.b3d','BZ85 synthetic labels');
+  const measured={orderScope:'diagnostic',source:'Synthetic labels',width:600,height:800,depth:360,
+    runs:[{id:'a',width:600,levels:[{id:'b',height:800,cabinet:{depthMm:360,panelThicknessMm:16,shelfCount:1}}]}]};
+  const displayNameByPanel={'a/b/side-left':'Боковина','a/b/side-right':'Боковина'};
+  const displayNameByAssembly={'a/b':'Шкаф'};
+  const revision='7'.repeat(40);
+  const cli=prepareMeasuredArgs(['--resident','--empty-seed',seed,'--material','МДФ','--no-band',
+    '--input',write('input.json',measured),'--display-names','ru','--group-by-geometry',
+    '--display-name-by-panel',write('panels.json',displayNameByPanel),
+    '--display-name-by-assembly',write('modules.json',displayNameByAssembly)],()=>revision);
+  const mcp=await prepareMeasuredDraft({authorizeLocalLabWrite:true,resident:true,emptySeed:true,
+    measured,materialName:'МДФ',frontEdgeBand:null,displayNames:'ru',displayNameByPanel,displayNameByAssembly,
+    comparePanelNames:false},{revisionOverride:revision});
+  const read=({runDirectory})=>JSON.parse(fs.readFileSync(path.join(runDirectory,'recipe.json'),'utf8'));
+  const recipe=read(cli);
+  assert.deepEqual(recipe.assemblies,read(mcp).assemblies);
+  const [a]=recipe.assemblies;
+  assert.equal(a.displayName,'Шкаф');
+  assert.equal(a.panels.find(p=>p.panelId==='top').displayName,'Крыша');
+  assert.equal(a.panels.find(p=>p.panelId==='side-right').displayName,'Боковина');
+  const rows=a.panels.map(p=>`<Объект><ТипОбъекта>Панель</ТипОбъекта><Наименование>${p.displayName}</Наименование>
+    <ПользовательскиеСвойства><Свойство><Имя>bazis-mcp.measured.identity</Имя>
+    <Значение>${p.identity}</Значение></Свойство></ПользовательскиеСвойства>
+    <Обозначение>${p.designation}</Обозначение><Количество>1</Количество>
+    <ОсновнойМатериал><Наименование>МДФ</Наименование></ОсновнойМатериал>
+    <Длина>${p.faceSizeMm[0]}</Длина><Ширина>${p.faceSizeMm[1]}</Ширина><Толщина>16</Толщина></Объект>`);
+  const xml='<Проект><Изделие><СписокЭлементов>'+rows.join('')+'</СписокЭлементов></Изделие></Проект>';
+  assert.ok(verifyMeasuredXmlAgainstRecipe(recipe,parseMeasuredBazisXml(xml)).ok);
+  const forged=xml.replace('<Значение>a/b/side-right','<Значение>a/b/side-left');
+  assert.equal(verifyMeasuredXmlAgainstRecipe(recipe,parseMeasuredBazisXml(forged)).ok,false);
 });
 
 test('planMeasured integrates with compileMeasuredDraftRecipe and prepareMeasuredDraftDirectory on disk', () => {

@@ -357,8 +357,11 @@ function matchingPanels(exp, artPos, ignoreNames, buckets) {
     if (compareMm(length, group.length) < 0) break;
     if (!near(exp.finishedWidthMm, group.width) || !near(exp.finishedThicknessMm, group.thickness)) continue;
     if (comparePanel(exp, group.row, artPos, ignoreNames).length !== 0) continue;
-    // Compare each quantity group once, retaining one slot per physical panel.
-    for (let j = group.start; j < group.end; j++) matches.push(j);
+    // The row identifies exactly one representative. Every other physical
+    // member has passed the same geometry, machining and ArtPos checks above.
+    const representative = !group.bindIdentity || (group.row.identity === exp.identity &&
+      (!group.row.designation || group.row.designation === exp.designation));
+    for (let j = group.start + (representative ? 0 : 1); j < group.end; j++) matches.push(j);
   }
   // Preserve XML order for augmenting paths and unmatched-row diagnostics.
   return matches.sort((a, b) => a - b);
@@ -453,6 +456,8 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   }
 
   const issues = [];
+  const bindIdentity = recipe.assemblies.some(a => a.displayName !== undefined ||
+    a.panels.some(p => p.displayName !== undefined));
   const signed=recipe.assemblies.some(a=>a.spec?.ledChannels || a.spec?.ledDrivers ||
     a.panels.some(p=>usesOperationSigns(p.grooves)));
   const collarBindings = recipe.hardwareBindings?.filter(b => b.article === 'D5-collar') ?? [];
@@ -494,8 +499,9 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       const bands = p.bands ?? [];
       expectedPanels.push({
         identity: p.identity,
+        designation: p.designation,
         meshVerified,
-        name: p.name,
+        name: p.displayName ?? p.name,
         material: p.material,
         materialBase: baseMaterial(p.material),
         finishedLengthMm: p.faceSizeMm[0],
@@ -513,6 +519,18 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   }
 
   const receiptArtPos = checkedReceiptPositions(recipe, options.receipt, issues);
+  if (bindIdentity) {
+    const owners = new Map(recipe.assemblies.flatMap(a=>a.panels.map(p=>[p.identity,'assembly:'+a.id])));
+    const blocks = new Map(parsedXml.hardware.filter(r=>r.identity?.startsWith('assembly:'))
+      .map(r=>[r.path?.join('/'),r.identity]));
+    for (const row of parsedXml.panels) {
+      for (let depth=2; depth<row.path?.length; depth++) {
+        const owner = blocks.get(row.path.slice(0,depth).join('/'));
+        if (owner && owner !== owners.get(row.identity))
+          issues.push({code:'XML_PANEL_OWNER_MISMATCH',identity:row.identity});
+      }
+    }
+  }
 
   // Expand grouped XML panel rows by integer quantity.
   const ignoreNames = options.ignoreNames === true || recipe.numbering?.comparePanelNames === false;
@@ -535,7 +553,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     if (!Number.isFinite(length)) continue; // Keep the row for mismatch details.
     const key = panelKey(row, baseMaterial(row.material), row.holes?.length ?? 0, ignoreNames);
     if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key).push({row, start, end, length, width:num(row.finishedWidthMm), thickness:num(row.thicknessMm)});
+    buckets.get(key).push({row, bindIdentity, start, end, length, width:num(row.finishedWidthMm), thickness:num(row.thicknessMm)});
   }
   for (const bucket of buckets.values()) bucket.sort((a, b) => a.length - b.length);
 
@@ -577,11 +595,14 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     const expArtPos = receiptArtPos.has(exp.identity) ? receiptArtPos.get(exp.identity) : undefined;
     const candidate = expandedXmlPanels.find((r, j) => matchXmlToExp[j] === -1 && r.name === exp.name)
       ?? expandedXmlPanels.find((_, j) => matchXmlToExp[j] === -1);
+    const details = candidate ? comparePanel(exp, candidate, expArtPos, ignoreNames, issues) : ['missing XML panel'];
+    if (candidate && bindIdentity && !details.length)
+      details.push('Missing, conflicting or reused XML panel identity or designation');
     issues.push({
       code: 'PANEL_MISMATCH',
       identity: exp.identity,
       path: candidate?.path,
-      details: candidate ? comparePanel(exp, candidate, expArtPos, ignoreNames, issues) : ['missing XML panel']
+      details
     });
   }
 
@@ -771,3 +792,5 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     attachmentVerified: false
   };
 }
+
+export { projectPanelBores, matchBores };

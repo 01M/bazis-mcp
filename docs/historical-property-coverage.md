@@ -1,5 +1,16 @@
 # Historical defect property coverage
 
+## Package 2A
+
+Retain the 2,149 IDs on `0aa7d5d`, including the duplicate recipe key guard after indexing by identity. Run the [full gates](testing.md#automated-gates) with the default property seed. The following 132 additions cover synthetic evidence.
+
+* [22 display-name mutations](../scripts/display-name-mutations.mjs) check [same-label substitution](../tests/display-name.test.mjs), native identity during numbering, declared XML ownership, grouped representatives, receipt positions, A3 captions and edit reconciliation. Vary repeated labels, XML order and pose separately. Verify the unchanged default recipe.
+* [23 controller mutations](../scripts/joinery-controller-mutations.mjs) cover [local authorization and recovery](../tests/joinery-controller.test.mjs). Vary input bytes and marker fields independently with seed 37133. Exercise NTFS publication collisions, failed reloads, a foreign document, expiry and a failed anchor. A partial result must never acquire a successful receipt.
+* [34 runtime mutations](../scripts/joinery-runtime-mutations.mjs) check [synthetic API 9](../tests/joinery-runtime.test.mjs) on both hands, cancellation, partial choices, restoration of active material, depth variants, definition and body ownership, mesh inventory and replay without a chooser.
+* [53 review mutations](../scripts/joinery-review-mutations.mjs) check [identity and geometry](../tests/joinery-review.test.mjs), including changed UIDs, paired links, separate sink evidence, absent articles, extra rows, duplicate dowels and both relocated bores. [Real SAX tests](../tests/joinery-review-xml.test.mjs) parse all three synthetic exports separately from source-only controls.
+
+For native reproduction follow the [standalone procedure](operator-guide.md#standalone-joinery-probe). Require the same panel pair after the 133 to 101 mm copy edit. Neither mock reloads nor an exported hole alone establish that a catalog article remains editable.
+
 ## Carcass contacts and grouped supports
 
 Run with `BAZIS_PROPERTY_SEED=12648430`. The source-only gate adds 66 variants to the previous 2,083 IDs.

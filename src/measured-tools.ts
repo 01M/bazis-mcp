@@ -52,6 +52,9 @@ const baseMeasuredFields = {
   veneer: veneerSchema.optional(),
   removableShelfSideGapMm: z.number().finite().min(0).max(10).optional(),
   comparePanelNames: z.boolean().optional(),
+  displayNames: z.literal('ru').optional(),
+  displayNameByPanel: z.record(z.string(), z.string()).optional().describe('Panel labels by exact semantic identity.'),
+  displayNameByAssembly: z.record(z.string(), z.string()).optional().describe('Block labels by exact assembly ID.'),
   animateOpenings: z.boolean().optional(),
   kinematics: z.strictObject({ceilingYMm: z.number().finite().positive().max(100000)}).optional()
     .describe('Optional ceiling cap on the common Y datum. Cannot relax a measured clearance.'),
@@ -483,6 +486,9 @@ function compileOptions(parsed: Omit<DraftInput, 'measured'>, projectId: string)
       ? { removableShelfSideGapMm: parsed.removableShelfSideGapMm }
       : {}),
     ...(parsed.comparePanelNames !== undefined ? { comparePanelNames: parsed.comparePanelNames } : {}),
+    ...(parsed.displayNames ? { displayNames: parsed.displayNames } : {}),
+    ...(parsed.displayNameByPanel ? { displayNameByPanel: parsed.displayNameByPanel } : {}),
+    ...(parsed.displayNameByAssembly ? { displayNameByAssembly: parsed.displayNameByAssembly } : {}),
     ...(parsed.animateOpenings !== undefined ? { animateOpenings: parsed.animateOpenings } : {}),
     ...(parsed.kinematics !== undefined ? { kinematics: parsed.kinematics } : {}),
     ...(parsed.frontFacing !== undefined ? { frontFacing: parsed.frontFacing } : {}),

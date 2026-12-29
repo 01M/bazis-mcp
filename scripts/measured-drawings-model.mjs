@@ -9,7 +9,7 @@ import {workshopSchedule,plannedHardware} from './drawing-workshop.mjs';
 // Never certifies engineering, blank sizes, attachment or production approval.
 
 import { isStandardDrawingScale } from './gost-rules.mjs';
-import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
+import { drawerSlots, panelSemantics, panelRoleLabel } from './measured-panel-semantics.mjs';
 import { linearAssembly } from './measured-corner.mjs';
 import {installedPanelBounds} from './room-envelope.mjs';
 import { textWidthMm } from './measured-drawings-fonts.mjs';
@@ -271,22 +271,15 @@ function drawingAngle(panel, side, assembly, kinematics) {
 // Keep the designation and identity verbatim. Only generated placeholder
 // names need translation on the shop floor.
 function panelCaption(panel,role,hinge) {
+  if (panel.displayName !== undefined) return panel.displayName;
   if (panel.name && panel.name!==panel.panelId) return panel.name;
-  const hand=panel.panelId.endsWith('-left')?'левая':panel.panelId.endsWith('-right')?'правая':'';
-  const doors={top:'Фасад подъёмный',left:'Фасад левый',right:'Фасад правый'};
-  return ({side:'Боковина '+hand,top:'Верхняя панель',bottom:'Дно',back:'Задняя стенка',
-    partition:'Перегородка',shelf:'Полка',countertop:'Столешница',plinth:'Цоколь',
-    'rail-front':'Царга передняя','rail-rear':'Царга задняя','rail-upright':'Царга задняя вертикальная',
-    'appliance-support':'Полка несущая','stack-back':'Задник отсека','dishwasher-facade':'Фасад ПММ',
-    filler:'Доборная планка',door:doors[hinge],'corner-support':'Угловая опора',
-    'corner-filler':'Угловая планка','corner-plinth':'Угловой цоколь','drawer-side':'Боковина ящика, '+hand,
-    'drawer-front':'Передняя стенка ящика','drawer-back':'Задняя стенка ящика',
-    'drawer-bottom':'Дно ящика','drawer-facade':'Фасад ящика'})[role] || 'Панель';
+  return panelRoleLabel(panel.panelId,role,hinge);
 }
 
 function displayAssembly(asm,recipe) {
   const index=recipe.assemblies.findIndex(a=>a.id===asm.id);
   const mark='М'+String(index+1).padStart(2,'0');
+  if (asm.displayName !== undefined) return mark+' · '+asm.displayName;
   if (asm.blockName && asm.blockName!=='Measured '+asm.id && asm.blockName!==asm.id)
     return mark+' · '+asm.blockName;
   const wing=recipe.corner ? (asm.quarterTurn?'крыло Б':'крыло А') : '';

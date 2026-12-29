@@ -22,6 +22,18 @@ function remove(o,id) {
   s.summary.panels--; s.summary.objects--; s.summary.bands-=p.bandCount;
 }
 
+test('manual and planned display labels reconcile on each semantic key',()=>{
+  const o=sampleOrder();
+  o.nextRecipe=structuredClone(o.recipe);
+  for(const p of o.nextRecipe.assemblies[0].panels.filter(p=>p.panelId.startsWith('side-')))
+    p.displayName='Боковина';
+  panel(o,'side-left').name='Боковина';
+  panel(o,'side-right').name='Стойка';
+  const result=reconcileOrder(o);
+  assert.equal(line(result,'side-left').state,'converged');
+  assert.equal(line(result,'side-right').state,'conflict');
+});
+
 test('manual and intended edits stay on semantic panels through renumbering',()=>{
   function check(width,frontFacing,y) {
     const o=sampleOrder({width,frontFacing,dowel:true});

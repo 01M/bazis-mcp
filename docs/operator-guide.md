@@ -7,9 +7,46 @@ Start with [NEXT_SESSION.md](../NEXT_SESSION.md) and the [acceptance matrix](sta
 | Check a design offline | [Survey and shop rules](#31-offline-inspection-zero-bazis-writes) · [Preliminary drawings](#35-eskd-2d-drawing-album-panel-drilling-cards--dxf-export-offline) |
 | Prepare a measured order | [Empty seed](#private-inputs) · [One real order](#one-real-order) · [Closed XML](#34-closed-production-xml-verification--batch-review) |
 | Check a group of new scenarios | [Grouped preparation](#grouped-acceptance-for-bazis-2026123) · [Separate saved copy](#one-saved-copy) |
+| Label measured parts or check a connector pair | [Display names](#display-names) · [Standalone probe](#standalone-joinery-probe) · [Cards and witnesses](joinery-probe.md) |
 | Inspect a session | [Read-only bridge](#4-read-only-mcp-bridge--local-client-setup) · [Failure diagnosis](#5-resume--failure-diagnosis) |
 
 `engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified` and `attachmentVerified` stay `false` for measured drafts, including those that pass native and XML checks.
+
+## Display names
+
+Measured drafts keep the original names by default. Use `--display-names ru` for Russian panel roles, shelf numbers and module labels. Optional `--display-name-by-panel` and `--display-name-by-assembly` each take a JSON file. The corresponding compiler and measured MCP options are `displayNames`, `displayNameByPanel` and `displayNameByAssembly`.
+
+```json
+{
+  "displayNames": "ru",
+  "displayNameByAssembly": {"a/b": "Шкаф у окна"},
+  "displayNameByPanel": {"a/b/top": "Крыша шкафа"}
+}
+```
+
+Use exact keys from the plan. Maps can be partial and work independently of the Russian defaults. Supply a trimmed single line of 1–64 characters. Preview the A3 pack for text fit. Only the native name and drawing caption change. Keep `bazis-mcp.measured.identity`, designations and positions in the export. With labels enabled, each XML panel row must identify its representative. A supplied designation must match that panel. `--group-by-geometry` (`comparePanelNames: false`) permits a shared position for identical parts. Every represented unit must match the manufacturing geometry, local drilling and any witnessed position. Repeated names confer no identity.
+
+## Standalone joinery probe
+
+**Preparation requires new local authorization.** Keep BAZIS closed during preparation. Use a clean integrated revision, a private working directory outside Git, a verified zero-root `empty-seed.b3d` and the two [witnessed cards](joinery-probe.md#before-preparation). Set `$repo` to the clean checkout, `$revision` to the approved commit and `$seedPin` to the independently recorded lowercase SHA-256. Use a local drive with hard-link support. The controller accepts no input or output path options.
+
+```powershell
+node "$repo\scripts\Prepare-JoineryProbe.mjs" --mode reference --revision $revision --seed-sha256 $seedPin --authorize-lab --authorize-save
+if ($LASTEXITCODE) { throw 'Stop preparation' }
+```
+
+The two lines are the new `Start-JoineryProbe.b3d` and `Run-JoineryProbe.js`. Retain the containing directory name as the probe ID. The grant expires after 60 minutes. Open just that start file and the generated script under API 9. Do not run a bridge or resident host, change tabs or edit the document. Run once. The script selects synthetic MDF 16, checks every panel and restores the previous active material. Choose the connector and then the dowel. Each raw choice is saved before validation. Only individual `faceButt` placements proceed. See the [vendor API](https://cdn.bazissoft.ru/documentation/ru/BAZIS-Script_functions.html) for the dialog and mounting interfaces.
+
+Check the original ID for `probe-attempted`, `save-attempted`, both selections, the candidate, the published file, `receipt.json`, restored empty `anchor.b3d` and actual shutdown. Any failure, missing or contradictory evidence, timeout or revocation stops work. Preserve all files including partial results and `failure.json`. Never retry or clear a marker. To revoke locally create `revoked.json` in the attempt directory. A synchronous native operation may still finish before the next guard.
+
+Follow [closed export and witness](joinery-probe.md#closed-export-and-witness) before using a separately authorized transfer. For that route put only the two approved fragments at `connector.f3d` and `dowel.f3d` beside the original cards. Supply the reviewed ID and independently verified fragment digests.
+
+```powershell
+node "$repo\scripts\Prepare-JoineryProbe.mjs" --mode f3d --revision $revision --seed-sha256 $seedPin --authorize-lab --authorize-save --reference $referenceId --connector-sha256 $connectorPin --dowel-sha256 $dowelPin
+if ($LASTEXITCODE) { throw 'Stop transfer preparation' }
+```
+
+Use the two new paths once. No chooser is expected. Require two reloads, anchor restoration, shutdown and a separate witnessed export. Only then perform the [authorized copy edit](joinery-probe.md#edited-transfer-copy). Without the fragments or a fully matched reference, keep automated mounting blocked. No donor, commercial order or shop approval is in scope.
 
 ## 1. Environment & preflight
 

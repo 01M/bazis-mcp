@@ -1272,6 +1272,12 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
           (fault === 'candidate-reload-corrupt' && filepath === candidatePath) ||
           (fault === 'published-reload-corrupt' && filepath === outputPath);
         nativeDoc.model = deserializeModel(files.get(filepath).toString('utf8', 4), corrupt);
+        if (fault === 'swap-panel-keys' && filepath === outputPath) {
+          const [left,right] = nativeDoc.model.Objects[0].Objects;
+          const key = left.properties.get(MEASURED_IDENTITY_KEY);
+          left.properties.set(MEASURED_IDENTITY_KEY, right.properties.get(MEASURED_IDENTITY_KEY));
+          right.properties.set(MEASURED_IDENTITY_KEY, key);
+        }
         const fitting=nativeDoc.model.Objects.find(o=>o.kind==='fastener');
         if(fitting && fault==='shift-mesh' && filepath===candidatePath) fitting.TriLists[0].Triangles[0].Vertex1.x+=0.1;
         if(fitting && fault==='lost-identity' && filepath===outputPath) fitting.properties.clear();
@@ -1328,6 +1334,33 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     outputPath
   };
 }
+
+test('display names preserve measured keys and designations through numbering and both reloads', () => {
+  const transfer = makeAssemblyTransfer({id:'a/b',originMm:[0,0,0],widthMm:600,heightMm:800,
+    depthMm:360,panelThicknessMm:16,clearHeights:[376,376]});
+  const {recipe} = compileMeasuredDraftRecipe({
+    source:'synthetic labels',width:600,height:800,depth:360,transfer:[transfer]
+  }, {displayNames:'ru',comparePanelNames:false,displayNameByAssembly:{'a/b':'Нижний шкаф'},
+    displayNameByPanel:{'a/b/side-left':'Боковина','a/b/side-right':'Боковина'}});
+  const h = createSyntheticBazisHarness({recipe,clearOnCheck:true});
+  const receipt = h.run();
+  assert.equal(receipt.anchorRestored,true);
+  assert.equal(h.arrangeOptions.length,4);
+  assert.ok(h.arrangeOptions.every(o=>o.comparePanelNames === false));
+  const [block] = receipt.inspection.assemblies;
+  assert.equal(block.id,'a/b');
+  assert.equal(block.blockName,'Нижний шкаф');
+  for (const [i,part] of recipe.assemblies[0].panels.entries()) {
+    const p = block.panels.find(row=>row.identity === 'a/b/'+part.panelId);
+    assert.equal(p.name,i<2?'Боковина':part.displayName);
+    assert.equal(p.designation,'MD.01.'+part.panelId);
+    assert.equal(p.articlePosition,String(i+1));
+  }
+  const failed = createSyntheticBazisHarness({recipe,fault:'swap-panel-keys'});
+  assert.throws(()=>failed.run());
+  assert.equal(failed.reports.get('failure.json').stage,'reload-published');
+  assert.equal(failed.reports.get('failure.json').recovery.status,'reopened-anchor-verified');
+});
 
 test('ordered core and face layers persist through both synthetic reloads',()=>{
   const {plan}=compilePanelLab();

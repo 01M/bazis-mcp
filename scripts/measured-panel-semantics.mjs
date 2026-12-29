@@ -77,3 +77,17 @@ export function decodePanelSlot(panelId, slots) {
 export function panelSemantics(panel, slots) {
   return panel.role === undefined ? decodePanelSlot(panel.panelId, slots) : panel;
 }
+
+// Shared Russian vocabulary. Historical drawing captions stay unnumbered.
+export function panelRoleLabel(panelId, role, hinge) {
+  const hand=panelId.endsWith('-left')?'левая':panelId.endsWith('-right')?'правая':'';
+  const doors={top:'Фасад подъёмный',left:'Фасад левый',right:'Фасад правый'};
+  return ({side:'Боковина '+hand,top:'Верхняя панель',bottom:'Дно',back:'Задняя стенка',
+    partition:'Перегородка',shelf:'Полка',countertop:'Столешница',plinth:'Цоколь',
+    'rail-front':'Царга передняя','rail-rear':'Царга задняя','rail-upright':'Царга задняя вертикальная',
+    'appliance-support':'Полка несущая','stack-back':'Задник отсека','dishwasher-facade':'Фасад ПММ',
+    filler:'Доборная планка',door:doors[hinge],'corner-support':'Угловая опора',
+    'corner-filler':'Угловая планка','corner-plinth':'Угловой цоколь','drawer-side':'Боковина ящика, '+hand,
+    'drawer-front':'Передняя стенка ящика','drawer-back':'Задняя стенка ящика',
+    'drawer-bottom':'Дно ящика','drawer-facade':'Фасад ящика'})[role] || 'Панель';
+}

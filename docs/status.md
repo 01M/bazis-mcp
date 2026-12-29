@@ -2,6 +2,12 @@
 
 **Stage 9 — C4 accepted for the tested support geometry.** [Next calibration](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
+## Package 2A
+
+**Offline scope.** `Add measured display names and a one-shot joinery calibration probe` has sole parent `0aa7d5d`. [Optional names](operator-guide.md#display-names) reach native panel and block creation, numbering readback, grouped XML review and A3 captions. The [standalone probe](operator-guide.md#standalone-joinery-probe) isolates the two dialog selections, eight synthetic MDF panels, 16 placements, independent drilling and saved readback from the resident host. The [review](joinery-probe.md) requires witnessed exports of the reference, pinned file transfer and edited copy. Pilot depths 36 and 37 mm remain diagnostic failures against the 35 mm card. Native acceptance and production approval remain open.
+
+**Verification.** Resolve that subject and parent to one SHA. On the validation push require full CI, Windows Node 22.14.0 and 26 on one attempt, zero skips, the previous 2,149 distinct mutation IDs plus [132 new controls](historical-property-coverage.md#package-2a), and zero exits for tests and mutations. Require the main gate to name the same SHA and validation run with `CI mode = reuse`. Preserve the accepted A, B3 and C4 observations below.
+
 ## Workshop canon v1
 
 **Offline implementation.** [Door planes](measured-design.md#workshop-canon-v1) separate conditional CAD positioning from installed depth, opening, adjacent inserts and drawings. [Workshop checks](workshop-standards.md) cover plate contact, pilot datums, shelf supports, edges, calculated joints, hinge placement, drawers, site measurements and revision evidence. See the [regression matrix](historical-property-coverage.md#workshop-canon-v1). All four approvals remain false.
@@ -48,6 +54,7 @@ The [resident controller](../scripts/resident-batch.mjs) accepts **1–8 distinc
 | `75b5301` · zero-seat cup and strike | [52487485317](https://github.com/01M/bazis-mcp/actions/runs/52487485317) · 1222/1222 tests, 0 skips, 2040/2040 mutations killed, both exits 0 | [52489046244](https://github.com/01M/bazis-mcp/actions/runs/52489046244) · `reuse` |
 | `a62efeb` · outward motion, shelf supports and split host | [52494653505](https://github.com/01M/bazis-mcp/actions/runs/52494653505) · 1231/1231 tests, 0 skips, 2071/2071 mutations killed, both exits 0 | [52496192088](https://github.com/01M/bazis-mcp/actions/runs/52496192088) · `reuse` |
 | `c3c0552` · smooth pocket carrier datum | [52500570828](https://github.com/01M/bazis-mcp/actions/runs/52500570828) · 1234/1234 tests, 0 skips, 2083/2083 mutations killed, both exits 0 | [52502130498](https://github.com/01M/bazis-mcp/actions/runs/52502130498) · `reuse` |
+| `0aa7d5d` · grouped supports and required contacts | [52518982216](https://github.com/01M/bazis-mcp/actions/runs/52518982216) · 1248/1248 tests, 0 skips, 2149/2149 mutations killed, both exits 0 | [52520111334](https://github.com/01M/bazis-mcp/actions/runs/52520111334) · `reuse` |
 
 For each push, match the commit SHA and branch to the successful [CI gate](../scripts/ci-gate.mjs) log. `CI mode = docs` checks a regular Markdown-only diff. `reuse` on `main` identifies the exact successful validation run. For `full` inspect both Windows logs, including test totals, skips, named mutation kills and both exit codes. See [automated gates](testing.md#automated-gates) and [earlier SHA and CI records](archive/status-history-2026-12.md#verified-offline-revisions).
 

@@ -1,0 +1,258 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+import vm from 'node:vm';
+import {articles,hash,json,prepareProbe,probeArguments,readAttempt,specimen} from '../scripts/joinery-probe.mjs';
+import {nativeContext} from './helpers/joinery-native.mjs';
+
+const revision='a'.repeat(40),seed=Buffer.from('BZ85-untouched-zero-root');
+const args=['--mode','reference','--authorize-lab','--authorize-save','--revision',revision,'--seed-sha256',hash(seed)];
+const cards=Object.fromEntries(Object.entries(articles).map(([kind,article])=>[kind,{
+  article,unit:'шт',label:article,name:article,code:'TEST-'+kind,source:'synthetic',witnessed:true,nativeName:article
+}]));
+function scratch(t) {
+  const root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'joinery-test-')));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.writeFileSync(path.join(root,'cards.json'),JSON.stringify(cards));
+  return root;
+}
+function fixture(t,ref) {
+  const root=ref?.root??scratch(t);
+  const input=ref?ref.transferArgs:args;
+  const [start,script]=prepareProbe(input,root,revision,seed,ref?.attempt);
+  const dir=path.dirname(start),id=path.basename(dir),get=leaf=>path.join(dir,leaf);
+  assert.equal(start,get('Start-JoineryProbe.b3d'));
+  assert.equal(script,get('Run-JoineryProbe.js'));
+  const ctx=nativeContext(specimen(),cards),doc=ctx.currentFileData,events=ctx.events;
+  doc.filename=start;
+  let saved,now=Date.now();
+  const modelFile=get('export/'+id+'.b3d');
+  const read=name=>json(fs.readFileSync(get(name)));
+  const override=(name,data)=>fs.writeFileSync(get(name),JSON.stringify(data));
+  const capture=()=>readAttempt(id,root,revision);
+  const load=file=>{
+    events.push('load:'+path.basename(file));
+    doc.filename=file;
+    doc.model={Objects:file===get('anchor.b3d')?[]:saved.slice(),get Count(){return this.Objects.length;}};
+    return true;
+  };
+  const io={LoadModelFromFile:load,SaveModelToFile(file){
+    assert.equal(file,get('candidate.b3d'));
+    events.push('save');
+    saved=doc.model.Objects.slice();
+    fs.writeFileSync(file,'BZ85-candidate-'+id,{flag:'wx'});
+  }};
+  Object.assign(ctx,{require:createRequire(import.meta.url),Buffer,process:{platform:'win32'},Date:{now:()=>now},
+    setTimeout:fn=>fn(),console:{error:message=>events.push('error:'+message)},
+    execution:{ContinueExecution(){events.push('continue');},CancelExecution(){events.push('cancel');}},
+    historyOperations:{CommitCurrentChanges(){events.push('commit');}},modelIOOperations:io});
+  const run=(edited=false)=>{
+    now=Math.max(now,Date.now());
+    const code=fs.readFileSync(edited?get('edited/Inspect-Edited.js'):script,'utf8');
+    new vm.Script(code).runInNewContext(ctx,{timeout:12000});
+    assert.equal(events.at(-1),'cancel');
+  };
+  const stop=()=>{now+=3600000;};
+  return {root,dir,id,get,doc,ctx,events,io,read,override,run,stop,modelFile,capture,saved:()=>saved};
+}
+function completed(t) {
+  const f=fixture(t);
+  f.run();
+  assert.ok(!f.events.some(x=>x.startsWith('error:')),f.events.join('\n'));
+  f.attempt=f.capture();
+  // Controller consumes the file pins. The CLI first requires independent
+  // XML + witness review, exercised separately with real synthetic XML.
+  f.override('witness.json',{synthetic:true});
+  fs.writeFileSync(f.get('export.xml'),'<test/>');
+  for (const kind of Object.keys(articles)) fs.writeFileSync(path.join(f.root,kind+'.f3d'),kind);
+  f.transferArgs=['--mode','f3d',...args.slice(2),'--reference',f.id,
+    '--connector-sha256',hash('connector'),'--dowel-sha256',hash('dowel')];
+  return f;
+}
+
+test('probe scope rejects missing grants, path input, stale revision, seed and replay substitutions',t=>{
+  const root=scratch(t);
+  for(const list of [args.filter(a=>a!=='--authorize-lab'),args.filter(a=>a!=='--authorize-save'),
+    [...args,'--authorize-lab'],[...args,'--output','foreign'],[...args,'--reference','../foreign'],
+    ['--mode','donor',...args.slice(2)],['--mode','f3d',...args.slice(2)]])
+    assert.throws(()=>probeArguments(list));
+  assert.throws(()=>prepareProbe(args,root,'b'.repeat(40),seed),/revision/);
+  assert.throws(()=>prepareProbe(args,root,revision,Buffer.from('BZ85-other')),/Seed/);
+  assert.throws(()=>prepareProbe(args,root,revision,Buffer.from('bad')),/BZ85/);
+  assert.equal(fs.existsSync(path.join(root,'evidence')),false);
+  const f=completed(t);
+  for(const permission of ['--authorize-lab','--authorize-save'])
+    assert.throws(()=>probeArguments(f.transferArgs.filter(a=>a!==permission)),/authorization/);
+  const prep=()=>prepareProbe(f.transferArgs,f.root,revision,seed,f.attempt);
+  fs.writeFileSync(path.join(f.root,'connector.f3d'),'changed');
+  assert.throws(prep,/Source pin/);
+  f.transferArgs[f.transferArgs.indexOf('--reference')+1]='joinery-'+'b'.repeat(32);
+  assert.throws(prep,/Reference scope/);
+});
+
+test('standalone probe checks two fresh loads, exclusive publication, empty anchor and single consumption',t=>{
+  const f=fixture(t);
+  const script=f.get('Run-JoineryProbe.js');
+  fs.writeFileSync(script,'\uFEFF'+fs.readFileSync(script,'utf8').replace(/\n/g,'\r\n'));
+  f.run();
+  assert.ok(!f.events.some(x=>x.startsWith('error:')),f.events.join('\n'));
+  const r=f.capture().receipt;
+  assert.deepEqual(f.events.filter(x=>x.startsWith('choose:')),['choose:connector','choose:dowel']);
+  assert.deepEqual(f.events.filter(x=>/^(load:|commit|save)/.test(x)),['commit','save','load:candidate.b3d','load:'+f.id+'.b3d','load:anchor.b3d']);
+  assert.equal(f.doc.model.Count,0);
+  assert.equal(r.before.tree.length,8);
+  for(const key of ['mounted','candidate','published']) {
+    assert.equal(r[key].tree.length,24);
+    assert.deepEqual(r[key].pilots.map(h=>h.t),Array(8).fill(35));
+  }
+  const prior=f.read('probe-attempted');
+  f.doc.filename=f.get('Start-JoineryProbe.b3d');
+  f.run();
+  assert.deepEqual(f.read('probe-attempted'),prior);
+  assert.equal(f.events.filter(x=>x==='save').length,1);
+  assert.equal(fs.existsSync(f.get('failure.json')),false);
+});
+
+test('unsupported raw choices survive before validation and recovery even on expiry',t=>{
+  for (const cause of ['datum','label','expire','cancel']) {
+    const f=fixture(t),api=f.ctx.fastenerOperations,choose=api.ChooseFurnitureInfo;
+    api.ChooseFurnitureInfo=function(info,...rest){
+      choose.call(this,info,...rest);
+      if(cause==='datum') info.FindDatumMode=()=>9;
+      if(cause==='label') info.Params.Name='8x35';
+      if(cause==='expire') f.stop();
+      return cause!=='cancel';
+    };
+    f.run();
+    const data=f.read('selection-connector.json'),failed=f.read('failure.json');
+    assert.deepEqual(data,failed.selections.connector);
+    if(cause==='datum') assert.equal(data.FindDatumMode,9);
+    if(cause==='label') assert.equal(data.Params.Name,'8x35');
+    if(cause==='cancel') assert.equal(data.accepted,false);
+    assert.equal(failed.anchorRestored,true);
+    assert.equal(failed.retryAllowed,false);
+    assert.ok(!f.events.some(x=>x.startsWith('mount:')||x==='save'));
+    assert.equal(fs.existsSync(f.modelFile),false);
+  }
+});
+
+test('preflight denies a foreign host, document, expired scope, links and stale files before native writes',t=>{
+  for(const breakScope of [
+    f=>f.ctx[Symbol.for('bazis-mcp.bridge')]=true,
+    f=>f.ctx[Symbol.for('bazis-mcp.resident-host')]=true,
+    f=>f.ctx.apiVersion.GetRealScriptApiVersion=()=>8,f=>f.doc.filename+='other',
+    f=>f.stop(),f=>f.override('revoked.json',{}),f=>f.override('probe-attempted',{}),
+    f=>f.override('Start-JoineryProbe.b3d',{}),f=>f.override('anchor.b3d',{}),
+    f=>f.override('grant.json',{}),f=>f.override('cards.json',{}),
+    f=>fs.linkSync(f.get('cards.json'),f.get('alias')),
+    f=>fs.appendFileSync(f.get('Run-JoineryProbe.js'),' '),
+    f=>f.doc.model.Objects.push({})
+  ]) {
+    const f=fixture(t);
+    breakScope(f);
+    const initial=fs.existsSync(f.get('probe-attempted'));
+    f.run();
+    assert.ok(f.events.some(x=>x.startsWith('error:')),String(breakScope));
+    assert.equal(f.events.length,3,String(breakScope));
+    if(!f.doc.model.Count) assert.equal(fs.existsSync(f.get('probe-attempted')),initial,String(breakScope));
+    assert.ok(!fs.existsSync(f.get('receipt.json')));
+  }
+});
+
+test('commit, both reloads and anchor failures retain diagnostics without publishing a false receipt',t=>{
+  for(const fault of ['commit','saved','candidate','collision','published','anchor','foreign','revoke','late']) {
+    const f=fixture(t),load=f.io.LoadModelFromFile,save=f.io.SaveModelToFile;
+    f.io.LoadModelFromFile=file=>{
+      if(fault==='anchor'&&file.endsWith('anchor.b3d')) return false;
+      load(file);
+      if(fault==='candidate'&&file.endsWith('candidate.b3d')||fault==='published'&&file===f.modelFile)
+        f.doc.model.Objects[0].Thickness=17;
+      if(fault==='collision'&&file.endsWith('candidate.b3d'))fs.writeFileSync(f.modelFile,'preserve');
+      return true;
+    };
+    f.io.SaveModelToFile=file=>{save(file);if(fault==='saved')f.doc.model.Objects[0].Thickness=17;};
+    f.ctx.historyOperations.CommitCurrentChanges=()=>{
+      if(fault==='commit')f.doc.model.Objects[0].Thickness=17;
+      if(fault==='foreign')f.doc.filename='alien.b3d';
+      if(fault==='late')f.stop();
+      if(fault==='revoke')f.override('revoked.json',{});
+    };
+    f.run();
+    const r=f.read('failure.json');
+    assert.equal(fs.existsSync(f.get('receipt.json')),false,fault);
+    assert.equal(r.cleanStop,false);
+    if(['foreign','anchor'].includes(fault))assert.ok(r.recoveryError);
+    else assert.equal(r.anchorRestored,true);
+    if(fault==='foreign')assert.equal(f.doc.filename,'alien.b3d');
+    if(fault==='collision')assert.equal(fs.readFileSync(f.modelFile,'utf8'),'preserve');
+    else assert.equal(fs.existsSync(f.modelFile),['published','anchor'].includes(fault),fault);
+    if(['commit','late','foreign','revoke'].includes(fault))assert.equal(f.events.includes('save'),false);
+    assert.throws(f.capture);
+  }
+});
+
+test('pinned transfer uses no dialogs and inspects only a separately changed copy after shutdown',t=>{
+  const ref=completed(t),f=fixture(t,ref);
+  f.run();
+  assert.ok(!f.events.some(x=>x.startsWith('error:')),f.events.join('\n'));
+  assert.equal(f.capture().receipt.dialogs,0);
+  assert.equal(f.events.some(x=>x.startsWith('choose:')),false);
+  f.doc.filename=f.get('edited/result.b3d');
+  f.doc.model.Objects=f.saved();
+  const carrier=f.doc.model.Objects.find(o=>[...o.props.values()][0]==='D219L/dowel/2');
+  for (const v of [carrier.GabMin,carrier.GabMax,carrier.Position]) v.z+=32;
+  fs.writeFileSync(f.doc.filename,'BZ85-changed-on-copy');
+  f.run(true);
+  assert.ok(!f.events.some(x=>x.startsWith('error:')),f.events.join('\n'));
+  const edited=f.read('edited/receipt.json');
+  assert.equal(edited.published.bores.filter(h=>h.carrier===String(carrier.UID)&&h.at[2]===118).length,2);
+  assert.equal(edited.inputSha256,f.capture().receipt.modelSha256);
+  assert.equal(f.events.filter(x=>x==='save').length,1);
+  ref.override('witness.json',{synthetic:false});
+  assert.throws(f.capture,/Changed reference/);
+});
+
+test('transfer rejects a changed source before mounting and drift from the approved reference',t=>{
+  const ref=completed(t);
+  const a=fixture(t,ref);
+  a.override('connector.f3d',{});
+  a.run();
+  assert.equal(a.events.length,3);
+  const b=fixture(t,ref);
+  const mount=b.ctx.fastenerOperations.MountFurniture;
+  b.ctx.fastenerOperations.MountFurniture=function(...args){
+    const item=mount.apply(this,args);
+    item.TriLists[0].Triangles[0].Vertex2.x=.75;
+    return item;
+  };
+  b.run();
+  assert.match(b.read('failure.json').message,/changed native object/);
+  assert.equal(b.events.includes('commit'),false);
+});
+
+test('property: each pinned attempt rejects a seeded change to bytes, markers, observations or approvals',t=>{
+  const f=completed(t);
+  let state=37133;
+  const next=()=>state=(Math.imul(1664525,state)+1013904223)>>>0;
+  for(const leaf of ['cards.json','manifest.json','grant.json','Run-JoineryProbe.js','Start-JoineryProbe.b3d','anchor.b3d',
+    'candidate.b3d','export/'+f.id+'.b3d','probe-attempted','save-attempted','selection-dowel.json','selection-connector.json']) {
+    const file=f.get(leaf),raw=fs.readFileSync(file),bad=Buffer.from(raw);
+    bad[next()%bad.length]^=1;
+    fs.writeFileSync(file,bad);
+    assert.throws(f.capture,leaf);
+    fs.writeFileSync(file,raw);
+  }
+  const original=f.read('receipt.json');
+  for (const key of ['anchorRestored','cleanStop','publishedReopened','candidateReopened','independentReadback',
+    'manufacturingBlankSizesVerified','engineeringApproved','attachmentVerified','productionApproved']) {
+    f.override('receipt.json',{...original,[key]:!original[key]});
+    assert.throws(f.capture,key);
+  }
+  f.override('receipt.json',original);
+  f.capture();
+  f.override('failure.json',{});
+  assert.throws(f.capture,/Failed or revoked/);
+});

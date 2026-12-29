@@ -6,7 +6,7 @@ import {installedPanelBounds,roomMotionInputs,assessRoomEnvelope,verifyRoomEnvel
 import {evaluateDelivery,verifyDelivery} from './delivery-erection.mjs';
 import {verifyGola,golaObstacles,verifyGolaClearance} from './kitchen-gola.mjs';
 import {roofDropMm,verifyKitchenCarcass,kitchenKeepouts,verifyKitchenClearances} from './kitchen-carcass.mjs';
-import { doorGaps,doorSpecFor,drawerSlots, decodePanelSlot, panelSemantics } from './measured-panel-semantics.mjs';
+import { doorGaps,doorSpecFor,drawerSlots, decodePanelSlot, panelSemantics, panelRoleLabel } from './measured-panel-semantics.mjs';
 import {cornerFrame,linearAssembly,rotateAssembly,rotateVector,verifyCorner} from './measured-corner.mjs';
 import { MAX_HARDWARE_BINDINGS,compileHardwareBindings,bindingOwns } from './measured-hardware-bindings.mjs';
 import { validateFittingLayout, verifyFittingEvidence, requireNativeCalibration } from './measured-fittings.mjs';
@@ -660,6 +660,32 @@ export function validateShelfDetails(details) {
   return rows;
 }
 
+function checkDisplayName(name) {
+  check(typeof name === 'string' && name.length > 0 && name.length <= 64 && name === name.trim() &&
+    !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name), 'Invalid measured displayName');
+}
+
+function displayOverrides(entries = {}) {
+  check(entries && typeof entries === 'object' && !Array.isArray(entries) &&
+    [Object.prototype,null].includes(Object.getPrototypeOf(entries)), 'Expected a displayName map');
+  const names = new Map(Object.entries(entries));
+  for (const name of names.values()) checkDisplayName(name);
+  return names;
+}
+
+function russianPanelName(panel, spec) {
+  const {panelId,role,hingeSide,shelfRole,sectionId} = panel;
+  let name = panelRoleLabel(panelId,role,hingeSide);
+  if (role === 'top') name = 'Крыша';
+  if (role === 'door') name = {left:'Дверь левая',right:'Дверь правая',top:'Дверь подъёмная'}[hingeSide];
+  if (shelfRole === 'removable') name = 'Полка съёмная';
+  if (['shelf','partition','appliance-support','stack-back'].includes(role))
+    name += ' ' + panelId.split('-').at(-1);
+  const section = spec?.sections?.findIndex(s => s.id === sectionId);
+  if (sectionId && section >= 0) name += ' · секция ' + (section+1);
+  return name;
+}
+
 export function compileMeasuredDraftRecipe(plan, options = {}) {
   check(plan && typeof plan === 'object', 'Expected planMeasured output');
   check(typeof plan.source === 'string' && plan.source.trim().length > 0, 'Missing measured plan source');
@@ -674,6 +700,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     'projectId must match measured-<32 hex chars>');
 
   const designationPrefix = options.designationPrefix ?? 'MD';
+  check(options.displayNames === undefined || options.displayNames === 'ru', 'Expected displayNames: ru');
+  const russian = options.displayNames === 'ru';
+  const panelNames = displayOverrides(options.displayNameByPanel);
+  const assemblyNames = displayOverrides(options.displayNameByAssembly);
   const materials = options.materialByPanel;
   const unusedMaterials = new Set();
   if (materials !== undefined) {
@@ -1118,6 +1148,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         ...(compiledCurve ? { curve: compiledCurve } : {})
       };
 
+      if (panelNames.has(identity)) {
+        panelSpec.displayName = panelNames.get(identity);
+        panelNames.delete(identity);
+      } else if (russian) panelSpec.displayName = russianPanelName(panelSpec,entry.spec);
       panels.push(panelSpec);
       totalPanels++;
       check(totalPanels <= MAX_TOTAL_PANELS, `Recipe exceeds maximum panel limit (${MAX_TOTAL_PANELS})`);
@@ -1241,6 +1275,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     let assembly={
       id: entry.id,
       blockName,
+      ...(russian || assemblyNames.has(entry.id)
+        ? { displayName: assemblyNames.get(entry.id) ?? 'Модуль ' + (asmIndex + 1) } : {}),
       blockOriginMm,
       spec: entry.spec,
       ...(entry.alignFrontWith===undefined?{}:{alignFrontWith:entry.alignFrontWith}),
@@ -1248,6 +1284,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       panels,
       ...(animatedBlocks.length ? { animatedBlocks } : {})
     };
+    assemblyNames.delete(entry.id);
     if (corner) {
       const {turn,shift,facing}=cornerFrame(corner,entry.wing,frontFacing);
       assembly={...rotateAssembly(assembly,turn,shift),wing:entry.wing,frontFacing:facing};
@@ -1259,6 +1296,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
     });
   }
 
+  check(!panelNames.size && !assemblyNames.size, 'Unknown panel or assembly in displayName map');
   check(consumedMitrePanels.size === mitreCutsByPanel.size, 'Mitre cut references unknown panel');
   check(consumedCurvePanels.size === panelCurvesByPanel.size, 'Panel curve references unknown panel');
   const mirroredBevelPairs = buildMirroredBevelPairs(assemblies);
@@ -2183,6 +2221,7 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
       'Invalid or duplicate assembly in recipe');
     seenAssemblyIds.add(asm.id);
     check(typeof asm.blockName === 'string' && asm.blockName.trim().length > 0, 'Missing assembly blockName');
+    if (asm.displayName !== undefined) checkDisplayName(asm.displayName);
     const blockOriginUm = toVecUm(asm.blockOriginMm);
     check(Array.isArray(asm.panels) && asm.panels.length > 0, `Empty panels in assembly ${asm.id}`);
     check(panelsCount + asm.panels.length <= MAX_TOTAL_PANELS, 'Recipe exceeds maximum panel limit');
@@ -2247,6 +2286,10 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
       check(p && typeof p.identity === 'string' && p.identity.length > 0 && !seenIdentities.has(p.identity),
         'Invalid or duplicate panel identity');
       check(typeof p.name === 'string' && p.name.length > 0, 'Invalid panel name');
+      if (p.displayName !== undefined) {
+        checkDisplayName(p.displayName);
+        check(p.identity === asm.id + '/' + p.panelId, 'Invalid displayed panel identity');
+      }
       check(typeof p.designation === 'string' && p.designation.length > 0 && !seenDesignations.has(p.designation),
         'Invalid or duplicate panel designation');
       seenIdentities.add(p.identity);
@@ -2862,8 +2905,9 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
       continue;
     }
     checkedAssemblies++;
-    if (actualAsm.blockName !== expectedAsm.blockName) {
-      fail('BLOCK_NAME_MISMATCH', { assemblyId: expectedAsm.id, expected: expectedAsm.blockName, actual: actualAsm.blockName });
+    const blockName = expectedAsm.displayName ?? expectedAsm.blockName;
+    if (actualAsm.blockName !== blockName) {
+      fail('BLOCK_NAME_MISMATCH', { assemblyId: expectedAsm.id, expected: blockName, actual: actualAsm.blockName });
     }
     if (!equalVec(actualAsm.originMm, expectedAsm.blockOriginMm)) {
       fail('BLOCK_ORIGIN_MISMATCH', { assemblyId: expectedAsm.id, expected: expectedAsm.blockOriginMm, actual: actualAsm.originMm });
@@ -2896,8 +2940,9 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
       checkedPanels++;
       panelReadbackByIdentity.set(exp.identity, act);
 
-      if (act.name !== exp.name) {
-        fail('PANEL_NAME_MISMATCH', { identity: exp.identity, expected: exp.name, actual: act.name });
+      const panelName = exp.displayName ?? exp.name;
+      if (act.name !== panelName) {
+        fail('PANEL_NAME_MISMATCH', { identity: exp.identity, expected: panelName, actual: act.name });
       }
       if (act.designation !== exp.designation) {
         fail('PANEL_DESIGNATION_MISMATCH', {

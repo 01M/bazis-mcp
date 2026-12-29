@@ -76,6 +76,9 @@ export function prepareMeasuredArgs(argv, readRevision=currentCleanRevision) {
     veneer: veneerOption,
     removableShelfSideGapMm: args.shelfGap,
     ...(args.groupByGeometry ? { comparePanelNames: false } : {}),
+    ...(args.displayNames ? { displayNames: args.displayNames } : {}),
+    ...(args.displayNameByPanel ? { displayNameByPanel: readJson(args.displayNameByPanel) } : {}),
+    ...(args.displayNameByAssembly ? { displayNameByAssembly: readJson(args.displayNameByAssembly) } : {}),
     ...(args.animate ? { animateOpenings: true } : {}),
     frontFacing: args.frontFacing,
     shopProfile

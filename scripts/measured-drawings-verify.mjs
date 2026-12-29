@@ -1585,6 +1585,7 @@ function checkCard(sheet, exp, addIssue, shop, supplements,overflow) {
 // Reconstruct printable stock and operations from the recipe. The profile
 // partition has already been checked against the independent machining oracle.
 function expectedCaption(panel,slots) {
+  if (panel.displayName !== undefined) return panel.displayName;
   if(panel.name && panel.name!==panel.panelId) return panel.name;
   const {role,hingeSide}=panelSemantics(panel,slots);
   const hand=/-(left|right)$/.exec(panel.panelId)?.[1];
@@ -2611,7 +2612,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     const slots=drawerSlots(asm.spec);
     const number='М'+String(assemblyIndex+1).padStart(2,'0');
     const names=[number];
-    if (asm.blockName && ![asm.id,'Measured '+asm.id].includes(asm.blockName)) names.push(asm.blockName);
+    if (asm.displayName !== undefined) names.push(asm.displayName);
+    else if (asm.blockName && ![asm.id,'Measured '+asm.id].includes(asm.blockName)) names.push(asm.blockName);
     else {
       if (recipe.corner) names.push(asm.quarterTurn?'крыло Б':'крыло А');
       if (/(^|\/)base$/.test(asm.id)) names.push('низ');

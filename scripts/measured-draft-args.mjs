@@ -51,6 +51,12 @@ export function parseMeasuredDraftArgs(argv) {
       case '--removable-shelf-side-gap': args.shelfGap = Number(next()); break;
       case '--expires-minutes': args.expiresMinutes = Number(next()); break;
       case '--group-by-geometry': args.groupByGeometry = true; break;
+      case '--display-names':
+        args.displayNames = next();
+        if (args.displayNames !== 'ru') throw Error('Expected --display-names ru');
+        break;
+      case '--display-name-by-panel': args.displayNameByPanel = next(); break;
+      case '--display-name-by-assembly': args.displayNameByAssembly = next(); break;
       case '--animate': args.animate = true; break;
       case '--front-plus-z': args.frontFacing = '+Z'; break;
       case '--front-minus-z': args.frontFacing = '-Z'; break;
@@ -74,6 +80,7 @@ export function parseMeasuredDraftArgs(argv) {
       'Usage: node scripts/Prepare-MeasuredDraft.mjs (--input <MEASURED_JSON> | --panel-lab) (--empty-seed <B3D> | --out <NEW_PRIVATE_DIR> | --resident) ' +
       '[--shop-profile <SHOP_JSON>] [--catalog-manifest <CATALOG_JSON>] [--fixture <PINNED_FIXTURE_B3D>] [--material <NAME>] ' +
       '[--panel-materials <JSON>] [--veneer <MM>] [--veneer-material <NAME>] [--band <MM>|--no-band] [--removable-shelf-side-gap <MM> | --shelf-gap <MM>] ' +
+      '[--display-names ru] [--display-name-by-panel <JSON>] [--display-name-by-assembly <JSON>] ' +
       '[--group-by-geometry] [--animate] [--front-plus-z|--front-minus-z] [--expires-minutes <1..480>] [--allow-compliance-warnings] [--allow-partial] [--resident]'
     );
   }
