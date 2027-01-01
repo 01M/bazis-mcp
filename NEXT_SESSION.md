@@ -1,20 +1,18 @@
 # Development handoff
 
-**Stage 9 · donor reloads.** Resolve `Verify donor through depths across measured reloads and replay receipt transitions` by sole parent `5fb3e73780cc064ead4e3c1ac0b34c04fea699d3`. Confirm both Windows logs and main reuse using [donor reloads](docs/status.md#donor-reloads). Preserve both stopped transfers, their hosts and the [end-first reference](docs/archive/native-results.md#end-first-reference). Never resume a consumed attempt.
+**Package 3 — one-sided veneer and a new order.** Start with a 16.5 mm finished panel veneered on one face. Then take a previously unseen real order from source measurements through checked drawings. Record elapsed time, operator actions, native launches, corrections and time spent on rework from the start. Keep a comparable manual baseline before reporting any productivity gain.
+
+**Resume.** Identify `Shard Windows mutation checks and verify exact CI coverage` by sole parent `5957770a9c283b73050852b362b4a89408a4ec15`. On that checkout use the [ten-job verification procedure](docs/status.md#sharded-windows-validation). Confirm the exact validation and main runs, complete catalogue coverage on both runtimes and no leftover validation branch.
 
 ```powershell
-node scripts/SessionBrief.mjs
 git rev-parse HEAD origin/main
-gh run list --commit (git rev-parse HEAD) --event push
-node --test tests/measured-draft-runtime.test.mjs tests/donor-xml.test.mjs tests/measured-batch.test.mjs
+node scripts/Verify-CiRun.mjs --sha (git rev-parse HEAD) --wait --catalog --check-main
+npm run build
+node --test tests/measured-draft-plan.test.mjs tests/measured-draft-runtime.test.mjs tests/measured-material-xml.test.mjs
 ```
 
-**Reference on `904e37f`.** In BAZIS 2026.12.3, 16 installations and 32 holes matched four linked pairs. Both reloads, independent readback, restored anchor and clean stop passed. [Closed XML](docs/joinery-probe.md#closed-end-first-reference) had zero warnings, four congruent pairs and distinct object and material codes. No inside cups or separate countersinks. The pin gives `dowelBottomClearanceMm: 0`.
+**First checks.** Trace the specified core and single finish through planning, panel datums, drilling, readback and XML. Exercise each face separately. Preserve the exact fractional thickness and reject a swapped, missing or duplicated finish. Confirm material and process evidence before resolving [veneer balance and stock questions](docs/measured-design.md). For new native behavior, prepare one separately authorized calibration covering `ArrangeObjects`, save and reload together. Stop on any unexplained difference or uncertain outcome and preserve the original job evidence. Keep real inputs and outputs outside Git.
 
-**Next step.** Check the private package against clean main with `evidence.mjs --self-test` and `verify-offline.mjs`. Expect a fresh unused slot, a blocked site assessment and partial catalogue coverage, four resolved contacts, nine named panels, 32 installations, 80 bores and two face pivots shifted by the working gap. Require four compact and fourteen detailed A3 sheets with eight distinct machining cards and no layout errors. Stop on input, revision or evidence drift. No live grant is implied.
+**Closed on `5957770a`.** Leave the [measured donor cabinet](docs/archive/native-results.md#measured-donor-cabinet) and its private records untouched. Nine named panels, two outward-opening leaves, 32 installations, four linked pairs and 80/80 holes passed. Numbering recorded `donorNumberingChanges: 8` and both reloads recorded `donorReloadChanges: 16` across four phases. The anchor was restored and the host stopped cleanly. The open-door export failed at 62/80. Both doors closed with playback stopped yielded 80/80, zero warnings and zero errors.
 
-The [last transfer](docs/archive/native-results.md#donor-reload-diagnostic) passed numbering, commit, save and initial candidate readback. The comparison stopped before the candidate numbering check. On a fresh authorized run review any `donorReloadTransitions` and `donorNumberingTransition` independently. Require exact commit and save, unchanged bore bytes throughout reload and identical candidate and published snapshots at each corresponding step. Retain the first difference, both identity maps and the original job on failure. Keep [site scenarios separate](docs/measured-design.md#site-survey) until the finished survey and physical samples settle wall returns, stone, lift travel, mounting clips, support pockets and adhesive landing.
-
-After separate authorization use the private launch plan once. Compare the prepared recipe with the reviewed one except for its new ID before dispatch. Use one empty-seed resident host. Check both hands, module ownership, no staging, drilling, links on four pairs, numbering, both reloads, restored anchor and clean stop. Witness the eight outside through entries and distinguish the six hinge cups from connector cups. Check opening and names, close both doors, stop playback, then export once. Preserve the original XML and compare the model hashes before and after. A failed or uncertain step stops dispatch. Retain the ID and both diagnostics without retrying. Physical head seating, glue clearance, adhesive travel, door mass, shelf load, removal, wall attachment, blanks and site fit remain open.
-
-`engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified` and `attachmentVerified` remain `false`.
+The designer retains the [open engineering decisions](docs/status.md#active-native--shop-blockers), final site survey and physical trials. `engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified` and `attachmentVerified` remain `false`.

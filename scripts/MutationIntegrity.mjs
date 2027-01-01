@@ -1,9 +1,7 @@
 // Repeatable targeted mutation gate. Never mutate the working tree or a B3D.
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {parseMutationArgs} from './mutation-evidence.mjs';
 import {mutationWorkers,runMutationCatalog} from './mutation-runner.mjs';
-const args=process.argv.slice(2);
-if(args.length&&!(args.length===1&&args[0]==='--check-targets'))throw Error('Usage: MutationIntegrity.mjs [--check-targets]');
-const root=fileURLToPath(new URL('../',import.meta.url));
 const project='tests/project-composition.test.mjs',queue='tests/product-worker.test.mjs',adapters='tests/native-worker-adapters.test.mjs',
   depth='tests/hinged-depth.test.mjs',hinge='tests/hinged-source.test.mjs',positions='tests/production-positions.test.mjs';
 const comp='bridge/project-composition.js',worker='bridge/product-worker.js',planner='scripts/reference-plan.mjs',
@@ -63,7 +61,7 @@ const elevations='one ceiling binds removal, motion, assembly and verdict across
 const swapped='another ceiling cannot supply even a passing room, motion, route or verdict to a drawing';
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
-const mutations=[
+export const mutations=[
  ...siteFitMutations,...drawingLegibilityMutations,...catalogGeometryMutations,
  ...[
    ['source','order-album','inputs.push(siteSurvey)','inputs.push(null)'],
@@ -132,15 +130,38 @@ const mutations=[
  ].map(([id,from,to])=>['batch-'+id,'scripts/resident-batch.mjs','tests/resident-batch.test.mjs',
    'single measured draft uses the full batch contract and accepts only one to eight distinct IDs',[[from,to]]]),
  ...[
-   ['wrong-sha','run.head_sha !== sha || ',''],
-   ['wrong-workflow',"run.name !== 'CI' || ",''],
+   ['wrong-sha',' && run.head_sha === sha',''],
+   ['wrong-workflow',"run.name === 'CI' && ",''],
    ['partial','!jobs.every(success)','false'],
    ['mixed-attempt','job.run_attempt !== run.run_attempt ||',''],
-   ['missing-node',"['test (22.14.0)','test (26)']","['test (26)']"]
+   ['missing-node',"['22.14.0','26']","['26']"],
+   ['missing-shard','[1,2,3,4]','[1,2,3]'],
+   ['mixed-run','job.run_id !== run.id ||',''],
+   ['mixed-sha','job.head_sha !== run.head_sha','false'],
+   ['truncated-jobs','total_count !== jobs.length || ',''],
+   ['extra-job','jobs.length !== 11','jobs.length < 11'],
+   ['other-runner',"!job.labels.includes('windows-latest') ||",''],
+   ['wrong-step','s?.name === step',"s?.name.startsWith('Run ')"],
+   ['duplicate-step','steps.length !== 1','steps.length < 1'],
+   ['skipped-step',' || !success(steps[0])','']
  ].map(([id,from,to])=>['ci-'+id,'scripts/ci-gate.mjs','tests/ci-gate.test.mjs',
-   'reuse requires both exact successful Windows jobs in one validation attempt on main',[[from,to]]]),
+   'reuse requires all ten exact successful Windows jobs in one validation attempt on main',[[from,to]]]),
  ['ci-docs-first-only','scripts/ci-gate.mjs','tests/ci-gate.test.mjs','docs shortcut requires a complete nonempty diff of ordinary Markdown paths',
    [['i < fields.length','i < 2']]],
+ ...[
+   ['foreign-id','[...seen].every(id=>expected.has(id))','true'],
+   ['wrong-shard','index===String(k)&&',''],
+   ['wrong-count','killed===length&&',''],
+   ['only-one-runtime',"node26=nodeTotals('26')",'node26=node22']
+ ].map(([id,from,to])=>['ci-verify-'+id,'scripts/Verify-CiRun.mjs','tests/verify-ci-run.test.mjs',
+   'each runtime must kill exactly the catalog once across its four distinct shards',[[from,to]]]),
+ ...[
+   ['reuse-run','evidence[1]===String(validation.id)&&',''],
+   ['reuse-sha','&&evidence[2]===validation.head_sha',''],
+   ['main-matrix','mode===\'full\'&&fullMatrix(run,page)',"mode==='full'"],
+   ['failed-step','skipped.every(j=>j.conclusion===\'skipped\')&&','']
+ ].map(([id,from,to])=>['ci-verify-'+id,'scripts/Verify-CiRun.mjs','tests/verify-ci-run.test.mjs',
+   'read-only report binds main reuse to the validation ID and SHA or verifies another full matrix',[[from,to]]]),
  ...workshopPolicyMutations,
  ...machiningWebMutations,...compactRdMutations,...hardwareLayoutMutations,...hingeMotionMutations,
  ...craftMutations,
@@ -700,12 +721,34 @@ const mutations=[
  ["movento-bound-facade-finish","scripts/measured-runner-binding.mjs","tests/measured-runner-binding.test.mjs","MOVENTO binds the calibrated facade declaration to the actual drawer panel and frame",[["p.finishedThicknessMm === t &&","true &&"]]],
  ["movento-bound-facade-gap","scripts/measured-runner-binding.mjs","tests/measured-runner-binding.test.mjs","MOVENTO binds the calibrated facade declaration to the actual drawer panel and frame",[["d.boxFrontZmm >= mm(t+gap)","true"]]],
  ["movento-bound-facade-basis","scripts/measured-runner-binding.mjs","tests/measured-runner-binding.test.mjs","MOVENTO binds the calibrated facade declaration to the actual drawer panel and frame",[["vec(p.localZ,[0,0,1])","true"]]],
- ["mutation-ignore-low-memory","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","mutation capacity respects the hard ceiling and resource limits",[["memory<1536","memory<0"]]],
- ["mutation-override-serial","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","mutation capacity respects the hard ceiling and resource limits",[["setting==='1' || cpus<2","cpus<2"]]],
+ ...[
+   ['ignore-low-memory','Math.floor(memory/(768*1024*1024))','4'],
+   ['override-serial','Number(setting??4)','4'],
+   ['ignore-cpu-limit','cpus,capacity','16,capacity'],
+   ['raise-worker-ceiling','Number(setting??4)','Number(setting??8)']
+ ].map(([id,from,to])=>['mutation-'+id,'scripts/mutation-runner.mjs','tests/mutation-queues.test.mjs','mutation capacity respects the hard ceiling and resource limits',[[from,to]]]),
+ ...[
+   ['shard-range','+match[1]>+match[2]','false'],
+   ['repeat-option','Object.hasOwn(options,flag.slice(2))','false']
+ ].map(([id,from,to])=>['mutation-'+id,'scripts/mutation-evidence.mjs','tests/mutation-selection.test.mjs','mutation options reject invalid ranges, missing inputs, repeats and mixed modes',[[from,to]]]),
+ ...[
+   ['shard-repeat','return bins[k-1].rows','return bins[0].rows'],
+   ['shard-omit','bin.rows.push(...chunk)','bin.rows.push(...chunk.slice(1))']
+ ].map(([id,from,to])=>['mutation-'+id,'scripts/mutation-evidence.mjs','tests/mutation-selection.test.mjs','deterministic balanced shards cover the catalog exactly once',[[from,to]]]),
+ ...[
+   ['union-filter','file===target) &&','file===target) ||'],
+   ['skip-test-path','[id,source,target].some','[id,source].some'],
+   ['empty-match','if(!matches.length)','if(false)']
+ ].map(([id,from,to])=>['mutation-'+id,'scripts/mutation-evidence.mjs','tests/mutation-selection.test.mjs','mutation filters match id, source or test and intersect exact paths',[[from,to]]]),
+ ...[
+   ['local-preflight','checkMutationTargets(catalog,path=>','checkMutationTargets(selectMutations(catalog,{shard,filter,file}),path=>'],
+   ['unselected-controls','mutations===catalog?all:mutationControls(mutations)','all'],
+   ['run-unselected','mutationQueue(copies,mutations,','mutationQueue(copies,catalog,']
+ ].map(([id,from,to])=>['mutation-'+id,'scripts/mutation-runner.mjs','tests/mutation-selection.test.mjs','partial runs check every edit first and execute only selected controls and mutants',[[from,to]]]),
  ["mutation-assign-after-error","scripts/mutation-evidence.mjs","tests/mutation-queues.test.mjs","mutation queues stop assigning and drain the other copy on failure",[["while(!failure && next","while(next"]]],
  ["mutation-fail-before-drain","scripts/mutation-evidence.mjs","tests/mutation-queues.test.mjs","mutation queues stop assigning and drain the other copy on failure",[["await Promise.all(copies.map","await Promise.race(copies.map"]]],
  ["mutation-missing-clean-barrier","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","source-only copies are isolated and wait for every baseline before edits",[["await checkMutationBaselines(targets,execute,copies);","void checkMutationBaselines(targets,execute,copies);"]]],
- ["mutation-share-sandbox","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","source-only copies are isolated and wait for every baseline before edits",[["join(base,'copy-'+i)","join(base,'copy-0')"]]],
+ ["mutation-share-sandbox","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","source-only copies are isolated and wait for every baseline before edits",[["log('Mutation workers: '+workers);","copies.fill(copies[0]);"]]],
  ["mutation-check-only-dispatch","scripts/mutation-runner.mjs","tests/mutation-queues.test.mjs","source-only copies are isolated and wait for every baseline before edits",[["if(checkOnly)return;","if(false)return;"]]],
  ["panel-ignore-roll-width","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","a pinned veneer roll width must survive panel readback",[["near(av.materialWidthMm,ev.materialWidthMm)","true"]]],
  ["card-mitre-omit-name","scripts/measured-drawings-model.mjs","tests/audit-cards.test.mjs","equal mitre signs do not erase separate operation names",[["[m.sign, m.name, m.axis,","[m.sign, m.axis,"]]],
@@ -1227,6 +1270,9 @@ const mutations=[
  ['hinged-noop',nativeHinge,hinge,'native hinged runtime rejects unauthorized document before any native mutation',[["function runHingedProduct(g,io){","function runHingedProduct(g,io){return null;"]]],
  ['disable-position-comparisons',movento,positions,'native arranger loads installed settings, compares finish and drilling, rejects native errors',[["'compareMaterialAttendance'])o[k]=true;","'compareMaterialAttendance'])o[k]=(k==='comparePanelHoles');"]]]
 ];
-await runMutationCatalog(root,mutations,{
-  checkOnly:args.length===1,workers:mutationWorkers(process.env.BAZIS_MUTATION_WORKERS)
-});
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
+  const root=fileURLToPath(new URL('../',import.meta.url));
+  await runMutationCatalog(root,mutations,{
+    ...parseMutationArgs(process.argv.slice(2)),workers:mutationWorkers(process.env.BAZIS_MUTATION_WORKERS)
+  });
+}

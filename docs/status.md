@@ -1,14 +1,20 @@
 # Current implementation and evidence
 
-**Stage 9 — the end-first reference is closed.** [Next measured order](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
+**Stage 9 — native donor transfer and closed XML accepted.** [Package 3](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
+
+## Sharded Windows validation
+
+Resolve `Shard Windows mutation checks and verify exact CI coverage` by sole parent `5957770a9c283b73050852b362b4a89408a4ec15`. From the candidate checkout run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Require one successful validation attempt with all ten Windows jobs, no skipped tests and [every catalogue ID](historical-property-coverage.md#sharded-ci) killed exactly once per runtime across its four shards. Record both test totals and `durationSec`. Advance main by fast-forward only from the stated parent. Run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --check-main` and check for `reuse` of that validation. A full fallback requires verification of the full matrix. See [automated gates](testing.md#automated-gates).
 
 ## Donor reloads
 
-**Native boundary.** On `5fb3e737` the [measured transfer](archive/native-results.md#donor-reload-diagnostic) passed numbering, exact commit and save, and independent candidate readback. Four paired definition depths changed on reload. All 80 calculated holes stayed byte-identical. Anchor recovery passed. The candidate check, publication, published reload, successful resident completion and strict closed XML remain open for this assembly.
+**Closed on `5957770a`.** The [measured cabinet](archive/native-results.md#measured-donor-cabinet) passed in BAZIS 2026.12.3 / API 9 with nine named panels, two outward-opening leaves, 32 installations, four linked pairs and 80/80 holes. Numbering recorded `donorNumberingChanges: 8`. Both reloads passed with `donorReloadChanges: 16` across four phases, byte-identical corresponding snapshots, restored anchor and clean stop. Strict review rejected the open-door export at 62/80. Closing both leaves and stopping playback yielded 80/80 with zero warnings and zero errors. The earlier [reload diagnostic](archive/native-results.md#donor-reload-diagnostic) remains historical.
+
+**Engineering review remains open.** Final survey, attachment, blank sizes and physical trials remain with the designer. `engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified` and `attachmentVerified` remain `false`. Preserve this closed package without rerunning it.
 
 **Offline correction.** After a successful positioned readback, only matching raw and transformed rigid donor through depths may move within 1e-9 mm of both the previous depth and the single matching bore. All calculated holes, article positions and other fields remain exact. The two loads must agree byte for byte, as must both checks. Review walks backward from the final check through each recorded digest and projection, any round commit and then numbering. All four approvals remain false.
 
-**Revision check.** Resolve `Verify donor through depths across measured reloads and replay receipt transitions` with sole parent `5fb3e737`. Inspect both Windows jobs on the same validation attempt for that exact SHA. Require Node 22.14.0 and 26, 1,399 passes each, zero skips, all [2,730 named mutations](historical-property-coverage.md#donor-reloads) killed and both exits zero. Advance main only from the stated parent. Verify `CI mode = reuse` names the same SHA and validation run.
+**Previous CI baseline.** On `5957770a` both Windows jobs killed all [2,730 named mutations](historical-property-coverage.md#donor-reloads) in the same attempt. [Validation and main](#verified-offline-revisions) used the same revision. The elapsed validation time was 634 seconds.
 
 ## Donor numbering
 
@@ -115,6 +121,7 @@ The [resident controller](../scripts/resident-batch.mjs) accepts **1–8 distinc
 | --- | --- | --- |
 | [Six models](archive/native-results.md#grouped-empty-seed-resident-host-live-acceptance--xml-calibration-d1b0c3e--xml-193ab1a--2026-12-26) · `d1b0c3e` | All six models reopened in 2 min 45 s. Independent readback, restored zero-root anchor, clean shutdown and pre-XML review passed. | The original batch XML review rejected container rows. Parser changes at `e754d19` enabled **standalone** strict verification on `193ab1a`. All six witnessed exports passed, including edge slots in four directions. No cross-revision batch review. |
 | [One cabinet](archive/native-results.md#tall-two-door-cabinet) · `ba1e51a` | `ResidentMeasuredDraftVerified` with both reloads, independent readback, restored anchor and clean shutdown | **Same-revision** `Review-MeasuredBatch.mjs --require-xml --strict-zero-width` passed. No issues, zero-width profiles or unexpected hardware rows. |
+| [Measured donor cabinet](archive/native-results.md#measured-donor-cabinet) · `5957770a` | Numbering, candidate and published reloads, restored anchor and clean shutdown | **Same-revision** strict review passed with both leaves closed and playback stopped. The saved model was unchanged across export. |
 
 ## Verified offline revisions
 
@@ -130,8 +137,9 @@ The [resident controller](../scripts/resident-batch.mjs) accepts **1–8 distinc
 | `79ab49b` · split joinery loader | [52618596002](https://github.com/01M/bazis-mcp/actions/runs/52618596002) · 1291/1291 tests, 0 skips, 2315/2315 mutations killed, both exits 0 | [52620132744](https://github.com/01M/bazis-mcp/actions/runs/52620132744) · `reuse` |
 | `904e37f` · end-first mounting | [52627687514](https://github.com/01M/bazis-mcp/actions/runs/52627687514) · 1300/1300 tests, 0 skips, 2340/2340 mutations killed, both exits 0 | [52629588577](https://github.com/01M/bazis-mcp/actions/runs/52629588577) · `reuse` |
 | `93fed23` · pinned donor transfer | [52634144474](https://github.com/01M/bazis-mcp/actions/runs/52634144474) · 1322/1322 tests, 0 skips, 2490/2490 mutations killed, both exits 0 | [52635711157](https://github.com/01M/bazis-mcp/actions/runs/52635711157) · `reuse` |
+| `5957770a` · donor reloads | [53186144772](https://github.com/01M/bazis-mcp/actions/runs/53186144772) · 1399/1399 tests, 0 skips, 2730/2730 mutations killed, both exits 0 | [53187502659](https://github.com/01M/bazis-mcp/actions/runs/53187502659) · `reuse` |
 
-For each push, match the commit SHA and branch to the successful [CI gate](../scripts/ci-gate.mjs) log. `CI mode = docs` checks a regular Markdown-only diff. `reuse` on `main` identifies the exact successful validation run. For `full` inspect both Windows logs, including test totals, skips, named mutation kills and both exit codes. See [automated gates](testing.md#automated-gates) and [earlier SHA and CI records](archive/status-history-2026-12.md#verified-offline-revisions).
+For each push, match the commit SHA and branch to the successful [CI gate](../scripts/ci-gate.mjs) log. `CI mode = docs` checks a regular Markdown-only diff. `reuse` on `main` identifies the exact successful validation run. For `full` verify [all ten Windows jobs](#sharded-windows-validation). Older two-job records describe their own revisions. See [earlier SHA and CI records](archive/status-history-2026-12.md#verified-offline-revisions).
 
 | Offline scope | Limits of the evidence |
 | --- | --- |
@@ -189,7 +197,7 @@ Preserved as compatibility layer; full historical records live in [status-histor
 
 | Blocker | Current state | What is needed |
 | --- | --- | --- |
-| Carcass joints | [End-first reference](#package-2b) passed at both depths. No spare dowel depth. | Check the measured clones in one authorized order, both reloads, numbered XML and editability. Resolve seating, bottom clearance, tool access and concealment with the shop. |
+| Carcass joints | [End-first reference](#package-2b) and [measured clones](#donor-reloads) passed both reloads and strict closed XML. No spare dowel depth. | Resolve seating, bottom clearance, tool access and concealment with the shop. Confirm editability separately on an authorized copy. |
 | Shelf supports | C4 confirmed geometry and drilling for the two tested assemblies. Its material match was provisional. | Check exact material, drill point, residual wall, load, bearing, retention and fit with the shop. |
 | Corner & lift-up engineering/shop approval | Native `90°` geometry, seam bearing, cutouts, rotated `MOVENTO 400`/`71B3550`, `doorLift` axes and closed XML accepted on `d1b0c3e`/`193ab1a` | Calibrated lift-up catalog hardware (AVENTOS/gas struts), force/load selection, real joint strength and site clearance review by human furniture engineer |
 | Saved edits and revision provenance | Synthetic API 9 capture, existing-order audit, three-way comparison and document drift passed offline | Verify measured keys, pose, real cuts and bores on one separately approved edited copy (`OrderReference.ps1` → `Review-Order.mjs`). Witness the closed export. A checksum alone cannot establish when a document was generated. |

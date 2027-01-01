@@ -9,9 +9,14 @@ function evidence() {
   const repository = {full_name:context.repo};
   const run = {...ok,id:11,run_attempt:2,name:'CI',path:'.github/workflows/ci.yml',event:'push',
     head_branch:'validation/order',repository,head_repository:repository,head_sha:context.sha};
-  const jobs = ['gate','test (26)','test (22.14.0)'].map(name=>({...ok,name,run_id:11,run_attempt:2,
+  const jobs = [
+    'gate','test (26)','test (22.14.0)',
+    'mutations (22.14.0, 1)','mutations (22.14.0, 2)','mutations (22.14.0, 3)','mutations (22.14.0, 4)',
+    'mutations (26, 1)','mutations (26, 2)','mutations (26, 3)','mutations (26, 4)'
+  ].map(name=>({...ok,name,run_id:11,run_attempt:2,
     labels:[name==='gate'?'ubuntu-latest':'windows-latest'],head_sha:context.sha,
-    steps:[{...ok,name:'Run full tests and source-only mutations'}]}));
+    steps:[{...ok,name:'Set up job'},{...ok,name:name==='gate'?'Check changed paths and exact validation evidence':
+      name.startsWith('test')?'Run full tests':'Run source-only mutations'}]}));
   return {run,jobs};
 }
 function verify({run,jobs},params=context) {
@@ -23,7 +28,7 @@ function verify({run,jobs},params=context) {
   return {result,paths};
 }
 
-test('reuse requires both exact successful Windows jobs in one validation attempt on main',()=>{
+test('reuse requires all ten exact successful Windows jobs in one validation attempt on main',()=>{
   const {result,paths} = verify(evidence());
   assert.equal(result,11);
   assert.deepEqual(paths,['repos/owner/repo/actions/workflows/ci.yml/runs?event=push&head_sha='+context.sha+'&per_page=100',
@@ -31,19 +36,27 @@ test('reuse requires both exact successful Windows jobs in one validation attemp
   for (const change of [{event:'pull_request'},{event:'workflow_dispatch'},{ref:'refs/heads/validation/order'}])
     assert.deepEqual(verify(evidence(),{...context,...change}),{result:undefined,paths:[]});
   for (const delta of [{head_sha:'b'.repeat(40)},{name:'Other'},{event:'pull_request'},{path:'other.yml'},
-    {id:12},{head_branch:'main'},{repository:{full_name:'x/y'}},{head_repository:{full_name:'fork/repo'}},
+    {id:12},{id:0},{run_attempt:0},{run_attempt:1.5},
+    {head_branch:'main'},{repository:{full_name:'x/y'}},{head_repository:{full_name:'fork/repo'}},
     {status:'queued'},{conclusion:'failure'}]) {
     const data=evidence();
     Object.assign(data.run,delta);
     assert.equal(verify(data).result,undefined);
   }
-  for (const i of [1,2]) {
+  const {run,jobs}=evidence();
+  // Internally consistent evidence for another commit must never authorize this push.
+  assert.equal(verify({run,jobs},{...context,sha:'b'.repeat(40)}).result,undefined);
+  for (let i=1;i<jobs.length;i++) {
+    const step = jobs[i].steps[1];
     for (const delta of [{name:'other'},{run_attempt:1},{run_id:10},{head_sha:'b'.repeat(40)},
-      {labels:['ubuntu-latest']},{steps:[]},{steps:[{...ok,name:'Run full tests and source-only mutations',conclusion:'skipped'}]},
+      {labels:['ubuntu-latest']},{labels:'windows-latest'},{steps:[]},
+      {steps:[{...ok,name:i<=2?'Run source-only mutations':'Run full tests'}]},
+      {steps:[{...step,conclusion:'skipped'}]},{steps:[{...step,status:'in_progress'}]},
+      {steps:[step,step]},{steps:[{...step,conclusion:'failure'}]},
       {status:'in_progress'},{conclusion:'skipped'},{conclusion:'failure'}]) {
       const data=evidence();
       Object.assign(data.jobs[i],delta);
-      assert.equal(verify(data).result,undefined);
+      assert.equal(verify(data).result,undefined,jobs[i].name+' '+JSON.stringify(delta));
     }
     const data=evidence();
     data.jobs.splice(i,1);
@@ -51,12 +64,27 @@ test('reuse requires both exact successful Windows jobs in one validation attemp
     data.jobs.push(data.jobs[1]);
     assert.equal(verify(data).result,undefined);
   }
-  const {run,jobs}=evidence();
+  assert.equal(verify({run,jobs:[...jobs,jobs[1]]}).result,undefined);
+  assert.equal(verify({run,jobs:[{...jobs[0],name:'unknown'},...jobs.slice(1)]}).result,undefined);
+  assert.equal(verify({run,jobs:[{...jobs[0],conclusion:'skipped'},...jobs.slice(1)]}).result,undefined);
   assert.equal(validatedRun(context,()=>{throw Error('API unavailable');}),undefined);
-  assert.equal(validatedRun(context,()=>({total_count:2,workflow_runs:[run]})),undefined);
-  assert.equal(validatedRun(context,()=>({total_count:2,workflow_runs:[run,{...run,id:13,conclusion:'failure'}]})),undefined);
+  for (const workflow_runs of [[run],[run,{...run,id:13,conclusion:'failure'}]]) {
+    // Both a truncated listing and a later failure rule out the older complete run.
+    assert.equal(validatedRun(context,path=>path.includes('/attempts/')?
+      {total_count:jobs.length,jobs}:{total_count:2,workflow_runs}),undefined);
+  }
   assert.equal(validatedRun(context,path=>path.includes('/attempts/')?
-    {total_count:4,jobs}:{total_count:1,workflow_runs:[run]}),undefined);
+    {total_count:jobs.length+1,jobs}:{total_count:1,workflow_runs:[run]}),undefined);
+});
+
+test('property: shuffled matrix evidence cannot borrow a job from another attempt',()=>{
+  property('ci-shuffled-attempts',64,({int,shuffle})=>{
+    const {run,jobs}=evidence();
+    const data={run,jobs:shuffle(jobs)};
+    assert.equal(verify(data).result,run.id);
+    data.jobs[int(0,jobs.length-1)].run_attempt += int(1,5);
+    assert.equal(verify(data).result,undefined);
+  });
 });
 
 test('docs shortcut requires a complete nonempty diff of ordinary Markdown paths',()=>{

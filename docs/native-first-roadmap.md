@@ -20,7 +20,7 @@ The [six live models](archive/native-results.md#resident-host-lifecycle-zero-roo
 ## Immediate cross-cutting gate — test and native evidence integrity
 
 - [x] Detect targeted mutations in CI, enforce strict result and durable job evidence, provenance, independent bounded geometry and XML local drilling checks (expanded from `19/19` at CI #99 to `224/224` at `602292e`).
-- [x] Run two isolated source-only queues with a clean-control barrier and bounded fallback. Retain exact failed-test attribution and inspect [overlapping Windows job times](archive/status-history-2026-12.md#timing-of-concurrent-windows-gates).
+- [x] Run four source-only mutation shards per Windows runtime with isolated workers, clean baselines and exact failed-test attribution. Compare [current validation](testing.md#automated-gates) with [earlier Windows timings](archive/status-history-2026-12.md#timing-of-concurrent-windows-gates).
 - [x] Implement candidate reload/publication/recovery gates, conservative mesh/groove/bevel verification and independent `Review-MeasuredBatch.mjs` / `Verify-MeasuredXml.mjs` acceptance (live-accepted across Stages 1–7.4 and Packages 1–2).
 - [x] Consolidate shared preparation, native scratch-job lifecycle and publication including completion reports; wire `MeasuredDraft` into Resident Host with TypeScript AST formatting verification (`de4fe79`).
 - [x] Resolve native MOVENTO mesh mismatch for the explicit calibrated two-section policy (`74d2b60` / CI #136) and verify universal composite `MOVENTO` runner mounting directly in `MeasuredDraft` (`E2`, `F1c`, `F2b`, Stage 7.3 desk, Package 1 credenza, Stage 7.2 dresser).
@@ -88,6 +88,7 @@ See [testing.md](testing.md).
 ## E — Real order and measurable benefit (Stage 9)
 
 - [x] Produce the editable `.b3d` and verify its closed `.xml` on one revision for the 3 mm air gap case (`ba1e51a`). Build and both reloads took 48 s.
+- [x] Verify [measured donor transfer](archive/native-results.md#measured-donor-cabinet), both reloads and strict closed XML on `5957770a`. Engineering and shop review remain open.
 - [ ] Complete the review of a representative previously unseen order from source measurements, photos and requirements through final drawings. Resolve 955.1008 contact and lower margin, 173L6100 pilot location, shelf supports and spare rows.
 - [ ] Conduct full human furniture-engineer review (construction, clearances/load, stock/blank sizes, materials, hardware, procurement, drawings, machining); release only an approved revision.
 - [ ] Measure actual commands, native launches, elapsed engineering time and rework versus manual workflow (no unmeasured speedup claims).
@@ -95,6 +96,6 @@ See [testing.md](testing.md).
 
 ## Cross-cutting completion rules
 
-Include [status](status.md) and [handoff](../NEXT_SESSION.md) in each feature commit. Validate the exact code candidate in both Windows jobs (Node 22.14.0 and 26, `timeout-minutes: 15` per job). On `ba1e51a` each passed 1193/1193 tests with zero skips and killed 1968/1968 source-only mutations. The [CI gate](../scripts/ci-gate.mjs) allows `reuse` on a main push with complete same-SHA validation evidence, or `docs` after checking a regular Markdown-only diff in the root or `docs/`. See [automated gates](testing.md#automated-gates).
+Include [status](status.md) and [handoff](../NEXT_SESSION.md) in each feature commit. Verify the exact candidate with [Verify-CiRun.mjs](../scripts/Verify-CiRun.mjs) across ten Windows jobs, one full test suite and four mutation shards per runtime (Node 22.14.0 and 26, ten minutes per job). The [CI gate](../scripts/ci-gate.mjs) allows `reuse` on a main push with complete same-SHA validation evidence in one attempt, or `docs` after checking a regular Markdown-only diff in the root or `docs/`. See [automated gates](testing.md#automated-gates).
 
 Group genuinely new native checks into one revision-bound batch and retain accepted results. Keep private files, `.FDB`, `.f3d`, `.fr3d`, local paths, private hashes and tokens out of Git. Engineering and manufacturing approval require separate review.

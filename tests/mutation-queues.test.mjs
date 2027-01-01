@@ -36,14 +36,26 @@ test('each mutation control gets a fresh process and only reporter TAP counts',a
 });
 
 test('mutation capacity respects the hard ceiling and resource limits',()=>{
-  const threshold=1536*1024*1024;
-  assert.equal(mutationWorkers(undefined,2,threshold),2);
-  assert.equal(mutationWorkers('2',2,threshold-1),1);
-  assert.equal(mutationWorkers('1',16,threshold*4),1);
-  assert.equal(mutationWorkers('2',1,threshold*4),1);
-  property('mutation capacity',20,({int,pick})=>{
-    assert.throws(()=>mutationWorkers(pick(['','0','1.5','-1',String(int(3,300))]),16,threshold*2),/must be/);
-    assert.equal(mutationWorkers('2',int(2,64),int(0,threshold-1)),1);
+  const unit=768*1024*1024;
+  assert.equal(mutationWorkers(undefined,2,2*unit),2);
+  assert.equal(mutationWorkers('2',2,2*unit-1),1);
+  assert.equal(mutationWorkers('2',1,8*unit),1);
+  for(const n of [2,3,4]){
+    assert.equal(mutationWorkers(undefined,8,n*unit),n);
+    assert.equal(mutationWorkers('4',8,n*unit-1),n-1);
+    assert.equal(mutationWorkers(String(n),8,8*unit),n);
+    assert.equal(mutationWorkers('4',n,8*unit),n);
+  }
+  assert.equal(mutationWorkers('1',16,8*unit),1);
+  assert.equal(mutationWorkers('4',1,8*unit),1);
+  assert.equal(mutationWorkers(undefined,16,NaN),1);
+  assert.equal(mutationWorkers(undefined,16,8*unit),4);
+  property('mutation capacity',64,({int,pick})=>{
+    assert.equal(mutationWorkers('2',int(2,64),int(0,2*unit-1)),1);
+    assert.throws(()=>mutationWorkers(pick(['','0','1.5','-1','04',4,String(int(5,300))]),16,8*unit),/must be/);
+    const cpus=int(1,16),setting=int(1,4),memory=int(0,5*unit);
+    const supported=[1,2,3,4].filter(i=>i<=cpus && i<=setting && i*unit<=memory);
+    assert.equal(mutationWorkers(String(setting),cpus,memory),supported.at(-1)??1);
   });
 });
 
@@ -58,9 +70,9 @@ test('mutation queues stop assigning and drain the other copy on failure',async(
   assert.deepEqual(started,[0,1]);
   assert.deepEqual(finished,[1]);
   await propertyAsync('isolated mutation workers',16,async({int,shuffle})=>{
-    const copies=int(1,2),jobs=shuffle(Array.from({length:int(3,19)},(_,i)=>i));
+    const copies=int(1,4),jobs=shuffle(Array.from({length:int(3,19)},(_,i)=>i));
     const active=new Set(),seen=[];
-    await mutationQueue([0,1].slice(0,copies),jobs,async (worker,id)=>{
+    await mutationQueue([0,1,2,3].slice(0,copies),jobs,async (worker,id)=>{
       assert.ok(!active.has(worker));active.add(worker);
       await tick();seen.push(id);active.delete(worker);
     });

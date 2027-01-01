@@ -170,7 +170,7 @@ if (Test-Path -LiteralPath (Join-Path $resident.RunDirectory 'request.json')) { 
 New-Item -Path (Join-Path $resident.RunDirectory 'stop.json') -ItemType File -Value '{}' -ErrorAction Stop
 ```
 
-Wait for `host-stopped.json` with `{"status":"stopped"}` and verify that no request or failure remains. Only then open `$draft.outputPath`, check playback, close all animated fronts and drawers and export exactly one witnessed XML into `$draft.runDirectory` without resaving the model. For multiple orders repeat the export per published copy and pass all corresponding directories to [batch review](#34-closed-production-xml-verification--batch-review).
+Wait for `host-stopped.json` with `{"status":"stopped"}` and verify that no request or failure remains. Only then open `$draft.outputPath`, check playback, close all animated fronts and drawers and stop playback. Export exactly one witnessed XML into `$draft.runDirectory` without resaving the model. For multiple orders repeat the export per published copy and pass all corresponding directories to [batch review](#34-closed-production-xml-verification--batch-review).
 
 ```powershell
 node scripts/Review-MeasuredBatch.mjs $draft.runDirectory --require-xml --strict-zero-width
@@ -183,7 +183,7 @@ Direct startup via `MoventoBatch.ps1 -Launch` remains unaccepted on 2026.12.3. T
 
 ### 3.4 Closed production XML verification & batch review
 
-Export XML from the reopened **closed** `.b3d` model (do not export while doors/drawers are open in Animation mode — open doors omit hinge bores in BAZIS XML), then verify 1-to-1 against the compiled recipe and receipt:
+Export XML from the reopened `.b3d` with **all fronts and drawers closed and playback stopped**. The [open-door diagnostic](archive/native-results.md#measured-donor-cabinet) on `5957770a` omitted all 18 holes on the two fronts. Require one-to-one verification against the compiled recipe and receipt.
 
 ```powershell
 node scripts/Verify-MeasuredXml.mjs `
@@ -313,7 +313,7 @@ npm run build && node scripts/Prepare-ResidentAcceptance.mjs --authorize --empty
 1. Require `ResidentAcceptancePrepared` and `startMode: "empty-seed"`. Inspect the revision, `expiresAt`, selected cases and private `acceptance-report.json`. The standard group includes the built-in, shared sections, both corners and at least one resized drawer. Additional cases depend on the pins and admission checks. All packages share the host revision. Each grant lasts at most 60 minutes. Skip individual preparation in §3.3.
 2. Only with separate live authorization, stop the ordinary bridge. In a dedicated BAZIS session open the **generated** `anchor.b3d`, run its `host.js` once and wait for `host-ready.json`. Run the printed `commands.run` (`Run-ResidentBatch.mjs`) once in PowerShell. Never run a measured script manually, edit a model or switch tabs during dispatch.
 3. Require `ResidentBatchVerified`, independent readback and restored host anchor for every ID. Stop the host and confirm `host-stopped.json` as in §3.3. Reopen each published copy separately. For the standard group inspect paired 400 × 350 mm through cuts in the 38 mm worktop and 16 mm roof. Require all reveal faces and reject spanning triangles. Check both corner filler joints, seam bearing, rotated pilots and hinges, opposite drawer travel, horizontal axes of the whole and section lifts, opening direction and 90°/95° stops. Lift hardware and loads remain unverified. For the kitchen selector use the [kitchen checks](archive/workshop-replays.md#grouped-kitchen-verification).
-4. Close all animated fronts and drawers. Export one witnessed XML per package into the corresponding `measured-*` root. Run the printed `commands.review` (`Review-MeasuredBatch.mjs` with `--require-xml --strict-zero-width`). Require `allReopened: true` and every XML check. Compare the resized mounts, bores, `frameMm`, `outlineMm`, grain and edge indices after numbering and both reloads.
+4. Close all animated fronts and drawers and stop playback. Export one witnessed XML per package into the corresponding `measured-*` root. Run the printed `commands.review` (`Review-MeasuredBatch.mjs` with `--require-xml --strict-zero-width`). Require `allReopened: true` and every XML check. Compare the resized mounts, bores, `frameMm`, `outlineMm`, grain and edge indices after numbering and both reloads.
 5. For each single-band control in `rows[].calibration`, match its semantic key and local side to the receipt, then locate the same numbered part and band in `СписокКромок1..4` in the closed XML. Record the witnessed slot privately for each orientation. Leave uncertain sides unmapped. Four identical bands alone cannot establish a mapping.
 
 Stop on blocked preparation, expiry, ambiguous evidence, a strict XML failure or unexpected drift. Retain all files, claims, attempt and revocation markers. For timeouts or unknown outcomes inspect the same job ID. Never dispatch a replacement or assume draft recovery proves host restoration.

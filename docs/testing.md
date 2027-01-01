@@ -10,18 +10,27 @@ Start with the [automated gates](#automated-gates) and [coverage limits](#what-t
 
 ## Automated gates
 
-The [verified revisions](status.md#verified-offline-revisions) include the 2,083 mutations on `c3c0552` and 66 further [carcass and support controls](historical-property-coverage.md#carcass-contacts-and-grouped-supports) on `0aa7d5d`. For [Package 2A](historical-property-coverage.md#package-2a), compare the exact SHA, totals, skipped tests, all original IDs, 132 new kills and both exit codes in both Windows logs.
-
-For executable changes, install dependencies and check mutation targets before the full gates.
+For executable changes, install dependencies with `npm ci` on a fresh checkout. Before pushing, validate the entire catalogue, run mutations for the affected areas and execute the full test suite. The example targets the CI gate.
 
 ```powershell
-npm ci
 node scripts/MutationIntegrity.mjs --check-targets
+node scripts/MutationIntegrity.mjs --file scripts/ci-gate.mjs
+# Alternatively, select by mutation ID with the following command
+# node scripts/MutationIntegrity.mjs --filter '^ci-'
 npm test
-npm run test:mutations
 ```
 
-`npm test` compiles strict TypeScript (`tsc -p tsconfig.json`) and executes all suites under `tests/` via `node --test`. `npm run test:mutations` runs [MutationIntegrity.mjs](../scripts/MutationIntegrity.mjs) in isolated temporary source-only copies (`bridge/`, `scripts/`, `tests/`, `fixtures/` — no `dist/` or `node_modules/`).
+`npm test` compiles strict TypeScript (`tsc -p tsconfig.json`) and executes all suites under `tests/` via `node --test`. [MutationIntegrity.mjs](../scripts/MutationIntegrity.mjs) checks every catalogue ID and edit before selecting any subset. An invalid edit or duplicate ID anywhere blocks every mode.
+
+| Invocation | Scope |
+| --- | --- |
+| `--check-targets` | Validate the full catalogue without starting tests. |
+| `--filter <pattern>` | Match a JavaScript regular expression against the mutation ID, source path or target test path. |
+| `--file <path>` | Match an exact repository-relative source or target test path. Combine with `--filter` for the intersection. |
+| `--shard k/n` | Run partition `k` of `n` with integer `1 ≤ k ≤ n` and `2 ≤ n ≤ 16`. Example replay command is `node scripts/MutationIntegrity.mjs --shard 2/4`. |
+| `npm run test:mutations` | Run all baselines and all mutations locally. |
+
+Use selectors only for local diagnosis. An empty match fails. Filtered runs report partial coverage and cannot be combined with sharding or target-only validation. Each complete set of shards covers the catalogue exactly once. See [partition and evidence regressions](historical-property-coverage.md#sharded-ci).
 
 The [workflow](../.github/workflows/ci.yml) runs [ci-gate.mjs](../scripts/ci-gate.mjs) on Ubuntu with a five-minute timeout. Inspect the successful gate log for the exact push SHA. CI uses isolated synthetic fixtures, temporary directories, OS-assigned ports and mock tokens. It never launches BAZIS.
 
@@ -29,7 +38,7 @@ The [workflow](../.github/workflows/ci.yml) runs [ci-gate.mjs](../scripts/ci-gat
 | --- | --- |
 | `CI mode = docs` | Compare the previous push head or PR base to the new SHA using `git diff --raw -z --no-renames`. Every added, modified or deleted path in the nonempty diff must be a regular `100644` file ending in `.md` at the root or under `docs/`. Renames count as deletion plus addition. Require `git diff --check` to pass. |
 | `CI mode = reuse` | Only a push to `main` with the successful validation evidence below can skip the duplicate matrix. Confirm the run ID and SHA in the log. |
-| `CI mode = full` | Run both Windows jobs on Node `22.14.0` and `26` with `timeout-minutes: 15` per job. This includes the first validation branch push, manual dispatch and changes outside the Markdown scope without valid reuse evidence. |
+| `CI mode = full` | Start ten `windows-latest` jobs in parallel after the gate. Each Node version (`22.14.0` and `26`) runs one test job and four mutation jobs with a ten-minute timeout per job. This includes the first validation branch push, manual dispatch and changes outside the Markdown scope without valid reuse evidence. |
 
 The Windows jobs run on a failed gate as well unless the workflow is cancelled. For Markdown-only work, stage new files first and check the complete local diff before publishing.
 
@@ -38,13 +47,31 @@ node --input-type=module -e "import {docsOnly} from './scripts/ci-gate.mjs'; imp
 git diff --check HEAD
 ```
 
-For reuse, the gate queries [workflow runs](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow) for this repository's `ci.yml` at the exact SHA, then [jobs for that attempt](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt). Require the latest matching `validation/*` push, workflow name `CI`, matching repository and head repository, completed success, all jobs successful, exactly one `test (22.14.0)` and one `test (26)` on `windows-latest`, each with a successful `Run full tests and source-only mutations` step. Missing, truncated or contradictory data and API errors select the full matrix. Inspect both raw validation logs before advancing main with an expected-head check.
+For reuse, the gate queries [workflow runs](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow) for this repository's `ci.yml` at the exact SHA, then [jobs for that attempt](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt). Require the latest matching `validation/*` push, workflow name `CI`, matching repository and head repository, completed success and all jobs successful on the same SHA, run and attempt. Missing, truncated or contradictory data and API errors select the full matrix.
+
+| Required Windows job per Node version | Successful step | Execution |
+| --- | --- | --- |
+| `test (<node>)` | `Run full tests` | Set up Node with npm caching, run `npm ci`, then `npm test`. |
+| `mutations (<node>, 1)` through `mutations (<node>, 4)` | `Run source-only mutations` | Set up Node and run `node scripts/MutationIntegrity.mjs --shard <k>/4` without installing dependencies. |
+
+### Verifying a candidate
+
+Run [Verify-CiRun.mjs](../scripts/Verify-CiRun.mjs) from the clean candidate checkout with read access through `gh api`. The verifier never pushes, reruns jobs or deletes branches.
+
+```powershell
+$sha = git rev-parse HEAD
+node scripts/Verify-CiRun.mjs --sha $sha --wait --catalog
+# Only after a verified fast-forward of main
+node scripts/Verify-CiRun.mjs --sha $sha --wait --check-main
+```
+
+By default the verifier uses `HEAD`, repository `01M/bazis-mcp` and a 600-second wait limit. Override with `--sha <40-hex>`, `--repo <owner/name>` or `--timeout-sec <seconds>`. Use `--wait` to poll. Require `ok: true`, the intended SHA and validation attempt, both test totals with zero failures and skips, and `allCatalogIdsMatched: true` with `--catalog`. Compare the raw `KILLED <id>` records with the local catalogue separately for each runtime. Reject missing, extra or repeated IDs even if the totals match. Retain the run IDs and `durationSec`. Advance main only from the expected parent. Confirm `mainMode` reports `reuse` of this validation or verify the successful full fallback. Delete the temporary branch remotely and locally and recheck `staleValidationBranches`.
 
 ### Mutation execution
 
-The mutation gate schedules at most two children at a time in separate source-only copies. Each suite and each exact filtered control must pass before the first mutant starts. A failure stops assignment and drains the other copy before cleanup. Use `BAZIS_MUTATION_WORKERS=1` to cap concurrency on a busy machine. The default and `2` fall back to one worker below two available CPUs or 1536 MiB of available memory at startup. This is a scheduling guard, not a peak-memory guarantee. Other values fail closed. `node scripts/MutationIntegrity.mjs --check-targets` only validates catalog edits in a single copy.
+Each worker has an isolated temporary source-only copy of `bridge/`, `scripts/`, `tests/` and `fixtures/` without `dist/` or `node_modules/`. Set `BAZIS_MUTATION_WORKERS` to an integer from 1 to 4 to cap concurrency. The default ceiling is four. Available CPUs and memory at startup bound the count further, with at least one worker. Given enough CPUs, 1,536 MiB permits two workers, 2,304 MiB three and 3,072 MiB four. This scheduling check cannot bound peak memory. A failure stops assignment and drains active work before cleanup.
 
-Each Windows CI job runs both commands in parallel and fails if either exits non-zero. The mutation runner checks every edit against clean source first. Before changing files it runs each complete target suite and each distinct file/name pair with the exact filter the mutant will use. A named regression must pass uniquely in both clean contexts. The mutant must exit 1 with only that top-level failure. A missing, ambiguous or skipped result fails the gate.
+After global target checks, each shard or filtered run waits for its own complete set of clean baselines. Before changing files it runs each selected target suite in full and each distinct file/name pair with the exact filter the mutant will use. A named regression must pass uniquely in both clean contexts. The mutant must exit 1 with only that top-level failure. A missing, ambiguous or skipped result fails the gate.
 
 Every suite, control and mutant runs its single file directly in its own fresh Node process. A private TAP reporter file separates results from console output. The runner checks file type and size, exit status, cancellation count, failure count and exact named result. Each copy runs one command at a time. There is no shared module cache across invocations.
 
@@ -86,6 +113,8 @@ node --test tests/empty-seed.test.mjs tests/resident-host.test.mjs tests/residen
 The 27 source-only mutations added at `381a251` cover binary header and length, mixed grants, silent material selection, the checkout, the host selector, UID reuse, document identity, reloads and restoration. Compilation, independent reconstruction and strict XML stay in the full suite. Use an NTFS environment with link support. Tests never open BAZIS.
 
 **Separate live evidence.** One zero-root host on `d1b0c3e` [reopened six drafts](archive/native-results.md#resident-host-lifecycle-zero-root-seed--anchor-restoration-d1b0c3e) and restored its anchor. The six witnessed closed exports passed standalone strict comparison on `193ab1a`. That comparison spans two revisions. The [single order](archive/native-results.md#tall-two-door-cabinet) on `ba1e51a` passed both reloads, anchor restoration, clean shutdown and strict batch XML review on the same revision. Keep its 72 native bores separate from the 68 in the [synthetic replay](historical-property-coverage.md#tall-magnetic-bindings).
+
+**Export state.** The [measured donor cabinet](archive/native-results.md#measured-donor-cabinet) on `5957770a` retained nine panels, 32 installations and 80 holes. Strict review rejected 62/80 holes with doors open. With both leaves closed and playback stopped, 80/80 matched with zero warnings and zero errors. Preserve the accepted observation without rerunning the package. All four approvals remain false.
 
 For the 1–8 ID admission rule and the 3 mm case, run these focused checks after build. They need no host.
 
@@ -319,7 +348,7 @@ Local Windows Node 26.12.1 comparisons with `257164b` used warmed synthetic inpu
 
 ## Windows timing comparison
 
-The [job timings and MCP profile measurements](archive/status-history-2026-12.md#windows-timing-comparison) compare sequential and concurrent commands. Main keeps concurrent execution. A shorter test phase alone cannot establish an end-to-end gain.
+The [historical job timings](archive/status-history-2026-12.md#windows-timing-comparison) compare sequential and concurrent commands on a shared runner. Compare the current `durationSec` from gate start through the last Windows job with the 634-second validation on `5957770a`. Report elapsed time for one attempt, separately from local development time and real-order work.
 
 ## Grouped preparation timings
 

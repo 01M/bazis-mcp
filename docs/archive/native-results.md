@@ -2,6 +2,19 @@
 
 Local identifiers and artifact fingerprints are abbreviated for privacy. Use the original private records for byte comparisons.
 
+## Measured donor cabinet
+
+**Closed on `5957770a` in BAZIS 2026.12.3 / API 9.** The operator confirmed nine panels with Russian names and two animated door subblocks. Both leaves opened outward and returned. The module retained eight cloned screws and eight cloned dowels without internal connector cups or separate countersinks. The temporary staging block was removed. Six hinges, two push latches and eight shelf supports brought the total to 32 installations. BAZIS calculated 80/80 holes and `FindConnectedFasteners` confirmed four panel pairs.
+
+Numbering recorded `donorNumberingChanges: 8`. Commit, candidate save, candidate reload, publication and published reload passed. The four reload observations recorded `donorReloadChanges: 16` in total. Candidate and published snapshots matched byte for byte at each corresponding phase. The host restored the anchor and stopped cleanly.
+
+| Witnessed export state | Strict review |
+| --- | --- |
+| Doors open | BAZIS exported no holes on either front. Review rejected 62/80 holes. Keep this as a diagnostic of the export state. |
+| Both doors closed, playback stopped | The UTF-8 export produced zero BAZIS warnings. `Review-MeasuredBatch.mjs --require-xml --strict-zero-width` exited 0 with `allReopened: true`, `xmlChecked: true`, 9/9 panels and 80/80 holes. Review found no errors, zero-width profiles, unexpected hardware rows or duplicates. The saved model bytes were unchanged across export. |
+
+Preserve the closed run and both observations. The designer still needs to resolve engineering decisions, the final site survey and physical trials. `engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified` and `attachmentVerified` remain `false`.
+
 ## Donor reload diagnostic
 
 BAZIS 2026.12.3 on `5fb3e737`. Nine panels, two animated blocks, 16 donor clones, 16 catalogue installations and four linked pairs passed both numbering phases. The numbered snapshot survived commit and candidate save byte for byte. The candidate reopened and passed positioned readback. The first difference was a raw through depth on a right-hand connector, from 16.000000000000096 to 16.000000000000004 mm.

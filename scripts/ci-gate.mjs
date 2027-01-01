@@ -4,8 +4,11 @@ import {appendFileSync,readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
 const shaPattern = /^[0-9a-f]{40}$/;
-const success = row => row.status === 'completed' && row.conclusion === 'success';
-const windows = ['test (22.14.0)','test (26)'];
+const success = row => row?.status === 'completed' && row.conclusion === 'success';
+const windows = ['22.14.0','26'].flatMap(node => [
+  ['test ('+node+')','Run full tests'],
+  ...[1,2,3,4].map(shard => ['mutations ('+node+', '+shard+')','Run source-only mutations'])
+]);
 
 export function docsOnly(raw) {
   // git diff --raw -z --no-renames represents both sides of a rename.
@@ -14,6 +17,31 @@ export function docsOnly(raw) {
   for (let i = 0; i < fields.length; i += 2) {
     if (!/^:(100644|000000) (100644|000000) [0-9a-f]+ [0-9a-f]+ [AMD]$/.test(fields[i]) ||
         !/^(?:docs\/(?:[^/]+\/)*)?[^/]+\.md$/.test(fields[i+1])) return false;
+  }
+  return true;
+}
+
+export function matchesRun(run, repo, sha) {
+  return Number.isSafeInteger(run?.id) && run.id > 0 &&
+    Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0 &&
+    run.event === 'push' && run.name === 'CI' && run.path === '.github/workflows/ci.yml' &&
+    run.repository?.full_name === repo && run.head_repository?.full_name === repo &&
+    shaPattern.test(sha) && run.head_sha === sha;
+}
+
+// The attempt endpoint must contain exactly the gate and the ten Windows jobs.
+export function fullMatrix(run, {jobs,total_count}) {
+  if (!Array.isArray(jobs) || total_count !== jobs.length || jobs.length !== 11 ||
+      !jobs.every(success) || jobs.some(job => job.run_id !== run.id ||
+        job.run_attempt !== run.run_attempt || job.head_sha !== run.head_sha)) return false;
+  const byName = new Map(jobs.map(job => [job.name,job]));
+  if (!byName.has('gate')) return false;
+  for (const [name,step] of windows) {
+    const job = byName.get(name);
+    if (!Array.isArray(job?.labels) || !job.labels.includes('windows-latest') ||
+        !Array.isArray(job.steps)) return false;
+    const steps = job.steps.filter(s => s?.name === step);
+    if (steps.length !== 1 || !success(steps[0])) return false;
   }
   return true;
 }
@@ -27,22 +55,9 @@ export function validatedRun({repo,sha,ref,event,runId}, api) {
     // Never combine jobs from different runs or fall back past a failed candidate.
     const run = page.workflow_runs.filter(r => r.head_branch?.startsWith('validation/'))
       .sort((a,b) => b.id-a.id)[0];
-    if (!run || !Number.isSafeInteger(run.id) || run.id === Number(runId) ||
-        !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1 ||
-        run.event !== 'push' || run.name !== 'CI' || run.path !== '.github/workflows/ci.yml' ||
-        run.repository.full_name !== repo || run.head_repository.full_name !== repo ||
-        run.head_sha !== sha || !success(run)) return;
-
-    const {jobs,total_count} = api(base+'runs/'+run.id+'/attempts/'+run.run_attempt+'/jobs?per_page=100');
-    if (total_count !== jobs.length || !jobs.every(success)) return;
-    for (const name of windows) {
-      const match = jobs.filter(j => j.name === name);
-      const job = match[0];
-      if (match.length !== 1 || job.run_id !== run.id || job.run_attempt !== run.run_attempt ||
-          job.head_sha !== sha || !job.labels.includes('windows-latest') ||
-          !job.steps.some(s => s.name === 'Run full tests and source-only mutations' && success(s))) return;
-    }
-    return run.id;
+    if (!matchesRun(run,repo,sha) || run.id === Number(runId) || !success(run)) return;
+    const attempt = api(base+'runs/'+run.id+'/attempts/'+run.run_attempt+'/jobs?per_page=100');
+    if (fullMatrix(run,attempt)) return run.id;
   } catch {
     console.log('Actions evidence unavailable. Running full matrix.');
   }

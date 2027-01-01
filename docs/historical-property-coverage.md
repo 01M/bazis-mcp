@@ -1,5 +1,17 @@
 # Historical defect property coverage
 
+## Sharded CI
+
+The 2,759 mutations include all 2,730 IDs from `5957770a` and 29 new controls for selection, concurrency, matrix reuse and log verification. Check the catalogue independently on Node 22.14.0 and 26 with `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Use the [main check](testing.md#verifying-a-candidate) after fast-forward. Keep the failing seed, affected job, shard and first differing ID when investigating a discrepancy.
+
+| Area | Regression and invariant |
+| --- | --- |
+| [Partition and selection](../tests/mutation-selection.test.mjs) | Reassemble all shards and compare IDs with the original catalogue. Seeded cases check deterministic membership, no omissions and no overlap. Reject stale edits and duplicate IDs even outside the selected subset. Empty filters and incompatible options must fail. |
+| [Worker limits](../tests/mutation-queues.test.mjs) | Bound the worker count by available CPUs, memory and the configured ceiling. Retain isolated copies, clean baselines, exact TAP attribution and failure draining. |
+| [Reuse](../tests/ci-gate.test.mjs) | Remove each Windows job in turn or change its runner, step or attempt. Shuffle the full job set and change a single attempt. Reject incomplete, duplicate, skipped, unsuccessful or mixed evidence. |
+| [CLI evidence](../tests/verify-ci-run.test.mjs) | Use synthetic API responses and logs offline. Require each runtime to cover the exact catalogue once. Equal counts cannot detect an omitted ID replaced by another one. |
+| [Native export state](archive/native-results.md#measured-donor-cabinet) | On `5957770a` the witnessed open-door export omitted both fronts' drilling (62/80). With both leaves closed and playback stopped the strict check passed at 80/80 with zero warnings and zero errors. Preserve both observations. Offline tests cannot establish native playback behavior. |
+
 ## Donor reloads
 
 Retain all 2,710 controls from `5fb3e737`. Check the 20 added [runtime and projection](../scripts/measured-donor-runtime-mutations.mjs) and [reverse replay](../scripts/MutationIntegrity.mjs) mutations in both Windows logs. Preserve the failing seed, phase and first changed field.

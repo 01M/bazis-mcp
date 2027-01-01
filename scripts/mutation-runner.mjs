@@ -3,14 +3,15 @@ import {randomUUID} from 'node:crypto';
 import {availableParallelism,tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFile} from 'node:child_process';
-import {applyMutationEdits,mutationTestEnvironment,checkMutationTargets,checkMutationBaselines,
+import {applyMutationEdits,mutationTestEnvironment,checkMutationTargets,checkMutationBaselines,selectMutations,mutationControls,
   assertMutationKilled,exactTestPattern,mutationSandboxDirectories,mutationQueue} from './mutation-evidence.mjs';
 
 export function mutationWorkers(setting,cpus=availableParallelism(),memory=process.availableMemory()){
-  if(setting!==undefined && setting!=='1' && setting!=='2')
-    throw Error('BAZIS_MUTATION_WORKERS must be 1 or 2.');
-  // Leave headroom for npm test on a shared runner. Never raise this above two.
-  return setting==='1' || cpus<2 || memory<1536*1024*1024 ? 1 : 2;
+  if(setting!==undefined && !['1','2','3','4'].includes(setting))
+    throw Error('BAZIS_MUTATION_WORKERS must be 1, 2, 3 or 4.');
+  if(!Number.isSafeInteger(cpus) || !Number.isFinite(memory))return 1;
+  const capacity=Math.floor(memory/(768*1024*1024));
+  return Math.max(1,Math.min(Number(setting??4),cpus,capacity));
 }
 
 function run(file,expected,cwd){
@@ -38,17 +39,21 @@ function run(file,expected,cwd){
   });
 }
 
-export async function runMutationCatalog(root,mutations,{checkOnly=false,workers,execute=run,log=console.log}){
-  if(workers!==1 && workers!==2)throw Error('Invalid mutation worker count');
+export async function runMutationCatalog(root,catalog,{checkOnly=false,workers,execute=run,log=console.log,shard,filter,file}){
+  if(!Number.isInteger(workers) || workers<1 || workers>4)throw Error('Invalid mutation worker count');
   const base=mkdtempSync(join(tmpdir(),'bazis-mutation-'));
   try{
-    const copies=Array.from({length:checkOnly?1:workers},(_,i)=>join(base,'copy-'+i));
-    for(const cwd of copies)for(const d of mutationSandboxDirectories)
-      cpSync(join(root,d),join(cwd,d),{recursive:true});
-    const targets=checkMutationTargets(mutations,file=>readFileSync(join(copies[0],file),'utf8'));
-    const names=[...targets.values()].reduce((n,group)=>n+group.size,0);
-    log('Mutation edits: '+mutations.length+' valid, '+targets.size+' files with '+names+' named controls');
+    const copies=Array.from({length:workers},(_,i)=>join(base,'copy-'+i));
+    for(const d of mutationSandboxDirectories)
+      cpSync(join(root,d),join(copies[0],d),{recursive:true});
+    const all=checkMutationTargets(catalog,path=>readFileSync(join(copies[0],path),'utf8'));
+    const names=[...all.values()].reduce((n,group)=>n+group.size,0);
+    log('Mutation edits: '+catalog.length+' valid, '+all.size+' files with '+names+' named controls');
     if(checkOnly)return;
+    const mutations=selectMutations(catalog,{shard,filter,file});
+    const targets=mutations===catalog?all:mutationControls(mutations);
+    // All workers start from the exact clean sources checked above.
+    for(const cwd of copies.slice(1))cpSync(copies[0],cwd,{recursive:true});
     log('Mutation workers: '+workers);
     await checkMutationBaselines(targets,execute,copies);
     let killed=0;
@@ -61,6 +66,9 @@ export async function runMutationCatalog(root,mutations,{checkOnly=false,workers
       }finally{writeFileSync(filename,original);}
     });
     if(killed!==mutations.length)throw Error('Incomplete mutation queue');
-    log('Mutation integrity: '+killed+'/'+mutations.length+' killed');
+    const result=killed+'/'+mutations.length+' killed';
+    if(shard)log('Mutation shard '+shard.k+'/'+shard.n+': '+result+' (catalog '+catalog.length+')');
+    else if(filter || file)log('Partial filtered mutation run: '+result+' of '+catalog.length+' catalog; full sharded CI required');
+    else log('Mutation integrity: '+result);
   }finally{rmSync(base,{recursive:true,force:true,maxRetries:3});}
 }
