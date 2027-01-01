@@ -64,11 +64,21 @@ const LAYER_STYLE = Object.freeze({
   TEXT: { stroke: '#152e3b', width: 0.2, aci: 7, ltype: 'CONTINUOUS' }
 });
 
-function strokeAttrs(layer, style) {
+function strokeAttrs(layer, style, physicalWidth) {
   const st = LAYER_STYLE[layer] ?? LAYER_STYLE.CONTOUR;
   const width = style === 'thin' ? Math.max(0.16, round3(st.width * 0.7)) : style === 'tick' ? 0.35 : st.width;
-  const dash = style === 'dashed' ? '2.0,1.2' : style === 'dashdot' ? '5,1.5,1,1.5' : st.dash;
-  return `stroke="${st.stroke}" stroke-width="${width}"${dash ? ` stroke-dasharray="${dash}"` : ''}`;
+  const dash = style === 'dashed' ? '2.0,1.2' : style === 'dashdot' ? '5,1.5,1,1.5' : style==='terminal'?null:st.dash;
+  return `stroke="${st.stroke}" stroke-width="${physicalWidth??width}"${dash ? ` stroke-dasharray="${dash}"` : ''}`;
+}
+
+// SVG and its PDF derivative stroke a path down the middle. DXF paths
+// always retain the actual part dimensions for CAD use.
+export function printedOutline(r) {
+  const width=r.innerStrokeMm;
+  if(width===undefined) return r;
+  if(!Number.isFinite(width) || width<=0 || width>=Math.min(r.w,r.h)) throw Error('Invalid inner stroke');
+  const inset=width/2;
+  return {...r,x:round3(r.x+inset),y:round3(r.y+inset),w:round3(r.w-width),h:round3(r.h-width)};
 }
 
 function fillForRect(fill) {
@@ -176,12 +186,13 @@ export function renderDrawingSheetSvg(sheet) {
     `<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>`
   ];
 
-  for (const r of sheet.primitives.rects) {
+  for (const stock of sheet.primitives.rects) {
+    const r=printedOutline(stock);
     if (r.segments) {
       parts.push(`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${fillForRect(r.fill)}" stroke="none"/>`);
       for(const [x1,y1,x2,y2] of r.segments)
         parts.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${strokeAttrs(r.layer,r.style)}/>`);
-    } else parts.push(`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${fillForRect(r.fill)}" ${strokeAttrs(r.layer, r.style)}/>`);
+    } else parts.push(`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${fillForRect(r.fill)}" ${strokeAttrs(r.layer, r.style,r.innerStrokeMm)}/>`);
   }
   for (const poly of sheet.primitives.polygons) {
     const points = poly.points.map(p=>p.join(',')).join(' ');

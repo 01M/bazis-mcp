@@ -4,12 +4,18 @@ import path from 'node:path';
 import {canonicalEvidence, readSingleLinkFile, requireLocal} from './local-files.mjs';
 import {check, hash} from './local-preparation.mjs';
 import {draftOnly} from './measured-package-evidence.mjs';
+import {analyzeSiteFit} from './site-fit.mjs';
+import {isDeepStrictEqual} from 'node:util';
 
-export function drawingSources(recipe, receipt, shopProfile) {
-  return {projectId:recipe.projectId, sourceSha256:hash(JSON.stringify([recipe,receipt,shopProfile]))};
+export function drawingSources(recipe, receipt, shopProfile, siteSurvey=null) {
+  const inputs=[recipe,receipt,shopProfile];
+  if(siteSurvey!=null) inputs.push(siteSurvey);
+  return {projectId:recipe.projectId, sourceSha256:hash(JSON.stringify(inputs)),
+    ...(siteSurvey==null?{}:{siteFit:analyzeSiteFit(recipe,siteSurvey)})};
 }
 
-function checkIssue(report, {projectId,sourceSha256}, names, hasDxf) {
+function checkIssue(report, {projectId,sourceSha256,siteFit}, names, hasDxf) {
+  check(isDeepStrictEqual(report.siteFit,siteFit),'Site survey evidence mismatch.');
   const {verification, sheetFiles, includeDxf} = report;
   check(report.schemaVersion === 1 && report.projectId === projectId &&
     typeof projectId === 'string' && projectId.trim() && report.ok === true &&

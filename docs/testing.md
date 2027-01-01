@@ -138,6 +138,8 @@ Use [installationSurvey(), installationStock and installationVariants()](../fixt
 
 ## Workshop drawings
 
+For a [surveyed pair](measured-design.md#site-survey), run `node --test tests/site-fit.test.mjs tests/drawing-site.test.mjs`. Exercise both A3 layouts, verify print dimensions at actual size and inspect rendered pages. Check the independent survey evidence, visible blocked status and the original four false flags. Changing the common datum, inventory or measured widths must invalidate the corresponding evidence. The catalogue coverage and site assessment are separate from layout errors.
+
 For the current A3 path, run `node --test tests/compact-rd.test.mjs tests/compact-rd-pdf.test.mjs tests/compact-audit.test.mjs tests/compact-levels.test.mjs` after build. Compare `--layout compact-rd` and the default detailed layout on the same straight installation. The [four-sheet example](archive/workshop-replays.md) must retain the workshop schedule, painted edges and actual section axis. Check continuation rows on larger examples. The following A3/A4 page references use detailed mode.
 
 Run `node --test tests/workshop-schedule.test.mjs tests/workshop-rules.test.mjs tests/corner-projections.test.mjs` for the source-only additions. After build, include `tests/workshop-kitchen-api.test.mjs`. The 75 additional mutations cover the signed projection and section clearances, coordinate geometry, finished Z, printable operations, revision-bound procurement, standards and shop checks.

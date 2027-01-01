@@ -375,6 +375,22 @@ The closed XML comparison first checks recipe geometry and then verifies panel s
 
 New rear grooves carry `rearGrooveIdentity` set to `local-v1` on the recipe. The sign includes the prefix, axis, centre, interval and entry face in panel coordinates. Older recipes retain their original marks and cannot establish the same coordinate evidence from XML alone. Readback needs both broad faces of each rectangular panel (`faceVertices` for uncut stock, `bevelVertices` for machined stock). A legacy snapshot lacking these triangles cannot establish face coverage. Review it with its original revision.
 
+## Site survey
+
+Use a private JSON file shaped like [the synthetic example](../fixtures/site-fit.mjs). The supported case is one straight cabinet with two outward side-hinged leaves. A site assessment never changes the recipe.
+
+```powershell
+node scripts/Check-SiteFit.mjs --recipe recipe.json --survey survey.json
+node scripts/Generate-MeasuredDrawings.mjs --recipe recipe.json --site-survey survey.json --paper A3 --layout compact-rd --pdf --out overview
+node scripts/Generate-MeasuredDrawings.mjs --recipe recipe.json --site-survey survey.json --paper A3 --layout detailed --pdf --out details
+```
+
+Record entry, middle and rear planes. Read widths from top to bottom and heights from left to right. For the four corner check use top and bottom widths, left and right heights, then the diagonals from top left and top right. Use millimetres. Omit unobserved samples with empty arrays and use `null` for unknown allowances. Supply signed left and bottom coordinates on a common datum before intersecting spans. Only finished depths tied to the stone face can support a flush-depth check.
+
+Measured walls use `distanceMm` from the corresponding cabinet side. Scenarios use `offsetMm` from the entry edge with a centred cabinet. Both take `side`, `id` and a signed `projectionMm` forward from the installed face. Keep guessed returns in `scenarios`. Use `holdAnglesDeg` for intermediate poses on the current path. Changing the hinge or stop requires a fresh axis check. Door sweeps and shelf tilt are geometric bounds. Check actual clip access, catches, fixing travel, delivery route and clearances separately.
+
+The site command prints the assessment and exits 1 when blocked. The drawing command reports layout and site status separately. The optional A3 inset needs clear space on the last compact stock sheet or one detailed section. Changing the survey changes the issue digest. The catalogue review reports projected areas and model coverage only. Its physical-fit flag stays false.
+
 ## Workshop drawings
 
 With the local dependencies installed, generate a fresh offline set for the exact recipe. Omit optional files that do not exist. Choose either `--recipe` for compiled data or `--input` for measured JSON. Only the latter compiles `--panel-materials`, `--joinery` and `--animate`. Both accept `--no-panel-sheets`, `--no-dxf` and `--layout detailed|compact-rd`. Read the project verdict and the separate sheet verification result before using the set.

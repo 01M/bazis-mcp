@@ -4,10 +4,12 @@
 // out-of-frame geometry, or colliding dimension labels.
 
 import { isStandardDrawingScale } from './gost-rules.mjs';
+import {analyzeSiteFit} from './site-fit.mjs';
 import { isDeepStrictEqual as same } from 'node:util';
 import { verifyDrawingInventory,expectedAreaUm2,expectedBoardM2,expectedPercent,expectedHardware,expectedBoardArticle } from './drawing-inventory.mjs';
 import { hasCuttingInputs } from './measured-cutting.mjs';
 import { textWidthMm } from './measured-drawings-fonts.mjs';
+import { printedOutline } from './measured-drawings-render.mjs';
 import { verifyInstallationReports } from './measured-draft-plan.mjs';
 import { checkedReceiptPositions } from './measured-receipt-positions.mjs';
 import { drawerSlots, panelSemantics } from './measured-panel-semantics.mjs';
@@ -44,7 +46,7 @@ function expectedLocalBores(panel, blockOriginMm, fittings) {
       const dz = round3(dot(b.axis, panel.localZ));
       const mode = b.calculatedDrillMode ?? b.drillMode;
       const kindLabel = mode === 1 ? 'скв.' : Math.abs(dz) > 0.5 ? (dz > 0 ? 'лиц.' : 'тыл.') : 'торц.';
-      out.push({ x, y, z, dx:dot(b.axis,panel.localX), dy:dot(b.axis,panel.localY), dz,
+      out.push({ x, y, z, dx:dot(b.axis,panel.localX), dy:dot(b.axis,panel.localY), dz,kind:f.kind,
         d: round3(b.d), t: round3(b.t), kindLabel });
     }
   }
@@ -265,6 +267,8 @@ function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
   const width = asm.quarterTurn ? 2 : 0, depth = 2 - width;
   const dimensions = sheet.dimensions ?? [];
   const labels = sheet.labels ?? [];
+  if(!labels.some(l=>l.kind==='view-title' && l.text==='Вид слева' && l.y>frontBotY && l.y<topViewY))
+    issue('MODULE_DIRECTION');
   const slots = drawerSlots(asm.spec);
   const {dishwasher:dw,gola,applianceStack}=asm.spec;
   verifyVentLabel(sheet,applianceStack,issue);
@@ -337,9 +341,14 @@ function verifyModuleSheet(asm, frontFacing, sheet, addIssue) {
     const y = frontBotY - (p.worldMaxMm[1] - lo[1]) * scale;
     const z = rear(p);
     const [w, h, d] = [width, 1, depth].map(i => extent(p, i));
-    if (!take(layer, x, y, w, h) || !take(layer, sideOriginX + z, y, d, h) ||
-        !take(layer, x, topViewY + z, w, d)) issue('MODULE_PANEL_PROJECTION', { identity: p.identity });
     const {role,hingeSide}=panelSemantics(p,slots);
+    const occluded=role==='shelf' && asm.panels.some(q=>panelSemantics(q,slots).role==='side' &&
+      left(q)+extent(q,width)<=x+1e-8 && [depth,1].every(i=>q.worldMinMm[i]<=p.worldMinMm[i] &&
+        q.worldMaxMm[i]>=p.worldMaxMm[i]));
+    if (!take(layer, x, y, w, h) || !take(occluded?'HIDDEN':layer, sideOriginX + z, y, d, h) ||
+        !take(layer, x, topViewY + z, w, d) ||
+        occluded && !sheet.primitives.rects.some(r=>r.view==='side' && r.identity===p.identity &&
+          r.layer==='HIDDEN' && r.style==='dashed')) issue('MODULE_PANEL_PROJECTION', { identity: p.identity });
     if (hingeSide === 'top') {
       expectedLines += 2;
       if (!liftSymbolMatches(lines, p.identity, x, y, w, h)) issue('MODULE_LIFT_SYMBOL', { identity: p.identity });
@@ -926,19 +935,22 @@ function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue,r
   let expectedLines=0;
   for (const [i,x] of stations.entries()) {
     const letter=letters[i], {originX,botY}=layouts[i];
-    const cut=overview.primitives.lines.find(l=>l.layer==='SECTION_LINE' && l.cut===letter);
+    const cuts=overview.primitives.lines.filter(l=>l.layer==='SECTION_LINE' && l.cut===letter);
+    const stationX=onPaper(overview.sourceCoverage.originX+x*overview.scaleRatio);
+    const bottom=overview.sourceCoverage.frontBottomY;
+    const ends=[onPaper(bottom-onPaper(height*overview.scaleRatio)-3.5),onPaper(bottom+3.5)];
     const arrows=overview.primitives.lines.filter(l=>l.layer==='CALLOUT' && l.arrow===letter);
     if (arrows.some(a=>dimsInk.some(d=>aabbOverlaps(bounds(a),d,-0.4)) ||
         overview.labels.some(l=>l.kind==='dimension' && aabbOverlaps(bounds(a),l,-0.4))))
       issue('SECTION_ARROW_CLEARANCE',{letter});
-    if (!cut || arrows.length!==6 || [cut.y1,cut.y2].some(y=>[-0.85,0,0.85].some(dy=>
-        !arrows.some(l=>l.x1===cut.x1 && l.y1===y && l.x2===onPaper(cut.x1-(dy?2.5:4)) &&
+    if (arrows.length!==6 || ends.some(y=>[-0.85,0,0.85].some(dy=>
+        !arrows.some(l=>l.x1===stationX && l.y1===y && l.x2===onPaper(stationX-(dy?2.5:4)) &&
           l.y2===onPaper(y+dy))))) issue('SECTION_ARROW',{letter});
-    if (layouts[i].letter!==letter || layouts[i].cutXMm!==x || !cut ||
-        cut.x1!==onPaper(overview.sourceCoverage.originX+x*overview.scaleRatio) || cut.x1!==cut.x2 ||
-        cut.y1!==onPaper(overview.sourceCoverage.frontBottomY-onPaper(height*overview.scaleRatio)-3.5) ||
-        cut.y2!==onPaper(overview.sourceCoverage.frontBottomY+3.5) ||
-        !overview.labels.some(l=>l.kind==='section-tag' && l.text===letter) ||
+    const tags=overview.labels.filter(l=>l.kind==='section-tag' && l.text===letter);
+    if (layouts[i].letter!==letter || layouts[i].cutXMm!==x || cuts.length!==2 ||
+        ends.some(y=>!cuts.some(l=>l.style==='terminal' && l.x1===stationX && l.x2===stationX &&
+          l.y1===y-2.5 && l.y2===y+2.5)) ||
+        tags.length!==2 || !tags.some(l=>l.y+l.h<ends[0]+3.5) || !tags.some(l=>l.y>bottom) ||
         !s.labels.some(l=>l.kind==='section-station' && l.text==='X = '+mmText(x)+' мм') ||
         !s.labels.some(l=>l.kind==='view-title' && l.text==='Разрез '+letter+'–'+letter))
       issue('SECTION_STATION',{letter});
@@ -958,6 +970,21 @@ function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue,r
     }
     // Diagnostic, uncompiled fixture plans may exceed the declared height.
     const yEnd=Math.max(height,...panels.map(p=>p.worldMaxMm[1]));
+    if(!folded && s.paper==='A3' && stations.length===1 && recipe.assemblies.length===1) {
+      const rows=panels.filter(p=>p.panelId==='bottom'||p.panelId==='top'||roles.get(p.identity)==='shelf')
+        .sort((p,q)=>p.worldMinMm[1]-q.worldMinMm[1]);
+      const spans=rows.slice(1).map((p,j)=>[rows[j].worldMaxMm[1],p.worldMinMm[1]]);
+      const expected=rows.length>2 && rows[0].panelId==='bottom' && rows.at(-1).panelId==='top' &&
+        spans.every(([start,end])=>(end-start)*sc>=9)?spans:[];
+      const chains=s.dimensions.filter(d=>d.chainId.startsWith('section-opening-'));
+      if(chains.length!==expected.length || expected.some(([start,end],j)=>{
+        const d=chains[j],x=onPaper(originX+onPaper((hi-lo)*sc)+6.5);
+        return d?.startMm!==start || d.endMm!==end || d.text!==mmText(end-start) ||
+          !s.labels.some(l=>l.kind==='dimension' && l.text===d.text && l.x===d.labelBox.x && l.y===d.labelBox.y) ||
+          !s.primitives.lines.some(l=>l.layer==='DIMENSION' && l.x1===x && l.x2===x &&
+            Math.abs(l.y1-onPaper(botY-start*sc))<1e-8 && Math.abs(l.y2-onPaper(botY-end*sc))<1e-8);
+      })) issue('SECTION_OPENING');
+    }
     const vertical=[0,height], horizontal=[0,round3(hi-lo)];
     for(const side of sides) {
       const a=shafts.find(a=>a.panels.some(p=>p.identity===side.identity));
@@ -999,7 +1026,8 @@ function verifySectionMaterial(recipe,sheets,overview,expectedByIdentity,issue,r
         const found=new Set();
         for (const l of hatch) {
           if (l.cut!==letter || l.identity!==p.identity) continue;
-          const u1=k%2?r.x+r.w-l.x1:l.x1-r.x, u2=k%2?r.x+r.w-l.x2:l.x2-r.x;
+          const reverse=['back','door','drawer-facade','dishwasher-facade'].includes(roles.get(p.identity));
+          const u1=reverse?r.x+r.w-l.x1:l.x1-r.x, u2=reverse?r.x+r.w-l.x2:l.x2-r.x;
           const v1=l.y1-r.y, v2=l.y2-r.y, pitch=(r.w+r.h)/count;
           const step=Math.floor((u1+v1)/pitch);
           if (step<0 || step>=count || !(Math.abs(u1+v1-(step+0.5)*pitch)<0.00101 &&
@@ -1305,7 +1333,136 @@ function checkNotchInk(stock,cuts,issue) {
   match(stock,remaining);
 }
 
-function checkCard(sheet, exp, addIssue, shop, supplements,overflow) {
+function checkEntryViews(sheet,exp,recipe,viewWidth,viewHeight,issue) {
+  const {panel,bores}=exp,{rotated,originX,botY}=sheet.sourceCoverage;
+  const plain=sheet.paper==='A3' && !panel.curve && !exp.grooves.length && !panel.mitreCuts?.length &&
+    bores.length>0 && bores.every(b=>Math.abs(b.dz)>.5);
+  const through=bores.filter(b=>b.kindLabel==='скв.'),blind=bores.filter(b=>b.kindLabel!=='скв.');
+  const side=plain && exp.role==='side' && viewHeight<=32 && through.length>0 && blind.length>0 &&
+    through.every(b=>b.d===8 && b.kind==='connector' && b.dz===through[0].dz) &&
+    blind.every(b=>b.dz===-through[0].dz);
+  const door=plain && exp.role==='door' && viewWidth<=70 && viewHeight<=145 &&
+    bores.every(b=>b.dz===1 && b.kind==='hinge');
+  const clip=plain && exp.role==='shelf' && !rotated && viewHeight<=32 && exp.finishedThicknessMm<=18 &&
+    bores.every(b=>b.dz===1 && b.kind==='shelfSupport') &&
+    recipe.fittings.find(f=>f.diagnosticStud==='2574 50' && f.panelIds[1]===panel.identity);
+  const {rects,circles,lines,polygons}=sheet.primitives;
+  const entry=o=>o.view==='direct-entry'||o.view==='reverse-entry';
+  const frames=rects.filter(entry),dots=circles.filter(entry),strokes=lines.filter(entry);
+  const words=sheet.labels.filter(l=>l.kind==='drill-side');
+  const near=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<.00501;
+  const fail=()=>issue('CARD_DRILL_SIDE');
+  const note=(text,x,y)=>{
+    const l=words.shift();
+    if(!l || !l.checked || l.text!==text || l.fontMm<3 || !near(l.x,x) || !near(l.y,y)) fail();
+  };
+  function view(group,left,top,title) {
+    const direction=group[0].dz>0?-1:1;
+    const tag=direction<0?'reverse-entry':'direct-entry';
+    const frame=frames.shift(),bottom=top+viewHeight;
+    if(!frame || frame.view!==tag || frame.layer!=='CUT_PART' || frame.fill!=='top' ||
+        !near(frame.x,left)||!near(frame.y,top)||!near(frame.w,viewWidth)||!near(frame.h,viewHeight)) fail();
+    const x=door?left-6:26;
+    note(title+'   /   М '+sheet.scale,x,top-11);
+    note(direction<0?'Z−   /   0 справа внизу, X влево, Y вверх':'Z+   /   0 слева внизу, X вправо, Y вверх',x,bottom+6);
+    const origin=direction<0?left+viewWidth:left;
+    function line(layer,...points) {
+      const i=strokes.findIndex(l=>l.view===tag && l.layer===layer &&
+        [l.x1,l.y1,l.x2,l.y2].every((n,j)=>near(n,points[j])));
+      if(i<0) fail();else strokes.splice(i,1);
+    }
+    line('CUT_PART',origin,bottom+3,origin+direction*12,bottom+3);
+    for(const offset of [-.8,.8]) line('CUT_PART',origin+direction*12,bottom+3,origin+direction*10,bottom+3+offset);
+    for(const b of group) {
+      const u=rotated?b.y:b.x,v=rotated?round3(exp.finishedLengthMm-b.x):b.y;
+      const cx=onPaper(origin+direction*u*sheet.scaleRatio),cy=onPaper(bottom-v*sheet.scaleRatio);
+      const r=round3(b.d*sheet.scaleRatio/2);
+      const pass=b.kindLabel==='скв.';
+      for(const layer of pass?['CUT_PART','BAND']:['CUT_PART']) {
+        const i=dots.findIndex(c=>c.view===tag && c.layer===layer && !c.fill && near(c.cx,cx) && near(c.cy,cy) &&
+          c.r===round3(r+(layer==='BAND'?.75:0)));
+        if(i<0) fail();else dots.splice(i,1);
+      }
+      const layer=pass?'MACHINING':'CUT_PART';
+      line(layer,cx-r-.75,cy,cx+r+.75,cy);
+      line(layer,cx,cy-r-.75,cx,cy+r+.75);
+    }
+  }
+  if(side) {
+    view(through,originX,48,'Снаружи   /   Ø8 сквозные   ·   '+through.length+' шт.');
+    view(blind,originX,190,'Изнутри   /   глухие   ·   '+blind.length+' шт.');
+    note('Двойное кольцо — сквозной проход Ø8. Потай отдельно не задан.',26,98);
+    note('Общая карта   /   номера и координаты по виду Z+',26,106);
+  } else if(door) {
+    view(bores,onPaper(originX+viewWidth+44),onPaper(botY-viewHeight),'Изнутри   /   сверлить здесь');
+    note('Снаружи   /   только отсчёт',originX-9,botY-viewHeight-27);
+    note('Перевернуть вокруг вертикальной оси. Не менять верх и низ.',26,233);
+  } else if(clip) {
+    view(bores,originX,190,'Снизу   /   сверлить гнёзда');
+    note('Координаты по виду сверху. Сверление с обратной стороны.',26,105);
+  }
+  if(words.length || dots.length || frames.length || strokes.length) fail();
+  const section=o=>o.view==='flipper-section';
+  const shapes=polygons.filter(section),marks=lines.filter(section),labels=sheet.labels.filter(l=>l.kind==='flipper-section');
+  if(!clip) {
+    if(shapes.length||marks.length||labels.length) issue('CARD_FLIPPER_SECTION');
+    return false;
+  }
+  // Independent section in finished shelf coordinates. The removed strip
+  // starts at the shelf edge and has only one shoulder inside the stock.
+  const [pin,cup]=clip.bores,axis=pin.axis[0]===0?2:0;
+  const sign=-pin.axis[axis];
+  const support=recipe.assemblies.flatMap(a=>a.panels).find(p=>p.identity===pin.panelId);
+  const inner=(sign>0?support.worldMaxMm:support.worldMinMm)[axis];
+  const edge=(sign>0?panel.worldMinMm:panel.worldMaxMm)[axis];
+  const gap=round3((edge-inner)*sign),offset=round3((cup.at[axis]-edge)*sign);
+  const carrier=round3((cup.at[axis]-inner)*sign),width=support.worldMaxMm[axis]-support.worldMinMm[axis];
+  const t=exp.finishedThicknessMm,web=t-cup.t,cut=gap+offset+cup.d/2,y=pin.at[1]-panel.worldMinMm[1];
+  const upper=y+pin.d/2,lower=y-pin.d/2;
+  const outline=(n,fill,path)=>shapes[n]?.layer==='CUT_PART' && shapes[n].fill===fill &&
+    same(shapes[n].points,path.map(([u,v])=>[round3(78+u*2.5),round3(92-v*2.5)]));
+  const notes=[''+mmText(carrier),mmText(offset),'Зазор '+mmText(gap),
+    'FLIPPER   /   разрез по оси','М 2,5:1   ·   присадка, мм',
+    'Стойка   Ø'+mmText(pin.d)+' × '+mmText(pin.t),'Полка   Ø'+mmText(cup.d)+' × '+mmText(cup.t)+' снизу',
+    'Остаток '+mmText(web)+' мм','От стойки   '+mmText(carrier),'От торца полки   '+mmText(offset),
+    'Посадку проверить на образце'];
+  const axisX=78+carrier*2.5;
+  const span=(from,to,at)=>marks.some(l=>near(l.x1,from)&&near(l.x2,to)&&near(l.y1,at)&&near(l.y2,at));
+  const hatch=marks.filter(l=>l.layer==='HATCH');
+  // Verify the strokes against a stock rectangle minus the bored rectangle
+  // independently of the polygon used by the renderer.
+  function hatched(lean,x1,y1,x2,y2,a,b,c,d) {
+    const lo=lean>0?x1+y1:Math.min(x1-b,c-y2),range=x2+lean*(lean>0?y2:y1)-lo,n=Math.ceil(range/3.2);
+    for(let i=0;i<n;i++) {
+      const intercept=lo+(i+.5)*range/n;
+      const left=Math.max(x1,intercept-lean*(lean>0?y2:y1));
+      const right=Math.min(x2,intercept-lean*(lean>0?y1:y2));
+      const low=Math.max(a,intercept-lean*(lean>0?d:b));
+      const high=Math.min(c,intercept-lean*(lean>0?b:d));
+      const runs=high<=low?[[left,right]]:[[left,Math.min(right,low)],[Math.max(left,high),right]];
+      for(const [u,v] of runs) if(v-u>.001) {
+        const idx=hatch.findIndex(l=>near(l.x1,u)&&near(l.x2,v)&&
+          near(l.y1,lean*(intercept-u))&&near(l.y2,lean*(intercept-v)));
+        if(idx<0) return false;
+        hatch.splice(idx,1);
+      }
+    }
+    return true;
+  }
+  const edgeX=78+gap*2.5,top=92-t*2.5;
+  if(!(offset<cup.d/2 && gap>=0 && web>0) || shapes.length!==2 ||
+      !hatched(1,78-width*2.5,top-3,78,98,78-pin.t*2.5,92-upper*2.5,78,92-lower*2.5) ||
+      !hatched(-1,edgeX,top,130,92,edgeX,92-cup.t*2.5,78+cut*2.5,92) || hatch.length ||
+      !outline(0,'section',[[-width,t+1.2],[0,t+1.2],[0,upper],[-pin.t,upper],[-pin.t,lower],[0,lower],[0,-2.4],[-width,-2.4]]) ||
+      !outline(1,'facade',[[gap,t],[20.8,t],[20.8,0],[cut,0],[cut,cup.t],[gap,cup.t]]) ||
+      !same(notes,labels.map(l=>l.text)) || labels.some(l=>!l.checked || l.fontMm<3) ||
+      !span(78,axisX,33) || !span(78+gap*2.5,axisX,41) || !span(78,78+gap*2.5,97) ||
+      !marks.some(l=>near(l.x1,axisX)&&near(l.x2,axisX)&&l.y1===31&&l.y2===95) ||
+      lines.some(l=>l.detail) || sheet.labels.some(l=>l.kind==='profile-heading')) issue('CARD_FLIPPER_SECTION');
+  return true;
+}
+
+function checkCard(sheet, exp, addIssue, shop, supplements,overflow,recipe) {
   const c = sheet.sourceCoverage, sc = sheet.scaleRatio;
   const {originX:x,botY:y,rotated,profileIndex} = c;
   const {panel,finishedLengthMm:L,finishedWidthMm:W,finishedThicknessMm:T} = exp;
@@ -1515,7 +1672,8 @@ function checkCard(sheet, exp, addIssue, shop, supplements,overflow) {
 
   // Match each table row, physical centre and edge-bore travel exactly once.
   const tables = [sheet,...supplements].flatMap(s=>s.tables.filter(t=>t.id.startsWith(prefix+'bores')));
-  if (tables.length) checkMachiningSection(sheet,exp,tables[0],issue);
+  const openHousing=checkEntryViews(sheet,exp,recipe,onPaper(w*sc),onPaper(h*sc),issue);
+  if (tables.length && !openHousing) checkMachiningSection(sheet,exp,tables[0],issue);
   const entries=tables.flatMap(t=>t.rows);
   const rows=entries.filter(r=>r.length>1);
   const rings=sheet.primitives.circles.filter(c=>c.layer==='MACHINING');
@@ -2322,6 +2480,103 @@ function verifyCompactRows(recipe,b,front,expected,body,min,span,check,issue) {
 
 // Three outside dimensions on the assembly and two on the open body.
 // Check every segment against the view it measures, including both witnesses.
+// Recover projection datums from the installed panels and the actual bore,
+// independently of the section builder, paper callouts and hardware symbols.
+function verifyTipSection(recipe,s,overview,expected,issue) {
+  const compact=s.kind==='rd-body', [a]=recipe.assemblies;
+  const sites=[];
+  if(recipe.assemblies.length===1 && !a.quarterTurn && a.blockOriginMm[0]===0) {
+    const sign=recipe.frontFacing==='+Z'?1:-1;
+    for(const f of recipe.fittings??[]) {
+      if(f.kind!=='ejector' || f.mechanism!=='magnetic' || !f.requiredMemberPatterns?.includes('956A1002') ||
+          !f.requiredMemberPatterns.includes('955.1008')) continue;
+      const p=expected.get(f.panelIds?.[0])?.panel,leaf=expected.get(f.panelIds?.[1]);
+      if(p?.panelId!=='bottom' || p.worldMinMm[1]!==0 || leaf?.panel.role!=='door') continue;
+      const port=f.bores?.find(h=>h.panelId===p.identity && h.axis[2]===-sign);
+      const face=sign>0?p.worldMaxMm[2]:p.worldMinMm[2];
+      if(port?.d!==10 || port.t!==76 || port.at[2]!==face) continue;
+      const {worldMinMm:lo,worldMaxMm:hi}=leaf.panel;
+      sites.push({id:leaf.panel.identity,position:leaf.artPos,X:port.at[0],Y:port.at[1],lower:lo[1],
+        panel:p.worldMaxMm[1],thickness:round3(hi[2]-lo[2]),gap:round3(sign>0?lo[2]-face:face-hi[2])});
+    }
+  }
+  if(overview) {
+    const targets=overview.paper==='A3' && !recipe.corner && sites.length<=2 &&
+      !overview.tables.some(t=>t.id==='plan-windows')?sites:[];
+    const dots=overview.primitives.circles.filter(c=>c.view==='press');
+    const lines=overview.primitives.lines.filter(l=>l.view==='press');
+    const tables=overview.tables.filter(t=>t.id==='press-axes');
+    if(dots.length!==targets.length || lines.length!==2*targets.length || tables.length!==Number(!!targets.length) ||
+        targets.some(({X,Y,position,id},i)=>{
+          const x=round3(overview.sourceCoverage.originX+X*overview.scaleRatio);
+          const y=round3(overview.sourceCoverage.frontBottomY-Y*overview.scaleRatio);
+          return !same(tables[0].rows[i],[position,mmText(X),mmText(Y),'Ø10 × 76']) ||
+            !dots.some(c=>c.identity===id && c.cx===x && c.cy===y && c.r===.35 && c.fill && c.layer==='MACHINING') ||
+            [-1.35,1.35].some(dx=>!lines.some(l=>l.identity===id && l.layer==='MACHINING' &&
+              l.x1===x && l.y1===y && l.x2===x+dx && l.y2===y-3.5));
+        })) issue('PRESS_AXIS');
+  }
+  const parts=s.primitives.rects.filter(r=>r.view==='tip-section');
+  const ink=s.primitives.lines.filter(l=>l.view==='tip-section');
+  const notes=s.labels.filter(l=>l.kind==='tip-section').map(l=>l.text);
+  const fits=compact || s.paper==='A3' && s.sourceCoverage.layouts?.length===1 &&
+    s.dimensions.filter(d=>d.chainId==='sec-А-d').at(-1)?.endMm*s.scaleRatio<=60;
+  const site=sites.find(({gap,panel,Y,lower,thickness})=>gap>=1 && gap<=6 && panel<=20 && panel>=Y+5 &&
+    Y>=5 && Y<=10 && Math.abs(lower)<=4 && thickness<=26);
+  if(!site || !fits) {
+    if(parts.length || ink.length || notes.length) issue('TIP_SECTION');
+    return [];
+  }
+  const {X,Y,gap,lower,thickness,panel}=site;
+  const expectedNotes=['TIP-ON    /    Ø10 × 76    ·    М 1:1    ·    X = '+mmText(X),'76',
+    'Ось Y = '+mmText(Y)+'    ·    снизу '+mmText(Y-5)+' мм','Зазор '+mmText(gap)+' мм    ·    955.1008',
+    'Дно – фасад   '+mmText(lower)+' мм','Фасад – пластина   '+mmText(Y-lower-6.5)+' мм'];
+  if(!compact) expectedNotes.push('Нижние кромки    /    М 5:1');
+  if(expectedNotes.some(v=>!notes.includes(v)) || !notes.some(v=>v.includes('радиус кромки'))) issue('TIP_LABEL');
+  const scales=compact?[1]:[1,5], mouth=compact?109:358, floor=compact?239:79;
+  const near=(x,y)=>Math.abs(x-y)<.00051;
+  if(parts.length!==scales.length*2) issue('TIP_SECTION');
+  for(const k of scales) {
+    const z=k===1?mouth:314, base=k===1?floor:200, y=base-Y*k, x=z+gap*k;
+    const door=parts.find(r=>r.name==='door-'+k),plate=parts.find(r=>r.name==='strike-'+k);
+    if(!door || !plate || door.fill!=='facade' || door.layer!=='REGISTER' || door.innerStrokeMm!==.2 ||
+        !near(door.x,x) || !near(door.w,k===1?thickness:31) || !near(door.y+door.h,base-k*lower) ||
+        plate.fill!=='groove' || plate.layer!=='MACHINING' || plate.innerStrokeMm!==.25 ||
+        !near(plate.x+plate.w,x) || plate.w!==k || plate.h!==13*k || !near(plate.y+plate.h/2,y))
+      issue('TIP_SECTION');
+    const take=(x1,y1,x2,y2,style,layer='REGISTER')=>{
+      const i=ink.findIndex(l=>l.layer===layer && l.style===style && near(l.x1,x1) &&
+        near(l.y1,y1) && near(l.x2,x2) && near(l.y2,y2));
+      if(i<0) issue('TIP_INK'); else ink.splice(i,1);
+    };
+    const rear=z-(k===1?82:38), stop=k===1?z-76:rear;
+    take(rear-1,y,x+4,y,'dashdot','MACHINING');
+    for(const dir of [-1,1]) {
+      const outer=dir===1?base:base-panel*k, inside=y+dir*5*k;
+      const line=(u,v,U,V)=>dir===1?take(u,v,U,V,'tick'):take(U,V,u,v,'tick');
+      line(rear,outer,z,outer);
+      line(z,outer,z,inside);
+      line(z,inside,stop,inside);
+    }
+    if(k===1) {
+      take(stop,y+5,stop,y-5,'tick');
+      take(stop,base+5,z,base+5,undefined,'DIMENSION');
+      for(const e of [stop,z]) {
+        take(e,base+1,e,base+6.5,'thin','DIMENSION');
+        take(e-.9,base+5.9,e+.9,base+4.1,'tick','DIMENSION');
+      }
+    } else {
+      take(x+21,base-5*lower,x+21,210,'thin');
+      take(x+21,210,x+34,210,'thin');
+      take(x-2.5,y+32.5,x-2.5,220,'thin','MACHINING');
+      take(x-2.5,220,x+34,220,'thin','MACHINING');
+      take(z,base,x+34,base,'dashed');
+    }
+  }
+  if(ink.length) issue('TIP_INK');
+  return [[false,mouth-76,mouth,floor,floor+5]];
+}
+
 function verifyCompactDimensions(sheet,chains,issue) {
   const ink=sheet.primitives.lines.filter(l=>l.layer==='DIMENSION');
   const round=n=>Math.round(n*100)/100;
@@ -2526,8 +2781,9 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   const b=open[0],c=b.sourceCoverage,scale=b.scaleRatio;
   checkDimension(b,'rd-body-width',span[0]);
   checkDimension(b,'rd-body-height',span[1]);
+  const tip=verifyTipSection(recipe,b,null,expected,issue);
   verifyCompactDimensions(b,[[false,c.x,c.x+span[0]*scale,c.bot,c.bot+10],
-    [true,c.bot,c.bot-span[1]*scale,c.x,45]],issue);
+    [true,c.bot,c.bot-span[1]*scale,c.x,45],...tip],issue);
   if(!b.labels.some(l=>l.kind==='view-title' && l.text==='Корпус    /    '+span.map(mmText).join(' × ')+' мм'))
     issue('RD_DIMENSION');
   const near=(a,b)=>Math.abs(a-b)<0.00051;
@@ -2593,7 +2849,8 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   const asm=leaf?recipe.assemblies.find(a=>a.id===leaf.assemblyId):recipe.assemblies[0];
   const number=v=>Number.isFinite(v)?mmText(v):'—';
   const niche=n?['Ниша    Ш × В × Г    '+[n.widthMm,n.heightMm,n.depthMm].map(number).join(' × '),
-    'Запас Л / П / В / Н    '+[n.leftGapMm,n.rightGapMm,n.topGapMm,n.bottomGapMm].map(number).join(' / ')]:['Ниша не задана'];
+    'Запас Л / П / В / Н    '+[n.leftGapMm,n.rightGapMm,n.topGapMm,n.bottomGapMm].map(number).join(' / ')]:
+    [options.siteSurvey?'Ниша    /    см. обмер в ведомости':'Ниша не задана'];
   const leaves=asm.panels.filter(p=>panelSemantics(p).role==='door').sort((a,b)=>a.worldMinMm[0]-b.worldMinMm[0]);
   if(asm.spec.doors?.mode==='overlay-double' && leaves.length===2) {
     const [l,r]=leaves,[ox,oy]=asm.blockOriginMm;
@@ -2737,6 +2994,41 @@ function datumText(recipe,a,compact) {
     ' · зазор '+mmText(d.workingGapMm)+(d.modelGapMm!==d.workingGapMm?' · условно в модели '+mmText(d.modelGapMm):'')+' мм'))];
 }
 
+function verifyPrintedSurvey(recipe,pack,survey,issue) {
+  const pages=pack.sheets.filter(s=>s.labels.some(l=>l.kind==='site-fit'));
+  if(survey==null) {
+    if(pack.siteFit!==undefined || pages.length) issue('UNSOURCED_SITE_SURVEY',{});
+    return;
+  }
+  const fit=analyzeSiteFit(recipe,survey);
+  if(!same(fit,pack.siteFit)) issue('SITE_SURVEY_MISMATCH',{});
+  const compact=pack.layout==='compact-rd';
+  const target=pack.sheets.findLast(s=>s.kind===(compact?'spec':'sections'));
+  const labels=target?.labels.filter(l=>l.kind==='site-fit')??[];
+  const {geometry:g,width:w,height:h,handling:m}=fit;
+  const mm=n=>Number.isFinite(n)?String(Math.round(n*100)/100).replace('.',','):'—';
+  const rows=[
+    '01    Обмер   /   контроль ниши','Минимумы Ш × В    '+mm(w.availableMm)+' × '+mm(h.availableMm),
+    'Корпус    '+mm(g.widthMm)+' × '+mm(g.heightMm)+'    /    глубина '+mm(g.bodyDepthMm),
+    'Остаток Ш × В    '+mm(w.nominalSpareMm)+' × '+mm(h.nominalSpareMm),
+    'На сторону по центру    '+mm(w.centeredPerSideMm),'Без монтажных зазоров и головок',
+    '02    Занос   /   без дверей','Поворот в плане от    '+mm(m.turnWidthMm),
+    'Подъём с наклоном от    '+mm(m.turnHeightMm),
+    'Сверить диагонали, расхождение    '+mm(fit.planes.find(p=>p.id==='entry')?.closureMm),
+    'Подъём на навеску, запас    '+mm(h.liftReserveMm),'Проверить прямую подачу и крепление',
+    '03    Доступ   /   фасады','Глубина с дверями    '+mm(g.installedDepthMm),
+    'Просвет над камнем    '+mm(h.stoneClearanceMm),'Первая полка, ширина    '+mm(fit.shelves[0]?.widthMm),
+    'Запас при прямом съёме    '+mm(fit.shelves[0]?.straightReserveMm),
+    fit.status==='blocked'?'Монтаж заблокирован   /   уточнить обмер':'Монтаж требует проверки'
+  ];
+  if(pages.length!==1 || labels.length!==rows.length || rows.some((text,i)=>{
+    const l=labels[i],col=Math.floor(i/6),row=i%6;
+    return l.text!==text || l.checked!==true || l.fontMm!==(row?3.4:4) || l.rotate!==0 ||
+      l.layer!==(row===0?'ACCENT':i===17?'CALLOUT':'TEXT') ||
+      l.x!==(compact?25+130*col:26) || l.y!==(compact?192:37+64*col)+row*8.5;
+  })) issue('PRINTED_SITE_SURVEY_MISMATCH',{});
+}
+
 export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   const issues = [];
   const addIssue = (code, detail) => issues.push({ code, ...detail });
@@ -2761,6 +3053,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
   }
 
   // 2. Independently derive ground-truth panel, cut-size, board-area, band, groove, and bore inventory.
+  verifyPrintedSurvey(recipe,pack,options.siteSurvey,addIssue);
   const receiptArtPos = checkedReceiptPositions(recipe, options.receipt, issues);
 
   const expectedByIdentity = new Map();
@@ -2801,7 +3094,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       expectedByIdentity.set(p.identity, {
         paintedSides,enamel:paintedSides && (paintedSides.length===4?'Все 4 торца, эмаль в цвет':'Эмаль на торцах'),
         mark,assemblyName:names.join(' · '),
-        panel:p, caption:expectedCaption(p,slots), block:asm.blockOriginMm, edges:expectedEdges(p,asm.blockOriginMm,false),
+        panel:p, role:panelSemantics(p,slots).role,caption:expectedCaption(p,slots), block:asm.blockOriginMm, edges:expectedEdges(p,asm.blockOriginMm,false),
         material:p.material,core:p.coreThicknessMm,texture:p.textureOrientation,
         assemblyId: asm.id,
         finishedLengthMm: p.faceSizeMm[0],
@@ -2931,6 +3224,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     verifyRailSheets(recipe,pack,expectedByIdentity,addIssue);
     verifyDoorSymbols(recipe, pack.sheets, options.kinematics, addIssue, bands);
     verifySpatialSheets(recipe,pack.sheets,expectedByIdentity,options.kinematics,addIssue);
+    const section=pack.sheets.find(s=>s.kind==='sections');
+    if(section) verifyTipSection(recipe,section,pack.sheets.find(s=>s.kind==='overview'),expectedByIdentity,addIssue);
     const views=pack.sheets.filter(s=>s.kind==='views');
     if (views.length!==1 || !views[0].primitives.lines.length ||
         views[0].primitives.lines.some(l=>Math.max(l.y1,l.y2)>views[0].titleBlockMm.y && l.layer!=='TITLEBLOCK' && ['KINEMATICS','CONTOUR'].includes(l.layer)))
@@ -3047,6 +3342,20 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       checkPt(l.x2, l.y2, 'line');
     }
     for (const r of sheet.primitives?.rects ?? []) {
+      if(['overview','sections','return','module','rd-assembly','rd-body'].includes(sheet.kind) &&
+          r.layer==='CONTOUR' && r.identity && !r.segments && (r.cut||r.view)) {
+        // The outermost ink must stay within the actual material. Measure
+        // both edges of the stroke in paper mm, even below label precision.
+        const width=r.innerStrokeMm;
+        const invalid=()=>addIssue('PRINT_STROKE',{sheetNumber:sheet.sheetNumber,identity:r.identity});
+        if(!Number.isFinite(width) || width<Math.min(.16,Math.min(r.w,r.h)*.35) ||
+           width>.35 || 2*width>=Math.min(r.w,r.h)) invalid();
+        else {
+          const ink=printedOutline(r);
+          if(![ink.x-r.x-width/2,ink.y-r.y-width/2,ink.x+ink.w+width/2-r.x-r.w,
+            ink.y+ink.h+width/2-r.y-r.h].every(n=>Math.abs(n)<=.001001)) invalid();
+        }
+      }
       if(r.segments!==undefined) {
         const card=sheet.kind==='panel'&&r.layer==='CONTOUR';
         const relief=['overview','return'].includes(sheet.kind) && (r.kitchen==='plinth-drop' ||
@@ -3191,7 +3500,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
         }
         const supplements=pack.sheets.filter(s=>s.kind==='drilling'&&s.sourceCoverage?.profileIndex===cov.profileIndex);
         const overflow=pack.sheets.filter(s=>s.kind==='machining'&&s.sourceCoverage?.profileIndex===cov.profileIndex);
-        checkCard(sheet, exp, addIssue, options.shopProfile, supplements,overflow);
+        checkCard(sheet, exp, addIssue, options.shopProfile, supplements,overflow,recipe);
         if (!matchBoreList(exp.bores, cov.bores)) {
           addIssue('PANEL_SHEET_BORES_MISMATCH', {
             sheetNumber: sheet.sheetNumber,

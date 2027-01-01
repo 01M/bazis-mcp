@@ -11,6 +11,7 @@ import {currentCleanRevision} from './product-worker-bundle.mjs';
 import {parseMeasuredBazisXml} from './Verify-MeasuredXml.mjs';
 import {verifyMeasuredXmlAgainstRecipe} from './measured-xml-verify.mjs';
 import {xmlReportWriter} from './measured-xml-reports.mjs';
+import {reviewCatalogGeometry} from './catalog-geometry.mjs';
 
 const bytes=(file,limit=16*1024*1024)=>read(file,limit,{singleLink:true});
 const decode=b=>new TextDecoder('utf-8',{fatal:true}).decode(b);
@@ -76,6 +77,13 @@ function inspect(input,options,seen,index){
         ...(m.resident?{artifactState:'prepared',residentState:'prepared'}:{})};
     }
     const {receipt,evidence}=verifyPackagePublication(pkg);
+    stage='catalog-geometry';
+    const geometry=reviewCatalogGeometry(recipe,receipt.inspection.fittings,{calculatedBores:receipt.inspection.bores});
+    if(geometry.status==='partial') info.catalogGeometry={
+      status:geometry.status,physicalFitVerified:false,
+      housingsWithoutPocketBody:geometry.supports.filter(s=>s.coveredDepthMm===0).length,
+      strikes:geometry.strikes.length
+    };
     if(m.resident){
       stage='resident';
       status.artifactState='reopened';

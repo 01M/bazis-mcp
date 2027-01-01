@@ -10,10 +10,10 @@ import {renderDrawingSheetSvg as svg} from '../scripts/measured-drawings-render.
 
 // Source-only. The four joints come from the synthetic donor fixture.
 // Independently supply the remaining drilling at the physical bearing faces.
-function frame(width=1080,height=1240,frontFacing='+Z') {
+function frame(width=1080,height=1240,frontFacing='+Z',perimeterGapMm=2) {
   const id='rack',depth=220,transfer=makeAssemblyTransfer({id,widthMm:width,heightMm:height,
     depthMm:187,originMm:[0,0,25],clearHeights:[height-764,350,350],
-    doors:{mode:'overlay-double',gapMm:3,thicknessMm:22,perimeterGapMm:2,centerGapMm:3}});
+    doors:{mode:'overlay-double',gapMm:3,thicknessMm:22,perimeterGapMm,centerGapMm:3}});
   transfer.spec.back={mode:'overlay',thicknessMm:8,perimeterInsetMm:1};
   transfer.layout.placements.push({panelId:'back',faceSizeMm:[width-2,height-2,8],ownerOriginMm:[1,1,187],
     localX:[1,0,0],localY:[0,1,0],localZ:[0,0,1],worldMinMm:[1,1,212],worldMaxMm:[width-1,height-1,220],
@@ -147,4 +147,130 @@ test('sections and body axes independently bind fitted parts and projected dimen
   check(1080,1240,'+Z');
   property('section directions and fitted datums',4,({int,pick})=>
     check(int(870,1080),int(600,675)*2,pick(['+Z','-Z'])));
+});
+
+test('printed stock preserves narrow reveals after stroke expansion',()=>{
+  const check=(width,height,front)=>{
+    const recipe=frame(width,height,front);
+    for(const layout of ['detailed','compact-rd']) {
+      const {pack,reject}=exercise(recipe,layout);
+      const sheet=pack.sheets.find(s=>s.kind===(layout==='detailed'?'overview':'rd-assembly'));
+      const leaves=sheet.primitives.rects.filter(r=>r.layer==='CONTOUR' && r.identity?.includes('/door-') &&
+        r.h>height*sheet.scaleRatio*.9 && r.w>width*sheet.scaleRatio*.25).sort((a,b)=>a.x-b.x);
+      assert.equal(leaves.length,2);
+      // Read the actual SVG attributes, not the nominal model rectangles.
+      const ink=Array.from(svg(sheet).matchAll(/<rect [^>]+>/g),([node])=>{
+        const attr=k=>Number(node.match(new RegExp(' '+k+'="([^"]+)"'))?.[1]);
+        const half=attr('stroke-width')/2;
+        return {left:attr('x')-half,right:attr('x')+attr('width')+half,h:attr('height')+2*half};
+      });
+      const [left,right]=leaves.map(p=>ink.find(r=>Math.abs(r.left-p.x)<.002 && Math.abs(r.h-p.h)<.002));
+      assert.ok(left && right && Math.abs(right.left-left.right-3*sheet.scaleRatio)<.011);
+      const change=(s,v)=>s[sheet.sheetNumber-1].primitives.rects.find(r=>r.identity===leaves[0].identity).innerStrokeMm=v;
+      reject('PRINT_STROKE',s=>change(s,.62));
+      reject('PRINT_STROKE',s=>change(s,undefined));
+    }
+  };
+  check(1080,1240,'+Z');
+  property('printed ink bounds',2,({int,pick})=>check(int(910,1110),int(1200,1280),pick(['+Z','-Z'])));
+});
+
+test('magnetic section and pressure marks use the through projection of the actual drilling',()=>{
+  const check=(w,h,sign,axis)=>{
+    const recipe=frame(w,h,sign,.25);
+    for(const f of recipe.fittings.filter(f=>f.kind==='ejector')) {
+      const [b]=f.bores;
+      b.at[1]=axis;
+      f.mechanism='magnetic';
+      f.requiredMemberPatterns=['956A1002','955.1008'];
+      f.panelIds=[b.panelId,b.at[0]<w/2?'rack/door-left':'rack/door-right'];
+    }
+    for(const layout of ['compact-rd','detailed']) {
+      const {pack,reject}=exercise(recipe,layout);
+      const detailed=layout==='detailed';
+      const index=detailed?4:3;
+      const sect=pack.sheets[index],notes=sect.labels.map(l=>l.text);
+      assert.ok(notes.includes('Дно – фасад   0,25 мм'));
+      assert.ok(notes.includes('Фасад – пластина   '+String(axis-6.75).replace('.',',')+' мм'));
+      const strike=s=>s.primitives.rects.find(r=>r.name===(detailed?'strike-5':'strike-1'));
+      assert.equal(strike(sect).h,detailed?65:13);
+      reject('TIP_SECTION',s=>{strike(s[index]).y+=.1;});
+      reject('TIP_INK',s=>{s[index].primitives.lines.find(l=>l.name==='axis-1').y1++;});
+      reject('TIP_LABEL',s=>{s[index].labels.find(l=>l.text.startsWith('Дно – фасад')).text='0';});
+      if(!detailed) continue;
+      const [,spec,,view,,module]=pack.sheets;
+      assert.equal(spec.tables.find(t=>t.id==='spec-bands').rows[0][1],'36');
+      assert.deepEqual(view.labels.filter(l=>l.kind==='section-tag').map(l=>l.text),['А','А']);
+      assert.deepEqual(view.tables.find(t=>t.id==='press-axes').rows.map(r=>r[1]),[w/2-45,w/2+45].map(v=>String(v).replace('.',',')));
+      const heights=s=>s.dimensions.filter(d=>d.chainId.startsWith('section-opening-'));
+      assert.deepEqual(heights(sect).map(d=>d.valueMm),[h-764,350,350]);
+      assert.equal(module.primitives.rects.filter(r=>r.view==='side' && r.identity?.includes('/shelf-') &&
+        r.layer==='HIDDEN' && r.style==='dashed').length,2);
+      assert.ok(module.labels.some(l=>l.text==='Вид слева'));
+      reject('PRESS_AXIS',s=>{s[3].primitives.circles.find(c=>c.view==='press').cx++;});
+      reject('SECTION_OPENING',s=>{heights(s[4])[1].endMm++;});
+      reject('MODULE_DIRECTION',s=>{s[5].labels.find(l=>l.text==='Вид слева').text='Справа';});
+    }
+  };
+  check(1080,1220,'+Z',7);
+  property('strike envelope from physical bores',3,({int,pick})=>
+    check(int(465,545)*2,int(590,720)*2,pick(['+Z','-Z']),int(28,34)/4));
+});
+
+test('entry faces separate through holes from blind bores and mirror the hinge cups',()=>{
+  const check=(w,h)=>{
+    const {pack,reject}=exercise(frame(w,h),'detailed');
+    for(const i of [6,7,11,12]) {
+      const s=pack.sheets[i],words=s.labels.filter(l=>l.kind==='drill-side').map(l=>l.text);
+      assert.ok(words.some(t=>t.startsWith('Снаружи')));
+      assert.ok(words.some(t=>t.startsWith('Изнутри')));
+      const faces=s.primitives.rects.filter(r=>r.view?.endsWith('-entry'));
+      const holes=s.primitives.circles.filter(c=>c.view?.endsWith('-entry'));
+      assert.equal(faces.length,i<8?2:1);
+      if(i<8) {
+        assert.equal(holes.filter(c=>c.layer==='BAND').length,4);
+        assert.ok(words.includes('Двойное кольцо — сквозной проход Ø8. Потай отдельно не задан.'));
+      } else {
+        assert.equal(faces[0].view,'reverse-entry');
+        assert.equal(holes.filter(c=>c.r===17.5*s.scaleRatio).length,3);
+      }
+    }
+    reject('CARD_DRILL_SIDE',s=>{s[7].labels.find(l=>l.kind==='drill-side').text='Изнутри';});
+    reject('CARD_DRILL_SIDE',s=>{s[6].primitives.lines.find(l=>l.view?.endsWith('-entry')).x2--;});
+    reject('CARD_DRILL_SIDE',s=>{s[12].primitives.circles.find(c=>c.view==='reverse-entry').cx++;});
+  };
+  check(1140,1240);
+  property('opposite entry sheets',3,({int})=>check(int(1140,1190),int(590,620)*2));
+});
+
+test('open pocket section measures the carrier and shelf from different faces',()=>{
+  const check=(w,h,gap)=>{
+    const recipe=frame(w,h);
+    for(const p of recipe.assemblies[0].panels.filter(p=>p.role==='shelf')) {
+      p.faceSizeMm[0]-=2*gap;
+      p.panelOriginMm[0]+=gap;
+      p.worldMinMm[0]+=gap;
+      p.worldMaxMm[0]-=gap;
+    }
+    for(const f of recipe.fittings.filter(f=>f.kind==='shelfSupport')) {
+      f.diagnosticStud='2574 50';
+      f.panelIds=f.bores.map(b=>b.panelId);
+    }
+    const {pack,reject}=exercise(recipe,'detailed');
+    const section=o=>o.view==='flipper-section';
+    const s=pack.sheets[10],words=s.labels.filter(l=>l.kind==='flipper-section').map(l=>l.text);
+    for(const label of ['От стойки   6,5','От торца полки   '+String(6.5-gap).replace('.',','),
+      'Зазор '+String(gap).replace('.',','),'Остаток 4 мм']) assert.ok(words.includes(label),label);
+    const [,shelf]=s.primitives.polygons.filter(section);
+    assert.equal(shelf.points.length,6);
+    assert.equal(shelf.points[0][0],shelf.points[5][0]);
+    assert.equal(shelf.points[5][1]-shelf.points[0][1],10);
+    assert.equal(s.primitives.circles.filter(c=>c.view==='reverse-entry').length,4);
+    reject('CARD_FLIPPER_SECTION',pages=>{pages[10].primitives.polygons.filter(section)[1].points[5][0]++;});
+    reject('CARD_FLIPPER_SECTION',pages=>{pages[10].labels.find(l=>l.kind==='flipper-section').text='5';});
+    reject('CARD_FLIPPER_SECTION',pages=>{pages[10].primitives.lines.find(l=>section(l)&&l.style==='dashed').y2--;});
+    reject('CARD_FLIPPER_SECTION',pages=>{pages[10].primitives.lines.find(l=>section(l)&&l.layer==='HATCH').x1++;});
+  };
+  check(1140,1240,1);
+  property('shelf section datums',3,({int,pick})=>check(int(1140,1190),int(590,620)*2,pick([.5,.75,1])));
 });

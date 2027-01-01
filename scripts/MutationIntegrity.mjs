@@ -52,6 +52,10 @@ import {donorXmlMutations} from './donor-xml-mutations.mjs';
 import {measuredMaterialXmlMutations} from './measured-material-xml-mutations.mjs';
 import {package2cMotionMutations} from './package2c-motion-mutations.mjs';
 import {drawingPreflightMutations} from './drawing-preflight-mutations.mjs';
+import {siteFitMutations} from './site-fit-mutations.mjs';
+import {drawingLegibilityMutations} from './drawing-legibility-mutations.mjs';
+import {catalogGeometryMutations} from './catalog-geometry-mutations.mjs';
+const surveyPrint='both albums bind the printed survey and preserve unknowns across measured widths';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
 const aperture='shared stock, pivot and explicit relief are required by the installed opening';
 const equipment='equipment keepout rejects foreign panels and mount datums while construction edits remain visible';
@@ -60,6 +64,16 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...siteFitMutations,...drawingLegibilityMutations,...catalogGeometryMutations,
+ ...[
+   ['source','order-album','inputs.push(siteSurvey)','inputs.push(null)'],
+   ['stone','measured-drawings-model','mm(h.stoneClearanceMm)','mm(h.stoneClearanceMm??0)'],
+   ['admission','measured-drawings-model',"fit.status==='blocked'?","false?"],
+   ['compare','measured-drawings-verify','!same(fit,pack.siteFit)','false'],
+   ['unsourced','measured-drawings-verify','pack.siteFit!==undefined || pages.length','false'],
+   ['colour','measured-drawings-verify',"i===17?'CALLOUT'","i===16?'CALLOUT'"],
+   ['values','measured-drawings-verify','return l.text!==text || l.checked','return l.checked']
+ ].map(([id,file,from,to])=>['survey-print-'+id,'scripts/'+file+'.mjs','tests/drawing-site.test.mjs',surveyPrint,[[from,to]]]),
  ...measuredMaterialXmlMutations,...package2cMotionMutations,...drawingPreflightMutations,
  ...joineryPairMutations,...measuredDonorMutations,...measuredDonorRuntimeMutations,...donorXmlMutations,
  ...displayNameMutations,...joineryControllerMutations,...joineryReviewMutations,...joineryRuntimeMutations,
@@ -245,7 +259,7 @@ const mutations=[
  ["axon-ignore-face-x","scripts/measured-drawings-verify.mjs","tests/measured-workshop-views.test.mjs","workshop views independently reject forged faces, stations, stock, hatching and position marks",[["Math.abs(at?.[0]-px)<=0.000501","true"]]],
  ["section-waive-hatching","scripts/measured-drawings-verify.mjs","tests/measured-workshop-views.test.mjs","workshop views independently reject forged faces, stations, stock, hatching and position marks",[["if (found.size!==count)","if (false)"]]],
  ["section-ignore-stock-width","scripts/measured-drawings-verify.mjs","tests/measured-workshop-views.test.mjs","workshop views independently reject forged faces, stations, stock, hatching and position marks",[["Math.abs(r.w-(end-start)*sc)<=0.005001","true"]]],
- ["section-ignore-plane","scripts/measured-drawings-verify.mjs","tests/measured-workshop-views.test.mjs","workshop views independently reject forged faces, stations, stock, hatching and position marks",[["cut.x1!==onPaper(overview.sourceCoverage.originX+x*overview.scaleRatio) || cut.x1!==cut.x2 ||","false ||"]]],
+ ["section-ignore-plane","scripts/measured-drawings-verify.mjs","tests/measured-workshop-views.test.mjs","workshop views independently reject forged faces, stations, stock, hatching and position marks",[["l.x1===stationX && l.x2===stationX &&",""]]],
  ["position-ignore-label","scripts/measured-drawings-verify.mjs","tests/measured-workshop-views.test.mjs","workshop views independently reject forged faces, stations, stock, hatching and position marks",[["record.artPos!==label.text ||",""]]],
  ["position-ignore-visibility","scripts/measured-drawings-verify.mjs","tests/measured-workshop-views.test.mjs","workshop views independently reject forged faces, stations, stock, hatching and position marks",[["target?.identity!==dot.identity || target.cutoutSign","false"]]],
  ["linear-ignore-plan","scripts/measured-drawings-verify.mjs","tests/measured-workshop-views.test.mjs","workshop views independently reject forged faces, stations, stock, hatching and position marks",[["if (!recipe.corner) verifyCornerPlan(recipe,overview,issue);","void 0;"]]],

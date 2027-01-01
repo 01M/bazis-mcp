@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
 import {addStrike} from '../fixtures/measured-strike.mjs';
+import {reviewCatalogGeometry} from '../scripts/catalog-geometry.mjs';
 import {compositeHingeSite} from '../fixtures/measured-fittings.mjs';
 import {validateFittingLayout,verifyFittingEvidence} from '../scripts/measured-fittings.mjs';
 
@@ -299,4 +300,42 @@ test('955.1008 requires two oriented caps, a closed rim and a pose on the signed
   };
   for (const s of [1,-1]) for (const h of ['left','right']) for (const g of [0,3]) check(s,h,195,g);
   property('signed strike convention',12,r=>check(r.pick([-1,1]),r.pick(['left','right']),r.int(200,700),r.pick([0,2,3])));
+});
+
+test('catalog strike clips only the rear contact surface to the radius strip',()=>{
+  const check=(sign,hand,gap,front,r)=>{
+    const {tip,magnet,assemblies}=sample(sign,hand,gap,front);
+    const radii=[0,.25,1,2,14,r];
+    const measured=tip.bores.map(b=>({...b,fittingId:tip.id}));
+    const report=reviewCatalogGeometry({assemblies,fittings:[tip]},[magnet],
+      {calculatedBores:measured,rearEdgeRadiusMm:radii});
+    assert.equal(report.physicalFitVerified,false);
+    assert.equal(report.strikes.length,1);
+    const [strike]=report.strikes;
+    assert.equal(strike.id,tip.id);
+    assert.equal(strike.marginMm,.25);
+    assert.equal(strike.projectedAreaMm2,234);
+    assert.deepEqual(strike.radii.map(t=>t.radiusMm),radii);
+    for(const t of strike.radii) {
+      const area=18*Math.min(13,Math.max(0,t.radiusMm-.25));
+      assert.ok(Math.abs(t.affectedAreaMm2-area)<1e-7);
+      assert.ok(Math.abs(t.affectedPercent-100*area/234)<1e-7);
+    }
+    // The tapered rim cuts a trapezoid. The same area applies to either
+    // catalog convention, even though they place the solid on opposite sides.
+    for(const offset of [-1,0]) {
+      prism({tip,magnet},sign,front+gap,offset);
+      const [rim]=reviewCatalogGeometry({assemblies,fittings:[tip]},[magnet],{calculatedBores:measured}).strikes;
+      assert.equal(rim.modelSide,offset?'air-side':'door-side-catalog-convention');
+      assert.deepEqual(rim.radii.map(t=>t.radiusMm),[1,2]);
+      for(const t of rim.radii) {
+        const h=t.radiusMm-.25;
+        const trapezoid=h*(14+h*1.488696/(6.5-3.400368));
+        assert.ok(Math.abs(t.affectedAreaMm2-trapezoid)<1e-7);
+      }
+    }
+  };
+  check(1,'left',3,200,3.2);
+  property('radius strip area',10,({int,pick})=>check(pick([-1,1]),pick(['left','right']),
+    pick([0,2,3]),int(200,800),int(1,150)/10));
 });

@@ -1,5 +1,16 @@
 # Historical defect property coverage
 
+## Package 2D
+
+Preserve the 2,555 individual control IDs on `3edc289`. Compare the sets in both raw Windows logs against the local source-only run. Retain the seed and the first changed reading for failures.
+
+| Area | Regression and generated invariant |
+| --- | --- |
+| [Survey and access](../tests/site-fit.test.mjs) | Vary planes, offsets, door hands, clearance, obstacle projection and shelf removal angles. An unobserved distance cannot establish fit. Separate hypothetical obstacles from measured ones. |
+| [Survey on paper](../tests/drawing-site.test.mjs) | Vary cabinet width and facing in both layouts. Reject a lost warning, a zero substituted for an unknown, a changed survey or a fabricated approval. Bind the source digest even if a changed reading has no effect on the limiting dimension. |
+| [Physical linework](../scripts/drawing-legibility-mutations.mjs) | Exercise sheet-scale contour weights, sections, hidden detail and enlarged working datums. Retain the earlier mirrored card and leader mutations. |
+| [Catalogue coverage](../scripts/catalog-geometry-mutations.mjs) | Isolate the relevant member mesh, vary physical datums and projected radii, and exercise legibility of drilling views. Zero intersections alone cannot verify the real fitting. |
+
 ## Package 2C
 
 Retain the 2,490 named controls on `93fed23`. Compare individual IDs in both Windows logs with the local [source-only gate](testing.md#automated-gates). The 65 additions exercise the following invariants. Preserve the reported seed on failure.

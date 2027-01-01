@@ -2,6 +2,14 @@
 
 **Stage 9 — the end-first reference is closed.** [Next measured order](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
+## Package 2D
+
+**Site review.** [Survey calculations](measured-design.md#site-survey) keep missing readings, inconsistent diagonals and unknown fixing travel open. A hypothetical return may obstruct a door even when cabinet-only motion passes. A straight extraction deficit requires a separate removal trial. A drawing can pass print checks while installation remains blocked.
+
+**Hardware evidence.** The measured batch now reports how much of a housing is represented inside a pocket and the projected plate area affected by candidate edge radii. A partial catalogue shape cannot establish seating or adhesion. Actual clipping, removal, wall attachment, delivery, shelf load, finish and shop approval are outstanding. Engineering, production, manufacturing blank sizes and attachment flags remain false. No new native acceptance.
+
+**Revision check.** Resolve `Check surveyed niches, hardware coverage and printed assembly details` with sole parent `3edc289`. Inspect raw Windows Node 22.14.0 and 26 logs from the same validation attempt. Require the exact candidate, no skips, all [old and new controls](historical-property-coverage.md#package-2d) killed and both exits zero. Advance only from that parent. Verify `CI mode = reuse` on main for the identical SHA and run.
+
 ## Package 2C
 
 **Offline preflight.** [Measured XML](measured-design.md#scope-of-the-measured-xml-and-catalog-checks) checks panel cores, rectangular outlines and the named representative of each manufacturing group. Material articles, piece counts and units are checked independently of fitting totals. Four unchanged measured exports passed in standalone strict mode. The [reference](#package-2b) retains its own review path. Neither result establishes a new native transfer.

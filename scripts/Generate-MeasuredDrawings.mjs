@@ -27,6 +27,7 @@ function parseArgs(argv) {
     panelMaterials: null,
     joinery: null,
     shopProfile: null,
+    siteSurvey: null,
     out: null,
     paper: 'A3',
     includePanelSheets: true,
@@ -47,6 +48,7 @@ function parseArgs(argv) {
       case '--panel-materials': args.panelMaterials = next(); break;
       case '--joinery': args.joinery = next(); break;
       case '--shop-profile': args.shopProfile = next(); break;
+      case '--site-survey': args.siteSurvey = next(); break;
       case '--out': args.out = next(); break;
       case '--paper': args.paper = next().toUpperCase(); break;
       case '--layout': args.layout = next(); break;
@@ -61,7 +63,7 @@ function parseArgs(argv) {
   }
   if ((!args.recipe && !args.input) || (args.recipe && args.input) || !args.out) {
     throw new Error(
-      'Usage: node scripts/Generate-MeasuredDrawings.mjs (--recipe <RECIPE_JSON> | --input <MEASURED_JSON>) --out <PRIVATE_DIR> [--receipt <RECEIPT_JSON>] [--title-block <JSON>] [--paper A3|A4] [--layout detailed|compact-rd] [--no-panel-sheets] [--no-dxf] [--pdf|--no-pdf]'
+      'Usage: node scripts/Generate-MeasuredDrawings.mjs (--recipe <RECIPE_JSON> | --input <MEASURED_JSON>) --out <PRIVATE_DIR> [--receipt <RECEIPT_JSON>] [--title-block <JSON>] [--site-survey <JSON>] [--paper A3|A4] [--layout detailed|compact-rd] [--no-panel-sheets] [--no-dxf] [--pdf|--no-pdf]'
     );
   }
   return args;
@@ -84,6 +86,7 @@ function safeFileSlug(sheet) {
 export function generateMeasuredDrawingsDirectory({
   recipe,
   shopProfile = null,
+  siteSurvey = null,
   receipt = null,
   titleBlock = null,
   kinematics = null,
@@ -97,6 +100,7 @@ export function generateMeasuredDrawingsDirectory({
 }) {
   validateMeasuredDraftRecipe(recipe);
   const pack = buildMeasuredDrawingPack(recipe, {
+    siteSurvey,
     shopProfile,
     receipt,
     titleBlock,
@@ -105,7 +109,7 @@ export function generateMeasuredDrawingsDirectory({
     layout,
     includePanelSheets
   });
-  const verification = verifyMeasuredDrawingPack(recipe, pack, { receipt, shopProfile, kinematics, layout, titleBlock });
+  const verification = verifyMeasuredDrawingPack(recipe, pack, { receipt, shopProfile, kinematics, layout, titleBlock, siteSurvey });
   const verdict = recipe.verdict ?? null;
   const ok = verification.ok && (verdict === null || verdict.ok === true);
 
@@ -118,7 +122,7 @@ export function generateMeasuredDrawingsDirectory({
   const staging = fs.mkdtempSync(path.join(parent, '.measured-drawings-'));
   try {
     const report = writeAlbum(staging, pack, { ok, verdict, verification, includeDxf, includePdf, appliedDefaults,
-      ...drawingSources(recipe,receipt,shopProfile) });
+      ...drawingSources(recipe,receipt,shopProfile,siteSurvey) });
     fs.renameSync(staging, target);
     return report;
   } catch (error) {
@@ -167,6 +171,7 @@ function writeAlbum(dir, pack, { ok, verdict, verification, includeDxf, includeP
     schemaVersion: pack.schemaVersion,
     projectId: pack.projectId,
     sourceSha256,
+    ...(pack.siteFit?{siteFit:pack.siteFit}:{}),
     rendered,
     paperFormat: pack.paperFormat,
     ...(pack.layout ? {layout:pack.layout} : {}),
@@ -222,6 +227,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       kinematics,
       shopProfile,
       outDir: path.resolve(args.out),
+      siteSurvey: args.siteSurvey ? readJson(args.siteSurvey) : null,
       paperFormat: args.paper,
       layout: args.layout,
       appliedDefaults,
@@ -231,6 +237,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     });
     console.log(JSON.stringify({
       ok: report.ok,
+      ...(report.siteFit?{siteFitStatus:report.siteFit.status,siteFitVerified:false}:{}),
       verdict: report.verdict,
       verification: report.verification,
       projectId: report.projectId,

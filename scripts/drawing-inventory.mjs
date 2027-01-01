@@ -158,7 +158,14 @@ export function verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentit
   checkTable('spec-materials', materials.map(m => [
     title({...m,code:expectedBoardArticle(m.material,m.code)}), mm(m.coreThicknessMm)+' мм', String(m.panelCount), m.cutAreaM2.toFixed(3)+' м²'
   ]));
-  checkTable('spec-bands', bands.length ? bands.map(b => [
+  const painted=recipe.paintedEdges?.flatMap(({identity,edges})=>edges.map(side=>
+    expectedByIdentity.get(identity).panel.faceSizeMm[['L','R'].includes(side)?1:0]))??[];
+  if(painted.length && !bands.length){
+    const table=tables.find(t=>t.id==='spec-bands');
+    if(table?.title!=='Окрашиваемые торцы   /   ПВХ нет' || !same(table.headers,['Отделка','Торцов','Длина']))
+      addIssue('SPEC_ENAMEL');
+    checkTable('spec-bands',[['Эмаль',String(painted.length),mm(sum3(painted)/1000)+' м']]);
+  } else checkTable('spec-bands', bands.length ? bands.map(b => [
     title(b), mm(b.thicknessMm)+'×'+mm(b.widthMm)+' мм', String(b.count), b.lengthM.toFixed(2)+' м'
   ]) : [['Без кромления', '—', '0', '0.00 м']]);
   checkTable('spec-hardware', hardware.length ? hardware.map((h,i) => [
