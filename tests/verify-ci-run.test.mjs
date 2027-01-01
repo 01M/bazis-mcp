@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
+import {testFiles,testShards} from '../scripts/Run-Tests.mjs';
 import {matrixTotals,optionsFor,selectRuns,testTotals,verifyCi} from '../scripts/Verify-CiRun.mjs';
 
 const sha='a'.repeat(40),repo='owner/repo',options={sha,repo,checkMain:true,catalog:true};
-const ids=['a','b','c','d','e','f','g','h'];
+const ids=['a','b','c','d','e','f','g','h','i','j','k','l'];
 const summary={tests:21,pass:21,fail:0,skipped:0};
 const stamp='2026-01-02T03:04:05.1234567Z ';
 const tap=['tests 21','pass 21','fail 0','cancelled 0','skipped 0','todo 0'].map(s=>stamp+'# '+s).join('\r\n');
@@ -17,11 +18,15 @@ const main={...validation,id:12,head_branch:'main',run_attempt:1};
 const page=(...runs)=>({workflow_runs:runs,total_count:runs.length});
 
 function matrix() {
-  const logs=new Map([['test (22.14.0)',tap],['test (26)',spec]]);
-  for (const node of ['22.14.0','26']) for (let k=1;k<=4;k++) {
+  const logs=new Map(),files=testFiles();
+  for(const node of ['22.14.0','26'])testShards(files,2).forEach((part,i)=>{
+    logs.set('test ('+node+', '+(i+1)+')',(node==='26'?spec:tap)+'\n'+stamp+
+      'Test shard '+(i+1)+'/2: '+part.length+' files (catalog '+files.length+')');
+  });
+  for (const node of ['22.14.0','26']) for (let k=1;k<=6;k++) {
     logs.set('mutations ('+node+', '+k+')',[
       stamp+'KILLED '+ids[2*k-1],stamp+'KILLED '+ids[2*k-2],
-      stamp+'Mutation shard '+k+'/4: 2/2 killed (catalog 8)'
+      stamp+'Mutation shard '+k+'/6: 2/2 killed (catalog 12)'
     ].join('\n'));
   }
   return logs;
@@ -46,14 +51,22 @@ test('test logs require complete unique passing TAP or spec totals',()=>{
     assert.throws(()=>testTotals(bad));
 });
 
-test('each runtime must kill exactly the catalog once across its four distinct shards',()=>{
-  const totals={...summary,mutationsKilled:8};
-  assert.deepEqual(matrixTotals(matrix(),ids),{node22:totals,node26:totals,catalogCount:8,allCatalogIdsMatched:true});
+test('each runtime must kill exactly the catalog once across its six distinct shards',()=>{
+  const totals={...summary,tests:42,pass:42,mutationsKilled:12};
+  assert.deepEqual(matrixTotals(matrix(),ids),{node22:totals,node26:totals,catalogCount:12,allCatalogIdsMatched:true});
   assert.equal(matrixTotals(matrix()).allCatalogIdsMatched,null);
   for (const local of [ids.slice(1),[...ids,'extra'],[...ids,'a']])
     assert.throws(()=>matrixTotals(matrix(),local));
+  for(const node of ['22.14.0','26'])for(const k of [1,2]){
+    const name='test ('+node+', '+k+')';
+    for(const pattern of [/catalog \d+/,/\d+ files/,/Test shard \d/,/skipped 0/,/todo 0/,/cancelled 0/,/fail 0/]){
+      const logs=matrix();
+      logs.set(name,logs.get(name).replace(pattern,m=>m.replace(/\d+/,'9999')));
+      assert.throws(()=>matrixTotals(logs,ids));
+    }
+  }
   const key='mutations (26, 4)';
-  for (const [from,to] of [['4/4','3/4'],['2/2','1/2'],['2/2','2/3'],['catalog 8','catalog 9'],
+  for (const [from,to] of [['4/6','3/6'],['2/2','1/2'],['2/2','2/3'],['catalog 12','catalog 9'],
     ['KILLED h','KILLED a'],['KILLED h',''],['KILLED h','KILLED extra'],['KILLED h','KILLED h\nKILLED x']]) {
     const logs=matrix();
     logs.set(key,logs.get(key).replace(from,to));
@@ -61,9 +74,9 @@ test('each runtime must kill exactly the catalog once across its four distinct s
   }
   property('ci independent shard coverage',64,({pick,int,shuffle})=>{
     const logs=new Map(shuffle([...matrix()]));
-    const node=pick(['22.14.0','26']),k=int(1,4),name='mutations ('+node+', '+k+')';
+    const node=pick(['22.14.0','26']),k=int(1,6),name='mutations ('+node+', '+k+')';
     const id=ids[2*k-int(1,2)];
-    logs.set(name,logs.get(name).replace('KILLED '+id,'KILLED '+pick(['foreign',ids[(2*k)%8]])));
+    logs.set(name,logs.get(name).replace('KILLED '+id,'KILLED '+pick(['foreign',ids[(2*k)%12]])));
     assert.throws(()=>matrixTotals(logs,shuffle(ids)));
   });
 });
@@ -107,11 +120,11 @@ function fixture(reuse=true) {
 }
 
 test('read-only report binds main reuse to the validation ID and SHA or verifies another full matrix',async()=>{
-  const totals={...summary,mutationsKilled:8};
+  const totals={...summary,tests:42,pass:42,mutationsKilled:12};
   for (const reuse of [true,false]) {
     const {api}=fixture(reuse);
     assert.deepEqual(await verifyCi(options,api,ids),{ok:true,sha,validationRunId:11,runAttempt:2,
-      node22:totals,node26:totals,catalogCount:8,allCatalogIdsMatched:true,mainRunId:12,
+      node22:totals,node26:totals,catalogCount:12,allCatalogIdsMatched:true,mainRunId:12,
       mainMode:reuse?'reuse':'full',staleValidationBranches:['validation/topic'],durationSec:150});
   }
   for (const change of [

@@ -6,8 +6,8 @@ import {pathToFileURL} from 'node:url';
 const shaPattern = /^[0-9a-f]{40}$/;
 const success = row => row?.status === 'completed' && row.conclusion === 'success';
 const windows = ['22.14.0','26'].flatMap(node => [
-  ['test ('+node+')','Run full tests'],
-  ...[1,2,3,4].map(shard => ['mutations ('+node+', '+shard+')','Run source-only mutations'])
+  ...[1,2].map(shard => ['test ('+node+', '+shard+')','Run full tests']),
+  ...[1,2,3,4,5,6].map(shard => ['mutations ('+node+', '+shard+')','Run source-only mutations'])
 ]);
 
 export function docsOnly(raw) {
@@ -29,9 +29,9 @@ export function matchesRun(run, repo, sha) {
     shaPattern.test(sha) && run.head_sha === sha;
 }
 
-// The attempt endpoint must contain exactly the gate and the ten Windows jobs.
+// The attempt endpoint must contain exactly the gate and the sixteen Windows jobs.
 export function fullMatrix(run, {jobs,total_count}) {
-  if (!Array.isArray(jobs) || total_count !== jobs.length || jobs.length !== 11 ||
+  if (!Array.isArray(jobs) || total_count !== jobs.length || jobs.length !== 17 ||
       !jobs.every(success) || jobs.some(job => job.run_id !== run.id ||
         job.run_attempt !== run.run_attempt || job.head_sha !== run.head_sha)) return false;
   const byName = new Map(jobs.map(job => [job.name,job]));

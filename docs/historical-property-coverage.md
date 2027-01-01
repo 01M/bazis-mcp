@@ -2,11 +2,12 @@
 
 ## Sharded CI
 
-The 2,759 mutations include all 2,730 IDs from `5957770a` and 29 new controls for selection, concurrency, matrix reuse and log verification. Check the catalogue independently on Node 22.14.0 and 26 with `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Use the [main check](testing.md#verifying-a-candidate) after fast-forward. Keep the failing seed, affected job, shard and first differing ID when investigating a discrepancy.
+The 2,772 mutations retain all 2,759 IDs from `b1231e3e`. Seeded partitions cover all test files and mutations exactly once. Fixed cases separate heavy suites, reject inconsistent test counts and verify all 16 Windows jobs. Mock integration checks clean trees, attribution, parent identity, exclusive creation, failed CI, leases and cleanup. Check the catalogue independently on Node 22.14.0 and 26 with `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Use the [main check](testing.md#verifying-a-candidate) after fast-forward. Keep the failing seed, affected job, shard and first differing ID when investigating a discrepancy.
 
 | Area | Regression and invariant |
 | --- | --- |
 | [Partition and selection](../tests/mutation-selection.test.mjs) | Reassemble all shards and compare IDs with the original catalogue. Seeded cases check deterministic membership, no omissions and no overlap. Reject stale edits and duplicate IDs even outside the selected subset. Empty filters and incompatible options must fail. |
+| Runtime contention | In [53210264485](https://github.com/01M/bazis-mcp/actions/runs/53210264485) the full measured runtime failed after 30 seconds on both Nodes. Check exclusive execution after all controls for 1–4 workers while retaining the same deadline. |
 | [Worker limits](../tests/mutation-queues.test.mjs) | Bound the worker count by available CPUs, memory and the configured ceiling. Retain isolated copies, clean baselines, exact TAP attribution and failure draining. |
 | [Reuse](../tests/ci-gate.test.mjs) | Remove each Windows job in turn or change its runner, step or attempt. Shuffle the full job set and change a single attempt. Reject incomplete, duplicate, skipped, unsuccessful or mixed evidence. |
 | [CLI evidence](../tests/verify-ci-run.test.mjs) | Use synthetic API responses and logs offline. Require each runtime to cover the exact catalogue once. Equal counts cannot detect an omitted ID replaced by another one. |

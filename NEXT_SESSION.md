@@ -2,7 +2,7 @@
 
 **Package 3 — one-sided veneer and a new order.** Start with a 16.5 mm finished panel veneered on one face. Then take a previously unseen real order from source measurements through checked drawings. Record elapsed time, operator actions, native launches, corrections and time spent on rework from the start. Keep a comparable manual baseline before reporting any productivity gain.
 
-**Resume.** Identify `Shard Windows mutation checks and verify exact CI coverage` by sole parent `5957770a9c283b73050852b362b4a89408a4ec15`. On that checkout use the [ten-job verification procedure](docs/status.md#sharded-windows-validation). Confirm the exact validation and main runs, complete catalogue coverage on both runtimes and no leftover validation branch.
+**Resume.** Identify `Balance sixteen Windows jobs and automate verified integration` by sole parent `b1231e3e01dbe444e8e766cd7e39df668485f9bc`. On that checkout use the [sixteen-job verification procedure](docs/status.md#sharded-windows-validation). Confirm the exact validation and main runs, complete catalogue coverage on both runtimes and no leftover validation branch.
 
 ```powershell
 git rev-parse HEAD origin/main

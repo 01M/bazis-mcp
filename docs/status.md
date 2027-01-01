@@ -4,7 +4,7 @@
 
 ## Sharded Windows validation
 
-Resolve `Shard Windows mutation checks and verify exact CI coverage` by sole parent `5957770a9c283b73050852b362b4a89408a4ec15`. From the candidate checkout run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Require one successful validation attempt with all ten Windows jobs, no skipped tests and [every catalogue ID](historical-property-coverage.md#sharded-ci) killed exactly once per runtime across its four shards. Record both test totals and `durationSec`. Advance main by fast-forward only from the stated parent. Run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --check-main` and check for `reuse` of that validation. A full fallback requires verification of the full matrix. See [automated gates](testing.md#automated-gates).
+Resolve `Balance sixteen Windows jobs and automate verified integration` by sole parent `b1231e3e01dbe444e8e766cd7e39df668485f9bc`. Prefer [Integrate-Validation.mjs](testing.md#verifying-a-candidate). For independent review run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Require one successful validation attempt with all sixteen Windows jobs, no skipped tests and [every catalogue ID](historical-property-coverage.md#sharded-ci) killed exactly once per runtime across its six mutation shards. Record both test totals and `durationSec`. Advance main by fast-forward only from the stated parent. Run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --check-main` and check for `reuse` of that validation. A full fallback requires verification of the full matrix. See [automated gates](testing.md#automated-gates).
 
 ## Donor reloads
 
@@ -139,7 +139,7 @@ The [resident controller](../scripts/resident-batch.mjs) accepts **1–8 distinc
 | `93fed23` · pinned donor transfer | [52634144474](https://github.com/01M/bazis-mcp/actions/runs/52634144474) · 1322/1322 tests, 0 skips, 2490/2490 mutations killed, both exits 0 | [52635711157](https://github.com/01M/bazis-mcp/actions/runs/52635711157) · `reuse` |
 | `5957770a` · donor reloads | [53186144772](https://github.com/01M/bazis-mcp/actions/runs/53186144772) · 1399/1399 tests, 0 skips, 2730/2730 mutations killed, both exits 0 | [53187502659](https://github.com/01M/bazis-mcp/actions/runs/53187502659) · `reuse` |
 
-For each push, match the commit SHA and branch to the successful [CI gate](../scripts/ci-gate.mjs) log. `CI mode = docs` checks a regular Markdown-only diff. `reuse` on `main` identifies the exact successful validation run. For `full` verify [all ten Windows jobs](#sharded-windows-validation). Older two-job records describe their own revisions. See [earlier SHA and CI records](archive/status-history-2026-12.md#verified-offline-revisions).
+For each push, match the commit SHA and branch to the successful [CI gate](../scripts/ci-gate.mjs) log. `CI mode = docs` checks a regular Markdown-only diff. `reuse` on `main` identifies the exact successful validation run. For `full` verify [all sixteen Windows jobs](#sharded-windows-validation). Older two-job records describe their own revisions. See [earlier SHA and CI records](archive/status-history-2026-12.md#verified-offline-revisions).
 
 | Offline scope | Limits of the evidence |
 | --- | --- |

@@ -27,7 +27,7 @@ npm test
 | `--check-targets` | Validate the full catalogue without starting tests. |
 | `--filter <pattern>` | Match a JavaScript regular expression against the mutation ID, source path or target test path. |
 | `--file <path>` | Match an exact repository-relative source or target test path. Combine with `--filter` for the intersection. |
-| `--shard k/n` | Run partition `k` of `n` with integer `1 ≤ k ≤ n` and `2 ≤ n ≤ 16`. Example replay command is `node scripts/MutationIntegrity.mjs --shard 2/4`. |
+| `--shard k/n` | Run partition `k` of `n` with integer `1 ≤ k ≤ n` and `2 ≤ n ≤ 16`. Example replay command is `node scripts/MutationIntegrity.mjs --shard 2/6`. |
 | `npm run test:mutations` | Run all baselines and all mutations locally. |
 
 Use selectors only for local diagnosis. An empty match fails. Filtered runs report partial coverage and cannot be combined with sharding or target-only validation. Each complete set of shards covers the catalogue exactly once. See [partition and evidence regressions](historical-property-coverage.md#sharded-ci).
@@ -38,7 +38,7 @@ The [workflow](../.github/workflows/ci.yml) runs [ci-gate.mjs](../scripts/ci-gat
 | --- | --- |
 | `CI mode = docs` | Compare the previous push head or PR base to the new SHA using `git diff --raw -z --no-renames`. Every added, modified or deleted path in the nonempty diff must be a regular `100644` file ending in `.md` at the root or under `docs/`. Renames count as deletion plus addition. Require `git diff --check` to pass. |
 | `CI mode = reuse` | Only a push to `main` with the successful validation evidence below can skip the duplicate matrix. Confirm the run ID and SHA in the log. |
-| `CI mode = full` | Start ten `windows-latest` jobs in parallel after the gate. Each Node version (`22.14.0` and `26`) runs one test job and four mutation jobs with a ten-minute timeout per job. This includes the first validation branch push, manual dispatch and changes outside the Markdown scope without valid reuse evidence. |
+| `CI mode = full` | Start sixteen `windows-latest` jobs in parallel after the gate. Each Node version (`22.14.0` and `26`) runs two test shards and six mutation shards with a ten-minute timeout per job. This includes the first validation branch push, manual dispatch and changes outside the Markdown scope without valid reuse evidence. |
 
 The Windows jobs run on a failed gate as well unless the workflow is cancelled. For Markdown-only work, stage new files first and check the complete local diff before publishing.
 
@@ -51,10 +51,20 @@ For reuse, the gate queries [workflow runs](https://docs.github.com/en/rest/acti
 
 | Required Windows job per Node version | Successful step | Execution |
 | --- | --- | --- |
-| `test (<node>)` | `Run full tests` | Set up Node with npm caching, run `npm ci`, then `npm test`. |
-| `mutations (<node>, 1)` through `mutations (<node>, 4)` | `Run source-only mutations` | Set up Node and run `node scripts/MutationIntegrity.mjs --shard <k>/4` without installing dependencies. |
+| `test (<node>, 1)` and `test (<node>, 2)` | `Run full tests` | Set up Node with npm caching, run `npm ci`, then `node scripts/Run-Tests.mjs --shard <k>/2` (build on both). |
+| `mutations (<node>, 1)` through `mutations (<node>, 6)` | `Run source-only mutations` | Set up Node and run `node scripts/MutationIntegrity.mjs --shard <k>/6` without installing dependencies. |
+
+Test shards partition all regular `tests/**/*.test.mjs` recursively (2–8 shards). The verifier checks each file count and catalogue size against the local partition and sums complete passing totals. Weights use rounded Node 22 TAP times and intervals between mutation completions in [53207654759](https://github.com/01M/bazis-mcp/actions/runs/53207654759). These approximate costs affect scheduling only.
 
 ### Verifying a candidate
+
+After local checks and one commit as 01M on a fresh validation branch, prefer the integrator. Supply the expected parent and optionally the clean linked checkout. Add `--dry-run` for preflight only.
+
+```powershell
+node scripts/Integrate-Validation.mjs --branch validation/<slug> --parent <40-hex> --sync-worktree <path>
+```
+
+It creates the branch exclusively, verifies validation, advances main with a parent lease, verifies reuse or full fallback, synchronizes and removes the branch. On failure inspect the refs and existing run before taking further action. A failure after the main push leaves main advanced.
 
 Run [Verify-CiRun.mjs](../scripts/Verify-CiRun.mjs) from the clean candidate checkout with read access through `gh api`. The verifier never pushes, reruns jobs or deletes branches.
 
@@ -348,7 +358,7 @@ Local Windows Node 26.12.1 comparisons with `257164b` used warmed synthetic inpu
 
 ## Windows timing comparison
 
-The [historical job timings](archive/status-history-2026-12.md#windows-timing-comparison) compare sequential and concurrent commands on a shared runner. Compare the current `durationSec` from gate start through the last Windows job with the 634-second validation on `5957770a`. Report elapsed time for one attempt, separately from local development time and real-order work.
+The [historical job timings](archive/status-history-2026-12.md#windows-timing-comparison) compare sequential and concurrent commands on a shared runner. Compare the current `durationSec` from gate start through the last Windows job with 634 seconds on `5957770a` and 185 seconds on `b1231e3e`. Report elapsed time for one attempt, separately from local development time and real-order work.
 
 ## Grouped preparation timings
 

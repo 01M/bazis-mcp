@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {property} from '../fixtures/property.mjs';
 import {mutations} from '../scripts/MutationIntegrity.mjs';
-import {parseMutationArgs,selectMutations} from '../scripts/mutation-evidence.mjs';
+import {checkMutationBaselines,parseMutationArgs,selectMutations} from '../scripts/mutation-evidence.mjs';
 import {runMutationCatalog} from '../scripts/mutation-runner.mjs';
 
 const source='scripts/changed.mjs',suite='tests/changed.test.mjs';
@@ -15,6 +15,27 @@ const catalog=[
   ['skip','scripts/another.mjs','tests/another.test.mjs','third',[['clean','three']]]
 ];
 const ids=rows=>rows.map(([id])=>id);
+
+test('long runtime baseline runs alone after all named controls',async()=>{
+  const runtime='tests/measured-draft-runtime.test.mjs';
+  for(let workers=1;workers<=4;workers++){
+    const calls=[],targets=new Map([[runtime,new Set(['first','second'])],[suite,new Set(['third'])]]);
+    let active=0;
+    await checkMutationBaselines(targets,async(file,name)=>{
+      active++;
+      await new Promise(resolve=>setImmediate(resolve));
+      if(file===runtime&&!name){
+        assert.equal(active,1);
+        assert.equal(calls.length,4);
+      }
+      calls.push([file,name]);
+      active--;
+      return {status:0,log:(name?[name]:[...targets.get(file)]).map((n,i)=>'ok '+(i+1)+' - '+n).join('\n')};
+    },Array.from({length:workers},(_,i)=>i));
+    assert.equal(calls.length,5);
+    assert.deepEqual(calls.at(-1),[runtime,undefined]);
+  }
+});
 
 test('mutation options reject invalid ranges, missing inputs, repeats and mixed modes',()=>{
   assert.deepEqual(parseMutationArgs([]),{});
@@ -57,6 +78,14 @@ test('deterministic balanced shards cover the catalog exactly once',()=>{
   };
   assert.deepEqual(ids(selectMutations(catalog,{shard:{k:1,n:2}})),['keep','other']);
   check(catalog,2);
+  const heavy=['measured-draft-runtime','joinery-controller','drawing-preflight'];
+  const placements=heavy.map(file=>Array.from({length:6},(_,i)=>
+    selectMutations(mutations,{shard:{k:i+1,n:6}}).filter(row=>row[2]==='tests/'+file+'.test.mjs').length));
+  assert.equal(new Set(placements.map(counts=>counts.findIndex(Boolean))).size,3);
+  assert.ok(placements.every(counts=>counts.filter(Boolean).length===1));
+  const weighted=['light','joinery-controller','measured-draft-runtime','other']
+    .map(file=>[file,source,'tests/'+file+'.test.mjs','control']);
+  assert.equal(selectMutations(weighted,{shard:{k:1,n:2}})[0][0],'measured-draft-runtime');
   for(let n=2;n<=16;n++)check(mutations,n);
   property('mutation shard partition',64,({int,shuffle})=>{
     const groups=int(1,23);

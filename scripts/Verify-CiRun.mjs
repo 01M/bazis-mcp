@@ -3,6 +3,7 @@ import {execFile,execFileSync} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {parseArgs,promisify,stripVTControlCharacters} from 'node:util';
+import {testFiles,testShards} from './Run-Tests.mjs';
 import {fullMatrix,matchesRun} from './ci-gate.mjs';
 
 function check(condition,message) {
@@ -45,15 +46,28 @@ export function testTotals(raw) {
 }
 
 export function matrixTotals(logs,catalogIds) {
+  const files=testFiles(),parts=testShards(files,2);
   let catalogCount;
   const expected=catalogIds && new Set(catalogIds);
   if (expected) check(expected.size===catalogIds.length,'Duplicate local mutation ID');
   function nodeTotals(node) {
     const seen=new Set();
-    for (let k=1;k<=4;k++) {
+    const totals={tests:0,pass:0,fail:0,skipped:0};
+    for(let k=1;k<=2;k++){
+      const name='test ('+node+', '+k+')',raw=logs.get(name);
+      const [,part,count,total]=one(lines(raw),
+        /^Test shard (\d+)\/2: (\d+) files \(catalog (\d+)\)$/,name);
+      check(part===String(k)&&Number(count)===parts[k-1].length&&Number(total)===files.length,
+        'Inconsistent test shard in '+name);
+      for(const [key,value] of Object.entries(testTotals(raw))){
+        totals[key]+=value;
+        check(Number.isSafeInteger(totals[key]),'Invalid combined test count');
+      }
+    }
+    for (let k=1;k<=6;k++) {
       const name='mutations ('+node+', '+k+')',rows=lines(logs.get(name));
       const [,index,killed,length,total]=one(rows,
-        /^Mutation shard (\d+)\/4: (\d+)\/(\d+) killed \(catalog (\d+)\)$/,name);
+        /^Mutation shard (\d+)\/6: (\d+)\/(\d+) killed \(catalog (\d+)\)$/,name);
       catalogCount??=Number(total);
       const entries=rows.filter(line=>/^KILLED(?:\s|$)/.test(line));
       check(index===String(k)&&killed===length&&entries.length>0&&entries.length===Number(killed)&&
@@ -67,7 +81,7 @@ export function matrixTotals(logs,catalogIds) {
     check(seen.size===catalogCount,'Incomplete mutation coverage on Node '+node);
     if (expected) check(seen.size===expected.size&&[...seen].every(id=>expected.has(id)),
       'Mutation IDs differ from local catalog on Node '+node);
-    return {...testTotals(logs.get('test ('+node+')')),mutationsKilled:seen.size};
+    return {...totals,mutationsKilled:seen.size};
   }
   const node22=nodeTotals('22.14.0'),node26=nodeTotals('26');
   return {node22,node26,catalogCount,allCatalogIdsMatched:expected?true:null};
@@ -136,6 +150,7 @@ export async function verifyCi(options,api,catalogIds,pause=sleep) {
     delay=Math.min(15000,delay*2);
   }
   const {validation,main}=runs;
+  if(options.branch)check(validation.head_branch===options.branch,'Unexpected validation branch');
   const ids=catalog?catalogIds:undefined;
   const result=await review(validation,validation,api,ids);
   const mainMode=checkMain?(await review(main,validation,api,ids)).mode:null;
@@ -146,8 +161,7 @@ export async function verifyCi(options,api,catalogIds,pause=sleep) {
     durationSec:result.durationSec};
 }
 
-async function runCli() {
-  const options=optionsFor(process.argv.slice(2));
+export async function verifyRemote(options) {
   const deadline=Date.now()+options.timeoutSec*1000;
   function remaining() {
     const ms=deadline-Date.now();
@@ -176,7 +190,7 @@ async function runCli() {
 }
 
 if (process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
-  try { console.log(JSON.stringify(await runCli())); }
+  try { console.log(JSON.stringify(await verifyRemote(optionsFor(process.argv.slice(2))))); }
   catch (error) {
     console.log(JSON.stringify({ok:false,error:error.message}));
     process.exitCode=1;

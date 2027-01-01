@@ -38,6 +38,7 @@ jobs:
       fail-fast: false
       matrix:
         node: ['22.14.0', '26']
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,7 +49,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Run full tests
-        run: npm test
+        run: node scripts/Run-Tests.mjs --shard ${{ matrix.shard }}/2
 
   mutations:
     needs: gate
@@ -61,7 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         node: ['22.14.0', '26']
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -71,4 +72,4 @@ jobs:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
       - name: Run source-only mutations
-        run: node scripts/MutationIntegrity.mjs --shard ${{ matrix.shard }}/4
+        run: node scripts/MutationIntegrity.mjs --shard ${{ matrix.shard }}/6

@@ -10,8 +10,9 @@ function evidence() {
   const run = {...ok,id:11,run_attempt:2,name:'CI',path:'.github/workflows/ci.yml',event:'push',
     head_branch:'validation/order',repository,head_repository:repository,head_sha:context.sha};
   const jobs = [
-    'gate','test (26)','test (22.14.0)',
+    'gate','test (26, 1)','test (26, 2)','test (22.14.0, 1)','test (22.14.0, 2)',
     'mutations (22.14.0, 1)','mutations (22.14.0, 2)','mutations (22.14.0, 3)','mutations (22.14.0, 4)',
+    'mutations (22.14.0, 5)','mutations (22.14.0, 6)','mutations (26, 5)','mutations (26, 6)',
     'mutations (26, 1)','mutations (26, 2)','mutations (26, 3)','mutations (26, 4)'
   ].map(name=>({...ok,name,run_id:11,run_attempt:2,
     labels:[name==='gate'?'ubuntu-latest':'windows-latest'],head_sha:context.sha,
@@ -28,7 +29,7 @@ function verify({run,jobs},params=context) {
   return {result,paths};
 }
 
-test('reuse requires all ten exact successful Windows jobs in one validation attempt on main',()=>{
+test('reuse requires all sixteen exact successful Windows jobs in one validation attempt on main',()=>{
   const {result,paths} = verify(evidence());
   assert.equal(result,11);
   assert.deepEqual(paths,['repos/owner/repo/actions/workflows/ci.yml/runs?event=push&head_sha='+context.sha+'&per_page=100',
@@ -50,7 +51,7 @@ test('reuse requires all ten exact successful Windows jobs in one validation att
     const step = jobs[i].steps[1];
     for (const delta of [{name:'other'},{run_attempt:1},{run_id:10},{head_sha:'b'.repeat(40)},
       {labels:['ubuntu-latest']},{labels:'windows-latest'},{steps:[]},
-      {steps:[{...ok,name:i<=2?'Run source-only mutations':'Run full tests'}]},
+      {steps:[{...ok,name:i<=4?'Run source-only mutations':'Run full tests'}]},
       {steps:[{...step,conclusion:'skipped'}]},{steps:[{...step,status:'in_progress'}]},
       {steps:[step,step]},{steps:[{...step,conclusion:'failure'}]},
       {status:'in_progress'},{conclusion:'skipped'},{conclusion:'failure'}]) {
