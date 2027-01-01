@@ -1,5 +1,9 @@
 # Historical defect property coverage
 
+## Measured transfer and XML
+
+Preserve the 2,658 named mutation IDs from the site review on `30b5985`. The [regression matrix](measured-geometry-audit.md#historical-defect-coverage) adds 26 controls for transferred panels, manual fittings and seam drilling plus six for XML thickness. Check the 2,690 distinct IDs in both Windows jobs. For a generated failure retain the seed, first differing coordinate or stock field, and affected panel ID.
+
 ## Package 2D
 
 Preserve the 2,555 individual control IDs on `3edc289`. Compare the sets in both raw Windows logs against the local source-only run. Retain the seed and the first changed reading for failures.

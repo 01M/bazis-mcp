@@ -24,7 +24,13 @@ function readJson(filePath) {
 
 export function compileMeasuredInput(input,options) {
   const plan = planMeasured(input,options);
-  if (options?.joinery && !plan.joinery && options.joinery.some(g=>g.donor)) plan.joinery=options.joinery;
+  // Retain the effective external drill grid for independent package replay.
+  if (options?.joinery) {
+    const donors=groups=>JSON.stringify(groups.filter(g=>g.donor));
+    if (plan.joinery && donors(plan.joinery)!==donors(options.joinery))
+      throw Error('External joinery differs from planned donor groups');
+    plan.joinery=options.joinery;
+  }
   return {plan,...compileMeasuredDraftRecipe(plan,options)};
 }
 

@@ -1,7 +1,8 @@
 // Required seams come from the finished panels, never from a list of fasteners.
 // A choice here is a proposal. Only a replayed catalog binding can fill a seam.
-import {resolveSeamFrame} from './measured-joinery.mjs';
-import {rotateVector} from './measured-corner.mjs';
+import {compileCarcassJoinery,resolveSeamFrame} from './measured-joinery.mjs';
+import {bindingOwns} from './measured-hardware-bindings.mjs';
+import {cornerFrame,linearAssembly,rotateVector} from './measured-corner.mjs';
 import {panelSemantics} from './measured-panel-semantics.mjs';
 import {coversReturnOutlet,revealStop} from './room-envelope.mjs';
 
@@ -300,6 +301,139 @@ function samePanelInventory(plan,recipe) {
     });
 }
 
+// Manual sites are expressed in the original -Z frame, including overrides
+// of a binding. Compare the mounted points and drill axes back to that frame.
+function requireFittingGeometry(plan,recipe) {
+  const plus=recipe.frontFacing==='+Z',sites=new Map((recipe.fittings??[]).map(f=>[f.id,f]));
+  const required=new Set((plan.hardwareBindings??[]).flatMap(b=>b.manualSites??[]));
+  const problem='different planned geometry: manual ';
+  function point(actual,raw) {
+    return Array.isArray(raw) && raw.length===3 && [0,1,2].every(k=>Number.isFinite(raw[k]) &&
+      (plus && k===2?mm(plan.depth-raw[k]):raw[k])===actual[k]);
+  }
+  for (const f of plan.fittings??[]) {
+    const fit=sites.get(f.id);
+    check(fit && !fit.donor && !plan.corner,problem+f.id);
+    sites.delete(f.id);
+    required.delete(f.id);
+    const {position,bores,rotate180Y,...spec}=f;
+    const {position:at,bores:holes,rotate180Y:rotated,...mounted}=fit;
+    check(JSON.stringify(spec)===JSON.stringify(mounted) &&
+      rotated===(plus && f.kind==='runner'?!rotate180Y:rotate180Y),problem+f.id+' fitting');
+    check(point(at,position),problem+f.id+' position ['+at+'] vs ['+position+']');
+    check(Array.isArray(bores) && bores.length===holes.length,problem+f.id+' bores');
+    for (const [i,hole] of holes.entries()) {
+      const {at:entry,axis,...drill}=bores[i],{at:tip,axis:direction,...actual}=hole;
+      check(point(tip,entry) && Array.isArray(axis) && axis.length===3 &&
+        direction.every((n,k)=>axis[k]===(plus && k===2?-n:n)) &&
+        JSON.stringify(drill)===JSON.stringify(actual),problem+f.id+' bore '+i+' ['+tip+'] vs ['+entry+']');
+    }
+  }
+  check(!required.size,problem+'site missing '+required.values().next().value);
+  // Recipe validation has already replayed the bindings and donor sites.
+  // Match ordinary seam groups against the plan before allowing any remainder.
+  const joints=(plan.joinery??[]).filter(g=>!g.donor);
+  if (joints.length) for (const site of compileCarcassJoinery(recipe.assemblies,joints,{frontFacing:recipe.frontFacing})) {
+    check(JSON.stringify(sites.get(site.id))===JSON.stringify(site),'different planned geometry: joint '+site.id);
+    sites.delete(site.id);
+  }
+  for (const f of sites.values())
+    check(f.donor || plan.hardwareBindings?.some(b=>bindingOwns(b,f,recipe.assemblies)),
+      'different planned geometry: unplanned fitting '+f.id);
+}
+
+// Compare finished envelopes in the transfer's wing frame. The layout is
+// before shelf trimming and before reflecting depth for a +Z front. Edge tape
+// is inside the envelope. Only the core datum moves for a back veneer.
+function requirePlannedGeometry(plan,recipe) {
+  const {corner}=plan,plus=recipe.frontFacing==='+Z';
+  const problem='different planned geometry: ';
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const grid=n=>Number.isFinite(n) && Math.abs(n)<=100000 && Math.abs(n*1000-Math.round(n*1000))<=1e-6;
+  const equal=(actual,expected)=>grid(actual) && grid(expected) && mm(actual)===mm(expected);
+  function vector(id,field,actual,expected) {
+    check(Array.isArray(actual) && actual.length===3 && Array.isArray(expected) && expected.length===3 &&
+      [0,1,2].every(k=>equal(actual[k],expected[k])),problem+id+' '+field+' ['+actual+'] vs ['+expected+']');
+  }
+  check(same(plan.shelfDetails,recipe.shelfDetails),problem+'shelfDetails');
+  check(same(corner,recipe.corner) && ['+Z','-Z'].includes(recipe.frontFacing) &&
+    (!(corner || plan.roomEnvelope && plan.frontFacing) || plan.frontFacing===recipe.frontFacing),
+    problem+'project frame');
+  for (const key of ['width','height','depth'])
+    check(equal(recipe.projectBoundsMm?.[key],plan[key]),problem+'project '+key);
+  const boxes=plan.boxes===undefined?null:new Map();
+  if (boxes) for (const box of plan.boxes) if (box.role==='panel') {
+    check(!boxes.has(box.id),problem+box.id+' duplicate panel box');
+    boxes.set(box.id,box);
+  }
+  for (const [i,entry] of plan.transfer.entries()) {
+    const asm=recipe.assemblies[i],{id,layout,wing}=entry;
+    const frame=corner && cornerFrame(corner,wing,recipe.frontFacing);
+    check(asm.wing===wing && asm.quarterTurn===(frame?.turn||undefined) && asm.frontFacing===frame?.facing,
+      problem+id+' wing');
+    const local=frame?linearAssembly(asm,frame.shift):asm;
+    const depth=corner?corner[wing].depthMm:plan.depth;
+    const block=layout.blockOriginMm;
+    const spec=entry.spec;
+    const installed=frame || entry.alignFrontWith || spec.niche || spec.countertop || spec.fillers ||
+      spec.top || spec.applianceStack || [spec,...(spec.sections??[])].some(section=>
+        section.doors || section.drawers?.some(d=>d.front?.mode==='overlay'));
+    let boxDepth=installed?depth:undefined;
+    check(Array.isArray(block) && block.length===3 && [0,1,2].every(k=>grid(block[k])),problem+id+' blockOriginMm');
+    const z=plus?depth-block[2]-entry.spec.depthMm:block[2];
+    vector(id,'blockOriginMm',local.blockOriginMm,[block[0],block[1],z]);
+    const panels=new Map(local.panels.map(p=>[p.panelId,p]));
+    const preview=entry.panels && new Map(entry.panels.map(p=>[p.id,p]));
+    for (const row of layout.placements) {
+      const p=panels.get(row.panelId),key=id+'/'+row.panelId;
+      const gap=p.appliedSideGapMm;
+      check(p.identity===key && same(row.sharedAssemblyIds,p.sharedAssemblyIds),problem+key+' owner');
+      check(grid(gap) && gap>=0 && (!gap || p.shelfRole==='removable' && role(p)==='shelf'),
+        problem+key+' side gap');
+      for (const axis of ['localX','localY','localZ']) vector(key,axis,p[axis],row[axis]);
+      const lo=row.worldMinMm,hi=row.worldMaxMm,size=row.faceSizeMm;
+      for (const v of [lo,hi,size]) check(Array.isArray(v) && v.length===3 &&
+        [0,1,2].every(k=>grid(v[k])),problem+key+' non-grid placement');
+      const min=[lo[0]+gap,lo[1],plus?depth-hi[2]:lo[2]];
+      const max=[hi[0]-gap,hi[1],plus?depth-lo[2]:hi[2]];
+      vector(key,'worldMinMm',p.worldMinMm,min);
+      vector(key,'worldMaxMm',p.worldMaxMm,max);
+      vector(key,'faceSizeMm',p.faceSizeMm,[size[0]-2*gap,size[1],size[2]]);
+      check(grid(row.frontPlaneZ) && equal(p.frontPlaneZ,plus?depth-row.frontPlaneZ:row.frontPlaneZ),
+        problem+key+' frontPlaneZ '+p.frontPlaneZ+' vs '+row.frontPlaneZ);
+      if (preview) {
+        const box=preview.get(row.panelId);
+        vector(key,'minMm',box.minMm,lo.map((n,k)=>n-block[k]));
+        vector(key,'maxMm',box.maxMm,hi.map((n,k)=>n-block[k]));
+      }
+      if (boxes) {
+        const box=boxes.get(key);
+        check(boxes.delete(key),problem+key+' missing panel box');
+        const xyz=v=>[v.x,v.y,v.z];
+        const span=rotateVector(hi.map((n,k)=>n-lo[k]),frame?.turn);
+        vector(key,'box size',xyz(box.sizeMm),span.map(Math.abs));
+        // Straight previews face +Z even on a -Z build. A plain run can
+        // show the uninstalled front at the project edge. The entire module
+        // must use one datum. Corner previews are already in world space.
+        if (boxDepth===undefined) {
+          boxDepth=box.originMm.z+hi[2];
+          check(equal(boxDepth,depth) || equal(boxDepth,depth+block[2]),problem+key+' box depth');
+        }
+        const base=frame && !plus?lo:[lo[0],lo[1],boxDepth-hi[2]];
+        const point=rotateVector(base,frame?.turn);
+        vector(key,'box origin',xyz(box.originMm),point.map((n,k)=>n+Math.min(0,span[k])+(frame?.shift[k]??0)));
+      }
+      // A negative local axis starts at the high end of its world interval.
+      const origin=(low,high,base)=>base.map((n,k)=>
+        (p.localX[k]+p.localY[k]+p.localZ[k]<0?high:low)[k]-n);
+      vector(key,'ownerOriginMm',row.ownerOriginMm,origin(lo,hi,block));
+      vector(key,'panelOriginMm',p.panelOriginMm,origin(min,max,local.blockOriginMm)
+        .map((n,k)=>n+p.coreOffsetZMm*p.localZ[k]));
+    }
+  }
+  check(!boxes?.size,problem+'extra panel box');
+}
+
 export function requireCarcassContacts(recipe,plan) {
   const {orderScope,carcass}=recipe;
   check(carcass && carcass.orderScope===orderScope && (arguments.length===1 || plan &&
@@ -310,10 +444,12 @@ export function requireCarcassContacts(recipe,plan) {
     'missing contact evidence or different plan scope');
   if (arguments.length>1) {
     check(samePanelInventory(plan,recipe),'different planned panel inventory');
+    requirePlannedGeometry(plan,recipe);
     check(JSON.stringify(plan.hardwareBindings??[])===JSON.stringify(recipe.hardwareBindings??[]),
       'different planned hardware bindings');
     check(JSON.stringify((plan.joinery??[]).filter(g=>g.donor))===JSON.stringify(recipe.donorJoinery??[]),
       'different planned donor groups');
+    requireFittingGeometry(plan,recipe);
   }
   for (const f of recipe.fittings??[]) if (f.donor)
     check(carcass.contacts.some(c=>!c.blockers.length && c.siteIds.includes(f.id)),

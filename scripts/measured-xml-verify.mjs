@@ -315,10 +315,19 @@ function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false, i
       !near(expected.cutWidthMm, num(xmlPanel.cutWidthMm))) {
     mismatches.push(`cut size [${xmlPanel.cutLengthMm},${xmlPanel.cutWidthMm}] !== [${expected.cutLengthMm},${expected.cutWidthMm}]`);
   }
-  if (!near(expected.finishedThicknessMm, num(xmlPanel.thicknessMm))) {
+  const total = num(xmlPanel.thicknessMm), material = num(xmlPanel.materialThicknessMm);
+  if (!(total > 0 && near(expected.finishedThicknessMm, total))) {
     mismatches.push(`thickness ${xmlPanel.thicknessMm} !== ${expected.finishedThicknessMm}`);
   }
-  if (!near(expected.coreThicknessMm, num(xmlPanel.materialThicknessMm))) {
+  // A panel can omit its own core gauge. If supplied it must agree
+  // independently, even when the material and finished total are correct.
+  if (xmlPanel.rawThicknessMm !== undefined) {
+    const raw = num(xmlPanel.rawThicknessMm);
+    if (!(raw > 0 && near(expected.coreThicknessMm, raw))) {
+      mismatches.push(`panel thickness ${xmlPanel.rawThicknessMm} !== ${expected.coreThicknessMm}`);
+    }
+  }
+  if (!(material > 0 && near(expected.coreThicknessMm, material))) {
     mismatches.push(`material thickness ${xmlPanel.materialThicknessMm} !== ${expected.coreThicknessMm}`);
   }
   // Curved plans are refused before matching. Machining and veneers do not

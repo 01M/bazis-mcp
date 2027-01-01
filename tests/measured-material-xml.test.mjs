@@ -111,3 +111,31 @@ test('matching XML codes cannot replace a different native article variant or ha
   assert.equal(check([codes[0],codes[0]]).ok,false);
   assert.equal(check([codes[0],'T51.7601 FOREIGN']).ok,false);
 });
+
+test('grouped XML checks optional panel stock separately from material and finish', () => {
+  for (const core of [16,0.001]) {
+    const finish=core===16?17:core;
+    const p={name:'Shelf',material:'MDF',faceSizeMm:[400,200,finish],
+      coreThicknessMm:core,finishedThicknessMm:finish,
+      plastics:finish===core?[]:[{side:0,material:'Oak',thicknessMm:1}]};
+    const recipe={assemblies:[{panels:['a','b'].map(identity=>({...p,identity}))}]};
+    const row=object('Панель',2,identity('a'),['Наименование','Shelf'],['Длина',400],['Ширина',200],
+      ['ОбщаяТолщина',finish],['Толщина',core],['Прямоугольная','Y'],
+      ['ОсновнойМатериал',['Наименование','MDF'],['Толщина',core]],
+      ...(finish===core?[]:[['ОблицовкаПласти1',['Пласть',['Наименование','Oak'],['Толщина',1]]]]));
+    const xml=read(row);
+    const inspect=patch=>{
+      const doc=structuredClone(xml);
+      Object.assign(doc.panels[0],patch);
+      return verify(recipe,doc,{failOnZeroWidthProfiles:true});
+    };
+    assert.deepEqual(inspect({}).issues,[]);
+    assert.deepEqual(inspect({rawThicknessMm:undefined}).issues,[]);
+    for (const patch of [{rawThicknessMm:core+1},{rawThicknessMm:0},{rawThicknessMm:NaN},
+      {materialThicknessMm:0},{thicknessMm:0}]) {
+      const result=inspect(patch);
+      assert.equal(result.ok,false,JSON.stringify(patch));
+      assert.ok(result.issues.some(i=>i.code==='PANEL_MISMATCH'));
+    }
+  }
+});

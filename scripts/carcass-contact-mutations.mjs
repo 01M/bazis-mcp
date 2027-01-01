@@ -37,3 +37,38 @@ export const contactMutations=[
   ['remainder',edge,"issue(edge,'JOINT_EDGE_DISTANCE');",'void 0;','hardware-layout']
 ].map(([id,name,from,to,file='carcass-contacts'])=>['contacts-'+id,'scripts/'+file+'.mjs',
   'tests/carcass-contacts.test.mjs',name,[[from,to]]]);
+
+const joint='a declared joint cannot move its drill grid or disappear from the plan';
+const manual='manual support coordinates and every bore stay bound to the selected plan';
+const bore='a complete donor recipe cannot move a shelf bore or a whole module';
+const placement='the transfer binds each local frame and finished dimension by identity';
+const finished='one panel cannot slide inside an otherwise unchanged assembly';
+contactMutations.push(...[
+  ['joint-grid',joint,'JSON.stringify(sites.get(site.id))===JSON.stringify(site)','true'],
+  ['unplanned',joint,'f.donor || plan.hardwareBindings?.some','true || plan.hardwareBindings?.some'],
+  ['manual-missing',manual,'check(!required.size,problem+','check(true,problem+'],
+  ['manual-position',manual,'check(point(at,position),','check(true,'],
+  ['manual-bore',manual,'point(tip,entry) && ',''],
+  ['manual-axis',manual,'direction.every((n,k)=>axis[k]===(plus && k===2?-n:n))','true'],
+  ['manual-drill',manual,'JSON.stringify(drill)===JSON.stringify(actual)','true'],
+  ['manual-pin',manual,'JSON.stringify(spec)===JSON.stringify(mounted)','true'],
+  ['box-origin',placement,"vector(key,'box origin',","if(false) vector(key,'box origin',"],
+  ['box-size',placement,"vector(key,'box size',","if(false) vector(key,'box size',"],
+  ['pair',bore,'    requirePlannedGeometry(plan,recipe);',''],
+  ['module',placement,"vector(id,'blockOriginMm',","if(false) vector(id,'blockOriginMm',"],
+  ['project',placement,"['width','height','depth']","['width','height']"],
+  ['owner',placement,'same(row.sharedAssemblyIds,p.sharedAssemblyIds)','true'],
+  ['axes',placement,"['localX','localY','localZ']","['localX','localY']"],
+  ['min',placement,"vector(key,'worldMinMm',","if(false) vector(key,'worldMinMm',"],
+  ['max',placement,"vector(key,'worldMaxMm',","if(false) vector(key,'worldMaxMm',"],
+  ['size',placement,"vector(key,'faceSizeMm',","if(false) vector(key,'faceSizeMm',"],
+  ['datum',placement,"vector(key,'ownerOriginMm',","if(false) vector(key,'ownerOriginMm',"],
+  ['core-origin',placement,"vector(key,'panelOriginMm',","if(false) vector(key,'panelOriginMm',"],
+  ['preview',placement,'if (preview) {','if (false) {'],
+  ['front',placement,'grid(row.frontPlaneZ) && equal(p.frontPlaneZ,plus?depth-row.frontPlaneZ:row.frontPlaneZ)','true'],
+  ['mirror',finished,'depth-block[2]-entry.spec.depthMm','block[2]'],
+  ['shelf-edges',finished,'same(plan.shelfDetails,recipe.shelfDetails)','true'],
+  ['deduction',finished,'size[0]-2*gap','size[0]-gap'],
+  ['veneer',finished,'n+p.coreOffsetZMm*p.localZ[k]','n']
+].map(([id,name,from,to])=>['contacts-geometry-'+id,'scripts/carcass-contacts.mjs',
+  'tests/measured-transfer-geometry.test.mjs',name,[[from,to]]]));
