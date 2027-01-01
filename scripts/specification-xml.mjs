@@ -40,7 +40,8 @@ function materialQuantity(material) {
   const raw = material?.Количество;
   if (raw === undefined) return;
   // Do not round a fractional piece count into a valid integer.
-  if (material.ЕдИзм === 'шт' && !wholeCount.test(raw)) return NaN;
+  const unit = material.ЕдИзм || material.ЕдИзмСМодели;
+  if (unit === 'шт' && !wholeCount.test(raw)) return NaN;
   return parseNum(raw);
 }
 

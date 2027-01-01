@@ -22,6 +22,12 @@ function stock(raw) {
   return { material:material.trim() || 'Не задан', code:code.trim() };
 }
 
+export function expectedBoardArticle(name,code) {
+  if(/^MDF[0-9]+([.,][0-9]+)?-LAB$/i.test(code)) return '';
+  if(code?.toLowerCase()==='эмаль' && name.toLowerCase().endsWith('эмаль')) return '';
+  return code;
+}
+
 function article(f) {
   if (f.donor) return [f.donor.objectCode,f.donor.materialCode].join(' / ');
   if (!f.requiredMemberPatterns?.length)
@@ -150,13 +156,13 @@ export function verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentit
         !same(matches.flatMap(t=>t.rows), expected)) addIssue('SPEC_INVENTORY', {id});
   }
   checkTable('spec-materials', materials.map(m => [
-    title(m), mm(m.coreThicknessMm)+' мм', String(m.panelCount), m.cutAreaM2.toFixed(3)+' м²'
+    title({...m,code:expectedBoardArticle(m.material,m.code)}), mm(m.coreThicknessMm)+' мм', String(m.panelCount), m.cutAreaM2.toFixed(3)+' м²'
   ]));
   checkTable('spec-bands', bands.length ? bands.map(b => [
     title(b), mm(b.thicknessMm)+'×'+mm(b.widthMm)+' мм', String(b.count), b.lengthM.toFixed(2)+' м'
   ]) : [['Без кромления', '—', '0', '0.00 м']]);
   checkTable('spec-hardware', hardware.length ? hardware.map((h,i) => [
-    String(i+1), h.article, h.name, String(h.qty), String(h.boreCount)
+    'Ф'+(i+1), h.article, h.name, String(h.qty), String(h.boreCount)
   ]) : [['—', '—', 'Каталожная фурнитура не задана', '0', '0']]);
   verifyWorkshop(pack,addIssue,expectedByIdentity,tables,materials,bands,hardware,recipe);
   return bands;
@@ -171,7 +177,7 @@ function verifyWorkshop(pack,issue,expected,tables,boards,edges,hardware,recipe)
     module:r.assemblyName,name:r.caption,material:r.material,coreMm:r.core,
     finishedMm:[r.finishedLengthMm,r.finishedWidthMm,r.finishedThicknessMm],
     blankMm:[r.cutLengthMm,r.cutWidthMm],textureOrientation:r.texture,
-    edges:r.enamel?'Кромка Эмаль (0 мм)':r.edges.map(([k,b])=>k+'('+mm(b.thicknessMm)+')').join(', ')||'—',operations:r.operations
+    edges:r.enamel||r.edges.map(([k,b])=>k+'('+mm(b.thicknessMm)+')').join(', ')||'—',operations:r.operations
   }));
   const layers=records.flatMap(r=>(r.panel.plastics??[]).map((pl,i,all)=>{
     const order=all.slice(0,i+1).filter(v=>v.side===pl.side).length;

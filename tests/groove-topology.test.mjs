@@ -67,7 +67,7 @@ function xmlRows(recipe) {
       name:g.name,sign:g.sign,type:0,quantity:1,lengthMm:g.endMm-g.startMm,widthMm:g.widthMm,depthMm:g.depthMm
     }));
     return {position:i+1,name:p.name,material:p.material,quantity:1,finishedLengthMm:w,
-      finishedWidthMm:h,cutLengthMm:w,cutWidthMm:h,thicknessMm:t,grooves};
+      finishedWidthMm:h,cutLengthMm:w,cutWidthMm:h,rectangular:'Y',materialThicknessMm:t,thicknessMm:t,grooves};
   });
   return {panels,hardware:[]};
 }

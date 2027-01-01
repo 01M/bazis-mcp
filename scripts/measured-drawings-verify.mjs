@@ -5,7 +5,7 @@
 
 import { isStandardDrawingScale } from './gost-rules.mjs';
 import { isDeepStrictEqual as same } from 'node:util';
-import { verifyDrawingInventory,expectedAreaUm2,expectedBoardM2,expectedPercent,expectedHardware } from './drawing-inventory.mjs';
+import { verifyDrawingInventory,expectedAreaUm2,expectedBoardM2,expectedPercent,expectedHardware,expectedBoardArticle } from './drawing-inventory.mjs';
 import { hasCuttingInputs } from './measured-cutting.mjs';
 import { textWidthMm } from './measured-drawings-fonts.mjs';
 import { verifyInstallationReports } from './measured-draft-plan.mjs';
@@ -513,16 +513,36 @@ function verifyDoorSymbols(recipe, sheets, kinematics, addIssue, bands) {
           addIssue('LIFT_FRONT_PROJECTION', { identity });
         continue;
       }
+      const owners=(asm.animatedBlocks??[]).filter(b=>b.panelIdentities.includes(identity));
+      const anim=owners[0]?.animation;
+      const explicit=!!(anim?.axisStartMm || anim?.axisEndMm);
+      const face=explicit && angle>90;
+      if (explicit) {
+        // Verify the actual native axis after moving from the model seat
+        // to the installed plane, independently of the drawn arc centre.
+        const facing=asm.frontFacing??recipe.frontFacing, depth=asm.quarterTurn?0:2;
+        const positive=facing[0]==='+';
+        const d=p.sectionId?asm.spec.sections.find(s=>s.id===p.sectionId)?.doors:asm.spec?.doors;
+        const shift=recipe.frontDatums && d?.workingGapMm!==undefined ?
+          (positive?1:-1)*(d.workingGapMm-d.modelGapMm):0;
+        const atDepth=(face===positive?hi:lo)[depth];
+        const width=2-depth, atWidth=(left===(asm.quarterTurn===1)?hi:lo)[width];
+        const matches=(v,y)=>Array.isArray(v) && v.length===3 && [0,1,2].every(i=>Number.isFinite(v[i]) &&
+          Math.abs(v[i]+asm.blockOriginMm[i]-(i===depth?atDepth-shift:i===width?atWidth:y))<1e-8);
+        if (owners.length!==1 || owners[0].id!==identity || Math.abs(anim.doorAngleDeg)!==angle ||
+            !matches(anim.axisStartMm,lo[1]) || !matches(anim.axisEndMm,hi[1]))
+          addIssue('DOOR_SWEEP_AXIS',{identity});
+      }
       if (asm.quarterTurn) {
-        // A side-on leaf has no front triangle. Determine its rear pivot
-        // from the world hinge endpoint and the physical opening direction.
+        // A side-on leaf has no front triangle.
         if (angle === null) continue;
         const plus = asm.frontFacing === '+X';
         const hingeZ = (left === (asm.quarterTurn === 1) ? hi : lo)[2];
-        const cx = originX + (plus ? lo : hi)[0] * scale;
+        const pivotX = (plus===face ? hi : lo)[0];
+        const cx = originX + pivotX * scale;
         const cy = planTopY + (recipe.frontFacing === '+Z' ? hingeZ : recipe.projectBoundsMm.depth-hingeZ) * scale;
         const span = (hi[2] - lo[2]) * scale;
-        if (plus) right = Math.max(right, lo[0] + hi[2] - lo[2]);
+        if (plus) right = Math.max(right, pivotX + hi[2] - lo[2]);
         const pieces = arcs.filter(a => a.doorId === identity).sort((a,b) => a.startDeg - b.startDeg);
         const intervals = !plus ? (left ? [[90,90+angle]] : [[270-angle,270]])
           : angle <= 90 ? (left ? [[270,270+angle]] : [[90-angle,90]])
@@ -547,10 +567,11 @@ function verifyDoorSymbols(recipe, sheets, kinematics, addIssue, bands) {
       if (angle === null) continue;
       if (!left) right = Math.max(right, hi[0] - (hi[0]-lo[0])*Math.cos(angle*Math.PI/180));
       expectedArcs++;
-      const rear = recipe.frontFacing === '+Z' ? lo[2] : recipe.projectBoundsMm.depth - hi[2];
+      const pivotDepth = recipe.frontFacing === '+Z' ?
+        (face?hi:lo)[2] : recipe.projectBoundsMm.depth - (face?lo:hi)[2];
       const arc = arcs.find(a => a.doorId === identity);
       if (!arc || arc.layer !== 'KINEMATICS' || !close(arc.cx, hinge) ||
-          !close(arc.cy, planTopY + rear * scale) || !close(arc.r, (hi[0] - lo[0]) * scale) ||
+          !close(arc.cy, planTopY + pivotDepth * scale) || !close(arc.r, (hi[0] - lo[0]) * scale) ||
           arc.startDeg !== (left ? 0 : 180 - angle) || arc.endDeg !== (left ? angle : 180)) {
         addIssue('DOOR_SWEEP_MISMATCH', { identity });
       }
@@ -1025,7 +1046,7 @@ function sameProfile(a,b) {
   return x.material === y.material && x.coreThicknessMm === y.coreThicknessMm &&
     x.frontFace === y.frontFace && x.textureOrientation === y.textureOrientation &&
     same(x.faceSizeMm,y.faceSizeMm) && same(x.plastics??[],y.plastics??[]) &&
-    a.enamel===b.enamel && same(a.edges,b.edges) && same(x.mitreCuts??[],y.mitreCuts??[]) &&
+    a.paintedSides===b.paintedSides && same(a.edges,b.edges) && same(x.mitreCuts??[],y.mitreCuts??[]) &&
     same(geometry(x),geometry(y)) &&
     matchGrooveList(a.grooves,b.grooves) && matchBoreList(a.bores,b.bores,true);
 }
@@ -1049,8 +1070,9 @@ function checkProfiles(pack, expected, addIssue) {
   return profiles;
 }
 
-function printedMaterial(name) {
-  const [base,code] = String(name??'').split(/\r\n?|\n/).map(v=>v.trim());
+function printedMaterial(name,board=false) {
+  const [base,article] = String(name??'').split(/\r\n?|\n/).map(v=>v.trim());
+  const code=board?expectedBoardArticle(base,article):article;
   return (code?code+' · ':'')+(base||'Не задан');
 }
 
@@ -1305,7 +1327,7 @@ function checkCard(sheet, exp, addIssue, shop, supplements,overflow) {
     issue('CARD_SIZE_MISMATCH');
 
   const edges = rotated ? expectedEdges(panel,exp.block,true) : exp.edges;
-  const summary = exp.enamel?'Кромка Эмаль (0 мм)':edges.map(([label,b])=>label+'('+mmText(b.thicknessMm)+')').join(', ') || '—';
+  const summary = exp.enamel?exp.enamel:edges.map(([label,b])=>label+'('+mmText(b.thicknessMm)+')').join(', ') || '—';
   const marks = sheet.primitives.lines.filter(l=>l.layer==='GROOVE');
   const top = onPaper(y-onPaper(h*sc)), right = onPaper(x+onPaper(w*sc));
   checkCardInk(sheet,x,y,right,top,issue);
@@ -1351,10 +1373,10 @@ function checkCard(sheet, exp, addIssue, shop, supplements,overflow) {
       for (const [i,pl] of panel.plastics.filter(a=>a.side===face).entries()) layers.push([
         (face?'Z−':'Z+')+' · '+(i+1)+' · '+(pl.textureOrientation===2?'—':
           (pl.textureOrientation===1)!==rotated?'X':'Y'),printedMaterial(pl.material),mmText(pl.thicknessMm)]);
-      if (!face) layers.push(['Основа',printedMaterial(panel.material),mmText(panel.coreThicknessMm)]);
+      if (!face) layers.push(['Основа',printedMaterial(panel.material,true),mmText(panel.coreThicknessMm)]);
     }
   }
-  if (info?.[1]?.[1]!==printedMaterial(panel.material)+' ('+mmText(panel.coreThicknessMm)+' мм)' ||
+  if (info?.[1]?.[1]!==printedMaterial(panel.material,true)+' ('+mmText(panel.coreThicknessMm)+' мм)' ||
       !table('layers',layers,['Пласть · № · ось','Материал','Толщ., мм'])) issue('CARD_MATERIAL');
 
   // Recompute the cutting grain, not a veneer code. Clockwise cards exchange
@@ -1658,14 +1680,14 @@ function verifySchedules(pack,profiles,expected,issue) {
     }
     const [name,code='']=String(p.material??'').split(/\r\n?|\n/).map(t=>t.trim());
     const stock=name||'Не задан', core=p.coreThicknessMm+' мм';
-    const title=[stock,stock.includes(core)?'':core,code].filter(Boolean).join(' · ');
-    const band=rec.enamel?'Кромка Эмаль (0 мм)':rec.edges.map(([side,b])=>side+'('+mmText(b.thicknessMm)+')').join(', ')||'—';
+    const title=[stock,stock.includes(core)?'':core,expectedBoardArticle(stock,code)].filter(Boolean).join(' · ');
+    const band=rec.enamel||rec.edges.map(([side,b])=>side+'('+mmText(b.thicknessMm)+')').join(', ')||'—';
     const sizes=[
       [rec.finishedLengthMm,rec.finishedWidthMm,rec.finishedThicknessMm].map(mmText).join('×'),
       [rec.cutLengthMm,rec.cutWidthMm].map(mmText).join('×'),expectedOperations(rec),band,cards.get(p.identity)??'—'];
     for(const row of rows) records.push({title,info:[...row,...sizes]});
   }
-  const headers=['Поз.', 'Обозначение', 'Деталь', 'Шт.', 'Габарит, мм', 'Заготовка, мм', 'Обработка', 'Кромка L1, L2, W1, W2', 'Лист'];
+  const headers=['Поз.', 'Обозначение', 'Деталь', 'Шт.', 'Габарит, мм', 'Основа, мм', 'Обработка', 'Кромка L1, L2, W1, W2', 'Лист'];
   for(const t of pack.sheets.filter(s=>s.kind==='spec').flatMap(s=>s.tables).filter(t=>t.id.startsWith('spec-panels-'))) {
     if (!same(headers,t.headers) || !t.rows.length) issue('SPEC_COLUMNS',{id:t.id});
     for(const row of t.rows){
@@ -1725,7 +1747,9 @@ function installationFrameLabels(sheet,title,cfg) {
   if(fixed.some(l=>typeof l.text!=='string' || l.w<0.38*l.fontMm*l.text.length)) return false;
   const heading=fixed.slice(0,4),fields=fixed.slice(4);
   const rows=['Должность','ФИО','Подп.','Дата','Конструктор',cfg.designer,cfg.date,'Дизайнер','Заказчик',cfg.customer].filter(Boolean);
-  const foot=['Монтаж','Размеры в мм','Лист '+n+' из '+total,cfg.company,'Формат '+sheet.paper];
+  const company=cfg.company.split(' / ');
+  const foot=['Монтаж','Размеры в мм','Лист '+n+' из '+total,...(company.length===2?company:[cfg.company]),
+    ...(cfg.revision?['Ред. '+cfg.revision]:[]),'Формат '+sheet.paper];
   const product=fields.slice(rows.length,-foot.length);
   return same(heading.map(l=>[l.kind,l.text]),[
     ['folio',String(n).padStart(2,'0')+' / '+total+'     МОНТАЖ'],['header',title],
@@ -2096,13 +2120,35 @@ function verifyRailSheets(recipe,pack,expected,issue) {
   if(pages.length) issue('RAIL_PAGE');
 }
 
-function verifyContents(pack,recipe,bores,bandMm,profiles,issue,fittings) {
+function verifyContents(pack,recipe,bores,bandMm,profiles,issue,hardware,options) {
   const {sheets}=pack, cover=sheets[0];
   if(cover?.kind!=='title') return issue('COVER_MISSING');
   const {width,height,depth}=recipe.projectBoundsMm;
+  const panels=recipe.assemblies.flatMap(a=>a.panels);
+  const fittings=hardware.reduce((sum,h)=>sum+h.qty,0);
+  const painted=(recipe.paintedEdges??[]).flatMap(({identity,edges})=>{
+    const panel=panels.find(p=>p.identity===identity);
+    return edges.map(e=>panel?.faceSizeMm[e==='T'||e==='B'?0:1]);
+  });
+  const paintOnly=painted.length && !panels.some(p=>p.bands?.length);
+  function form(n,...words) {
+    const last=n%10;
+    return words[Math.floor(n/10)%10===1?2:last===1?0:[2,3,4].includes(last)?1:2];
+  }
+  const captions=[form(recipe.assemblies.length,'шкаф','шкафа','шкафов'),
+    form(panels.length,'деталь','детали','деталей'),
+    form(profiles.size,'Вариант','Варианта','Вариантов')+' обработки',
+    hardware.some(h=>h.scope)?'Изделия по ведомости':form(fittings,'место','места','мест')+' установки',
+    recipe.craft?.layout?'Отверстий по картам':'Расчётных отверстий',
+    paintOnly?'Эмаль '+mmText(painted.reduce((a,b)=>a+b,0)/1000)+' м · ПВХ нет':'Кромка, м'];
+  if(!same(cover.labels.filter(l=>l.kind==='metric-caption').map(l=>l.text),captions)) issue('COVER_CAPTIONS');
+  const rev=String(options.titleBlock?.revision??pack.titleBlock.revision??'').trim();
+  if(rev && (pack.titleBlock.revision!==rev || sheets.some(s=>
+    !s.labels.some(l=>l.kind==='stamp' && l.text==='Ред. '+rev)))) issue('STAMP_REVISION');
   const metrics=[[width,height,depth].map(mmText).join('   ×   ')+'  мм',
     String(recipe.assemblies.length),String(recipe.assemblies.reduce((n,a)=>n+a.panels.length,0)),
-    String(profiles.size),String(fittings),String(bores),(Math.round(bandMm)/1000).toFixed(2)];
+    String(profiles.size),String(fittings),String(bores),paintOnly?painted.length+' '+form(painted.length,'торец','торца','торцов'):
+      (Math.round(bandMm)/1000).toFixed(2)];
   if (!same(cover.labels.filter(l=>l.kind==='metric').map(l=>l.text),metrics)) issue('COVER_METRICS');
   const index=cover.tables.filter(t=>t.id==='album-index');
   const groups=pack.layout==='compact-rd'?{spec:'Спецификация','rd-assembly':'Сборка и ниша','rd-body':'Открытый корпус'}:
@@ -2301,12 +2347,13 @@ function verifyCompactDimensions(sheet,chains,issue) {
 
 // Each diagonal is clipped by two opposing sides of one material cell.
 // Remove it exactly once so extra ink, even inside a void, is detectable.
-function verifyCompactHatch(r,lines,issue) {
+function verifyCompactHatch(r,lines,issue,reverse) {
   const width=r.w,height=r.h;
   const steps=Math.max(1,Math.ceil((width+height)/3.2));
   const seen=new Set();
   for(let i=lines.length-1;i>=0;i--) {
-    const l=lines[i],u=l.x1-r.x,v=l.y1-r.y,x=l.x2-r.x,y=l.y2-r.y;
+    const l=lines[i],u=reverse?r.x+width-l.x1:l.x1-r.x,v=l.y1-r.y,
+      x=reverse?r.x+width-l.x2:l.x2-r.x,y=l.y2-r.y;
     const step=Math.floor((u+v)*steps/(width+height));
     if(step<0 || step>=steps || seen.has(step)) continue;
     const diagonal=(step+.5)*(width+height)/steps;
@@ -2336,6 +2383,46 @@ function verifyHorizontalOutline(cells,x,y,sc,issue) {
   }
 }
 
+// A row means all combinations of the listed X/Y/Z entries. Expand
+// those sets independently and consume the exact multiset of body drills.
+function verifyBodyAxes(recipe,body,hardware,s,min,span,issue) {
+  const target=new Map(),dots=new Map(),active=new Set();
+  const {x,bot}=s.sourceCoverage;
+  const ids=new Set(body.map(r=>r.panel.identity));
+  const remaining=()=>[...target.values()].reduce((n,k)=>n+k,0);
+  for(const f of recipe.fittings??[]) {
+    const i=hardware.findIndex(h=>h.fittingIds.includes(f.fittingId||f.id));
+    if(i<0) continue;
+    for(const bore of f.bores??[]) if(ids.has(bore.panelId)) {
+      const [a,b,z]=bore.at.map((v,index)=>round3(v-min[index]));
+      const coords=[a,b,recipe.frontFacing==='+Z'?z:span[2]-z].map(mmText);
+      const pos='Ф'+(i+1);
+      active.add(pos);
+      const key=JSON.stringify([pos,[bore.d,bore.t].map(mmText).join('×'),...coords]);
+      target.set(key,1+(target.get(key)??0));
+      dots.set([a,b].join(),[x+a*s.scaleRatio,bot-b*s.scaleRatio]);
+    }
+  }
+  const marks=s.primitives.circles.filter(c=>c.view==='working-axis');
+  if(marks.length!==dots.size || [...dots.values()].some(([u,v])=>!marks.some(c=>
+    c.layer==='BORE_FACE' && c.fill===true && c.r===.55 && Math.abs(c.cx-u)<.00051 && Math.abs(c.cy-v)<.00051)))
+    issue('RD_WORKING_AXIS');
+  function matches(rows) {
+    for(const [pos,size,a,b,z] of rows) {
+      const [xs,ys,zs]=[a,b,z].map(cell=>String(cell).split(' / '));
+      if(xs.length*ys.length*zs.length>remaining()) return false;
+      for(const X of xs) for(const Y of ys) for(const Z of zs) {
+        const key=JSON.stringify([pos,size,X,Y,Z]);
+        const n=target.get(key);
+        if(!n) return false;
+        target.set(key,n-1);
+      }
+    }
+    return remaining()===0;
+  }
+  return {active,matches};
+}
+
 function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   const {sheets}=pack,cover=sheets[0],stock=sheets.filter(s=>s.kind==='spec');
   const assembly=sheets.filter(s=>s.kind==='rd-assembly'),open=sheets.filter(s=>s.kind==='rd-body');
@@ -2349,13 +2436,12 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   if(!revision || revision!==pack.titleBlock.revision ||
     !cover.labels.some(l=>l.kind==='revision' && l.text==='Ревизия    '+revision) ||
     !same(cover.labels.filter(l=>l.kind==='appendix').map(l=>l.text),[
-      'Приложения    /    drawings-report.json   ·   контроль и замечания',
-      'workshop.json   ·   ведомости при успешной проверке',
-      'Карты присадки и раскроя    /    отдельный подробный альбом'])) issue('RD_COVER');
+      'Обзорный выпуск   /   ведомость, сборка и открытый корпус',
+      'Карты присадки и раскроя в этот выпуск не входят.'])) issue('RD_COVER');
   const layout=recipe.craft?.layout;
   const counts=cover.labels.filter(l=>l.kind==='planned-bores');
   if(counts.length!==Number(!!layout) || layout &&
-    (!cover.labels.some(l=>l.kind==='note' && l.text==='Отверстий по картам') ||
+    (!cover.labels.some(l=>l.kind==='metric-caption' && l.text==='Отверстий по картам') ||
       counts[0].layer!=='CALLOUT' ||
       counts[0].text!=='Расчётных отверстий вне карт    '+layout.sites.flatMap(f=>f.bores).length+
         (layout.catalogCalibrationRequired?'    ·    Нужна калибровка':'    ·    Проверить привязку'))) issue('RD_BORE_SCOPE');
@@ -2389,40 +2475,49 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
         else cells.forEach((value,i)=>{observed.at(-1)[i]+=value;});
       }
     }
-    if(!same(observed,data)) issue('RD_DATA',{key});
+    if(typeof data==='function') {
+      if(!data(observed)) issue('RD_DATA',{key});
+    } else {
+      if(!same(observed,data)) issue('RD_DATA',{key});
+    }
   }
   const material=(name,code)=>code?code+' · '+name:name;
   const size=values=>values.map(mmText).join('×');
   const groups=Map.groupBy(panels,p=>JSON.stringify([p.material,p.core]));
-  check('panels',['Поз.','Деталь','Материал','Основа','Готовая деталь','Заготовка','Ось','Торцы и отделка'],
+  if(stock.some(s=>!same(s.labels.filter(l=>l.kind==='stock-note').map(l=>l.text),
+    ['Размеры в мм по осям детали X × Y × толщина. Номинал основы без припуска. Раскрой не утверждён.'])))
+    issue('RD_STOCK_NOTE');
+  check('panels',['Поз.','Деталь','Материал','Основа','Готовая деталь','Номинал основы','Ось','Торцы и отделка'],
     [...groups.values()].flatMap(list=>list.map(r=>{
-      const [m,code]=String(r.material??'').split(/\r\n?|\n/).map(x=>x.trim());
       const paint=(recipe.paintedEdges??[]).filter(p=>p.identity===r.panel.identity).flatMap(p=>p.edges);
       const total=paint.reduce((sum,key)=>sum+(['T','B'].includes(key)?r.finishedLengthMm:r.finishedWidthMm),0);
       const edges=[];
-      if(paint.length) edges.push('Кромка Эмаль (0 мм) · '+paint.join('')+' · '+mmText(total)+' мм');
+      if(paint.length) edges.push((paint.length===4?'Все 4 торца, эмаль в цвет':'Эмаль · '+paint.join(''))+' · '+mmText(total)+' мм');
       if(r.edges.length) edges.push(r.edges.map(([k,b])=>k+'('+mmText(b.thicknessMm)+')').join(', '));
-      return [r.artPos,r.caption,material(m||'Не задан',code),mmText(r.core),
+      return [r.artPos,r.caption,printedMaterial(r.material,true),mmText(r.core),
         size([r.finishedLengthMm,r.finishedWidthMm,r.finishedThicknessMm]),size([r.cutLengthMm,r.cutWidthMm]),
         ({0:'Y',1:'X',2:'—'})[r.texture]??'?',edges.join(' / ')||'—'];
     })));
   check('bands',['№','Материал','Толщина × ширина','Отрезков','Длина, мм'],bands.map((b,i)=>[
     String(1+i),material(b.material,b.code),size([b.thicknessMm,b.widthMm]),String(b.count),mmText(b.lengthMm)]));
-  const purchases=hardware.map((h,i)=>[String(i+1),h.name,h.article,String(h.qty),
-    h.kind==='accessory'?'Сопутствующие':h.fittingIds.length?'По привязке':'Расчёт']);
-  check('hardware',['№','Наименование','Артикул или состав комплекта','Кол-во','Основание'],
-    purchases.length?purchases:[['—','Не заданы','—','0','—']]);
+  const purchases=hardware.map((h,i)=>['Ф'+(i+1),h.name,h.article,String(h.qty),
+    h.kind==='accessory'?'Сопутствующие':h.fittingIds.length?'По привязке':'Расчёт',
+    h.fittingIds.some(id=>recipe.fittings?.find(f=>(f.fittingId||f.id)===id)?.requiredMemberPatterns?.length>1)?'компл.':'шт.']);
+  check('hardware',['Поз.','Наименование','Артикул или состав комплекта','Кол-во','Основание','Ед.'],
+    purchases.length?purchases:[['—','Не заданы','—','0','—','—']]);
   const body=panels.filter(r=>!['door','dishwasher-facade','drawer-facade'].includes(panelSemantics(r.panel).role));
   const min=[0,1,2].map(i=>Math.min(...body.map(r=>r.panel.worldMinMm[i])));
   const span=min.map((v,i)=>round3(Math.max(...body.map(r=>r.panel.worldMaxMm[i]))-v));
   check('body',['Поз.','Деталь','X от – до','Y от – до'],body.map(r=>[r.artPos,r.caption,
     ...[0,1].map(i=>mmText(r.panel.worldMinMm[i]-min[i])+' – '+mmText(r.panel.worldMaxMm[i]-min[i]))]),'rd-body');
   verifyCompactRows(recipe,open[0],assembly[0],expected,body,min,span,check,issue);
+  const {active,matches}=verifyBodyAxes(recipe,body,hardware,open[0],min,span,issue);
   const local=purchases.flatMap((row,i)=>{
     const h=hardware[i];
-    return h.scope==='door'||h.kind==='hinge'||h.kind==='ejector'?[]:[row.slice(0,4)];
+    return h.scope==='door'||(h.kind==='hinge'||h.kind==='ejector')&&!active.has(row[0])?[]:[row.slice(0,4)];
   });
-  check('local',['№','Изделие','Артикул или состав','Кол-во'],local.length?local:[['—','Не задана','—','0']],'rd-body');
+  check('local',['Поз.','Изделие','Артикул или состав','Кол-во'],local.length?local:[['—','Не задана','—','0']],'rd-body');
+  check('axes',['Поз.','Ø × глуб.','X','Y','Z'],matches,'rd-body','Точки входа в корпус   /   X слева, Y снизу, Z от тыла, мм');
   if(rows.length || assembly[0].tables.length || cover.tables.length!==1) issue('RD_TABLE');
   const checkDimension=(s,chainId,value)=>{
     const d=s.dimensions.filter(d=>d.chainId===chainId);
@@ -2431,8 +2526,8 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   const b=open[0],c=b.sourceCoverage,scale=b.scaleRatio;
   checkDimension(b,'rd-body-width',span[0]);
   checkDimension(b,'rd-body-height',span[1]);
-  verifyCompactDimensions(b,[[false,c.x,c.x+span[0]*scale,c.bot,235],
-    [true,c.bot,c.bot-span[1]*scale,53,45]],issue);
+  verifyCompactDimensions(b,[[false,c.x,c.x+span[0]*scale,c.bot,c.bot+10],
+    [true,c.bot,c.bot-span[1]*scale,c.x,45]],issue);
   if(!b.labels.some(l=>l.kind==='view-title' && l.text==='Корпус    /    '+span.map(mmText).join(' × ')+' мм'))
     issue('RD_DIMENSION');
   const near=(a,b)=>Math.abs(a-b)<0.00051;
@@ -2451,19 +2546,36 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   const {iso,x,bottom,side,plan,cut,horizontal}=s.sourceCoverage;
   verifyAxonometry(recipe,s,iso,'front',null,issue);
   for(const [axis,value] of [['height',H],['width',W],['depth',D]]) checkDimension(s,'rd-'+axis,value);
-  verifyCompactDimensions(s,[[true,bottom,bottom-H*sc,x,x-6.5],
+  verifyCompactDimensions(s,[[true,bottom,bottom-H*sc,x,x-14],
     [false,x,x+W*sc,plan+D*sc,plan+D*sc+6],[false,side,side+D*sc,bottom,bottom+6]],issue);
   const axis=expectedAxes(recipe).find(({id,point})=>{
     const leaf=expected.get(id)?.panel;
     return leaf && panelSemantics(leaf).role==='door' && point[0]>leaf.worldMinMm[0] && point[0]<leaf.worldMaxMm[0];
   });
   const X=axis?axis.point[0]:expectedStations(recipe)[0],Y=round3(H*0.45);
-  const A=s.primitives.lines.find(l=>l.layer==='SECTION_LINE' && l.cut==='А');
-  const B=s.primitives.lines.find(l=>l.layer==='SECTION_LINE' && l.cut==='Б');
-  if(X!==s.sourceCoverage.X || Y!==s.sourceCoverage.Y || A?.x1!==x+X*sc || A?.x2!==A?.x1 ||
-    A?.y1!==bottom-H*sc-2 || A?.y2!==bottom+2 || B?.x1!==x-2 || B?.x2!==x+W*sc+2 ||
-    B?.y1!==bottom-Y*sc || B?.y2!==B?.y1 || !s.labels.some(l=>l.text==='А–А    X = '+mmText(X)) ||
+  const terminals=s.primitives.lines.filter(l=>l.layer==='SECTION_LINE');
+  const arrows=s.primitives.lines.filter(l=>l.view==='cut-arrow');
+  const tags=s.labels.filter(l=>l.kind==='section-tag');
+  const tag=(name,u,v)=>tags.some(l=>l.text===name && l.align==='center' &&
+    Math.abs(l.x+l.w/2-u)<.01 && Math.abs(l.y-v)<.01);
+  const arrow=(cut,u,v,dx,dy)=>arrows.some(l=>l.cut===cut && l.layer==='ACCENT' &&
+    near(l.x1,u) && near(l.y1,v) && near(l.x2,u+dx) && near(l.y2,v+dy));
+  if(terminals.length!==4 || arrows.length!==12 || tags.length!==4 ||
+    X!==s.sourceCoverage.X || Y!==s.sourceCoverage.Y ||
+    !s.labels.some(l=>l.kind==='view-title' && l.text==='02    Слева    /    лицо справа') ||
+    !s.labels.some(l=>l.text==='А–А    X = '+mmText(X)) ||
     !s.labels.some(l=>l.text==='Б–Б    Y = '+mmText(Y))) issue('RD_STATION');
+  for(const sign of [-1,1]) {
+    const A=terminals.shift(),B=terminals.shift();
+    const ax=x+X*sc,ay=bottom-(sign<0?H*sc:0)+sign*4;
+    const bx=x+(sign>0?W*sc:0)+sign*4,by=bottom-Y*sc;
+    if(A?.cut!=='А' || A?.x1!==x+X*sc || A?.x2!==A?.x1 ||
+      !near(A.y1,ay-sign*2.5) || !near(A.y2,ay+sign*2.5) ||
+      B?.cut!=='Б' || B.y1!==by || B.y2!==B.y1 ||
+      !near(B.x1,bx-sign*2.5) || !near(B.x2,bx+sign*2.5) ||
+      !tag('А',ax+4,ay-2) || !tag('Б',bx,by+2) || !arrow('А',ax,ay,-7,0) || !arrow('Б',bx,by,0,-7) ||
+      [-1,1].some(v=>!arrow('А',ax,ay,-2.4,v) || !arrow('Б',bx,by,v,-2.4))) issue('RD_STATION');
+  }
   const plus=recipe.frontFacing==='+Z',marks=s.primitives.circles.filter(p=>p.view==='vertical');
   if(marks.length!==Number(!!axis) || axis && (marks[0].identity!==axis.id || marks[0].layer!=='CALLOUT' ||
     !near(marks[0].cx,cut+sc*(plus?axis.point[2]:D-axis.point[2])) || !near(marks[0].cy,bottom-sc*axis.point[1]) ||
@@ -2485,7 +2597,8 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   const leaves=asm.panels.filter(p=>panelSemantics(p).role==='door').sort((a,b)=>a.worldMinMm[0]-b.worldMinMm[0]);
   if(asm.spec.doors?.mode==='overlay-double' && leaves.length===2) {
     const [l,r]=leaves,[ox,oy]=asm.blockOriginMm;
-    niche.push('Шов между створками    '+mmText(r.worldMinMm[0]-l.worldMaxMm[0]),
+    niche.push('Фасады слева / справа    поз. '+leaves.map(p=>expected.get(p.identity).artPos).join(' / '),
+      'Шов между створками    '+mmText(r.worldMinMm[0]-l.worldMaxMm[0]),
       'Створки Ш × В    '+leaves.map(p=>mmText(p.worldMaxMm[0]-p.worldMinMm[0])).join(' / ')+
         ' × '+mmText(l.worldMaxMm[1]-l.worldMinMm[1]),
       'Отступ Л / П / В / Н    '+[l.worldMinMm[0]-ox,asm.spec.widthMm+ox-r.worldMaxMm[0],
@@ -2494,7 +2607,50 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   if(leaf) {
     const base=asm.panels.find(p=>p.panelId==='bottom');
     const gap=base && (plus?leaf.panel.worldMinMm[2]-base.worldMaxMm[2]:base.worldMinMm[2]-leaf.panel.worldMaxMm[2]);
-    niche.push('А–А    Воздух за фасадом по Z    '+number(gap));
+    niche.push('А–А    Зазор за фасадом по Z    '+number(gap));
+    if(base) {
+      const thick=p=>p.worldMaxMm[2]-p.worldMinMm[2];
+      const back=asm.panels.find(p=>panelSemantics(p).role==='back' &&
+        (plus?p.worldMaxMm[2]===base.worldMinMm[2]:p.worldMinMm[2]===base.worldMaxMm[2]));
+      const chain=[...(back?[thick(back)]:[]),thick(base),gap,thick(leaf.panel)];
+      niche.push('Глубина    '+chain.map(number).join(' + ')+' = '+number(chain.reduce((n,t)=>n+t,0)));
+    }
+  }
+  const stockAtX=asm.panels.filter(p=>['bottom','shelf','top'].includes(panelSemantics(p).role) &&
+    p.worldMinMm[0]<X && p.worldMaxMm[0]>X).sort((a,b)=>a.worldMinMm[1]-b.worldMinMm[1]);
+  const spaces=stockAtX.slice(1).map((p,i)=>p.worldMinMm[1]-stockAtX[i].worldMaxMm[1]);
+  const heights=s.labels.filter(l=>l.kind==='clear-height');
+  const strokes=s.primitives.lines.filter(l=>l.view==='clear-height');
+  if(spaces.length && Math.min(...spaces)>0) {
+    const text=spaces.map(number).join(' / ');
+    if(text.length<=31) niche.push('Просветы снизу    '+text);
+    for(const [i,h] of spaces.entries()) if(h*sc>=9) {
+      const p=stockAtX[i],lo=bottom-sc*p.worldMaxMm[1],hi=bottom-sc*stockAtX[i+1].worldMinMm[1];
+      const witness=cut+sc*(plus?p.worldMinMm[2]:D-p.worldMaxMm[2])-1;
+      const u=cut-6,l=heights.shift();
+      const segment=(x,y,x2,y2)=>{
+        const line=strokes.shift();
+        if(!line || line.layer!=='REGISTER' || !near(line.x1,x) || !near(line.x2,x2) ||
+          !near(line.y1,y) || !near(line.y2,y2)) issue('RD_HEIGHT_CHAIN');
+      };
+      if(l?.text!==number(h) || l.align!=='right' || Math.abs(l.x+l.w-u+2)>.01 ||
+        Math.abs(l.y+1.9-(lo+hi)/2)>.01) issue('RD_HEIGHT_CHAIN');
+      segment(u,lo,u,hi);
+      for(const y of [lo,hi]) {
+        segment(witness,y,u-1.5,y);
+        segment(u,y,u-.7,y+(y===lo?-2:2));
+        segment(u,y,u+.7,y+(y===lo?-2:2));
+      }
+    }
+  }
+  if(heights.length || strokes.length) issue('RD_HEIGHT_CHAIN');
+  const shelf=stockAtX.find(p=>panelSemantics(p).role==='shelf');
+  const sides=asm.panels.filter(p=>panelSemantics(p).role==='side').sort((a,b)=>a.worldMinMm[0]-b.worldMinMm[0]);
+  if(asm.spec.doors?.mode==='overlay-double' && shelf && sides.length===2) {
+    const width=sides[1].worldMinMm[0]-sides[0].worldMaxMm[0];
+    niche.push('Проём и полка поз. '+expected.get(shelf.identity).artPos+'    '+number(width)+' = '+
+      [shelf.worldMinMm[0]-sides[0].worldMaxMm[0],shelf.worldMaxMm[0]-shelf.worldMinMm[0],
+        sides[1].worldMinMm[0]-shelf.worldMaxMm[0]].map(number).join(' + '));
   }
   for (const a of recipe.assemblies) niche.push(...datumText(recipe,a,true));
   const samples=recipe.roomEnvelope?.survey.sections.filter(p=>p.interpolated).length??0;
@@ -2502,7 +2658,7 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   if(!same(s.labels.filter(l=>l.kind==='niche').map(l=>l.text),niche))
     issue('RD_NICHE');
   verifyCompactClearance(recipe,s,expected,issue);
-  const rects=s.primitives.rects.filter(r=>r.layer==='CONTOUR' || r.fill==='section' ||
+  const rects=s.primitives.rects.filter(r=>r.layer==='CONTOUR' || r.fill==='section' || r.view==='side' ||
     r.view==='horizontal' || r.view==='vertical');
   const hatch=Map.groupBy(s.primitives.lines.filter(l=>l.layer==='HATCH'),l=>l.identity);
   const hinges=s.primitives.lines.filter(l=>l.layer==='KINEMATICS');
@@ -2510,13 +2666,19 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
   for(const {panel:p} of panels) {
     const [a,b,z]=p.worldMinMm,[A,B,Z]=p.worldMaxMm;
     const rear=plus?z:D-Z;
+    const {role,hingeSide}=panelSemantics(p);
+    const covered=role==='shelf' && panels.some(({panel:q})=>panelSemantics(q).role==='side' &&
+      q.worldMaxMm[0]<=a && [1,2].every(i=>q.worldMinMm[i]<=p.worldMinMm[i] && p.worldMaxMm[i]<=q.worldMaxMm[i]));
     function consume(view,l,t,w,h,section=false,outline=false) {
-      const at=rects.findIndex(r=>r.layer==='CONTOUR' && r.identity===p.identity && r.view===view && near(r.x,l) && near(r.y,t) &&
+      const hidden=view==='side' && covered;
+      const at=rects.findIndex(r=>r.layer===(hidden?'HIDDEN':'CONTOUR') && r.style===(hidden?'dashed':'thin') &&
+        (!hidden || r.fill==='none') && r.identity===p.identity && r.view===view && near(r.x,l) && near(r.y,t) &&
         near(r.w,w*sc) && near(r.h,h*sc) && (!section || r.fill==='section'));
       if(at<0) issue('RD_GEOMETRY',{view,identity:p.identity});
       else {
         const [r]=rects.splice(at,1);
-        if(section) verifyCompactHatch(r,hatch.get(p.identity)??[],issue);
+        if(section) verifyCompactHatch(r,hatch.get(p.identity)??[],issue,
+          ['back','door','drawer-facade','dishwasher-facade'].includes(role));
         if(!outline && r.segments!==undefined) issue('RD_SECTION_OUTLINE');
         return r;
       }
@@ -2524,7 +2686,6 @@ function verifyCompact(recipe,pack,expected,hardware,bands,options,issue) {
     consume('front',x+a*sc,bottom-B*sc,A-a,B-b);
     consume('side',side+rear*sc,bottom-B*sc,Z-z,B-b);
     consume('plan',x+a*sc,plan+rear*sc,A-a,Z-z);
-    const {role,hingeSide}=panelSemantics(p);
     if(role==='door') {
       symbols+=2;
       const pair=hinges.filter(l=>l.doorId===p.identity).sort((a,b)=>a.y1-b.y1);
@@ -2573,7 +2734,7 @@ function datumText(recipe,a,compact) {
   const depth=mmText(Math.max(...a.panels.map(p=>p.worldMaxMm[k]))-Math.min(...a.panels.map(p=>p.worldMinMm[k])));
   const specs=[a.spec?.doors,...(a.spec?.sections??[]).map(s=>s.doors)];
   return [...new Set(specs.filter(d=>d?.workingGapMm!==undefined).map(d=>label+'Монтаж Г '+depth+
-    ' · воздух '+mmText(d.workingGapMm)+(d.modelGapMm!==d.workingGapMm?' · условно в модели '+mmText(d.modelGapMm):'')+' мм'))];
+    ' · зазор '+mmText(d.workingGapMm)+(d.modelGapMm!==d.workingGapMm?' · условно в модели '+mmText(d.modelGapMm):'')+' мм'))];
 }
 
 export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
@@ -2635,8 +2796,10 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       const generated=/^[A-Z][A-Z0-9_-]*\.\d+\.(.+)$/.exec(p.designation??'');
       const mark=(!p.designation || p.designation===p.identity || generated?.[1]===p.panelId)
         ?number+'.'+String(panelIndex+1).padStart(2,'0'):p.designation;
+      const paintedSides=(recipe.paintedEdges??[]).filter(r=>r.identity===p.identity)
+        .flatMap(row=>row.edges).sort().join('')||undefined;
       expectedByIdentity.set(p.identity, {
-        enamel:recipe.paintedEdges?.some(row=>row.identity===p.identity)||undefined,
+        paintedSides,enamel:paintedSides && (paintedSides.length===4?'Все 4 торца, эмаль в цвет':'Эмаль на торцах'),
         mark,assemblyName:names.join(' · '),
         panel:p, caption:expectedCaption(p,slots), block:asm.blockOriginMm, edges:expectedEdges(p,asm.blockOriginMm,false),
         material:p.material,core:p.coreThicknessMm,texture:p.textureOrientation,
@@ -2681,7 +2844,8 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
       addIssue('BOM_CAPTION',{identity:bp.identity});
     if(bp.mark!==exp.mark || bp.assemblyName!==exp.assemblyName || bp.machiningNote!==expectedOperations(exp))
       addIssue('BOM_OPERATIONS',{identity:p.identity});
-    if (bp.enamel!==exp.enamel || bp.assemblyId !== exp.assemblyId || bp.material !== exp.material || bp.frontFace !== p.frontFace ||
+    if (bp.enamel!==(exp.enamel && true) || bp.paintedSides!==exp.paintedSides ||
+        bp.assemblyId !== exp.assemblyId || bp.material !== exp.material || bp.frontFace !== p.frontFace ||
         bp.textureOrientation !== exp.texture || bp.coreThicknessMm !== exp.core ||
         bp.finishedLengthMm !== exp.finishedLengthMm || bp.finishedWidthMm !== exp.finishedWidthMm ||
         bp.finishedThicknessMm !== exp.finishedThicknessMm ||
@@ -2741,7 +2905,7 @@ export function verifyMeasuredDrawingPack(recipe, pack, options = {}) {
     if(sheet.title!=='Сборочный чертёж   /   '+list[0]?.assemblyName || printed?.headers[4]!=='Обработка' ||
         !same(printed.rows.map(r=>[r[0],r[1],r[4]]),rows)) addIssue('MODULE_OPERATIONS',{id:asm.id});
   }
-  verifyContents(pack,recipe,expectedBoresTotal,expectedBandLengthMm,profiles,addIssue,expectedFittings);
+  verifyContents(pack,recipe,expectedBoresTotal,expectedBandLengthMm,profiles,addIssue,hardware,options);
   const bands = verifyDrawingInventory(recipe, pack, addIssue, expectedByIdentity);
   if (recipe.frontDatums) {
     recipe={...recipe,assemblies:recipe.assemblies.map(a=>({...a,panels:a.panels.map(p=>{

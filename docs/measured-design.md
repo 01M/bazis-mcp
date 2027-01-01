@@ -822,6 +822,10 @@ These checks establish offline consistency. Neither supplied offsets nor a previ
 
 ## Scope of the measured XML and catalog checks
 
+Match the main material thickness to the uncoated core independently of total panel thickness. Require a rectangular blank for the supported rectangular plans. An identified group representative keeps its own display name (or source name when unnamed). Other congruent parts can share its row without acquiring that name. Human-readable board captions on paper do not replace source identifiers in the workshop file or XML.
+
+Count a fitting only when the main material and the object agree on the article, name and own quantity. Apply the parent multiplier once. Require pieces (`шт`). An empty `ЕдИзм` may use `ЕдИзмСМодели`. A conflicting declaration or placeholder fails. Check the complete variant and its multiplicity against readback when supplied. A pinned donor has two independently required codes. Never turn a failed material check into an anonymous allowance.
+
 For the tested `D5-collar` binding the verifier replays all four pinned sites and the independent receipt before crediting a single leaf. Both object and main material must identify `Полкодержатель D5 никель` with code `16`. The material record, piece unit, own counts and parent multiplier must agree. One representative `bazis-mcp.measured.identity` consumes the entire group once. An assembly parent must identify the same module. Numeric code alone has no alias. A mixed anonymous allowance is restricted to the corresponding readback identity and name. The standalone check relies on the supplied recipe for its catalog pin. Verify package provenance separately. See [C4 evidence](archive/native-results.md#c4-shelf-supports).
 
 The length index and detailed stock checks include both endpoints of the ±1 µm interval. Preserve finer parsed values when comparing them. Ordinary legacy grooves allow ±50 µm per dimension. Through cuts and C1 signed operations retain ±1 µm checks on reported geometry. The machining totals count mitres and multiply grouped groove quantities by panel multiplicity. A signed C1 operation still requires its own row with quantity one.
@@ -882,7 +886,9 @@ Set the salon type first. Capture the resulting defaults for diagnosis, then wri
 | +Z | negative | positive | negative |
 | −Z | positive | negative | positive |
 
-For a side hinge use the hinged vertical edge, from bottom to top. The rear edge works through 90°. Beyond 90° use the outer edge for the entire stroke so the thickness cannot swing behind the closed rear plane. With that pivot the outward coordinate of a vertex is `u sin θ + v cos θ`, where u is its distance across the leaf and v lies between −thickness and zero. For 0–180° the result is never below −thickness. This display rotation applies to both signs. It is separate from the installed kinematics and does not prove physical four-bar travel or adjacent clearance.
+For a side hinge use the hinged vertical edge, from bottom to top. The rear edge works through 90°. Beyond 90° use the outer edge for the entire stroke so the thickness cannot swing behind the closed rear plane. With that pivot the outward coordinate of a vertex is `u sin θ + v cos θ`, where u is its distance across the leaf and v lies between −thickness and zero. For 0–180° the result is never below −thickness.
+
+For an animated simple pivot, `kinematics.sidePivots` records the animation and installed edges and world XZ coordinates. Only the signed installation shift may separate them. The projected swing uses the installed edge. Applying a limiter through 90° can change the pivot, so verify that shorter path too. Explicit four-bar or catalog trajectories keep their own physical reference. Display rotation alone cannot certify travel or adjacent clearance.
 
 Both endpoints are relative to the assembly origin. A return rotates them once about Y. At inspection the runtime checks the native transform with `ToGlobal`. Admission and readback independently test `dot(cross(unit(end − start), freeEdge − axisMidpoint), rotatedFront) × sign(angle) > 0`. Readback uses observed panel bounds. Reversing both the axis and the angle also fails the separate signed endpoint check. The lift keeps its upper outer hinge. Confirm actual playback before closing for XML.
 

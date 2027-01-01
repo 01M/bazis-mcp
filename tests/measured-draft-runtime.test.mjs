@@ -2530,8 +2530,14 @@ test('corner admission distrusts declarations, wall closure and moving datums',(
   const plan=cornerDoorPlan('left','+Z');
   const {recipe,kinematics}=compileMeasuredDraftRecipe(plan,{animateOpenings:true});
   const hit=kinematics.conflicts.find(c=>c.kind==='door-vs-door');
+  assert.equal(hit.frontPivotLimitDeg,51);
   assert.deepEqual([hit.firstDoorId,hit.secondDoorId,hit.maxSafeSymmetricLimiterDeg],
     ['a/base/door-left','b/base/door-right',50]);
+  // With a stop below 90°, native playback changes to the rear edge.
+  const limited=angle=>compileMeasuredDraftRecipe(plan,{animateOpenings:true,
+    kinematics:{doorLimiters:{[hit.firstDoorId]:angle,[hit.secondDoorId]:angle}}}).kinematics;
+  assert.ok(limited(51).conflicts.some(c=>c.kind==='door-vs-door'));
+  assert.equal(limited(50).ok,true);
   for (const change of [
     r=>r.corner.datumMm[0]++,r=>r.corner.B.spanMm++,r=>r.corner.handleMm.B=40.001,
     r=>r.corner.B.depthMm++,r=>r.assemblies[1].panels.forEach(p=>{delete p.role}),
@@ -3152,6 +3158,116 @@ function rejectDonor(h,stage,reason) {
   assert.ok(!h.files.has(h.outputPath) && !h.reports.has('receipt.json'));
   assert.equal(h.nativeDoc.model.Count,0);
 }
+
+test('donor staging preserves the primary clone failure separately from cleanup',()=>{
+  function check(n,cleanupFails) {
+    const h=donorDraft(),ops=h.ctx.objects3d,clone=ops.CloneObject;
+    let copies=0;
+    ops.CloneObject=(...args)=>{
+      if (++copies===n) throw Error('clone failed '+n);
+      return clone(...args);
+    };
+    if (cleanupFails) ops.DeleteObject=()=>{throw Error('staging deletion failed');};
+    rejectDonor(h,'mount-fittings',n<=16?/clone failed/:/staging deletion failed/);
+    const report=h.reports.get('failure.json');
+    assert.equal(report.message,n<=16?'clone failed '+n:'staging deletion failed');
+    assert.equal(report.cleanupError,cleanupFails?'staging deletion failed':undefined);
+    assert.equal(copies,Math.min(n,16));
+    assert.equal(h.events.includes('arrange:all'),false);
+  }
+  check(1,true);
+  check(17,true);
+  check(2,false);
+  property('failed stage cleanup',4,r=>check(r.int(1,16),r.pick([true,false])));
+});
+
+test('failed native links retain the queried pair and exact UID to identity evidence',()=>{
+  function check(published,issue,index) {
+    const h=donorDraft(), api=h.ctx.fastenerOperations, links=api.FindConnectedFasteners;
+    const at=published?h.outputPath:h.candidatePath;
+    let prior,pair;
+    api.FindConnectedFasteners=(...args)=>{
+      const hits=links(...args);
+      if (h.nativeDoc.filename===at) {
+        pair=args.map(o=>o.properties.get(MEASURED_IDENTITY_KEY));
+        prior=hits.map(o=>({uid:String(o.UID),identity:o.properties.get(MEASURED_IDENTITY_KEY)}));
+        if (issue==='count') hits.pop();
+        else if (issue==='foreign') hits[index]={UID:9999};
+        else hits[index]=hits[0];
+      }
+      return hits;
+    };
+    const stage=published?'reload-published':'reload-candidate';
+    rejectDonor(h,stage,/native donor link/);
+    const d=h.reports.get('failure.json').linkMismatch;
+    assert.equal(d.stage,stage);
+    assert.deepEqual(d.panelIds,pair);
+    assert.deepEqual(d.expected,prior);
+    if (issue==='count') {
+      assert.deepEqual(d.actual,prior.slice(0,-1));
+      assert.deepEqual(d.firstDifference,{kind:'count',expected:4,actual:3});
+    } else {
+      const problem=issue==='foreign'?{uid:'9999',identity:null}:prior[0];
+      assert.deepEqual(d.actual,prior.with(index,problem));
+      assert.deepEqual(d.firstDifference,{kind:'foreign-or-duplicate',index,...problem});
+    }
+  }
+  for(const issue of ['foreign','count','duplicate']) check(false,issue,1);
+  property('reloaded link provenance',4,r=>check(r.pick([true,false]),r.pick(['foreign','duplicate']),r.int(1,3)));
+});
+
+test('large reload differences keep the first field, bounded context and both local UID maps',()=>{
+  function check(published,index,length) {
+    const h=donorDraft(), io=h.ctx.modelIOOperations, load=io.LoadModelFromFile;
+    const api=h.ctx.arrangePositions,create=api.NewArranger;
+    api.NewArranger=()=>{
+      const arranger=create(), arrange=arranger.ArrangeObjects;
+      arranger.ArrangeObjects=()=>{
+        const result=arrange();
+        if(arranger.parameters.arrangeMode===1)
+          h.nativeDoc.model.Objects[0].Objects[0].ArtPos='A'.repeat(length);
+        return result;
+      };
+      return arranger;
+    };
+    let expectedId,actualUid;
+    io.LoadModelFromFile=file=>{
+      const loaded=load(file);
+      if (file===(published?h.outputPath:h.candidatePath)) {
+        const panels=h.nativeDoc.model.Objects[0].Objects.filter(o=>o.kind==='panel');
+        expectedId=panels[index].properties.get(MEASURED_IDENTITY_KEY);
+        actualUid=String(panels[index].UID);
+        panels[index].ArtPos='changed-first';
+        panels.at(-1).ArtPos='changed-second';
+      }
+      return loaded;
+    };
+    const stage=published?'reload-published':'reload-candidate';
+    rejectDonor(h,stage,/reopened semantics differ/);
+    const d=h.reports.get('failure.json').snapshotMismatch;
+    assert.equal(d.stage,stage);
+    assert.equal(d.readback.ok,true); // Nonempty positions still fail exact equality.
+    assert.equal(d.firstDifference.path,'$.assemblies[0].panels['+index+'].articlePosition');
+    assert.ok(d.firstDifference.offset>length);
+    assert.match(d.firstDifference.after,/changed-first/);
+    assert.ok(d.firstDifference.before.length<=160 && d.firstDifference.after.length<=160);
+    assert.ok(!d.firstDifference.before.includes('changed-first'));
+    if (length>2000000) {
+      assert.ok(d.firstDifference.beforeLength>length && d.firstDifference.afterLength>length);
+      assert.equal(d.before,undefined);
+      assert.equal(d.after,undefined);
+      assert.ok(JSON.stringify(d).length<10000);
+    }
+    const uid=rows=>rows.find(o=>o.identity===expectedId).uid;
+    assert.equal(uid(d.uidIdentities.after),actualUid);
+    assert.notEqual(uid(d.uidIdentities.before),actualUid);
+    for (const map of Object.values(d.uidIdentities))
+      assert.ok(h.grant.recipe.fittings.every(f=>map.some(o=>o.identity===f.id)));
+  }
+  check(false,1,2000100);
+  check(true,2,2000100);
+  property('first changed position',3,r=>check(r.pick([true,false]),r.int(1,2),r.int(1,3000)));
+});
 
 test('donor pins and native definitions fail before cloning and import errors clean staging',()=>{
   for (const [options,change,reason] of [

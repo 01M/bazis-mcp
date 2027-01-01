@@ -1,0 +1,25 @@
+const stock='grouped XML stock binds the core, outline and exact representative name';
+const pieces='each XML fitting requires the full material article, piece count and model unit';
+
+export const measuredMaterialXmlMutations=[
+  ['core-omitted','!near(expected.coreThicknessMm, num(xmlPanel.materialThicknessMm))','false',stock],
+  ['finished-as-core','coreThicknessMm: p.coreThicknessMm','coreThicknessMm: p.finishedThicknessMm',stock],
+  ['rectangle',"xmlPanel.rectangular !== 'Y'",'false',stock],
+  ['representative','group.row.name === exp.name &&','',stock],
+  ['legacy-name','parsedXml.panels.some(row => row.identity !== undefined) ||','',stock],
+  ['module','row.name !== names.get(row.identity)','false',stock],
+  ['both-codes','item.materialCode === item.objectCode &&',''],
+  ['both-names','item.materialName === item.name','true'],
+  ['model-fallback',"item.materialUnit === '' ? item.materialModelUnit : item.materialUnit",'item.materialUnit'],
+  ['model-rounding','material.ЕдИзм || material.ЕдИзмСМодели','material.ЕдИзм',pieces,'specification-xml'],
+  ['unit-conflict',"unit !== 'шт' || ",""],
+  ['model-unit',"(item.materialModelUnit !== undefined && item.materialModelUnit !== 'шт')",'false'],
+  ['no-quantity','item.materialQuantity !== item.ownQuantity ||',''],
+  ['expanded-count','item.materialQuantity !== item.ownQuantity','item.materialQuantity !== item.quantity'],
+  ['article-prefix',' || match.re.exec(label).index !== 0',''],
+  ['hinge-variant',"match.pattern === '70T3550' &&","false &&"],
+  ['receipt-variant','available < q','false','matching XML codes cannot replace a different native article variant or hand'],
+  ['receipt-hand','match.articles.set(key,available-q)','match.articles.set(key,available)',
+    'matching XML codes cannot replace a different native article variant or hand']
+].map(([id,from,to,title=pieces,file='measured-xml-verify'])=>
+  ['xml-material-'+id,'scripts/'+file+'.mjs','tests/measured-material-xml.test.mjs',title,[[from,to]]]);

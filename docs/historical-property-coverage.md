@@ -1,5 +1,19 @@
 # Historical defect property coverage
 
+## Package 2C
+
+Retain the 2,490 named controls on `93fed23`. Compare individual IDs in both Windows logs with the local [source-only gate](testing.md#automated-gates). The 65 additions exercise the following invariants. Preserve the reported seed on failure.
+
+| Controls | Fixed and generated regressions |
+| --- | --- |
+| [18 XML checks](../scripts/measured-material-xml-mutations.mjs) | [Vary the representative, core, unit, article and quantity](../tests/measured-material-xml.test.mjs). A printed name follows its own identity even when equal parts share a row. Changing a material alone, a pair of articles or the hand of a counted member must fail. |
+| [27 motion and runtime checks](../scripts/package2c-motion-mutations.mjs) | [Vary front sign, angle, thickness and gap](../tests/workshop-fronts.test.mjs). Check the projected arc and the two frames independently. [Inject clone and cleanup faults together](../tests/measured-draft-runtime.test.mjs), change carrier UIDs, and corrupt a reload beyond the full-snapshot reporting limit. Require the original error, phase and a bounded first difference. |
+| [20 drawing checks](../scripts/drawing-preflight-mutations.mjs) | [Vary both hands and dimensions](../tests/drawing-preflight.test.mjs). Resolve trapped indices without dropping a hole. Forcing indices 2 and 18 together must still raise both overlap and struck-text errors. Verify actual section arrows, hidden shelves, clearances, extension lines, working axes, finish totals and the separation between printed stock names and catalog keys. |
+
+Both Windows runners stopped during the full runtime baseline while the main suite was running. [Scheduling tests](../tests/mutation-evidence.test.mjs) vary the number of controls and workers. All isolated controls enter the queue first, followed by whole suites in order of increasing control count. The process timeout, named failure checks and requirement to finish every baseline before any edit remain unchanged.
+
+For a future authorized native check use the [one-order handoff](../NEXT_SESSION.md). A synthetic replay cannot verify ownership across native imports, physical clearances or the printed scale.
+
 ## Package 2B
 
 Retain all 2,340 mutation IDs on `904e37f`. The [closed reference](archive/native-results.md#end-first-reference) verified 16 placements, 32 bores, four links, two reloads, restored anchor and zero XML warnings. Four congruent pairs and distinct object and material codes reproduce the original parser failures. `dowelBottomClearanceMm: 0` is part of the evidence. Run the [full gates](testing.md#automated-gates) with default seed 12648430 and retain the failing seed on any difference.

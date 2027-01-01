@@ -10,7 +10,7 @@ export const donorXmlMutations=[
   ['material-name','item.materialName !== donor.name','false'],
   ['material-absent','item.hasMainMaterial !== true || ',''],
   ['leaf-quantity','item.materialQuantity !== item.ownQuantity ||',''],
-  ['material-unit',"item.materialUnit !== 'шт' || ",''],
+  ['material-unit',"unit !== 'шт' || ",''],
   ['model-unit',"(item.materialModelUnit !== undefined && item.materialModelUnit !== 'шт')",'false'],
   ['object-unit',"(item.unit !== undefined && item.unit !== 'шт')",'false'],
   ['panel-operations','item.hasPanelOperations !== false || ',''],

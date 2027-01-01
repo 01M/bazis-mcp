@@ -2,6 +2,16 @@
 
 **Stage 9 — the end-first reference is closed.** [Next measured order](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
+## Package 2C
+
+**Offline preflight.** [Measured XML](measured-design.md#scope-of-the-measured-xml-and-catalog-checks) checks panel cores, rectangular outlines and the named representative of each manufacturing group. Material articles, piece counts and units are checked independently of fitting totals. Four unchanged measured exports passed in standalone strict mode. The [reference](#package-2b) retains its own review path. Neither result establishes a new native transfer.
+
+**Compatibility limit.** Three older MOVENTO exports use handed lock codes, a shorter main-material code and a placeholder unit. Strict comparison now refuses these rows. Preserve the historical observations and XML. Resolve the export convention separately before relying on that family for a fresh order. Only an explicitly pinned donor may have different object and material codes.
+
+**Motion and drawings.** The simple swing and plan arc follow the validated animation edge in the installed frame. Physical hinge travel and site obstacles remain unverified. Synthetic tests cover paired sections and attachment axes, compact and detailed A3 sheets, eight machining cards including mirrored 18-bore sides, and strict rejection of damaged labels. Staging failures retain both causes. Native link and reload diagnostics carry local identity evidence. No print, shop or live acceptance follows from the offline checks.
+
+**Revision check.** Resolve `Verify measured XML, align swing axes and issue checked A3 drilling albums` with sole parent `93fed23`. On the same validation attempt check the exact SHA, Windows Node 22.14.0 and 26, no skips, all [previous and new mutation IDs](historical-property-coverage.md#package-2c) killed and both exits zero. Advance only from the stated parent. Require the main gate to report `CI mode = reuse` for that SHA and run.
+
 ## Package 2B
 
 **Accepted reference on `904e37f`.** BAZIS 2026.12.3 mounted 16 rigid fasteners and drilled 32 holes on eight panels. All four panel pairs returned the expected links. Both reloads, independent readback, anchor restoration and clean stop passed. The operator witnessed zero export warnings, no inside cups and no separate countersink. [Closed review](joinery-probe.md#closed-end-first-reference) matches the unchanged XML with four congruent pairs and separate object and material codes. The 20 mm end hole gives `dowelBottomClearanceMm: 0`. See [native evidence](archive/native-results.md#end-first-reference).
@@ -95,6 +105,7 @@ The [resident controller](../scripts/resident-batch.mjs) accepts **1–8 distinc
 | `0aa7d5d` · grouped supports and required contacts | [52518982216](https://github.com/01M/bazis-mcp/actions/runs/52518982216) · 1248/1248 tests, 0 skips, 2149/2149 mutations killed, both exits 0 | [52520111334](https://github.com/01M/bazis-mcp/actions/runs/52520111334) · `reuse` |
 | `79ab49b` · split joinery loader | [52618596002](https://github.com/01M/bazis-mcp/actions/runs/52618596002) · 1291/1291 tests, 0 skips, 2315/2315 mutations killed, both exits 0 | [52620132744](https://github.com/01M/bazis-mcp/actions/runs/52620132744) · `reuse` |
 | `904e37f` · end-first mounting | [52627687514](https://github.com/01M/bazis-mcp/actions/runs/52627687514) · 1300/1300 tests, 0 skips, 2340/2340 mutations killed, both exits 0 | [52629588577](https://github.com/01M/bazis-mcp/actions/runs/52629588577) · `reuse` |
+| `93fed23` · pinned donor transfer | [52634144474](https://github.com/01M/bazis-mcp/actions/runs/52634144474) · 1322/1322 tests, 0 skips, 2490/2490 mutations killed, both exits 0 | [52635711157](https://github.com/01M/bazis-mcp/actions/runs/52635711157) · `reuse` |
 
 For each push, match the commit SHA and branch to the successful [CI gate](../scripts/ci-gate.mjs) log. `CI mode = docs` checks a regular Markdown-only diff. `reuse` on `main` identifies the exact successful validation run. For `full` inspect both Windows logs, including test totals, skips, named mutation kills and both exit codes. See [automated gates](testing.md#automated-gates) and [earlier SHA and CI records](archive/status-history-2026-12.md#verified-offline-revisions).
 

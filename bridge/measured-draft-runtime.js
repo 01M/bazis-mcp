@@ -393,6 +393,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         found[0].Name==='Joinery donor staging','Lost donor staging block.');
       return found[0];
     }
+    let primaryFailed=false;
     try {
       check(Date.now()<grant.expiresAt,'Draft authorization expired before donor import.');
       check(modelIOOperations.LoadFileIntoCurrentModel(file.filename,staging),'Native donor import failed.');
@@ -430,11 +431,19 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         objectData.AddObjectUserProperties(copy,new Map([[IDENTITY_KEY,f.id]]));
         check(identityOf(copy)===f.id,'Unverified clone identity.');
       }
+    } catch (error) {
+      primaryFailed=true;
+      throw error;
     } finally {
-      objects3d.DeleteObject(findStaging());
-      const after = roots();
-      check(after.length===prior.size && after.every(o=>prior.delete(String(o.UID))),
-        'Donor staging or extra root left in model.');
+      try {
+        objects3d.DeleteObject(findStaging());
+        const after = roots();
+        check(after.length===prior.size && after.every(o=>prior.delete(String(o.UID))),
+          'Donor staging or extra root left in model.');
+      } catch (cleanup) {
+        cleanupError=String(cleanup?.message??cleanup);
+        if (!primaryFailed) throw cleanup;
+      }
     }
     verifyFileMatches(file.filename,file);
   }
@@ -567,6 +576,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     const id = identityOf(o);
     const site = grant.recipe.fittings.find(f=>f.id===id);
     check(site, 'Unexpected fitting.');
+    uidIdentities.push({uid:String(o.UID),identity:id});
     check(Boolean(site.donor)===(ownerAssemblyId!==undefined),'Unexpected fitting owner: '+id);
     if (site.donor) checkDonor(o,site);
     const modeName = mountMode(site);
@@ -595,6 +605,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
             'Invalid composite carrier holes.');
           if (holeCount > 0) {
             carriers.set(nodeUid, {fittingId:id,obj:node});
+            if (parentIndex!==null) uidIdentities.push({uid:nodeUid,identity:id,memberIndex:members.length});
             carrierCount++;
             for (let k=0;k<holeCount;k++) {
               definitions.push(readHole(node.Holes.Items[k],node));
@@ -674,17 +685,33 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     for (const {ids,expected} of pairs.values()) {
       const targets = ids.map(id=>allPanels.find(p=>identityOf(p)===id));
       check(targets.every(Boolean),'Missing donor contact panel.');
+      // UIDs are document-local. Record the queried pair and the carrier
+      // map here, before recovery can invalidate these wrappers.
+      linkMismatch={stage,panelIds:ids,
+        expected:uidIdentities.filter(o=>expected.has(o.identity)),actual:[],
+        firstDifference:{kind:'query'}};
       const linked = fastenerOperations.FindConnectedFasteners(...targets);
+      linkMismatch.actualCount=linked?.length??null;
+      if (Number.isSafeInteger(linked?.length)) {
+        for (let i=0;i<Math.min(linked.length,expected.size+1);i++) {
+          const uid=String(linked[i]?.UID);
+          linkMismatch.actual.push({uid,identity:carriers.get(uid)?.fittingId??null});
+        }
+      }
+      linkMismatch.firstDifference={kind:'count',expected:expected.size,actual:linkMismatch.actualCount};
       check(linked?.length===expected.size,'Incomplete native donor links: '+ids.join(' / '));
       for (let i=0;i<linked.length;i++) {
-        const id = carriers.get(String(linked[i].UID))?.fittingId;
+        const {uid,identity:id}=linkMismatch.actual[i];
+        linkMismatch.firstDifference={kind:'foreign-or-duplicate',index:i,uid,identity:id};
         check(expected.delete(id),'Foreign or duplicate native donor link: '+ids.join(' / '));
         fittings.find(o=>o.id===id).connectedPanelIds = targets.map(identityOf);
       }
+      linkMismatch=null;
     }
   }
 
   function collectSnapshot(model) {
+    uidIdentities=[];
     const seenUids = new Set(), carriers = new Map(), rawById = new Map(), fittings = [], bores = [];
     // Never report an earlier document's complete mesh after a failed reload.
     // Only the current job's calibration evidence may include partial arrays.
@@ -713,6 +740,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
       check(!seenUids.has(rootUid), 'Duplicate assembly UID.');
       seenUids.add(rootUid);
       const rawId = objectData.GetObjectUserProperties(root).get(IDENTITY_KEY);
+      uidIdentities.push({uid:rootUid,identity:rawId??null});
       const asmId = typeof rawId === 'string' && rawId.startsWith('assembly:')
         ? rawId.slice('assembly:'.length) : null;
       const facing = grant.recipe.assemblies.find(a => a.id === asmId)?.frontFacing ?? grant.recipe.frontFacing;
@@ -726,6 +754,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         check(!seenUids.has(subUid), 'Duplicate animated sub-block UID.');
         seenUids.add(subUid);
         const subId = identityOf(member).slice('subblock:'.length);
+        uidIdentities.push({uid:subUid,identity:'subblock:'+subId});
         const subPanelIds = [];
         for (let k = 0; k < member.Count; k++) {
           const leaf = member.Objects[k];
@@ -768,6 +797,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         seenUids.add(childUid);
         allPanels.push(child);
         const identity = objectData.GetObjectUserProperties(child).get(IDENTITY_KEY) ?? null;
+        uidIdentities.push({uid:childUid,identity});
         const curve = recipeCurveByIdentity.get(identity) ?? null;
 
         const segments = [];
@@ -952,6 +982,37 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     };
   }
 
+  // The equality decision is byte-for-byte JSON. A private diagnostic also
+  // locates the field without parsing or retaining a second huge mesh.
+  function snapshotDifference(before,after,expected,actual) {
+    let offset=0;
+    while (before[offset]===after[offset]) offset++;
+    function field(a,b) {
+      if (a===b) return null;
+      if (Array.isArray(a) && Array.isArray(b)) {
+        for (let i=0;i<Math.min(a.length,b.length);i++) {
+          const key=field(a[i],b[i]);
+          if (key!==null) return '['+i+']'+key;
+        }
+        return a.length===b.length ? null : '.length';
+      }
+      if (a && b && typeof a==='object' && typeof b==='object' && !Array.isArray(a) && !Array.isArray(b)) {
+        const keys=o=>Object.keys(o).filter(k=>o[k]!==undefined);
+        const x=keys(a),y=keys(b);
+        for (let i=0;i<Math.max(x.length,y.length);i++) {
+          if (x[i]!==y[i]) return '.'+(x[i]??y[i]);
+          const key=field(a[x[i]],b[y[i]]);
+          if (key!==null) return '.'+x[i]+key;
+        }
+        return null;
+      }
+      return '';
+    }
+    const context=s=>s.slice(Math.max(0,offset-64),offset+96);
+    return {path:'$'+(field(expected,actual)??''),offset,
+      beforeLength:before.length,afterLength:after.length,before:context(before),after:context(after)};
+  }
+
   function assertReadback(recipe, snapshot, requirePositions, contextLabel, observed) {
     if(recipe.panelLab) lastPanelDiagnostic = {contextLabel,snapshot};
     const verdict = observed ?? measuredDraftPlan.verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions });
@@ -1020,6 +1081,9 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
   let candidateFile = null;
   let lastFittingDiagnostic = null;
   let lastPanelDiagnostic = null;
+  let cleanupError = null;
+  let linkMismatch = null;
+  let uidIdentities = [];
   let snapshotMismatch = null;
   let roundCommit = null;
   const animationDefaults = {};
@@ -1223,6 +1287,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     stage = 'numbering-check';
     arrangeAndVerify('check', stage);
     const numberedSnapshot = collectSnapshot(currentFileData.model);
+    const numberedIdentities = uidIdentities;
     assertReadback(grant.recipe, numberedSnapshot, true, 'Post-numbering');
     const unnumbered = items=>JSON.stringify(items.map(({articlePosition,...item})=>item));
     if (grant.recipe.fittings) check(unnumbered(preSnapshot.fittings)===unnumbered(numberedSnapshot.fittings) &&
@@ -1238,7 +1303,9 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
         return;
       }
       if (!unchanged) {
-        snapshotMismatch = { stage, message };
+        snapshotMismatch = { stage, message,
+          firstDifference:snapshotDifference(expectedSnapshotJson,actualJson,roundCommit?.after??numberedSnapshot,snapshot),
+          uidIdentities:{before:numberedIdentities,after:uidIdentities} };
         // Keep the exact serialized values independent of native wrappers and recovery.
         if (grant.recipe.panelLab || recipeCurveByIdentity.size > 0 || expectedSnapshotJson.length + actualJson.length <= 2000000) {
           snapshotMismatch.before = JSON.parse(expectedSnapshotJson);
@@ -1372,7 +1439,9 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
           status: 'MeasuredDraftFailed',
           stage,
           numberingEvidence,
-          message: String(error.message),
+          message: String(error?.message??error),
+          ...(cleanupError!==null ? {cleanupError} : {}),
+          ...(linkMismatch ? {linkMismatch} : {}),
           ...(lastFittingDiagnostic ? { diagnostic: lastFittingDiagnostic } : {}),
           ...(lastPanelDiagnostic ? { panelDiagnostic:lastPanelDiagnostic } : {}),
           ...(snapshotMismatch ? { snapshotMismatch } : {}),

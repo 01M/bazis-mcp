@@ -1,3 +1,4 @@
+import {fittingXml} from '../fixtures/specification-xml.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
@@ -104,9 +105,10 @@ test('survey XML verifies two push latches and eight carcass sites after resize'
   const hole=(x,y,z,d,t,dx,dy,dz)=>tag('Отверстие',fields({ПозицияX:x,ПозицияY:y,ПозицияZ:z,
     Диаметр:d,Глубина:t,Тип:'Глухое',НаправлениеX:dx,НаправлениеY:dy,НаправлениеZ:dz}));
   const panel=(name,l,w,t,holes=[])=>tag('Объект',fields({ТипОбъекта:'Панель',Наименование:name,
-    ОсновнойМатериал:tag('Наименование','LAB'),Длина:l,Ширина:w,ОбщаяТолщина:t,Отверстия:holes.join(''),Количество:1}));
+    ОсновнойМатериал:fields({Наименование:'LAB',Толщина:t}),Прямоугольная:'Y',
+    Длина:l,Ширина:w,ОбщаяТолщина:t,Отверстия:holes.join(''),Количество:1}));
   const parts=['956A1002','955.1008','2 16230 10 BL','TARGETJ10/P16/M6'].map((code,i)=>
-    tag('Объект',fields({ТипОбъекта:'Фурнитура',Код:code,Количество:i<2?2:4})));
+    fittingXml(code,i<2?2:4));
   for(const frame of frames){
     const {recipe}=edit(magneticProject(),[...all(),resize(dimensions)],opts(frame));
     const plus=frame==='+Z',panels=[],bottom=[],top=[];

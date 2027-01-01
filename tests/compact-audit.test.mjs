@@ -120,13 +120,13 @@ test('S04 L03 one actuator selects the correct tier and repeated door numbers ke
     const {assembly:s,reject}=exercise(example(front,{air,position}));
     assert.equal(s.sourceCoverage.X,370);
     assert.equal(s.primitives.circles.find(c=>c.view==='vertical').identity,'upper/door-left');
-    const airLabel=s=>s.labels.find(l=>l.text.includes('Воздух'));
-    assert.equal(airLabel(s).text,'А–А    Воздух за фасадом по Z    '+air);
+    const airLabel=s=>s.labels.find(l=>l.text.includes('Зазор за фасадом'));
+    assert.equal(airLabel(s).text,'А–А    Зазор за фасадом по Z    '+air);
     const rows=s=>s.labels.filter(l=>l.text.startsWith('Поз. '));
     assert.deepEqual(rows(s).map(l=>l.text),[
       'Поз. '+position+' (Л)    20 / 0,8 / 19,2',
       'Поз. '+position+' (П)    21 / 0,8 / 20,2']);
-    reject('RD_NICHE',s=>{airLabel(s).text='А–А    Воздух за фасадом по Z    2';});
+    reject('RD_NICHE',s=>{airLabel(s).text='А–А    Зазор за фасадом по Z    2';});
     reject('RD_CLEARANCE',s=>{rows(s)[1].text=rows(s)[1].text.replace('(П)','(Л)');});
   }
   check('+Z',4,'13');

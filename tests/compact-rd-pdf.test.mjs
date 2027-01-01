@@ -58,7 +58,7 @@ test('compact RD CLI issues four physical A3 pages, detailed replay retains the 
   const detailed=run('full',['--recipe',save('recipe.json',recipe),'--no-pdf']);
   assert.ok(detailed.report.includePanelSheets && detailed.report.verification.uniquePanelSheets>0);
   assert.deepEqual(detailed.workshop,compact.workshop);
-  assert.ok(detailed.report.sheetFiles.some(s=>s.kind==='panel' && detailed.read(s.svg).includes('Кромка Эмаль (0 мм)')));
+  assert.ok(detailed.report.sheetFiles.some(s=>s.kind==='panel' && detailed.read(s.svg).includes('Все 4 торца, эмаль в цвет')));
   assert.ok(detailed.report.sheetFiles.some(s=>s.kind==='sections' && detailed.read(s.svg).includes('X = 411 мм')));
   const pack=buildMeasuredDrawingPack(recipe,{layout:'compact-rd',shopProfile});
   pack.sheets[2].paperMm=[420,298];

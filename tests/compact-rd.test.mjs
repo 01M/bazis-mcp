@@ -53,17 +53,17 @@ test('compact RD reconciles paint, purchases, body positions and all projections
   assert.deepEqual(pack.workshop.paintedEdges.map(p=>p.lengthMm),[1098,1098,367.5,367.5,1098,1098,367.5,367.5]);
   assert.ok(pack.workshop.paintedEdges.every(p=>!p.deduct && p.thicknessMm===0));
   assert.equal(rows(pack,'panels').at(-1)[5],'367,5×1098');
-  assert.match(svg(pack.sheets[1]),/Кромка Эмаль \(0 мм\)/);
+  assert.match(svg(pack.sheets[1]),/Все 4 торца, эмаль в цвет/);
   assert.equal(pack.bom.totals.bores,1);
   assert.deepEqual(pack.workshop.memberPatterns,[]);
   assert.deepEqual(rows(pack,'hardware').map(row=>[row[1],row[3]]),[
     ['Петля','6'],['Толкатель','2'],['Заглушка','6'],['Саморез','14']]);
-  assert.deepEqual(rows(pack,'local'),[['4','Саморез','A02','14']]);
+  assert.deepEqual(rows(pack,'local'),[['Ф4','Саморез','A02','14']]);
   assert.equal(rows(pack,'body').length,5);
   assert.equal(pack.sheets[3].sourceCoverage.count,5);
   assert.equal(assembly(pack).sourceCoverage.X,338);
   assert.ok(assembly(pack).labels.some(l=>l.text==='Шов между створками    3'));
-  assert.ok(assembly(pack).labels.some(l=>l.text==='А–А    Воздух за фасадом по Z    3'));
+  assert.ok(assembly(pack).labels.some(l=>l.text==='А–А    Зазор за фасадом по Z    3'));
   reject('WORKSHOP_EXPORT',p=>{p.workshop.paintedEdges[0].deduct=true;});
   reject('RD_DATA',p=>{rows(p,'hardware')[1][3]='1';});
   reject('RD_DATA',p=>{rows(p,'local')[0][1]='Петля';});
@@ -155,7 +155,7 @@ test('a pinned connector is purchased per joint, never per drill or unknown serv
   assert.ok(recipe.fittings.every(f=>f.meshPolicy==='drilling-only'));
   const {pack}=exercise(recipe);
   assert.equal(pack.bom.totals.bores,20);
-  assert.deepEqual(rows(pack,'hardware').map(row=>row.slice(2)),hardwareBindings.map(b=>[b.article,'4','Расчёт']));
+  assert.deepEqual(rows(pack,'hardware').map(row=>row.slice(2)),hardwareBindings.map(b=>[b.article,'4','Расчёт','шт.']));
   assert.deepEqual(pack.workshop.memberPatterns,[]);
   assert.ok(pack.workshop.hardware.every(h=>h.boreCount===0));
 });

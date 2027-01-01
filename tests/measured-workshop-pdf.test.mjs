@@ -240,7 +240,7 @@ test('compact A3 audit preserves blocked drilling, actual cutout edges and the s
     for(const cell of section) for(const edge of cell.segments) printed(sample.pages[2],edge);
   }
   const labels=pdfCells(tiers.pdf)[2].map(p=>p.text).join('');
-  for(const text of ['Воздух за фасадом по Z 4','Поз. 13 (Л) 20 / 0,8 / 19,2','Поз. 13 (П) 21 / 0,8 / 20,2'])
+  for(const text of ['Зазор за фасадом по Z 4','Поз. 13 (Л) 20 / 0,8 / 19,2','Поз. 13 (П) 21 / 0,8 / 20,2'])
     assert.ok(labels.includes(text),text);
 });
 

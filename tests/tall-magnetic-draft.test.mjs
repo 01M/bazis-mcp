@@ -71,7 +71,7 @@ function replay(t,size,frontFacing) {
     assert.equal(album.bomTotals.bores,68);
     const sheet=fs.readFileSync(join(outDir,album.sheetFiles[2].svg),'utf8');
     assert.match(sheet,/Ось толкателя    Y = 7/);
-    assert.match(sheet,/Воздух за фасадом по Z    3/);
+    assert.match(sheet,/Зазор за фасадом по Z    3/);
     const pdf=fs.readFileSync(join(outDir,album.albumPdf),'latin1');
     assert.equal(pdf.match(/\/MediaBox /g).length,4);
     const workshop=JSON.parse(fs.readFileSync(join(outDir,album.workshopFile),'utf8'));

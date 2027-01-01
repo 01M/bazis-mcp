@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {property} from '../fixtures/property.mjs';
+import {parsedPiece} from '../fixtures/specification-xml.mjs';
 import {verifyMeasuredXmlAgainstRecipe as verify} from '../scripts/measured-xml-verify.mjs';
 
 const panel = (length, identity, name = 'shelf') => ({
-  name, identity, material:'MDF\rABC', faceSizeMm:[length, 250, 16], finishedThicknessMm:16,
+  name, identity, material:'MDF\rABC', faceSizeMm:[length, 250, 16], coreThicknessMm:16, finishedThicknessMm:16,
   panelOriginMm:[0, 10, 0], localX:[1, 0, 0], localY:[0, 1, 0], localZ:[0, 0, 1]
 });
 const row = (length, path, delta = 0, quantity = 1, name = 'shelf') => ({
-  path, name, quantity, material:'MDF', materialCode:'ABC', thicknessMm:16,
+  path, name, quantity, material:'MDF', materialCode:'ABC', rectangular:'Y',materialThicknessMm:16,thicknessMm:16,
   cutLengthMm:length, finishedLengthMm:length + delta, finishedWidthMm:250, cutWidthMm:250
 });
 const order = panels => ({assemblies:[{blockOriginMm:[0, 0, 0], panels}]});
@@ -47,7 +48,7 @@ test('XML bore tolerance is invariant under translated decimal datums', () => {
       axis:[0,0,1],d:5,t:9,drillMode:2}]}];
     for (const step of [-11,-10,-9,9,10,11]) {
       actual.holes = [{x:(81000+step)/10000,y:150,z:0,dx:0,dy:0,dz:1,type:'Глухое',d:5,t:9}];
-      const result = verify(recipe,{panels:[actual],hardware:[{type:'Фурнитура',quantity:1}]});
+      const result = verify(recipe,{panels:[actual],hardware:[parsedPiece('Фурнитура','PIN')]});
       assert.equal(result.ok,Math.abs(step)<=10,JSON.stringify(result.issues));
     }
   }
@@ -217,7 +218,7 @@ test('panel-indexed bores retain every fitting and assembly origin at kitchen sc
       }
     }
     const recipe = {assemblies, fittings:shuffle(fittings)};
-    const parsed = {panels:shuffle(rows), hardware:[{type:'Фурнитура', quantity:fittings.length}]};
+    const parsed = {panels:shuffle(rows), hardware:[parsedPiece('Фурнитура','PIN',fittings.length)]};
     assert.equal(verify(recipe, parsed).ok, true);
     const bad = parsed.panels[int(0, rows.length - 1)];
     bad.holes[0].t += 0.0011;

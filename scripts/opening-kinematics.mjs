@@ -140,11 +140,14 @@ function hingeMotion(door,axis,sign,left) {
 }
 
 // Hinge side is relative to increasing world width (X on Z fronts, Z on X
-// fronts). Offset components are world [dX,dZ]. The rear edge is unchanged
-// when extending the front, so the pivot stays fixed at the panel corner.
+// fronts). Legacy offsets are world [dX,dZ] from the rear edge. An explicit
+// animation edge belongs to the leaf itself, excluding any projecting pull.
 function doorMotion(door) {
   const envelope = movingEnvelope(door, door.frontFacing);
   const {minMm, maxMm, axis, sign} = envelope;
+  check(door.pivotEdge===undefined || (['front','rear'].includes(door.pivotEdge) &&
+    ['left','right'].includes(door.hingeSide) && door.pivotOffsetMm===undefined),
+    'invalid pivotEdge on '+door.id);
   check(door.hingeKinematics===undefined || ['left','right'].includes(door.hingeSide),'side hinge required');
   if (door.hingeSide === 'bottom') {
     check(Number.isFinite(door.pivotYMm) && Number.isFinite(door.pivotDepthMm) &&
@@ -166,12 +169,18 @@ function doorMotion(door) {
     Number.isFinite(offset[0]) && Number.isFinite(offset[1]), `invalid pivotOffsetMm on ${door.id}`);
   const widthEnd = (left ? minMm : maxMm)[2 - axis];
   const hinge=door.hingeKinematics===undefined?undefined:hingeMotion(door,axis,sign,left);
+  // Measured linkages and catalogue envelopes have their own reference
+  // edges. Only a simple pivot follows the rigid animation exactly.
+  const trajectory=hinge?.spec.trajectory??'pivot';
+  const face=trajectory==='pivot' && door.pivotEdge==='front';
   const advance=hinge?.spec.trajectory==='catalog-envelope'?hinge.spec.thicknessMm:0;
-  const rear = (sign > 0 ? minMm : maxMm)[axis]+sign*advance;
-  const px = (axis === 0 ? rear : widthEnd) + offset[0];
-  const pz = (axis === 2 ? rear : widthEnd) + offset[1];
+  const depth=face ? (sign>0 ? door.maxMm : door.minMm)[axis] :
+    (sign>0 ? minMm : maxMm)[axis]+sign*advance;
+  const px = (axis === 0 ? depth : widthEnd) + offset[0];
+  const pz = (axis === 2 ? depth : widthEnd) + offset[1];
   const s = (left ? 1 : -1) * (axis === 0 ? sign : -sign);
-  return {...envelope, px, pz, s,hinge,left};
+  return {...envelope, px, pz, s,hinge,left,trajectory,
+    pivotEdge:face || trajectory==='catalog-envelope'?'front':'rear'};
 }
 
 function swing(door, angleDeg) {
@@ -1058,10 +1067,15 @@ export function analyzeOpeningKinematics({
   // Keep moving-pair diagnostics (including their limiter candidates) visible
   // before the additional fixed-panel envelope conflicts.
   const conflicts = [...simultaneousConflicts, ...independentConflicts];
+  const sidePivots=normDoors.filter(d=>doors[d.index].pivotEdge!==undefined).map(d=>({
+    doorId:d.id,angleDeg:d.effectiveMaxDeg,trajectory:d.trajectory,pivotEdge:d.pivotEdge,
+    pivotXZMm:[d.px,d.pz]
+  }));
   return {
     ok: conflicts.length === 0,
     checkedDoors: allDoors.length,
     ...(liftSweeps.length ? {liftSweeps} : {}),
+    ...(sidePivots.length ? {sidePivots} : {}),
     checkedDrawers: drawers.length,
     checkedObstacles: normObstacles.length+sideWalls.length+reveals.length,
     ...(hingeClearances.length?{hingeClearances}:{}),

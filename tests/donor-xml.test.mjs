@@ -5,13 +5,13 @@ import {donorAccess,donorJoinery} from '../fixtures/measured-donors.mjs';
 import {fittingSite} from '../fixtures/measured-fittings.mjs';
 import {makeAssemblyTransfer} from '../fixtures/measured-transfer.mjs';
 import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
-import {readSpecificationRows as read, specificationObject as object} from '../fixtures/specification-xml.mjs';
+import {readSpecificationRows as read, specificationObject as object, specificationPiece as piece} from '../fixtures/specification-xml.mjs';
 import {compileMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
 import {verifyMeasuredXmlAgainstRecipe as verify} from '../scripts/measured-xml-verify.mjs';
 
 const identity = id => ['ПользовательскиеСвойства',
   ['Свойство',['Имя','bazis-mcp.measured.identity'],['Значение',id]]];
-const block = (...children) => object('Блок',1,identity('assembly:a/b'),['СписокЭлементов',...children]);
+const block = (...children) => object('Блок',1,identity('assembly:a/b'),['Наименование','Модуль 1'],['СписокЭлементов',...children]);
 function article(id, n=8) {
   const screw=id.startsWith('screw');
   const name=screw?'Test screw 7x50':'Test pin 8x30';
@@ -44,7 +44,7 @@ function panelHoles(i,extra) {
 
 function readback(f) {
   const item={id:f.id,vertices:[],frame:'none',datumMode:f.datumMode,definitions:f.bores};
-  if (!f.donor) return {...item,name:'auxiliary'};
+  if (!f.donor) return {...item,name:'auxiliary\rAUX'};
   const screw=f.kind==='connector', [x,y,z]=f.position, s=x===16?1:-1, o=s===1?0:600;
   const axis=[1,0,0],at=[16,0,0];
   return {...item,ownerAssemblyId:'a/b',connectedPanelIds:f.panelIds,nativeDatumMode:3,
@@ -78,10 +78,10 @@ function sample(extra=false,assemblyAccess=donorAccess()) {
       .map((phase,i)=>({phase,mode:i?'check':'allObjects',verified:true})),
     engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false};
   const xml=read(article('screw_s1_1'),article('pin_s2_1'),
-    ...(extra?[object('Фурнитура',1,identity('mount'),['Наименование','auxiliary'])]:[]));
+    ...(extra?[piece('Фурнитура','AUX',1,'auxiliary',identity('mount'))]:[]));
   xml.panels=recipe.assemblies[0].panels.map((p,i)=>({
     name:p.displayName,identity:p.identity,designation:p.designation,position:String(i+1),quantity:1,
-    material:'МДФ тестовый 16 мм',materialCode:'LAB-MDF16',thicknessMm:16,
+    material:'МДФ тестовый 16 мм',materialCode:'LAB-MDF16',rectangular:'Y',materialThicknessMm:16,thicknessMm:16,
     finishedLengthMm:i<2?187:568,cutLengthMm:i<2?187:568,finishedWidthMm:i<2?800:187,
     cutWidthMm:i<2?800:187,holes:panelHoles(i,extra),bands:[]}));
   const run=(doc=xml,proof=receipt,plan=recipe)=>verify(plan,doc,{receipt:proof,failOnZeroWidthProfiles:true});
@@ -129,6 +129,7 @@ test('donor XML groups consume all installed sites exactly once under their numb
   const wrongOwner=wrap(article('screw_s4_1'),article('pin_s2_2'));
   wrongOwner.hardware[0].identity='assembly:c/d';
   assert.equal(run(wrongOwner).ok,false);
+  assert.equal(run(wrongOwner).hardwareInventory.unexpected.length,2);
   const missing=wrap(article('pin_s2_2'));
   assert.equal(run(missing).issues.some(i=>i.code==='DONOR_COUNT_MISMATCH'),true);
   property('numbered donor representatives and two parallel quantities',12,({pick,shuffle})=>{
@@ -182,7 +183,9 @@ test('donor XML requires native drilling, links, numbering and the matching rece
   const stripped=structuredClone(recipe);
   delete stripped.donorJoinery;
   for (const f of stripped.fittings) delete f.donor;
-  assert.equal(run(xml,receipt,stripped).ok,false);
+  const downgraded=run(xml,receipt,stripped);
+  assert.equal(downgraded.ok,false);
+  assert.ok(downgraded.issues.some(i=>i.code==='DONOR_PROFILE_MISMATCH'));
   const access=donorAccess();
   access.surfaces[0].toolAccess=false;
   assert.equal(sample(false,access).run().ok,false);

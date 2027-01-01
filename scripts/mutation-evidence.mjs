@@ -49,12 +49,17 @@ export async function mutationQueue(copies,items,execute){
 }
 
 export async function checkMutationBaselines(targets,run,copies){
-  const controls=[];
+  const controls=[],suites=[];
   for(const [target,names] of targets){
-    controls.push({target,expectedNames:[...names]});
+    suites.push({target,expectedNames:[...names]});
     // Filtering may skip a setup test, making unchanged code fail too.
     for(const name of names)controls.push({target,name,expectedNames:[name]});
   }
+  // npm test shares the Windows runner at startup. Queue whole suites after
+  // filters, with the most heavily targeted files last. Keep the same timeout
+  // and require both controls to finish before any source edit.
+  suites.sort((a,b)=>a.expectedNames.length-b.expectedNames.length);
+  controls.push(...suites);
   await mutationQueue(copies,controls,async (copy,{target,name,expectedNames})=>{
     const result=await run(target,name,copy);
     assertMutationBaseline(result,name?target+' / '+name:target,expectedNames);

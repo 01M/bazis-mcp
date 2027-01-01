@@ -54,6 +54,25 @@ test('a test that depends on a filtered sibling cannot kill a mutation',async()=
    await checkMutationBaselines(target,()=>pass,[0,1]);
  });
 });
+test('whole mutation suites follow isolated controls with the largest group last',async()=>{
+ const check=async(sizes,workers)=>{
+   const targets=new Map(sizes.map((n,i)=>['suite'+i,new Set(Array.from({length:n},(_,k)=>'case'+k))]));
+   const calls=[];
+   await checkMutationBaselines(targets,async(file,name)=>{
+     calls.push([file,name]);
+     const names=name===undefined?[...targets.get(file)]:[name];
+     return {status:0,log:names.map((n,i)=>'ok '+(i+1)+' - '+n).join('\n')};
+   },[0,1].slice(0,workers));
+   const isolated=[...targets].flatMap(([file,names])=>[...names].map(n=>[file,n]));
+   assert.deepEqual(calls.slice(0,isolated.length),isolated);
+   const whole=calls.slice(isolated.length);
+   assert.deepEqual(whole.map(([file])=>file).sort(),[...targets.keys()].sort());
+   assert.ok(whole.every(([,name])=>name===undefined));
+   assert.deepEqual(whole.map(([file])=>targets.get(file).size),[...sizes].sort((a,b)=>a-b));
+ };
+ await check([12,2,1],2);
+ await propertyAsync('baseline scheduling',16,({int})=>check(Array.from({length:int(2,8)},()=>int(1,10)),int(1,2)));
+});
 test('property: mutation filters are literal and require a unique passing baseline',()=>{
  property('mutation-filter',64,r=>{
    const name='regression '+r.int(0,10000)+r.pick([' (+Z)',' [a-z]+',' {1,4}',' .*$',' ^x|y',' a\\b?']);

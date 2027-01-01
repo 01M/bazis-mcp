@@ -31,7 +31,7 @@ function example(frontFacing = '+Z', facingB = '-X', height = 428, angle = 83.5)
       {id:'b/upper',wing:'B',frontFacing:facingB,quarterTurn:q,blockOriginMm:[0,1430,q>0?941:533],
         spec:{widthMm:408,sections:[{id:'tea',doors}]},panels:[b]}
     ]};
-  const row = (name,length) => ({name,quantity:1,material:'MDF',thicknessMm:16,finishedLengthMm:length,
+  const row = (name,length) => ({name,quantity:1,material:'MDF',rectangular:'Y',materialThicknessMm:16,thicknessMm:16,finishedLengthMm:length,
     finishedWidthMm:height,cutLengthMm:length-2,cutWidthMm:height-2,
     bands:[length,height,height,length].map(lengthMm => ({
       material:'PVC',thicknessMm:1,widthMm:16,lengthMm,clipPanel:true

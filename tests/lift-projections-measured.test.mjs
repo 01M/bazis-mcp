@@ -14,7 +14,7 @@ function parsedRows() {
   function add(name,length,width,quantity = 1) {
     const upright = /^(side|partition)-/.test(name), door = name.startsWith('door-');
     const edges = door ? [width,width,length,length] : name === 'corner-filler' ? [] : [upright ? width : length];
-    panels.push({name,quantity,material:'MDF',thicknessMm:16,finishedLengthMm:length,finishedWidthMm:width,
+    panels.push({name,quantity,material:'MDF',rectangular:'Y',materialThicknessMm:16,thicknessMm:16,finishedLengthMm:length,finishedWidthMm:width,
       cutLengthMm:length-(door ? 2 : Number(upright)),cutWidthMm:width-(door ? 2 : Number(!upright && edges.length > 0)),
       bands:edges.map(lengthMm=>({material:'PVC',widthMm:16,thicknessMm:1,lengthMm,clipPanel:true}))});
   }

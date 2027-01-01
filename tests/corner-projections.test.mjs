@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { property } from '../fixtures/property.mjs';
+import { parsedPiece } from '../fixtures/specification-xml.mjs';
 import { buildMeasuredDrawingPack } from '../scripts/measured-drawings-model.mjs';
 import { verifyMeasuredDrawingPack } from '../scripts/measured-drawings-verify.mjs';
 import { verifyMeasuredXmlAgainstRecipe } from '../scripts/measured-xml-verify.mjs';
@@ -39,13 +40,13 @@ function example(frontFacing = '+Z', facingB = '+X', hingeSide = 'left', angle =
     ],fittings:[{id:'support',kind:'shelfSupport',assembly:'rigid',requiredMemberPatterns:['D5'],bores:[
       {panelId:side.identity,at:[x0+side.panelOriginMm[0]+q*35,100,z0-16*q],axis:[0,0,q],d:5,t:9,drillMode:2}
     ]}]};
-  const xml = {hardware:[{type:'Фурнитура',code:'D5',quantity:1}],panels:[
-    {name:'countertop',quantity:1,material:'HPL',finishedLengthMm:1280,finishedWidthMm:600,cutLengthMm:1280,cutWidthMm:600,thicknessMm:38},
-    {name:'countertop',quantity:1,material:'HPL',finishedLengthMm:950,finishedWidthMm:610,cutLengthMm:950,cutWidthMm:610,thicknessMm:38,
+  const xml = {hardware:[parsedPiece('Фурнитура','D5')],panels:[
+    {name:'countertop',quantity:1,material:'HPL',finishedLengthMm:1280,finishedWidthMm:600,cutLengthMm:1280,cutWidthMm:600,rectangular:'Y',materialThicknessMm:38,thicknessMm:38},
+    {name:'countertop',quantity:1,material:'HPL',finishedLengthMm:950,finishedWidthMm:610,cutLengthMm:950,cutWidthMm:610,rectangular:'Y',materialThicknessMm:38,thicknessMm:38,
       grooves:[{sign:'sink',name:'sink',type:'0',lengthMm:200,widthMm:350,depthMm:38}]},
     {name:'side-left',quantity:1,material:'MDF',finishedLengthMm:592,finishedWidthMm:862,cutLengthMm:591,cutWidthMm:862,
-      thicknessMm:16,bands:[edge],holes:[{x:35,y:100,z:0,d:5,t:9,type:'Глухое',dx:0,dy:0,dz:1}]},
-    {name,quantity:1,material:'MDF',finishedLengthMm:946,finishedWidthMm:858,cutLengthMm:946,cutWidthMm:858,thicknessMm:16}
+      rectangular:'Y',materialThicknessMm:16,thicknessMm:16,bands:[edge],holes:[{x:35,y:100,z:0,d:5,t:9,type:'Глухое',dx:0,dy:0,dz:1}]},
+    {name,quantity:1,material:'MDF',finishedLengthMm:946,finishedWidthMm:858,cutLengthMm:946,cutWidthMm:858,rectangular:'Y',materialThicknessMm:16,thicknessMm:16}
   ]};
   return {recipe,xml};
 }

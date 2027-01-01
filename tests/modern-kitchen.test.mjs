@@ -203,7 +203,8 @@ function document(recipe) {
     const [name,article]=p.material.split('\r');
     return tag('ТипОбъекта','Панель')+tag('Наименование',p.name)+tag('Количество',1)+
       tag('Длина',w)+tag('Ширина',h)+tag('Длина_готовой_детали',x)+tag('Ширина_готовой_детали',y)+
-      tag('ОбщаяТолщина',t)+tag('ОсновнойМатериал',tag('Наименование',name)+tag('Код',article))+
+      tag('ОбщаяТолщина',t)+tag('Прямоугольная','Y')+
+      tag('ОсновнойМатериал',tag('Наименование',name)+tag('Код',article)+tag('Толщина',p.coreThicknessMm))+
       bands+tag('СписокПазов',cuts);
   })).map((row,i)=>tag('Объект',tag('Позиция',i+1)+row)).join('');
   return tag('Проект',tag('Изделие',tag('СписокЭлементов',rows)));

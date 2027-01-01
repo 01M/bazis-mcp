@@ -67,7 +67,7 @@ test('enamel lift requires four painted edges with zero tape deduction in recipe
     assert.equal(appliedDefaults.find(d=>d.subject===leaf.identity && d.parameter==='paintedEdgeDeductionMm').value,0);
     const stock=(name,finishedLengthMm,finishedWidthMm,thicknessMm=16)=>({name,quantity:1,
       material:'МДФ под эмаль '+thicknessMm+' мм',finishedLengthMm,finishedWidthMm,thicknessMm,
-      cutLengthMm:finishedLengthMm,cutWidthMm:finishedWidthMm,bands:[]});
+      cutLengthMm:finishedLengthMm,cutWidthMm:finishedWidthMm,bands:[],rectangular:'Y',materialThicknessMm:thicknessMm});
     const xml={panels:[stock('side-left',350,height),stock('side-right',350,height),
       stock('bottom',width-32,350),stock('top',width-32,350),stock('door-top',width-4,height-4,18)],hardware:[]};
     assert.deepEqual(verifyXml(recipe,xml).issues,[]);

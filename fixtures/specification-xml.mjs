@@ -18,3 +18,22 @@ export function readSpecificationRows(...rows) {
 
 export const specificationObject = (type, quantity, ...fields) =>
   ['Объект', ['ТипОбъекта', type], ...fields, ['Количество', quantity]];
+
+export const specificationPiece = (type, code, quantity = 1, name = code, ...fields) =>
+  specificationObject(type, quantity, ['Код',code], ['Наименование',name], ...fields,
+    ['ОсновнойМатериал',['Код',code],['Наименование',name],['Количество',quantity],['ЕдИзм','шт']]);
+
+export function fittingXml(code, quantity) {
+  function emit(node) {
+    if (!Array.isArray(node)) return String(node).replaceAll('&','&amp;').replaceAll('<','&lt;');
+    const [tag,...children] = node;
+    return '<'+tag+'>'+children.map(emit).join('')+'</'+tag+'>';
+  }
+  return emit(specificationPiece('Фурнитура',code,quantity));
+}
+
+// Standalone verifier cases supply parsed values independently of the reader.
+export const parsedPiece = (type, code, quantity = 1, name = code) => ({
+  type, code, quantity, name, objectCode:code, ownQuantity:quantity, parentMultiplier:1,
+  hasMainMaterial:true, materialCode:code, materialName:name, materialQuantity:quantity, materialUnit:'шт'
+});

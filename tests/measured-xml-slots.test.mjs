@@ -6,10 +6,10 @@ import {verifyMeasuredXmlAgainstRecipe as verify} from '../scripts/measured-xml-
 
 const slot = n => 'СписокКромок' + n;
 const tape = lengthMm => ({material:'PVC',widthMm:16,lengthMm,thicknessMm:1,clipPanel:true});
-const panel = (name,x,y) => ({name,identity:'a/'+name,material:'MDF',finishedThicknessMm:16,faceSizeMm:[x,y,16]});
+const panel = (name,x,y) => ({name,identity:'a/'+name,material:'MDF',coreThicknessMm:16, finishedThicknessMm:16,faceSizeMm:[x,y,16]});
 
 function frontRow(name,x,y,dx,dy,n,edgeLength) {
-  return object('Панель',1,['Наименование',name],['ОсновнойМатериал',['Наименование','MDF']],
+  return object('Панель',1,['Наименование',name],['Прямоугольная','Y'],['ОсновнойМатериал',['Наименование','MDF'],['Толщина',16]],
     ['Длина_готовой_детали',x],['Ширина_готовой_детали',y],['ОбщаяТолщина',16],
     ['Длина_детали_без_облицовки',x-dx],['Ширина_детали_без_облицовки',y-dy],
     [slot(n),['Кромка',['Наименование','PVC'],['ДлинаБезСвеса',edgeLength],
@@ -31,7 +31,7 @@ test('numbered XML slots distinguish equal-length local edges', () => {
     bands:['left','right','top','bottom'].map(edge => ({...tape(400),edge,material:'PVC\r'+edge}))};
   const recipe = {assemblies:[{blockOriginMm:[0,0,0],panels:[p]}]};
   const bands = ['left','right','top','bottom'].map((code,i) => ({...tape(400),code,slot:slot(i+1)}));
-  const door = {name:'door',quantity:1,material:'MDF',thicknessMm:16,
+  const door = {name:'door',quantity:1,material:'MDF',rectangular:'Y',materialThicknessMm:16,thicknessMm:16,
     finishedLengthMm:400,finishedWidthMm:400,cutLengthMm:398,cutWidthMm:398};
   const check = list => verify(recipe,{hardware:[],panels:[{...door,bands:list}]});
   assert.equal(check(bands.toReversed()).edgeSideStatus,'verified');

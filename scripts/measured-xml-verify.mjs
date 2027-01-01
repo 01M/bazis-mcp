@@ -318,6 +318,12 @@ function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false, i
   if (!near(expected.finishedThicknessMm, num(xmlPanel.thicknessMm))) {
     mismatches.push(`thickness ${xmlPanel.thicknessMm} !== ${expected.finishedThicknessMm}`);
   }
+  if (!near(expected.coreThicknessMm, num(xmlPanel.materialThicknessMm))) {
+    mismatches.push(`material thickness ${xmlPanel.materialThicknessMm} !== ${expected.coreThicknessMm}`);
+  }
+  // Curved plans are refused before matching. Machining and veneers do not
+  // change the rectangular outline of the underlying blank.
+  if (xmlPanel.rectangular !== 'Y') mismatches.push('expected rectangular panel');
   if (expectedArtPos !== undefined && String(xmlPanel.position ?? '').trim() !== String(expectedArtPos).trim()) {
     mismatches.push(`position ${xmlPanel.position} !== ${expectedArtPos}`);
   }
@@ -361,6 +367,7 @@ function matchingPanels(exp, artPos, ignoreNames, buckets) {
     // The row identifies exactly one representative. Every other physical
     // member has passed the same geometry, machining and ArtPos checks above.
     const representative = !group.bindIdentity || (group.row.identity === exp.identity &&
+      group.row.name === exp.name &&
       (!group.row.designation || group.row.designation === exp.designation));
     for (let j = group.start + (representative ? 0 : 1); j < group.end; j++) matches.push(j);
   }
@@ -431,18 +438,32 @@ function takeUnpinned(item, bound) {
   const name = bound.unpinned.get(item.identity);
   return item.quantity === 1 && !!name &&
     name === item.name + (item.code ? '\r'+item.code : '') &&
-    (item.materialName === undefined || item.materialName === item.name) &&
-    (item.materialCode === undefined || item.materialCode === item.code) &&
     bound.unpinned.delete(item.identity);
+}
+
+// Material and object are parallel accounting records. An empty database
+// unit delegates to the model. A conflicting unit may never be overridden.
+function countedPieces(item) {
+  const unit = item.materialUnit === '' ? item.materialModelUnit : item.materialUnit;
+  if (item.hasMainMaterial !== true || item.code !== item.objectCode ||
+      unit !== 'шт' || (item.unit !== undefined && item.unit !== 'шт') ||
+      (item.materialModelUnit !== undefined && item.materialModelUnit !== 'шт') ||
+      !Number.isSafeInteger(item.ownQuantity) || item.ownQuantity <= 0 ||
+      !Number.isSafeInteger(item.parentMultiplier) || item.parentMultiplier <= 0 ||
+      item.materialQuantity !== item.ownQuantity ||
+      item.ownQuantity * item.parentMultiplier !== item.quantity)
+    return false;
+  return true;
+}
+
+function sameArticle(item) {
+  return countedPieces(item) && !!item.objectCode && item.materialCode === item.objectCode &&
+    !!item.name && item.materialName === item.name;
 }
 
 function boundLeaf(item, group, parents) {
   if (item.type !== 'Фурнитура' || item.containerTag !== false ||
-      item.hasChildren !== false || item.hasMainMaterial !== true || item.code !== item.objectCode ||
-      item.materialUnit !== 'шт' || (item.unit !== undefined && item.unit !== 'шт') ||
-      (item.materialModelUnit !== undefined && item.materialModelUnit !== 'шт') ||
-      !Number.isSafeInteger(item.ownQuantity) || item.materialQuantity !== item.ownQuantity ||
-      item.ownQuantity * item.parentMultiplier !== item.quantity)
+      item.hasChildren !== false || !countedPieces(item))
     return;
   // A top-level representative is normal. Never borrow another module's
   // wrapper or count a material record as a second copy of the group.
@@ -496,8 +517,9 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   }
 
   const issues = [];
-  const bindIdentity = recipe.assemblies.some(a => a.displayName !== undefined ||
-    a.panels.some(p => p.displayName !== undefined));
+  const bindIdentity = parsedXml.panels.some(row => row.identity !== undefined) ||
+    recipe.assemblies.some(a => a.displayName !== undefined ||
+      a.panels.some(p => p.displayName !== undefined));
   const signed=recipe.assemblies.some(a=>a.spec?.ledChannels || a.spec?.ledDrivers ||
     a.panels.some(p=>usesOperationSigns(p.grooves)));
   const collarBindings = recipe.hardwareBindings?.filter(b => b.article === 'D5-collar') ?? [];
@@ -554,6 +576,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
         finishedLengthMm: p.faceSizeMm[0],
         finishedWidthMm: p.faceSizeMm[1],
         finishedThicknessMm: p.finishedThicknessMm,
+        coreThicknessMm: p.coreThicknessMm,
         cutLengthMm,
         cutWidthMm,
         bands: numbered ? bands.map(b => ({...b, slot:expectedBandSlot(b.edge, p, asm)})) : bands,
@@ -568,8 +591,14 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   const receiptArtPos = checkedReceiptPositions(recipe, options.receipt, issues);
   if (bindIdentity) {
     const owners = new Map(recipe.assemblies.flatMap(a=>a.panels.map(p=>[p.identity,'assembly:'+a.id])));
-    const blocks = new Map(parsedXml.hardware.filter(r=>r.identity?.startsWith('assembly:'))
-      .map(r=>[r.path?.join('/'),r.identity]));
+    const names = new Map(recipe.assemblies.map(a=>['assembly:'+a.id,a.displayName ?? a.blockName]));
+    const blocks = new Map();
+    for (const row of parsedXml.hardware) {
+      if (!row.identity?.startsWith('assembly:')) continue;
+      blocks.set(row.path?.join('/'),row.identity);
+      if (!names.has(row.identity) || row.name !== names.get(row.identity))
+        issues.push({code:'XML_ASSEMBLY_NAME_MISMATCH',identity:row.identity,path:row.path});
+    }
     for (const row of parsedXml.panels) {
       for (let depth=2; depth<row.path?.length; depth++) {
         const owner = blocks.get(row.path.slice(0,depth).join('/'));
@@ -644,7 +673,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       ?? expandedXmlPanels.find((_, j) => matchXmlToExp[j] === -1);
     const details = candidate ? comparePanel(exp, candidate, expArtPos, ignoreNames, issues) : ['missing XML panel'];
     if (candidate && bindIdentity && !details.length)
-      details.push('Missing, conflicting or reused XML panel identity or designation');
+      details.push('Missing, conflicting or reused XML representative identity, name or designation');
     issues.push({
       code: 'PANEL_MISMATCH',
       identity: exp.identity,
@@ -677,9 +706,24 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   // a free-form display name; preserve spaces in composite article numbers.
   const patterns = [...expectedPatternTotals].map(([pattern, expectedCount]) => {
     const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const suffix = pattern === '70T3550' ? '(?:\\.TLMB)?' : '';
-    return { pattern, expectedCount, observedCount:0, re:new RegExp('(?:^|\\s)' + escaped + suffix + '(?=\\s|$)') };
+    const suffix = pattern === '70T3550' ? '\\.TLMB' : '';
+    return { pattern, expectedCount, observedCount:0, re:new RegExp('(?:^|\\s)' + escaped + suffix + '(?=\\s|$)'),
+      articles:new Map() };
   });
+  // A native caption can include the complete catalog article after CR.
+  // Preserve variants and multiplicity even when both XML records agree.
+  for (const fitting of Array.isArray(observed) ? observed : []) {
+    for (const member of Array.isArray(fitting?.members) ? fitting.members : [fitting]) {
+      const [name,article] = String(member?.name ?? '').split('\r');
+      if (!article) continue;
+      const code = article.trim().replace(/\s+/gu,' ');
+      for (const {re,articles} of patterns) {
+        if (re.exec(code)?.index !== 0) continue;
+        const key = name.trim()+'\r'+code;
+        articles.set(key,(articles.get(key) ?? 0)+1);
+      }
+    }
+  }
   const inventory = { expected: [], auxiliary: [], unexpected: [] };
   const collarPattern = collarBindings.length && patterns.find(p => p.pattern === 'D5');
   const wrappers = [];
@@ -736,6 +780,17 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       }
     } else if (matches.length === 1 && (rigid || item.type === 'Сборка' || item.type === 'Профиль')) {
       const match = matches[0];
+      const key = item.name+'\r'+code;
+      const available = match.articles.get(key) ?? 0;
+      if (!sameArticle(item) || match.re.exec(label).index !== 0 ||
+          (match.articles.size ? available < q :
+            match.pattern === '70T3550' && !/^70T3550\.TLMB(?: V50 NI)?$/.test(code))) {
+        inventory.unexpected.push({...row, reason:'article-material-mismatch', materialCode:item.materialCode,
+          ownQuantity:item.ownQuantity, materialQuantity:item.materialQuantity,
+          materialUnit:item.materialUnit, materialModelUnit:item.materialModelUnit});
+        continue;
+      }
+      if (match.articles.size) match.articles.set(key,available-q);
       match.observedCount += q;
       if (rigid) observedRigidFasteners += q;
       const excess = Math.min(q, Math.max(0, match.observedCount - match.expectedCount));
@@ -747,7 +802,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       // Only the known MOVENTO zero-width companion; strict mode still rejects it.
       profileBudget -= q;
       inventory.auxiliary.push({...row, reason:'zero-width-companion'});
-    } else if (rigid && anonymous + q <= unpinnedRigid && (!bound || takeUnpinned(item, bound))) {
+    } else if (rigid && anonymous + q <= unpinnedRigid && sameArticle(item) && (!bound || takeUnpinned(item, bound))) {
       anonymous += q;
       observedRigidFasteners += q;
       inventory.expected.push({...row, reason:'quantity-only'});

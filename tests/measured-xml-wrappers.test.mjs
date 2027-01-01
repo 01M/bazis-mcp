@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { property } from '../fixtures/property.mjs';
-import { readSpecificationRows, specificationObject as object } from '../fixtures/specification-xml.mjs';
+import { readSpecificationRows, specificationObject as object, specificationPiece } from '../fixtures/specification-xml.mjs';
 import { verifyMeasuredXmlAgainstRecipe } from '../scripts/measured-xml-verify.mjs';
 
 const rail = '760H4000S', lock = 'T51.7601', kit = '760H4000B';
 const member = (code, quantity = 1, type = 'Сборка') =>
-  object(type, quantity, ['ОсновнойМатериал', ['Код', code]]);
+  specificationPiece(type,code,quantity);
 const members = () => [member(rail), member(lock), member(lock)];
 const block = (children, quantity = 1) =>
   ['Блок', ['ТипОбъекта', 'Блок'], ['СписокЭлементов', ...children], ['Количество', quantity]];
@@ -47,6 +47,9 @@ test('coded XML wrappers require matched descendant articles and no main materia
   const repeated = { type: 'Сборка', code: rail };
   unexpected(check([wrapper(members(), repeated)]), rail);
   unexpected(check([wrapper([], repeated), member(lock, 2)]), rail);
+  const emptyContainer = member(rail);
+  emptyContainer[0] = 'Сборка';
+  unexpected(check([emptyContainer, member(lock,2)]), rail);
   unexpected(check([wrapper([member(lock, 2)], {
     ...repeated, material: ['ОсновнойМатериал', ['Код', rail]]
   })]), rail);

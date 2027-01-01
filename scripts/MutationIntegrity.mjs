@@ -49,6 +49,9 @@ import {joineryPairMutations} from './joinery-pair-mutations.mjs';
 import {measuredDonorMutations} from './measured-donor-mutations.mjs';
 import {measuredDonorRuntimeMutations} from './measured-donor-runtime-mutations.mjs';
 import {donorXmlMutations} from './donor-xml-mutations.mjs';
+import {measuredMaterialXmlMutations} from './measured-material-xml-mutations.mjs';
+import {package2cMotionMutations} from './package2c-motion-mutations.mjs';
+import {drawingPreflightMutations} from './drawing-preflight-mutations.mjs';
 const swing='continuous lower pivot catches a transient toe collision in both signed axes';
 const aperture='shared stock, pivot and explicit relief are required by the installed opening';
 const equipment='equipment keepout rejects foreign panels and mount datums while construction edits remain visible';
@@ -57,6 +60,7 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 const mutations=[
+ ...measuredMaterialXmlMutations,...package2cMotionMutations,...drawingPreflightMutations,
  ...joineryPairMutations,...measuredDonorMutations,...measuredDonorRuntimeMutations,...donorXmlMutations,
  ...displayNameMutations,...joineryControllerMutations,...joineryReviewMutations,...joineryRuntimeMutations,
  ...contactMutations,...finishPolicyMutations,...d5XmlMutations,
@@ -407,7 +411,7 @@ const mutations=[
  ["corner-seam","scripts/measured-joinery.mjs","tests/corner-hardware.test.mjs","corner hinges, shelf supports and seam offsets use the rotated carrier faces",[["const turn = first.owner.quarterTurn;","const turn = 0;"]]],
  ["corner-drill-axis","scripts/measured-corner.mjs","tests/corner-hardware.test.mjs","corner MOVENTO retains local box size and checks the four world bores",[["axis:rotateVector(h.axis,turn)","axis:h.axis"]]],
  ["corner-mount-round","scripts/measured-corner.mjs","tests/corner-hardware.test.mjs","corner MOVENTO retains local box size and checks the four world bores",[["shift[i]===0?n:Math.round((n+shift[i])*1000)/1000","Math.round((n+shift[i])*1000)/1000"]]],
- ["corner-plan-pivot","scripts/measured-drawings-model.mjs","tests/corner-projections.test.mjs","corner plan checks the return footprint, cutout and split door sweep independently",[["cx:positive ? x1 : x2,","cx:positive ? x2 : x1,"]]],
+ ["corner-plan-pivot","scripts/measured-drawings-model.mjs","tests/corner-projections.test.mjs","corner plan checks the return footprint, cutout and split door sweep independently",[["cx:positive !== face ? x1 : x2,","cx:positive !== face ? x2 : x1,"]]],
  ["corner-plan-omit","scripts/measured-drawings-verify.mjs","tests/corner-projections.test.mjs","corner plan checks the return footprint, cutout and split door sweep independently",[["if (recipe.corner) verifyCornerPlan(recipe, sheet, addIssue);",""]]],
  ["corner-xml-band","scripts/measured-xml-verify.mjs","tests/corner-projections.test.mjs","corner XML preserves local clipping and signed bore direction",[["panel.localX?.[quarterTurn ? 0 : 2]","panel.localX?.[2]"]]],
  ["corner-xml-drill","scripts/measured-xml-verify.mjs","tests/corner-projections.test.mjs","corner XML preserves local clipping and signed bore direction",[["dz: dot(b.axis, panel.localZ)","dz: b.axis[2]"]]],
@@ -894,7 +898,7 @@ const mutations=[
  ["fixture-drive-relative","scripts/local-files.mjs","tests/local-fixture.test.mjs","fixture search requires absolute local app data and refuses a redirected lab root",[["path.parse(target).root.length === 1","false"]]],
  ["fixture-relative-lab","scripts/local-files.mjs","tests/local-fixture.test.mjs","fixture search requires absolute local app data and refuses a redirected lab root",[["!target || !path.isAbsolute(target) ||","!target ||"]]],
  ["drawing-swing-clamp","scripts/measured-drawings-model.mjs","tests/measured-drawings.test.mjs","overview SVG and DXF follow the true angle and rear hinge on both sides and front planes",[["return panel.openingAngleDeg;","return Math.min(115, Math.max(45, panel.openingAngleDeg));"]]],
- ["drawing-swing-front-pivot","scripts/measured-drawings-model.mjs","tests/measured-drawings.test.mjs","overview SVG and DXF follow the true angle and rear hinge on both sides and front planes",[["cx: isLeft ? x1 : x2, cy: y1","cx: isLeft ? x1 : x2, cy: y2"]]],
+ ["drawing-swing-front-pivot","scripts/measured-drawings-model.mjs","tests/measured-drawings.test.mjs","overview SVG and DXF follow the true angle and rear hinge on both sides and front planes",[["cx: isLeft ? x1 : x2, cy: face ? y2 : y1","cx: isLeft ? x1 : x2, cy: face ? y1 : y2"]]],
  ["drawing-swing-dxf","scripts/measured-drawings-render.mjs","tests/measured-drawings.test.mjs","overview SVG and DXF follow the true angle and rear hinge on both sides and front planes",[["pair(50, round3(dxfStart));","pair(50, round3(a.startDeg));"]]],
  ["drawing-swing-guess","scripts/measured-drawings-model.mjs","tests/measured-drawings.test.mjs","an old drawing needs unambiguous per-door evidence and a drawer never gets a sweep",[["?? door?.effectiveAngleDeg;","?? door?.effectiveAngleDeg ?? 90;"]]],
  ["drawing-swing-skip","scripts/measured-drawings-verify.mjs","tests/measured-drawings.test.mjs","independent verifier detects forged door symbols even if BOM agrees",[["verifyDoorSymbols(recipe, pack.sheets, options.kinematics, addIssue, bands);",""]]],

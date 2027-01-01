@@ -51,7 +51,7 @@ test('strict rear XML separates displaced cuts and preserves legacy marks',()=>{
     const panels=recipe.assemblies[0].panels.map((p,i)=>{
       const [w,h,t]=p.faceSizeMm;
       return {name:p.name,material:p.material,quantity:1,finishedLengthMm:w,finishedWidthMm:h,
-        cutLengthMm:w,cutWidthMm:h,thicknessMm:t,grooves:i<4?[{type:0,name:'Rear',sign:signs[i],
+        cutLengthMm:w,cutWidthMm:h,rectangular:'Y',materialThicknessMm:t,thicknessMm:t,grooves:i<4?[{type:0,name:'Rear',sign:signs[i],
           lengthMm:i<2?784:568,widthMm:0,depthMm:0}]:[]};
     });
     const check=r=>verifyMeasuredXmlAgainstRecipe(r,{panels,hardware:[]},{failOnZeroWidthProfiles:true});

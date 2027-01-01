@@ -6,8 +6,8 @@ import { verifyMeasuredXmlAgainstRecipe } from '../scripts/measured-xml-verify.m
 // Literal parsed rows, independent of the draft builder and XML projection code.
 function sample() {
   const panel = { identity:'a/p', name:'P', material:'M', faceSizeMm:[200,100,16],
-    finishedThicknessMm:16, panelOriginMm:[0,0,0], localX:[1,0,0], localY:[0,1,0], localZ:[0,0,1] };
-  const row = { name:'P', quantity:1, position:'7', material:'M', thicknessMm:16,
+    coreThicknessMm:16, finishedThicknessMm:16, panelOriginMm:[0,0,0], localX:[1,0,0], localY:[0,1,0], localZ:[0,0,1] };
+  const row = { name:'P', quantity:1, position:'7', material:'M', rectangular:'Y',materialThicknessMm:16,thicknessMm:16,
     finishedLengthMm:200, finishedWidthMm:100, cutLengthMm:200, cutWidthMm:100 };
   const recipe = { assemblies:[{blockOriginMm:[0,0,0], panels:[panel]}] };
   const xml = { panels:[row], hardware:[] };

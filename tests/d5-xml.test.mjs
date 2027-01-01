@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { property } from '../fixtures/property.mjs';
 import { fittingSite } from '../fixtures/measured-fittings.mjs';
 import { supportSample } from '../fixtures/shelf-support-calibration.mjs';
-import { readSpecificationRows as read, specificationObject as object } from '../fixtures/specification-xml.mjs';
+import { readSpecificationRows as read, specificationObject as object, specificationPiece as piece } from '../fixtures/specification-xml.mjs';
 import { verifyMeasuredXmlAgainstRecipe as verify } from '../scripts/measured-xml-verify.mjs';
 
 const name = 'Полкодержатель D5 никель';
@@ -15,7 +15,7 @@ const collar = (id='mount1-left-rear', q=4) => object('Фурнитура', q,
   ['ОсновнойМатериал', ['ID', 52], ['Код','16'], ['Наименование', name],
     ['Количество', q], ['ЕдИзм','шт'], ['ЕдИзмСМодели','шт']]);
 const block = (n,row) => object('Блок', n, identity('assembly:a/b'), ['СписокЭлементов',row]);
-const members = ['2574 20','2574 50'].map(code => object('Фурнитура', 4, ['Код',code]));
+const members = ['2574 20','2574 50'].map(code => piece('Фурнитура',code,4));
 
 function replay(withDowel=false) {
   const joint = fittingSite('dowel');
@@ -27,7 +27,8 @@ function replay(withDowel=false) {
     numberingEvidence:['numbering','numbering-check','reload-candidate','reload-published']
       .map((phase,i) => ({phase, mode:i?'check':'allObjects', verified:true})),
     engineeringApproved:false, productionApproved:false, manufacturingBlankSizesVerified:false, attachmentVerified:false};
-  const xml = read(collar(), ...members, ...(withDowel?[object('Фурнитура',1,['Наименование','dowel'],identity('mount'))]:[]));
+  if (withDowel) receipt.inspection.fittings.find(f=>f.id==='mount').name='dowel\rPIN';
+  const xml = read(collar(), ...members, ...(withDowel?[piece('Фурнитура','PIN',1,'dowel',identity('mount'))]:[]));
   // Independent local stock and drilling for the synthetic 632 x 360 cabinet.
   const cuts = [[359,800],[359,800],[600,359],[600,359],[597.2,357.6],[595.9,358.4]];
   const hole = (x,y,z,d,t,dx=0,dz=1) => ({x,y,z,d,t,dx,dy:0,dz,type:'Глухое'});
@@ -40,7 +41,7 @@ function replay(withDowel=false) {
     if (withDowel && i===0) holes.push(hole(320,8,0,6,8));
     if (withDowel && i===2) holes.push(hole(0,40,8,6,8,1,0));
     return {name:p.name, quantity:1, position:String(i+1), material:'МДФ тестовый 16 мм', materialCode:'LAB-MDF16',
-      finishedLengthMm:p.faceSizeMm[0], finishedWidthMm:p.faceSizeMm[1], thicknessMm:16,
+      finishedLengthMm:p.faceSizeMm[0], finishedWidthMm:p.faceSizeMm[1], rectangular:'Y',materialThicknessMm:16,thicknessMm:16,
       cutLengthMm:cuts[i][0], cutWidthMm:cuts[i][1], holes,
       bands:p.bands.map((b,j) => ({...b,slot:'СписокКромок'+(i<2?2:i<4?4:[1,2,4,3][j])}))};
   });

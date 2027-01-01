@@ -24,7 +24,7 @@ function inventory(recipe) {
   const panels = receipt.inspection.assemblies[0].panels.map(p=>({
     name:p.name,identity:p.identity,designation:p.designation,position:p.articlePosition,
     material:'МДФ 16',quantity:1,finishedLengthMm:p.finishedSizeMm[0],finishedWidthMm:p.finishedSizeMm[1],
-    cutLengthMm:p.finishedSizeMm[0],cutWidthMm:p.finishedSizeMm[1],thicknessMm:16
+    cutLengthMm:p.finishedSizeMm[0],cutWidthMm:p.finishedSizeMm[1],rectangular:'Y',materialThicknessMm:16,thicknessMm:16
   }));
   return {receipt,xml:{panels,hardware:[]}};
 }
@@ -103,7 +103,7 @@ test('display XML rejects a namesake swap even when geometry grouping ignores la
       assert.equal(verifyXml(recipe,copy).ok,false);
     }
     xml.panels[0].name='Иное имя';
-    assert.equal(verifyXml(recipe,xml,{receipt}).ok,!comparePanelNames);
+    assert.equal(verifyXml(recipe,xml,{receipt}).ok,false);
     const [left,right]=receipt.inspection.assemblies[0].panels;
     left.designation=right.designation;
     assert.ok(verifyXml(recipe,xml,{receipt}).issues.some(i=>i.code==='RECEIPT_DISPLAY_BINDING_MISMATCH'));

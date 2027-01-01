@@ -262,7 +262,7 @@ test('Gola XML rejects a displaced groove even with matching stale recipe and ex
     const [w,h,t]=p.faceSizeMm;
     return {name:p.name,material:p.material,position:recipe.assemblies[0].panels.indexOf(p)+1,
       quantity:1,finishedLengthMm:w,finishedWidthMm:h,
-      cutLengthMm:w,cutWidthMm:h,thicknessMm:t,grooves:p.role==='side'?['GOLA-L-gola:0:H:872:355:380:56:16:gola-L',
+      cutLengthMm:w,cutWidthMm:h,rectangular:'Y',materialThicknessMm:t,thicknessMm:t,grooves:p.role==='side'?['GOLA-L-gola:0:H:872:355:380:56:16:gola-L',
         'GOLA-C-gola:0:H:450:355:380:72:16:gola-C1'].map((sign,i)=>({type:0,name:i?'Gola C':'Gola L',sign,
           lengthMm:25,widthMm:0,depthMm:0})):[]};
   });

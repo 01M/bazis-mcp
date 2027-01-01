@@ -1,3 +1,4 @@
+import {fittingXml} from '../fixtures/specification-xml.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
@@ -232,9 +233,10 @@ test('independent XML after a 20 mm resize verifies 28 bores and rejects a stale
   const point=(x,y,z,d,t,dz)=>tag('Отверстие',fields({ПозицияX:x,ПозицияY:y,ПозицияZ:z,
     Диаметр:d,Глубина:t,Тип:'Глухое',НаправлениеX:0,НаправлениеY:0,НаправлениеZ:dz}));
   const panel=(name,l,w,holes=[])=>tag('Объект',fields({ТипОбъекта:'Панель',Наименование:name,
-    ОсновнойМатериал:tag('Наименование','LAB'),Длина:l,Ширина:w,ОбщаяТолщина:16,Отверстия:holes.join(''),Количество:1}));
+    ОсновнойМатериал:fields({Наименование:'LAB',Толщина:16}),Прямоугольная:'Y',
+    Длина:l,Ширина:w,ОбщаяТолщина:16,Отверстия:holes.join(''),Количество:1}));
   const parts=['71B3550','173L6100','2574 20','2574 36'].map(code=>
-    tag('Объект',fields({ТипОбъекта:'Фурнитура',Код:code,Количество:4})));
+    fittingXml(code,4));
   for(const frontFacing of ['-Z','+Z']){
     const result=await editTool({measured,materialName:'LAB',frontFacing,frontEdgeBand:null,
       operations:[resize({width:920})]});

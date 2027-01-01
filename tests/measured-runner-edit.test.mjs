@@ -1,3 +1,4 @@
+import {fittingXml} from '../fixtures/specification-xml.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
@@ -78,8 +79,9 @@ test('MOVENTO closed XML after resize checks both carriers, all four pilots and 
   const hole=(x,y,z,s)=>tag('Отверстие',fields({ПозицияX:x,ПозицияY:y,ПозицияZ:z,
     Диаметр:2,Глубина:10,Тип:'Глухое',НаправлениеX:0,НаправлениеY:0,НаправлениеZ:s}));
   const panel=(name,l,w,t=16,holes=[])=>tag('Объект',fields({ТипОбъекта:'Панель',Наименование:name,
-    ОсновнойМатериал:tag('Наименование','LAB'),Длина:l,Ширина:w,ОбщаяТолщина:t,Отверстия:holes.join(''),Количество:1}));
-  const article=(code,n)=>tag('Объект',fields({ТипОбъекта:'Фурнитура',Код:code,Количество:n}));
+    ОсновнойМатериал:fields({Наименование:'LAB',Толщина:t}),Прямоугольная:'Y',
+    Длина:l,Ширина:w,ОбщаяТолщина:t,Отверстия:holes.join(''),Количество:1}));
+  const article=fittingXml;
   for(const frame of ['+Z','-Z']) for(const nl of [350,400]){
     // Analytic local panel dimensions for 620 and 1020 mm cabinets, not a projection of the recipe.
     const short=nl===350, p=runnerProject(nl);

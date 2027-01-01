@@ -1464,6 +1464,7 @@ export function analyzeMeasuredMotion(recipe,kCfg) {
         }
       : { minMm: min, maxMm: max };
     const derivedDoors = [];
+    const sideAxes = new Map();
     const hingeInputs=new Map();
     if (kCfg.hingeKinematics!==undefined) {
       check(Array.isArray(kCfg.hingeKinematics) && kCfg.hingeKinematics.length>0 &&
@@ -1528,13 +1529,23 @@ export function analyzeMeasuredMotion(recipe,kCfg) {
           }
         }
         const installed=installedPanelBounds(asm,p,recipe.frontFacing);
+        const block=p.hingeSide!=='top' && asm.animatedBlocks?.find(b=>b.panelIdentities.includes(p.identity));
+        if (block) {
+          const animationEdge=verifySideRotation(asm,p,block,asm.frontFacing??recipe.frontFacing);
+          const animationWorldXZMm=[0,2].map(i=>Math.round(
+            (block.animation.axisStartMm[i]+asm.blockOriginMm[i])*1000)/1000);
+          const installedXZMm=[0,2].map((i,j)=>Math.round(
+            (animationWorldXZMm[j]+installed.minMm[i]-p.worldMinMm[i])*1000)/1000);
+          sideAxes.set(p.identity,{animationEdge,animationWorldXZMm,installedXZMm,angleDeg:p.openingAngleDeg});
+        }
         derivedDoors.push({
           id: p.identity,
+          ...(block?{pivotEdge:sideAxes.get(p.identity).animationEdge}:{}),
           ...(hinge?{hingeKinematics:hinge}:{}),
           ...toKinBounds(installed.minMm, installed.maxMm),
           ...motion,
           hingeSide: p.hingeSide==='top'?'top':asm.quarterTurn===1?(p.hingeSide==='left'?'right':'left'):p.hingeSide,
-          maxAngleDeg: kCfg.doorMaxAngleDeg
+          maxAngleDeg: kCfg.doorMaxAngleDeg ?? (block ? p.openingAngleDeg : undefined)
         });
       }
       if (asm.spec) {
@@ -1571,7 +1582,7 @@ export function analyzeMeasuredMotion(recipe,kCfg) {
     const room=recipe.roomEnvelope && roomMotionInputs(recipe.roomEnvelope.survey,plan.depth,
       recipe.frontFacing,!!corner);
     const {sideWalls,reveals}=room??{};
-    const kinematics = analyzeOpeningKinematics({
+    const sweep = {
       doors: [...derivedDoors, ...(kCfg.extraDoors ?? [])],
       sideWalls,reveals,siteCeilingYMm:recipe.roomEnvelope?.siteCeilingYMm,
       ceilingYMm: kCfg.ceilingYMm,
@@ -1580,7 +1591,43 @@ export function analyzeMeasuredMotion(recipe,kCfg) {
       obstacles: [...(kCfg.obstacles ?? []), ...fixedPanels],
       ...(kCfg.stepDeg !== undefined ? { stepDeg: kCfg.stepDeg } : {}),
       ...(kCfg.travelStepMm !== undefined ? { travelStepMm: kCfg.travelStepMm } : {})
-    });
+    };
+    const kinematics = analyzeOpeningKinematics(sweep);
+    // Undo only the solver's Z reflection. Translation from the model seat
+    // to the installed gap is a separate, signed change of world position.
+    for (const pivot of kinematics.sidePivots??[]) {
+      const axis=sideAxes.get(pivot.doorId);
+      if (!axis) continue;
+      const [x,z]=pivot.pivotXZMm;
+      pivot.installedWorldXZMm=[x,frontPlusZ && !corner?Math.round((plan.depth-z)*1000)/1000:z];
+      pivot.animationEdge=axis.animationEdge;
+      pivot.animationWorldXZMm=axis.animationWorldXZMm;
+      check(axis.angleDeg===pivot.angleDeg && (pivot.trajectory!=='pivot' ||
+        (axis.animationEdge===pivot.pivotEdge && equalVec(pivot.installedWorldXZMm,axis.installedXZMm,1e-8))),
+        'Animation and installed hinge sweep disagree on '+pivot.doorId);
+      sideAxes.delete(pivot.doorId);
+    }
+    check(!sideAxes.size,'Missing animated side pivot evidence');
+    // Applying a stop at or below 90° changes the native pivot back to
+    // the rear edge. Check those recommendations on the shorter path too.
+    const wide=new Set(kinematics.sidePivots?.filter(p=>p.trajectory==='pivot' &&
+      p.animationEdge==='front').map(p=>p.doorId));
+    const limits=kinematics.conflicts.filter(c=>
+      c.maxSafeDoorLimiterDeg<=90 && wide.has(c.doorId) ||
+      c.maxSafeSymmetricLimiterDeg<=90 && (wide.has(c.firstDoorId) || wide.has(c.secondDoorId)));
+    if (limits.length) {
+      const replay=analyzeOpeningKinematics({...sweep,
+        doors:sweep.doors.map(d=>wide.has(d.id)?{...d,pivotEdge:'rear'}:d),
+        doorLimiters:{...sweep.doorLimiters,...Object.fromEntries([...wide].map(id=>[id,90]))}});
+      const key=c=>JSON.stringify([c.kind,c.firstDoorId,c.secondDoorId,c.doorId,c.drawerId,c.obstacleId]);
+      const other=new Map(replay.conflicts.map(c=>[key(c),c]));
+      for (const c of limits) {
+        const field=c.firstDoorId?'maxSafeSymmetricLimiterDeg':'maxSafeDoorLimiterDeg';
+        const hit=other.get(key(c));
+        c.frontPivotLimitDeg=c[field];
+        c[field]=Math.min(c[field],hit?(hit[field]??0):90);
+      }
+    }
     wardrobeMotion(recipe,kCfg,kinematics,{derivedDoors,derivedDrawers,fixedPanels,sideWalls,reveals});
     const bays=unverifiedApplianceDoors(assemblies);
     if (bays.length) kinematics.unverifiedApplianceDoors=bays;
@@ -2060,6 +2107,26 @@ function opensOutward(frontFacing, turn, side, min, max, origin, animation) {
   return Number.isFinite(speed) && speed > 0;
 }
 
+// Recover both endpoints from the finished world bounds, independently
+// of the native builder's local coordinates and rotation of the return.
+function verifySideRotation(asm,first,block,facing) {
+  const a=block.animation;
+  check(block.salonType === (first.hingeSide === 'left' ? 'doorLeft' : 'doorRight') &&
+    a?.kind==='rotate' && Math.abs(a.doorAngleDeg) === first.openingAngleDeg, 'Inconsistent animated door');
+  const width=asm.quarterTurn?2:0, depth=2-width;
+  const positive=facing[0]==='+';
+  const low=(first.hingeSide==='left')!==(asm.quarterTurn===1);
+  const axis=[0,0,0];
+  axis[width]=(low?first.worldMinMm:first.worldMaxMm)[width];
+  const rear=first.openingAngleDeg<=90;
+  axis[depth]=(positive===rear?first.worldMinMm:first.worldMaxMm)[depth];
+  const point=y=>axis.map((n,i)=>Math.round(((i===1?y:n)-asm.blockOriginMm[i])*1000)/1000);
+  check(a.doorShiftMm===0 &&
+    equalVec(a.axisStartMm,point(first.worldMinMm[1]),0) && equalVec(a.axisEndMm,point(first.worldMaxMm[1]),0),
+    'Corner or linear hinge axis mismatch');
+  return rear?'rear':'front';
+}
+
 function verifyLiftRotation(asm, leaf, block, facing) {
   const a = block.animation;
   const width = facing[1] === 'Z' ? 0 : 2, depth = 2 - width;
@@ -2509,21 +2576,7 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
             check(members.length === 1 && first.role === 'door' && ab.id === first.identity,
               'Inconsistent animated door membership');
             if (first.hingeSide === 'top') verifyLiftRotation(asm,first,ab,asm.frontFacing ?? recipe.frontFacing);
-            else {
-              check(ab.salonType === (first.hingeSide === 'left' ? 'doorLeft' : 'doorRight') &&
-                Math.abs(a.doorAngleDeg) === first.openingAngleDeg, 'Inconsistent animated door');
-              const width=asm.quarterTurn?2:0, depth=2-width;
-              const positive=(asm.frontFacing ?? recipe.frontFacing)[0]==='+';
-              const low=(first.hingeSide==='left')!==(asm.quarterTurn===1);
-              const axis=[0,0,0];
-              axis[width]=(low?first.worldMinMm:first.worldMaxMm)[width];
-              const rear=first.openingAngleDeg<=90;
-              axis[depth]=(positive===rear?first.worldMinMm:first.worldMaxMm)[depth];
-              const point=y=>axis.map((n,i)=>Math.round(((i===1?y:n)-asm.blockOriginMm[i])*1000)/1000);
-              check(a.doorShiftMm===0 &&
-                equalVec(a.axisStartMm,point(first.worldMinMm[1]),0) && equalVec(a.axisEndMm,point(first.worldMaxMm[1]),0),
-                'Corner or linear hinge axis mismatch');
-            }
+            else verifySideRotation(asm,first,ab,asm.frontFacing ?? recipe.frontFacing);
           }
           if (a?.kind==='rotate') check(opensOutward(recipe.frontFacing,asm.quarterTurn,
             first.role==='dishwasher-facade'?'bottom':first.hingeSide,first.worldMinMm,first.worldMaxMm,asm.blockOriginMm,a),

@@ -14,7 +14,8 @@ const plastic = (name, code) => '<Пласть><Наименование>' + nam
   '</Код><Толщина>0,5</Толщина><Количество>1</Количество><ОриентацияТекстуры>Горизонтальная</ОриентацияТекстуры></Пласть>';
 const first = plastic('Oak', 'O'), second = plastic('Ash', 'A');
 const panel = item('Панель',
-  '<Наименование>P</Наименование><ОсновнойМатериал><Наименование>M</Наименование><Код>C</Код></ОсновнойМатериал>' +
+  '<Наименование>P</Наименование><Прямоугольная>Y</Прямоугольная>' +
+  '<ОсновнойМатериал><Наименование>M</Наименование><Код>C</Код><Толщина>16</Толщина></ОсновнойМатериал>' +
   '<Длина>200</Длина><Ширина>100</Ширина><ОбщаяТолщина>17</ОбщаяТолщина>' +
   '<ОблицовкаПласти1>' + first + second + '</ОблицовкаПласти1>' +
   '<Отверстия><Отверстие><Тип>Сквозное</Тип><ПозицияX>45</ПозицияX><ПозицияY>55</ПозицияY>' +
@@ -22,19 +23,21 @@ const panel = item('Панель',
   '<НаправлениеZ>1</НаправлениеZ><Диаметр>5</Диаметр></Отверстие></Отверстия>');
 const recipe = {
   assemblies: [{ blockOriginMm: [0, 0, 0], panels: [{
-    identity: 'panel', name: 'P', material: 'M\rC', faceSizeMm: [200, 100, 17], finishedThicknessMm: 17,
+    identity: 'panel', name: 'P', material: 'M\rC', faceSizeMm: [200, 100, 17], coreThicknessMm: 16, finishedThicknessMm: 17,
     panelOriginMm: [0, 0, 0], localX: [1, 0, 0], localY: [0, 1, 0], localZ: [0, 0, 1],
     plastics: ['Oak\rO', 'Ash\rA'].map(material => ({ side: 0, material, thicknessMm: 0.5, textureOrientation: 1 }))
   }] }],
   fittings: [{ assembly: 'composite', requiredMemberPatterns: ['PIN'],
     bores: [{ panelId: 'panel', at: [45, 55, 0], axis: [0, 0, 1], d: 5, t: 17, drillMode: 1 }] }]
 };
-const pin = item('Фурнитура', '<Код>P<![CDATA[IN]]></Код>');
+const pinFields = '<Код>P<![CDATA[IN]]></Код><Наименование>Pin</Наименование>' +
+  '<ОсновнойМатериал><Код>PIN</Код><Наименование>Pin</Наименование><Количество>1</Количество><ЕдИзм>шт</ЕдИзм></ОсновнойМатериал>';
+const pin = item('Фурнитура', pinFields);
 
 test('SAX reads named block and assembly wrappers only inside item lists', () => {
   const source = xml('<Блок><ТипОбъекта>Блок</ТипОбъекта><Количество>1</Количество><СписокЭлементов>' +
     '<Сборка><ТипОбъекта>Блок</ТипОбъекта><Код>GROUP</Код><Позиция/><СписокЭлементов>' +
-    item('Сборка', '<ОсновнойМатериал><Код>PIN</Код></ОсновнойМатериал>') +
+    item('Сборка', pinFields) +
     '</СписокЭлементов><Количество>2</Количество></Сборка></СписокЭлементов></Блок>');
   const { hardware } = parseMeasuredBazisXml(source);
   assert.deepEqual(hardware.map(h => [h.code, h.hasMainMaterial, h.quantity]),
