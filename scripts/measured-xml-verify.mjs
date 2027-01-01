@@ -378,7 +378,8 @@ function matchingPanels(exp, artPos, ignoreNames, buckets) {
     const representative = !group.bindIdentity || (group.row.identity === exp.identity &&
       group.row.name === exp.name &&
       (!group.row.designation || group.row.designation === exp.designation));
-    for (let j = group.start + (representative ? 0 : 1); j < group.end; j++) matches.push(j);
+    const begin = group.start + (representative ? 0 : 1);
+    if (begin < group.end) matches.push(begin);
   }
   // Preserve XML order for augmenting paths and unmatched-row diagnostics.
   return matches.sort((a, b) => a - b);
@@ -620,7 +621,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   // Expand grouped XML panel rows by integer quantity.
   const ignoreNames = options.ignoreNames === true || recipe.numbering?.comparePanelNames === false;
   const buckets = new Map();
-  const expandedXmlPanels = [];
+  const slots = [];
   let xmlPanelCount = 0;
   for (const row of parsedXml.panels) {
     const qty = num(row.quantity);
@@ -630,15 +631,17 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     }
     xmlPanelCount += qty;
     // A corrupt hierarchy must not allocate an unbounded list of duplicate rows.
-    const start = expandedXmlPanels.length;
+    const start = slots.length;
     const end = Math.min(start + qty, expectedPanels.length);
     if (start === end) continue;
-    for (let j = start; j < end; j++) expandedXmlPanels.push(row);
     const length = num(row.finishedLengthMm);
+    const group = {row, bindIdentity, start, end, length,
+      width:num(row.finishedWidthMm), thickness:num(row.thicknessMm)};
+    for (let j = start; j < end; j++) slots.push(group);
     if (!Number.isFinite(length)) continue; // Keep the row for mismatch details.
     const key = panelKey(row, baseMaterial(row.material), row.holes?.length ?? 0, ignoreNames);
     if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key).push({row, bindIdentity, start, end, length, width:num(row.finishedWidthMm), thickness:num(row.thicknessMm)});
+    buckets.get(key).push(group);
   }
   for (const bucket of buckets.values()) bucket.sort((a, b) => a.length - b.length);
 
@@ -655,31 +658,48 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   const adj = expectedPanels.map(exp =>
     matchingPanels(exp, receiptArtPos.get(exp.identity), ignoreNames, buckets));
 
-  const matchXmlToExp = new Array(expandedXmlPanels.length).fill(-1);
+  const matchXmlToExp = new Array(slots.length).fill(-1);
   const matchExpToXml = new Array(expectedPanels.length).fill(-1);
-  const seen = new Uint32Array(expandedXmlPanels.length);
   function augment(i, attempt) {
-    for (const j of adj[i]) {
-      if (seen[j] === attempt) continue;
-      seen[j] = attempt;
-      if (matchXmlToExp[j] === -1 || augment(matchXmlToExp[j], attempt)) {
-        matchXmlToExp[j] = i;
-        matchExpToXml[i] = j;
-        return true;
+    for (const begin of adj[i]) {
+      const group = slots[begin];
+      // Only the first slot can require a representative. The rest always
+      // form a consecutive prefix of visited slots, even across recursion.
+      if (group.attempt !== attempt) {
+        group.attempt = attempt;
+        group.seenFirst = false;
+        group.next = group.start + 1;
+      }
+      const first = begin === group.start && !group.seenFirst;
+      for (let j = first ? group.start : group.next; j < group.end; j = group.next) {
+        if (j === group.start) group.seenFirst = true;
+        else group.next = j + 1;
+        if (matchXmlToExp[j] === -1 || augment(matchXmlToExp[j], attempt)) {
+          matchXmlToExp[j] = i;
+          matchExpToXml[i] = j;
+          return true;
+        }
       }
     }
     return false;
   }
+  // One shared pass consumes only free slots. If any panel cannot be placed,
+  // replay from the beginning with a fresh visited set per augmenting path.
+  // Keeping a greedy prefix could change which row is reported as unmatched.
   for (let i = 0; i < expectedPanels.length; i++) {
-    augment(i, i + 1);
+    if (augment(i, 0)) continue;
+    matchXmlToExp.fill(-1);
+    matchExpToXml.fill(-1);
+    for (let k = 0; k < expectedPanels.length; k++) augment(k, k + 1);
+    break;
   }
 
   for (let i = 0; i < expectedPanels.length; i++) {
     if (matchExpToXml[i] !== -1) continue;
     const exp = expectedPanels[i];
     const expArtPos = receiptArtPos.has(exp.identity) ? receiptArtPos.get(exp.identity) : undefined;
-    const candidate = expandedXmlPanels.find((r, j) => matchXmlToExp[j] === -1 && r.name === exp.name)
-      ?? expandedXmlPanels.find((_, j) => matchXmlToExp[j] === -1);
+    const candidate = (slots.find((group, j) => matchXmlToExp[j] === -1 && group.row.name === exp.name)
+      ?? slots.find((_, j) => matchXmlToExp[j] === -1))?.row;
     const details = candidate ? comparePanel(exp, candidate, expArtPos, ignoreNames, issues) : ['missing XML panel'];
     if (candidate && bindIdentity && !details.length)
       details.push('Missing, conflicting or reused XML representative identity, name or designation');

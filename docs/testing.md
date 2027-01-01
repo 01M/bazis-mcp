@@ -245,9 +245,33 @@ npm run build
 node --test tests/inspect-measured-copy.test.mjs tests/order-audit.test.mjs tests/order-reconcile.test.mjs
 node --test tests/order-revision.test.mjs tests/order-observation.test.mjs tests/order-album.test.mjs
 node --test tests/measured-batch.test.mjs tests/measured-mcp-tools.test.mjs tests/measured-drawings-cli.test.mjs
+node --test tests/measured-order-args.test.mjs tests/measured-order-input.test.mjs tests/order-blockers.test.mjs tests/order-cycle.test.mjs tests/xml-scale.test.mjs
 ```
 
 The first six suites run without installed modules or compiled plans. The [property ledger](historical-property-coverage.md#order-review-and-revisions) describes the independent observations and injected faults. The full integration test issues a passport from an actual synthetic package with XML and a generated album. It rejects a different plan, a changed candidate, profile drift and a replaced sheet before issue. After issue the copy invalidates its receipt binding, XML and album while the pristine package still passes. Stdio checks discovery, validation, bounded replies and false approvals. No licensed native process is part of either gate.
+
+### Synthetic order timings
+
+Local Windows, Node 26.12.1. Use [the synthetic frame](../fixtures/order-release.mjs) with four panels, 16 fittings, 32 bores and nine A3 sheets. Time fresh Node processes from launch through exit, keeping fixture creation outside the measurement. Run one warm-up, then alternate the two routes for five paired observations using new output directories. Both routes use the same checkout and pinned synthetic fixture. Compare XML report, PDF and passport byte for byte. All three matched in every pair.
+
+| Scope | Median elapsed |
+| --- | ---: |
+| [`plan`](order-workflow.md#before-bazis), including reviewed HTML preview | 371 ms |
+| Separate strict batch review, album generation, issue and check, four processes | 1,988 ms |
+| [`finish`](order-workflow.md#after-the-closed-export) with the same inputs, one process | 1,410 ms |
+
+For [panel matching](../tests/xml-scale.test.mjs) compare `verifyMeasuredXmlAgainstRecipe` with `e9229bd9` using the same parsed rows in memory. Use identical 400 × 250 × 16 mm shelves and the last identity as the first representative. After one warm-up take the median of seven alternating pairs and require full report equality. This measures the verifier alone.
+
+| Panels | Rows | Previous | Grouped |
+| ---: | ---: | ---: | ---: |
+| 32 | 1 | 0.276 ms | 0.262 ms |
+| 128 | 1 | 1.58 ms | 0.31 ms |
+| 512 | 1 | 62.30 ms | 1.02 ms |
+| 1,024 | 1 | 554.19 ms | 1.99 ms |
+| 1,024 | 16 | 599.66 ms | 10.01 ms |
+| 512 | 512 anonymous rows | 192.67 ms | 130.77 ms |
+
+The verifier stores one eligible range per XML row. It first assigns free slots while reserving the named representative. On any failure it restarts the full ordered search to preserve exact reassignment and mismatch diagnostics. Timings depend on grouping and machine load. No wall-clock threshold is a correctness gate. Source interpretation, BAZIS, witnessed export and human review remain outside these measurements.
 
 ## Calibrated edits and review
 

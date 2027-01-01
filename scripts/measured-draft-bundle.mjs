@@ -244,11 +244,13 @@ export function pinMeasuredCatalog(fittings, manifest) {
 
 // The offline planner and the explicit panel lab can use sample finishes.
 // A real order needs a sheet selection and a deliberate edge treatment.
-export function requireMeasuredMaterials({materialName,materialByPanel,frontEdgeBand,veneer}) {
+export function requireMeasuredMaterials({materialName,materialByPanel,frontEdgeBand,veneer,doorVeneer,drawerVeneer}) {
   if (!materialName?.trim() && !materialByPanel) throw Error('Supply a sheet material or a complete panel material map.');
   if (frontEdgeBand !== null && (!frontEdgeBand?.material?.trim() || !Number.isFinite(frontEdgeBand.thicknessMm)))
     throw Error('Supply edge thickness and material or explicitly select no band.');
-  if (veneer && !veneer.material?.trim()) throw Error('Supply the veneer material.');
+  for (const layer of [veneer,doorVeneer,drawerVeneer]) {
+    if (layer && !layer.material?.trim()) throw Error('Supply the veneer material.');
+  }
 }
 
 export function prepareMeasuredDraftDirectory({

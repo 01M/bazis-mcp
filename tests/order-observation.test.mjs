@@ -5,6 +5,9 @@ import path from 'node:path';
 import os from 'node:os';
 import {propertyAsync} from '../fixtures/property.mjs';
 import {revisionFixture} from '../fixtures/order-revision.mjs';
+import {donorAccess,donorJoinery} from '../fixtures/measured-donors.mjs';
+import {makeAssemblyTransfer} from '../fixtures/measured-transfer.mjs';
+import {compileMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
 import {runOrderRevision} from '../scripts/OrderRevision.mjs';
 import {issueOrderRevision} from '../scripts/order-revision.mjs';
 import {fileEvidence} from '../scripts/local-preparation.mjs';
@@ -72,4 +75,35 @@ test('local observations recheck exact bytes and reject ambiguous inventories',a
     return read(dir,...opts);
   });
   await assert.rejects(observe,/sources changed/);
+});
+
+test('only a pinned donor can bind B3D bytes to the observed fitting catalog',async t=>{
+  const {put,observe,args,file}=setup(t);
+  const bytes=Buffer.from('BZ85 synthetic donor'),digest=fileEvidence(bytes).sha256;
+  const filename=put('donor.b3d',bytes);
+  const bind=catalogId=>put('manifest.json',JSON.stringify([{catalogId,filename}]));
+  const plan={source:'synthetic',width:600,height:800,depth:187,
+    transfer:[makeAssemblyTransfer({id:'a/b',depthMm:187})],assemblyAccess:donorAccess()};
+  bind('joint_sample');
+  put('recipe.json',JSON.stringify(compileMeasuredDraftRecipe(plan).recipe));
+  await assert.rejects(observe,/pinned donor/);
+  const recipe=compileMeasuredDraftRecipe({...plan,joinery:donorJoinery('a/b',digest)}).recipe;
+  put('recipe.json',JSON.stringify(recipe));
+  const current=await observe();
+  assert.deepEqual(current.catalog.fittings,{joint_sample:digest});
+  const target=put('passport.json',JSON.stringify(issueOrderRevision(current,recipe.projectId)));
+  const check=()=>runOrderRevision(['check',...args,target,'--fittings',file('manifest.json')]);
+  await propertyAsync('donor file bytes and binding',5,async r=>{
+    const changed=Buffer.from(bytes);
+    changed[r.int(4,bytes.length-1)]^=1;
+    put('donor.b3d',changed);
+    assert.deepEqual((await check()).artifacts.b3d.reasons,['catalog.changed']);
+    put('donor.b3d',bytes);
+    bind('joint_sample'+r.int(1,10));
+    await assert.rejects(observe,/pinned donor/);
+    bind('joint_sample');
+  });
+  delete recipe.fittings[0].donor;
+  put('recipe.json',JSON.stringify(recipe));
+  await assert.rejects(observe);
 });

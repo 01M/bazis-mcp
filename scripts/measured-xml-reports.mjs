@@ -49,6 +49,12 @@ export function writeOrderPassport(dirs,destination,passport){
   return publish(createDirectory(dirs,1,destination,false),'order-revision.json',passport);
 }
 
+// Keep a working order and all its intermediate outputs outside the source
+// package. An interrupted cycle retains its evidence in the reserved folder.
+export function reserveOrderDirectory(dirs,destination){
+  return createDirectory(dirs,1,destination,false).target;
+}
+
 // Both offline reports reserve a fresh private directory and fixed leaf.
 function publish(output,file,report){
     const {target,location}=output;

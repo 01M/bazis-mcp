@@ -1,5 +1,16 @@
 # Historical defect property coverage
 
+## Order cycle
+
+The 2,800 mutations retain all 2,772 IDs from `e9229bd9`. The 28 additions cover ten input rules, ten preview checks, three donor observation checks and five grouped XML matching errors. See [synthetic order timings](testing.md#synthetic-order-timings). No native run or manual-order comparison follows from this evidence.
+
+| Area | Regression and invariant |
+| --- | --- |
+| [Intent and options](../tests/measured-order-args.test.mjs) | Change revision, shop and catalog independently under a seed. Reject CLI overrides, malformed flags, scope changes and unselected veneer materials. [Resident preparation](../tests/measured-order-input.test.mjs) reproduces the preview with the newly allocated ID. |
+| [Early checks](../tests/order-blockers.test.mjs) | Vary dimensions and isolate failing gates. Passing drawings cannot resolve missing contacts. The [cycle](../tests/order-cycle.test.mjs) keeps the 49-panel case blocked and preserves a bad XML report before drawing or issue. |
+| [Donor and survey](../tests/order-observation.test.mjs) | Change donor bytes and catalogue IDs independently. A matching name cannot supply a missing donor binding. [Package tests](../tests/measured-batch.test.mjs) cover missing XML, zero-width profiles, provisional stock, renamed files and a changed drawing survey. |
+| [Grouped panels](../tests/xml-scale.test.mjs) | Compare seeded permutations, representative identity, quantities and both name modes with an independent expanded assignment. Exercise contested slots, ordered mismatch diagnostics, and one out-of-tolerance member among 1,024 panels. |
+
 ## Sharded CI
 
 The 2,772 mutations retain all 2,759 IDs from `b1231e3e`. Seeded partitions cover all test files and mutations exactly once. Fixed cases separate heavy suites, reject inconsistent test counts and verify all 16 Windows jobs. Mock integration checks clean trees, attribution, parent identity, exclusive creation, failed CI, leases and cleanup. Check the catalogue independently on Node 22.14.0 and 26 with `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Use the [main check](testing.md#verifying-a-candidate) after fast-forward. Keep the failing seed, affected job, shard and first differing ID when investigating a discrepancy.

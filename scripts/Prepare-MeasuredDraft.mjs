@@ -14,12 +14,20 @@ import {
 import { prepareMeasuredDraftDirectory, requireMeasuredMaterials } from './measured-draft-bundle.mjs';
 import { currentCleanRevision } from './product-worker-bundle.mjs';
 import { validateRecipeMaterialsAgainstCatalog } from './workshop-catalog.mjs';
-import { findPinnedFixture, readPinnedFixture, localLabPath, ensureLocalLab } from './local-files.mjs';
+import { findPinnedFixture, readPinnedFixture, localLabPath, ensureLocalLab,
+  readSingleLinkFile, requireLocal, privateDirectory } from './local-files.mjs';
 import { readEmptySeed } from './empty-seed.mjs';
-import { parseMeasuredDraftArgs } from './measured-draft-args.mjs';
+import { parseMeasuredDraftArgs, validateOrderInput } from './measured-draft-args.mjs';
 
 function readJson(filePath) {
   return JSON.parse(fs.readFileSync(path.resolve(filePath), 'utf8').replace(/^\uFEFF/, ''));
+}
+
+export function readOrderJson(filePath, maxMiB = 16) {
+  const file = path.resolve(filePath);
+  requireLocal(file);
+  privateDirectory(path.dirname(file));
+  return JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(readSingleLinkFile(file, maxMiB * 1024 * 1024)));
 }
 
 export function compileMeasuredInput(input,options) {
@@ -34,30 +42,28 @@ export function compileMeasuredInput(input,options) {
   return {plan,...compileMeasuredDraftRecipe(plan,options)};
 }
 
-export function prepareMeasuredArgs(argv, readRevision=currentCleanRevision) {
-  const args = parseMeasuredDraftArgs(argv);
-  const shopProfile = args.shopProfile ? readJson(args.shopProfile) : null;
-  const emptySeedBytes = args.emptySeed ? readEmptySeed(args.emptySeed) : undefined;
-  let outDir = args.out;
-  let projectId = 'measured-' + crypto.randomUUID().replaceAll('-', '');
-  let revision = null;
-  if (args.resident || args.emptySeed) {
-    revision = readRevision({includeUntracked:Boolean(args.emptySeed)});
-    const labDir = args.emptySeed ? ensureLocalLab() : localLabPath();
-    if (outDir) {
-      const resolved = path.resolve(outDir);
-      const base = path.basename(resolved);
-      if (path.dirname(resolved).toLowerCase() !== labDir.toLowerCase() || !/^measured-[a-f0-9]{32}$/.test(base) ||
-          (args.emptySeed && outDir !== resolved)) {
-        throw new Error('Resident or empty-seed --out must be a direct LOCALAPPDATA\\BazisMcpLab\\measured-<32hex> child.');
-      }
-      projectId = base;
-      outDir = resolved;
-    } else {
-      outDir = path.join(labDir, projectId);
-    }
+// Preview and preparation compile the same passport intent. Only the local
+// caller may choose the new project ID, even when reusing an earlier edit.
+export function compileOrderInput(order, shopProfile, projectId, {revision, materialCatalog} = {}) {
+  const input = validateOrderInput(order, shopProfile, {revision, materialCatalog});
+  const options = {...input, shopProfile, projectId};
+  const compiled = compileMeasuredInput(order.intent.measured, options);
+  const catalog = materialCatalog === undefined ? options.materialCatalog : materialCatalog;
+  const materialCatalogReport = catalog === undefined ? null : validateRecipeMaterialsAgainstCatalog(compiled.recipe, catalog);
+  return {...compiled, options, materialCatalogReport};
+}
+
+function compileDraftArgs(args, projectId, shopProfile, revision) {
+  if (args.order) {
+    const compiled = compileOrderInput(readOrderJson(args.order), shopProfile, projectId, {
+      revision, materialCatalog: args.materialCatalog ? readOrderJson(args.materialCatalog, 512) : undefined
+    });
+    requireMeasuredMaterials(compiled.options);
+    if (compiled.materialCatalogReport?.materialCatalogVerified !== true)
+      throw Error('An exact workshop material catalog match is required for --order.');
+    return compiled;
   }
-  const lab = args.panelLab ? compilePanelLab(projectId) : null;
+  if (args.panelLab) return compilePanelLab(projectId);
 
   const veneerOption = args.veneer !== null
     ? {
@@ -90,17 +96,45 @@ export function prepareMeasuredArgs(argv, readRevision=currentCleanRevision) {
     frontFacing: args.frontFacing,
     shopProfile
   };
-  if (args.emptySeed && !lab) requireMeasuredMaterials(options);
-  const { plan, recipe, compliance, kinematics } = lab ?? compileMeasuredInput(readJson(args.input), options);
+  if (args.emptySeed) requireMeasuredMaterials(options);
+  return compileMeasuredInput(readJson(args.input), options);
+}
+
+export function prepareMeasuredArgs(argv, readRevision=currentCleanRevision) {
+  const args = parseMeasuredDraftArgs(argv);
+  const read = args.order ? readOrderJson : readJson;
+  const shopProfile = args.shopProfile ? read(args.shopProfile) : null;
+  const emptySeedBytes = args.emptySeed ? readEmptySeed(args.emptySeed) : undefined;
+  let outDir = args.out;
+  let projectId = 'measured-' + crypto.randomUUID().replaceAll('-', '');
+  let revision = null;
+  if (args.resident || args.emptySeed) {
+    revision = readRevision({includeUntracked:Boolean(args.emptySeed)});
+    const labDir = args.emptySeed ? ensureLocalLab() : localLabPath();
+    if (outDir) {
+      const resolved = path.resolve(outDir);
+      const base = path.basename(resolved);
+      if (path.dirname(resolved).toLowerCase() !== labDir.toLowerCase() || !/^measured-[a-f0-9]{32}$/.test(base) ||
+          (args.emptySeed && outDir !== resolved)) {
+        throw new Error('Resident or empty-seed --out must be a direct LOCALAPPDATA\\BazisMcpLab\\measured-<32hex> child.');
+      }
+      projectId = base;
+      outDir = resolved;
+    } else {
+      outDir = path.join(labDir, projectId);
+    }
+  }
+  const compiled = compileDraftArgs(args, projectId, shopProfile, revision);
+  const { plan, recipe, compliance, kinematics } = compiled;
 
   const fixtureBytes = args.emptySeed ? undefined : args.fixture === null
     ? findPinnedFixture(localLabPath(), PINNED_SYNTHETIC_FIXTURE) : readPinnedFixture(args.fixture, PINNED_SYNTHETIC_FIXTURE);
-  const materialCatalogReport = args.materialCatalog
+  const materialCatalogReport = args.order ? compiled.materialCatalogReport : args.materialCatalog
     ? validateRecipeMaterialsAgainstCatalog(recipe, readJson(args.materialCatalog))
     : null;
   const manifest = prepareMeasuredDraftDirectory({
     outDir,
-    catalogManifest: args.catalogManifest ? readJson(args.catalogManifest) : [],
+    catalogManifest: args.catalogManifest ? read(args.catalogManifest) : [],
     plan,
     recipe,
     compliance,

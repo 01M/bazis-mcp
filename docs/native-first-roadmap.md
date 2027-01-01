@@ -72,6 +72,8 @@ See [testing.md](testing.md).
 
 ## D — Full design/edit/production workflow
 
+- [x] Reuse [one order input](order-workflow.md#one-input-for-the-whole-order) from early checks through preparation and strict offline issue. Verify the complete path with synthetic package evidence. The real-order timing comparison remains open in E.
+
 - [x] Create new multi-panel, multi-module and curved (`panelCurves` bend/round) products from measurements and requirements — not only historical seed resizes.
 - [x] Compare supplied XML and recipe data with `Verify-MeasuredXml.mjs` and MCP `bazis_verify_measured_xml`. Use `Review-MeasuredBatch.mjs --require-xml --strict-zero-width` for strict review of the package, receipt and exact B3D bytes alongside that comparison. XML provenance still requires a witnessed closed export.
 - [x] Keep the full private XML report after package and stability checks. Offer compact read-only plan, edit and drawing summaries without changing default results or verification.
@@ -96,6 +98,6 @@ See [testing.md](testing.md).
 
 ## Cross-cutting completion rules
 
-Include [status](status.md) and [handoff](../NEXT_SESSION.md) in each feature commit. Verify the exact candidate with [Verify-CiRun.mjs](../scripts/Verify-CiRun.mjs) across ten Windows jobs, one full test suite and four mutation shards per runtime (Node 22.14.0 and 26, ten minutes per job). The [CI gate](../scripts/ci-gate.mjs) allows `reuse` on a main push with complete same-SHA validation evidence in one attempt, or `docs` after checking a regular Markdown-only diff in the root or `docs/`. See [automated gates](testing.md#automated-gates).
+Include [status](status.md) and [handoff](../NEXT_SESSION.md) in each feature commit. Verify the exact candidate with [Verify-CiRun.mjs](../scripts/Verify-CiRun.mjs) across sixteen Windows jobs, two test shards and six mutation shards per runtime (Node 22.14.0 and 26). The [CI gate](../scripts/ci-gate.mjs) allows `reuse` on a main push with complete same-SHA validation evidence in one attempt, or `docs` after checking a regular Markdown-only diff in the root or `docs/`. See [automated gates](testing.md#automated-gates).
 
 Group genuinely new native checks into one revision-bound batch and retain accepted results. Keep private files, `.FDB`, `.f3d`, `.fr3d`, local paths, private hashes and tokens out of Git. Engineering and manufacturing approval require separate review.

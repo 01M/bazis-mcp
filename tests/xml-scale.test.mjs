@@ -132,7 +132,9 @@ test('XML groups preserve tolerance, multiplicity and unmatched row order', () =
 // Exhaustive reference for plain rectangular panels. Scan every expanded row
 // in XML order, including the rows outside the admissible tolerance window.
 function reference(panels, rows, ignoreNames) {
-  const slots = rows.flatMap(r => Array(r.quantity).fill(r)).slice(0, panels.length);
+  const bind = rows.some(r => r.identity !== undefined);
+  const slots = rows.flatMap(r => Array.from({length:r.quantity}, (_, i) =>
+    ({r, reserved:bind && i === 0}))).slice(0, panels.length);
   // The generated rows use at most four decimal places in millimetres.
   const tenthsUm = mm => Math.round(mm*10000);
   function compare(p, r) {
@@ -150,8 +152,10 @@ function reference(panels, rows, ignoreNames) {
   if (xmlPanels !== panels.length)
     issues.push({code:'PANEL_COUNT_MISMATCH', expected:panels.length, actual:xmlPanels});
   function place(p, seen) {
-    return slots.some((r, j) => {
+    return slots.some(({r, reserved}, j) => {
       if (seen.has(j) || compare(p, r).length) return false;
+      if (reserved && (r.identity !== p.identity || r.name !== p.name ||
+          (r.designation && p.designation !== r.designation))) return false;
       seen.add(j);
       if (assigned.has(j) && !place(assigned.get(j), seen)) return false;
       assigned.set(j, p);
@@ -159,11 +163,13 @@ function reference(panels, rows, ignoreNames) {
     });
   }
   const missing = panels.filter(p => !place(p, new Set()));
-  const spare = slots.filter((_, j) => !assigned.has(j));
+  const spare = slots.filter((_, j) => !assigned.has(j)).map(slot => slot.r);
   for (const p of missing) {
     const r = spare.find(r => r.name === p.name) ?? spare[0];
-    issues.push({code:'PANEL_MISMATCH', identity:p.identity, path:r?.path,
-      details:r ? compare(p, r) : ['missing XML panel']});
+    const details = r ? compare(p, r) : ['missing XML panel'];
+    if (bind && !details.length)
+      details.push('Missing, conflicting or reused XML representative identity, name or designation');
+    issues.push({code:'PANEL_MISMATCH', identity:p.identity, path:r?.path, details});
   }
   return {
     ok:issues.length === 0,
@@ -175,6 +181,60 @@ function reference(panels, rows, ignoreNames) {
     manufacturingBlankSizesVerified:false, attachmentVerified:false
   };
 }
+
+test('grouped XML reserves the first slot and reassigns contested rows in XML order', () => {
+  const check = (panels, rows, ignoreNames = false) => {
+    const actual = verify(order(panels), xml(rows), {ignoreNames});
+    assert.deepStrictEqual(actual, reference(panels, rows, ignoreNames));
+    return actual.ok;
+  };
+  const shelves = ['a', 'b', 'c', 'd'].map(id => panel(400, id));
+  const late = {...row(400, ['one'], 0, 4), identity:'d'};
+  assert.equal(check(shelves, [late]), true);
+  assert.equal(check(shelves, [{...late, identity:'absent'}]), false);
+  assert.equal(check(shelves, [{...late, designation:'wrong'}]), false);
+  // The second panel needs the first row. Its current occupant must move.
+  assert.equal(check([panel(400, 'flexible'), panel(399.999, 'fixed')],
+    [row(400, 'left'), row(400.001, 'right')]), true);
+  // A greedy prefix leaves "low" free. A full replay must report "high".
+  assert.equal(check([panel(400, 'first'), panel(400.001, 'second'), panel(500, 'missing')],
+    [row(400, 'middle'), row(399.999, 'low'), row(400.001, 'high')]), false);
+  const pair = [{...row(400, ['one'], 0, 2), identity:'a'},
+    {...row(400, ['two'], 0, 2), identity:'b'}];
+  assert.equal(check(shelves, pair), true);
+  assert.equal(check(shelves, [pair[0], {...pair[1], identity:'a'}]), false);
+  property('XML named groups vs expanded slots', 100, ({int, pick, shuffle}) => {
+    const panels = [], rows = [];
+    const count = int(1, 5);
+    for (let i = 0; i < count; i++) {
+      const length = pick([400, 400.001, 600 + i]), qty = int(1, 4);
+      const name = pick(['shelf', 'drawer']);
+      const members = Array.from({length:qty}, (_, j) =>
+        ({...panel(length, i + '/' + j, name), designation:'piece-' + j}));
+      const rep = pick(members);
+      panels.push(...members);
+      rows.push({...row(length, ['part', String(i)], 0, qty, name),
+        identity:pick([rep.identity, rep.identity, '0/0', 'absent']),
+        designation:pick([rep.designation, undefined, 'stale'])});
+    }
+    if (int(0, 1)) rows[0].quantity = int(1, 4);
+    if (int(0, 1)) pick(panels).name = 'renamed';
+    const mixed = shuffle(panels), grouped = shuffle(rows);
+    for (const ignoreNames of [true, false]) check(mixed, grouped, ignoreNames);
+  });
+});
+
+test('grouped XML checks every member at the 1024-panel recipe limit', () => {
+  const panels = Array.from({length:1024}, (_, i) => panel(400, String(i)));
+  const recipe = order(panels);
+  const grouped = xml([{...row(400, ['all'], 0, 1024), identity:'1023'}]);
+  assert.equal(verify(recipe, grouped).ok, true);
+  panels[1022].faceSizeMm[0] = 400.0011;
+  const wrong = verify(recipe, grouped);
+  assert.equal(wrong.ok, false);
+  assert.equal(wrong.totals.matchedPanels, 1023);
+  assert.equal(wrong.issues[0].identity, '1022');
+});
 
 test('seeded XML panel bijection equals exhaustive diagnostics with and without names', () => {
   property('xml indexed vs exhaustive', 120, ({int, pick, shuffle}) => {

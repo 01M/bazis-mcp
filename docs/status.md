@@ -2,9 +2,13 @@
 
 **Stage 9 — native donor transfer and closed XML accepted.** [Package 3](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
+## Single-input order cycle
+
+The [local order workflow](order-workflow.md#one-input-for-the-whole-order) uses one intent for the preview, separately authorized empty-seed preparation and strict post-export issue. A synthetic four-panel frame with 16 fitting sites and 32 bores reached a checked nine-sheet A3 album and a current passport. A 49-panel installation retained unresolved contacts even with passing design and drawing checks. [Timings and limits](testing.md#synthetic-order-timings) concern offline processing only. No new BAZIS session, site verification, shop decision or production approval. The closed donor observations below remain unchanged.
+
 ## Sharded Windows validation
 
-Resolve `Balance sixteen Windows jobs and automate verified integration` by sole parent `b1231e3e01dbe444e8e766cd7e39df668485f9bc`. Prefer [Integrate-Validation.mjs](testing.md#verifying-a-candidate). For independent review run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Require one successful validation attempt with all sixteen Windows jobs, no skipped tests and [every catalogue ID](historical-property-coverage.md#sharded-ci) killed exactly once per runtime across its six mutation shards. Record both test totals and `durationSec`. Advance main by fast-forward only from the stated parent. Run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --check-main` and check for `reuse` of that validation. A full fallback requires verification of the full matrix. See [automated gates](testing.md#automated-gates).
+Resolve `Reuse one measured order through checked drawings and accelerate grouped XML` by sole parent `e9229bd9be79461c2cb3e2d47cc5c95e83d47224`. Prefer [Integrate-Validation.mjs](testing.md#verifying-a-candidate). For independent review run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Require one successful validation attempt with all sixteen Windows jobs, no skipped tests and [every catalogue ID](historical-property-coverage.md#order-cycle) killed exactly once per runtime across its six mutation shards. Record both test totals and `durationSec`. Advance main by fast-forward only from the stated parent. Run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --check-main` and check for `reuse` of that validation. A full fallback requires verification of the full matrix. See [automated gates](testing.md#automated-gates).
 
 ## Donor reloads
 
@@ -138,6 +142,7 @@ The [resident controller](../scripts/resident-batch.mjs) accepts **1–8 distinc
 | `904e37f` · end-first mounting | [52627687514](https://github.com/01M/bazis-mcp/actions/runs/52627687514) · 1300/1300 tests, 0 skips, 2340/2340 mutations killed, both exits 0 | [52629588577](https://github.com/01M/bazis-mcp/actions/runs/52629588577) · `reuse` |
 | `93fed23` · pinned donor transfer | [52634144474](https://github.com/01M/bazis-mcp/actions/runs/52634144474) · 1322/1322 tests, 0 skips, 2490/2490 mutations killed, both exits 0 | [52635711157](https://github.com/01M/bazis-mcp/actions/runs/52635711157) · `reuse` |
 | `5957770a` · donor reloads | [53186144772](https://github.com/01M/bazis-mcp/actions/runs/53186144772) · 1399/1399 tests, 0 skips, 2730/2730 mutations killed, both exits 0 | [53187502659](https://github.com/01M/bazis-mcp/actions/runs/53187502659) · `reuse` |
+| `e9229bd9` · sixteen Windows jobs | [53211014685](https://github.com/01M/bazis-mcp/actions/runs/53211014685) · attempt 1, 116 s, 1416/1416 tests, 0 skips, 2772/2772 mutations killed | [53211287353](https://github.com/01M/bazis-mcp/actions/runs/53211287353) · `reuse` |
 
 For each push, match the commit SHA and branch to the successful [CI gate](../scripts/ci-gate.mjs) log. `CI mode = docs` checks a regular Markdown-only diff. `reuse` on `main` identifies the exact successful validation run. For `full` verify [all sixteen Windows jobs](#sharded-windows-validation). Older two-job records describe their own revisions. See [earlier SHA and CI records](archive/status-history-2026-12.md#verified-offline-revisions).
 

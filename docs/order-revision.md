@@ -4,6 +4,8 @@ A passport freezes one release of one order in a new private directory. It is ne
 
 ## Issue once
 
+For a complete order with a workshop catalogue use [Run-Order.mjs](order-workflow.md#one-input-for-the-whole-order). The same `ORDER.json` also drives offline preview and `Prepare-MeasuredDraft.mjs --order`. Put the exact drawing survey in `measurements.siteSurvey` if used. It participates in the album source check. A local `.b3d` fitting file requires a validated donor entry for that ID, and issue checks its header, extension and pinned bytes. Other fittings retain their `.f3d` or `.fr3d` requirement. The individual commands below remain available for partial records and later checks.
+
 Build with `npm run build`. Prepare the order JSON locally. The example shows the shape only. Replace the synthetic `codeRevision` with the actual 40-character generating Git SHA and supply the original measured plan inputs. Use a stable orderId, a new revisionId for each issue and the prior revisionId as parentRevisionId (null for the first). The generated measured projectId is a separate package identifier.
 
 ```json

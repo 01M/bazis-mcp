@@ -1,3 +1,45 @@
+import {isDeepStrictEqual as equal} from 'node:util';
+import {validateObservation} from './order-revision.mjs';
+
+// A local order supplies design intent only. The caller owns the target,
+// execution mode, seed, fittings manifest and lifetime of every new package.
+const compilerKeys = new Set([
+  'projectId','preset','shopProfile','materialCatalog','materialName','materialByPanel',
+  'joinery','frontEdgeBand','veneer','doorVeneer','drawerVeneer','removableShelfSideGapMm',
+  'comparePanelNames','displayNames','displayNameByPanel','displayNameByAssembly','designationPrefix',
+  'animateOpenings','kinematics','frontFacing','panelCurves','mitreCuts','complianceExtras'
+]);
+
+export function validateOrderInput(order, shopProfile, {revision, materialCatalog} = {}) {
+  const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  if (!record(order) || !record(shopProfile)) throw Error('Expected order and shop profile objects.');
+  const {catalogVersion, shopProfileVersion, ...metadata} = order;
+  for (const version of [catalogVersion, shopProfileVersion]) {
+    if (typeof version !== 'string' || !version || version.trim() !== version || version.length > 160)
+      throw Error('Expected catalog and shop profile versions.');
+  }
+  // No release exists yet. The evidence slots must remain unpopulated.
+  const empty = {catalog:null, shopProfile:null, recipe:null, receipt:null, b3d:null, xml:null, album:null};
+  if (Object.keys(empty).some(key => Object.hasOwn(metadata, key))) throw Error('Unexpected order evidence.');
+  validateObservation({...metadata, ...empty});
+  if (revision !== undefined && order.codeRevision !== revision) throw Error('Measured code revision differs.');
+  const {measured, options = {}} = order.intent;
+  if (Object.keys(order.intent).some(key => key !== 'measured' && key !== 'options') ||
+      !record(options) || Object.keys(options).some(key => !compilerKeys.has(key)))
+    throw Error('Expected measured intent and compiler options only.');
+  for (const key of ['comparePanelNames','animateOpenings']) {
+    if (Object.hasOwn(options,key) && typeof options[key] !== 'boolean')
+      throw Error('Expected a boolean for '+key);
+  }
+  if (measured.orderScope !== undefined && measured.orderScope !== 'full-order')
+    throw Error('A real order requires full-order scope.');
+  if (Object.hasOwn(options, 'shopProfile') && !equal(options.shopProfile, shopProfile))
+    throw Error('Intent shop profile differs.');
+  if (Object.hasOwn(options, 'materialCatalog') && materialCatalog !== undefined && !equal(options.materialCatalog, materialCatalog))
+    throw Error('Intent catalog differs.');
+  return options;
+}
+
 export function parseMeasuredDraftArgs(argv) {
   const args = {
     input: null,
@@ -34,6 +76,7 @@ export function parseMeasuredDraftArgs(argv) {
     switch (flag) {
       case '--panel-lab': args.panelLab = true; break;
       case '--input': args.input = next(); break;
+      case '--order': args.order = next(); break;
       case '--out': args.out = next(); break;
       case '--catalog-manifest': args.catalogManifest = next(); break;
       case '--material-catalog': args.materialCatalog = next(); break;
@@ -67,6 +110,12 @@ export function parseMeasuredDraftArgs(argv) {
         throw new Error('Unknown argument: ' + flag);
     }
   }
+  if (args.order) {
+    const allowed = ['--order','--shop-profile','--empty-seed','--catalog-manifest',
+      '--material-catalog','--out','--expires-minutes','--resident'];
+    if (!args.shopProfile || !args.emptySeed || [...seen].some(flag => !allowed.includes(flag)))
+      throw Error('--order requires --shop-profile and --empty-seed, without design overrides.');
+  }
   if (args.emptySeed && args.fixture) throw Error('Choose one start document.');
   if ((seen.has('--front-minus-z') && seen.has('--front-plus-z')) ||
       (args.noBand && (seen.has('--band') || args.bandMaterial)) ||
@@ -75,9 +124,11 @@ export function parseMeasuredDraftArgs(argv) {
   if (args.panelLab && [...seen].some(flag=>!['--panel-lab','--out','--empty-seed','--fixture','--expires-minutes','--resident'].includes(flag)))
     throw Error('Panel lab accepts only --out, --empty-seed or --fixture, --expires-minutes and --resident');
   if (args.emptySeed && !seen.has('--band')) args.band = undefined;
-  if ((!args.input && !args.panelLab) || (!args.out && !args.resident && !args.emptySeed)) {
+  if ((!args.input && !args.panelLab && !args.order) || (!args.out && !args.resident && !args.emptySeed)) {
     throw new Error(
-      'Usage: node scripts/Prepare-MeasuredDraft.mjs (--input <MEASURED_JSON> | --panel-lab) (--empty-seed <B3D> | --out <NEW_PRIVATE_DIR> | --resident) ' +
+      'Usage: node scripts/Prepare-MeasuredDraft.mjs --order <ORDER_JSON> --shop-profile <SHOP_JSON> --empty-seed <B3D> ' +
+      '[--material-catalog <JSON>] [--catalog-manifest <JSON>] [--out <NEW_PRIVATE_DIR>] [--resident] [--expires-minutes <N>]\n' +
+      'Or: node scripts/Prepare-MeasuredDraft.mjs (--input <MEASURED_JSON> | --panel-lab) (--empty-seed <B3D> | --out <NEW_PRIVATE_DIR> | --resident) ' +
       '[--shop-profile <SHOP_JSON>] [--catalog-manifest <CATALOG_JSON>] [--fixture <PINNED_FIXTURE_B3D>] [--material <NAME>] ' +
       '[--panel-materials <JSON>] [--veneer <MM>] [--veneer-material <NAME>] [--band <MM>|--no-band] [--removable-shelf-side-gap <MM> | --shelf-gap <MM>] ' +
       '[--display-names ru] [--display-name-by-panel <JSON>] [--display-name-by-assembly <JSON>] ' +

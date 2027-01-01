@@ -62,6 +62,43 @@ const swapped='another ceiling cannot supply even a passing room, motion, route 
 const measuredChannel='only diagnosed survey zones may obstruct Gola installation or grip without throwing';
 const wire='measured errors carry the same bounded JSON on both MCP wires';
 export const mutations=[
+ ...[
+   ['unbound','donors.has(catalogId)','true'],
+   ['recipe','validateMeasuredDraftRecipe(recipe);','void 0;'],
+   ['extension','const donor=/\\.b3d$/i.test(filename);','const donor=false;']
+ ].map(([id,from,to])=>['order-observe-donor-'+id,'scripts/OrderRevision.mjs','tests/order-observation.test.mjs',
+   'only a pinned donor can bind B3D bytes to the observed fitting catalog',[[from,to]]]),
+ ...[
+   ['profile-flag',0,'!args.shopProfile || !args.emptySeed ||','!args.emptySeed ||'],
+   ['overrides',0,'[...seen].some(flag => !allowed.includes(flag))','false'],
+   ['option-keys',1,'!compilerKeys.has(key)','false'],
+   ['boolean',1,"typeof options[key] !== 'boolean'",'false'],
+   ['scope',1,"measured.orderScope !== 'full-order'",'false'],
+   ['metadata',1,'validateObservation({...metadata, ...empty});',''],
+   ['revision',2,'order.codeRevision !== revision','false'],
+   ['shop',2,'!equal(options.shopProfile, shopProfile)','false'],
+   ['catalog',2,'!equal(options.materialCatalog, materialCatalog)','false'],
+   ['veneer',3,'[veneer,doorVeneer,drawerVeneer]','[veneer]']
+ ].map(([id,i,from,to])=>['order-input-'+id,i===3?'scripts/measured-draft-bundle.mjs':'scripts/measured-draft-args.mjs',
+   'tests/measured-order-args.test.mjs',[
+    'one order rejects CLI overrides and requires local profile and seed',
+    'order metadata and full scope cannot supply evidence or grants',
+    'order binds revision profile and catalog independently',
+    'real orders require explicit material for each veneer option'
+   ][i],[[from,to]]]),
+ ...[
+   ['catalog','!catalog?.materialCatalogVerified','!catalog?.ok'],
+   ['design','!compiled.verdict.ok','false'],
+   ['compliance','!compiled.compliance.ok','false'],
+   ['motion','!compiled.kinematics.ok','false'],
+   ['materials','requireMeasuredMaterials(options)','true'],
+   ['contacts','requireCarcassContacts(recipe,plan)','true'],
+   ['native','validateMeasuredDraftRecipe(recipe,{native:true}));','validateMeasuredDraftRecipe(recipe));'],
+   ['files','pinMeasuredCatalog(recipe.fittings??[],fittings)','true'],
+   ['drawing','!drawings.verification.ok','false'],
+   ['site',"drawings.siteFit?.status==='blocked'",'false']
+ ].map(([id,from,to])=>['order-preview-'+id,'scripts/Run-Order.mjs','tests/order-blockers.test.mjs',
+   'order checks retain independent blockers even when the design passes',[[from,to]]]),
  ...siteFitMutations,...drawingLegibilityMutations,...catalogGeometryMutations,
  ...[
    ['source','order-album','inputs.push(siteSurvey)','inputs.push(null)'],
@@ -532,16 +569,22 @@ export const mutations=[
    ['groove-depth',2,'near(num(act.depthMm), exp.depthMm, 50)','near(num(act.depthMm), exp.depthMm, 51)'],
    ['through-limit',2,'near(act.lengthMm, expLen)','Math.abs(act.lengthMm - expLen) <= 0.001'],
    ['omit-mitres',3,'s + p.grooves.length + p.mitreCuts.length','s + p.grooves.length'],
-   ['m01-groove-quantity',3,'? num(g.quantity) : 1','? 1 : 1']
+   ['m01-groove-quantity',3,'? num(g.quantity) : 1','? 1 : 1'],
+   ['index-quantity',0,'j < group.end','j < group.start + 1'],
+   ['index-order',0,'return matches.sort((a, b) => a - b);','return matches;'],
+   ['group-no-reassignment',5,' || augment(matchXmlToExp[j], attempt)',''],
+   ['group-keep-prefix',5,'matchXmlToExp.fill(-1);\n    matchExpToXml.fill(-1);\n    for (let k = 0;', 'for (let k = i;'],
+   ['group-free-first',5,'begin === group.start && !group.seenFirst','!group.seenFirst'],
+   ['group-skip-next',5,'group.next = j + 1','group.next = j + 2'],
+   ['group-skip-first',5,'group.seenFirst = false','group.seenFirst = true']
  ].map(([id,i,from,to])=>['xml-'+id,'scripts/measured-xml-verify.mjs','tests/xml-scale.test.mjs',[
    'XML groups preserve tolerance, multiplicity and unmatched row order',
    'XML dimensions and both index bounds include one micrometre without snapping finer rows',
    'XML grooves retain closed 50 and 1 micrometre limits on all three dimensions',
    'XML machining totals include mitres and multiply grouped grooves by panel quantity',
-   'XML bore tolerance is invariant under translated decimal datums'
+   'XML bore tolerance is invariant under translated decimal datums',
+   'grouped XML reserves the first slot and reassigns contested rows in XML order'
  ][i],[[from,to]]]),
- ["xml-index-quantity","scripts/measured-xml-verify.mjs","tests/xml-scale.test.mjs","XML groups preserve tolerance, multiplicity and unmatched row order",[["j < group.end","j < group.start + 1"]]],
- ["xml-index-order","scripts/measured-xml-verify.mjs","tests/xml-scale.test.mjs","XML groups preserve tolerance, multiplicity and unmatched row order",[["return matches.sort((a, b) => a - b);","return matches;"]]],
  ["order-revision-no-intent","scripts/order-revision.mjs","tests/order-revision.test.mjs","freshness covers every upstream change and reports all reasons in stable order",[["'measurements','intent',...sources","'measurements',...sources"]]],
  ["order-revision-no-catalog","scripts/order-revision.mjs","tests/order-revision.test.mjs","freshness covers every upstream change and reports all reasons in stable order",[["'intent',...sources].filter(changed)","'intent','shopProfile'].filter(changed)"]]],
  ["order-revision-no-profile","scripts/order-revision.mjs","tests/order-revision.test.mjs","freshness covers every upstream change and reports all reasons in stable order",[["'intent',...sources].filter(changed)","'intent','catalog'].filter(changed)"]]],

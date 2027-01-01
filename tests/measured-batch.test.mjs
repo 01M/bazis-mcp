@@ -18,6 +18,9 @@ import {verifyMeasuredXmlAgainstRecipe} from '../scripts/measured-xml-verify.mjs
 import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
 import {donorAccess,donorFrameInspection,donorJoinery,donorNumberingReceipt,donorReloadReceipt} from '../fixtures/measured-donors.mjs';
 import {makeAssemblyTransfer} from '../fixtures/measured-transfer.mjs';
+import {orderRelease} from '../fixtures/order-release.mjs';
+import {grooveReceipt} from '../fixtures/groove-snapshot.mjs';
+import {siteSurvey} from '../fixtures/site-fit.mjs';
 import {property} from '../fixtures/property.mjs';
 
 const fixtureBytes=Buffer.from('synthetic pinned fixture'),fixture=fileEvidence(fixtureBytes);
@@ -30,8 +33,9 @@ function prepare(t,id,{plan=planMeasured(batchInput()),catalogManifest=[]}={}){
   const dir=path.join(tmp,'case');
   // The passport below supplies an explicit empty profile. An absent profile
   // would bind a different list of outstanding checks to the recipe.
-  const {recipe,compliance}=compileMeasuredDraftRecipe(plan,{projectId:'measured-'+id.repeat(32),shopProfile:{}});
-  const m=prepareMeasuredDraftDirectory({outDir:dir,plan,recipe,compliance,fixtureBytes,expectedFixture:fixture,catalogManifest});
+  const {recipe,compliance,kinematics}=compileMeasuredDraftRecipe(plan,{projectId:'measured-'+id.repeat(32),shopProfile:{}});
+  const m=prepareMeasuredDraftDirectory({outDir:dir,plan,recipe,compliance,fixtureBytes,expectedFixture:fixture,catalogManifest,
+    ...(plan.kinematics?{kinematics}:{})});
   const write=(name,value)=>fs.writeFileSync(path.join(dir,name),typeof value==='string'?value:JSON.stringify(value));
   const inspect=()=>reviewMeasuredBatch([dir],{fixture}).results[0];
   return {dir,write,inspect,m,recipe};
@@ -439,4 +443,64 @@ test('order passport binds the reviewed package, recompiled intent, XML and gene
   save('catalog.json',{series:4});
   assert.deepEqual((await get()).artifacts.b3d.reasons,['catalog.changed','shopProfile.changed']);
   assert.equal(fs.readFileSync(passport,'utf8'),saved);
+});
+
+test('strict passport requires closed XML, exact stock and the pinned model even on older packages',async t=>{
+  const {generateMeasuredDrawingsDirectory}=await import('../scripts/Generate-MeasuredDrawings.mjs');
+  const {runOrderRevision}=await import('../scripts/OrderRevision.mjs');
+  const a=orderRelease(t,{withMaterialReport:false});
+  const {order,dir,catalog,profile,fittings,file,recipe,receipt,xml,write}=a;
+  const album=file('album'),target=file('issue'),xmlReports=file('reports');
+  const args=['issue',order,dir,catalog,profile,album,target,'--fittings',fittings];
+  const issue=opts=>runOrderRevision(args,{fixture:a.fixture,strictXml:true,xmlReports,...opts});
+  generateMeasuredDrawingsDirectory({recipe,receipt,shopProfile:{},outDir:album,includePdf:false});
+  await assert.rejects(issue({generateAlbum:()=>assert.fail()}),/existing album/);
+  const missingEdge=structuredClone(a.meta);
+  delete missingEdge.intent.options.frontEdgeBand;
+  fs.writeFileSync(order,JSON.stringify(missingEdge));
+  await assert.rejects(issue(),/edge thickness/);
+  fs.writeFileSync(order,JSON.stringify(a.meta));
+  fs.unlinkSync(path.join(dir,'closed.xml'));
+  await assert.rejects(issue(),/closed XML/);
+  write('closed.xml',xml);
+  const materials=JSON.parse(fs.readFileSync(catalog));
+  fs.writeFileSync(catalog,JSON.stringify({...materials,sourceMode:'fdb-text-scan'}));
+  await assert.rejects(issue(),/Workshop catalog/);
+  fs.writeFileSync(catalog,JSON.stringify(materials));
+  const manifest=JSON.parse(fs.readFileSync(fittings));
+  fs.copyFileSync(manifest[0].filename,file('renamed.f3d'));
+  fs.writeFileSync(fittings,JSON.stringify([{...manifest[0],filename:file('renamed.f3d')}]));
+  await assert.rejects(issue(),/catalog entry/);
+  fs.writeFileSync(fittings,JSON.stringify(manifest));
+  assert.equal(fs.existsSync(xmlReports),false);
+  const profileRow='<Объект><ТипОбъекта>Профиль</ТипОбъекта><Количество>1</Количество><Ширина>0</Ширина></Объект>';
+  write('closed.xml',xml.replace('</СписокЭлементов>',profileRow+'</СписокЭлементов>'));
+  await assert.rejects(issue(),/original measured/);
+  const bad=JSON.parse(fs.readFileSync(path.join(xmlReports,'xml-01.json')));
+  assert.ok(bad.issues.some(i=>i.code==='ZERO_WIDTH_PROFILE'));
+  assert.equal(fs.existsSync(target),false);
+  write('closed.xml',xml);
+  assert.equal((await issue({xmlReports:file('valid')})).issued,true);
+});
+
+test('passport binds the declared site survey to the exact drawing sources without inferring approval',async t=>{
+  const {generateMeasuredDrawingsDirectory}=await import('../scripts/Generate-MeasuredDrawings.mjs');
+  const {runOrderRevision}=await import('../scripts/OrderRevision.mjs');
+  const measured={orderScope:'diagnostic',source:'synthetic',width:1000,height:1150,depth:225,
+    kinematics:{nativeAnimation:true},runs:[{id:'one',width:1000,levels:[{id:'cab',height:1150,
+      cabinet:{depthMm:200,panelThicknessMm:16,shelfCount:1,
+        doors:{mode:'overlay-double',thicknessMm:22,gapMm:3,perimeterGapMm:2,centerGapMm:2}}}]}]};
+  const {dir,recipe,receipt}=published(t,'d',{plan:planMeasured(measured),snapshot:r=>grooveReceipt(r).inspection});
+  const file=name=>path.join(path.dirname(dir),name);
+  const save=(name,data)=>{fs.writeFileSync(file(name),JSON.stringify(data));return file(name);};
+  const survey=siteSurvey(),album=file('album');
+  const order={orderId:'cab',revisionId:'test',parentRevisionId:null,codeRevision:'d'.repeat(40),
+    measurements:{siteSurvey:survey},openQuestions:[],catalogVersion:'1',shopProfileVersion:'1',intent:{measured}};
+  const args=['issue',file('order.json'),dir,save('catalog.json',{}),save('profile.json',{}),album,file('release')];
+  const issue=()=>runOrderRevision(args,{fixture});
+  generateMeasuredDrawingsDirectory({recipe,receipt,shopProfile:{},siteSurvey:survey,outDir:album,includePdf:false});
+  save('order.json',{...order,measurements:{siteSurvey:{...survey,source:'another'}}});
+  await assert.rejects(issue(),/survey evidence|Drawing inputs/);
+  save('order.json',order);
+  assert.deepEqual(await issue(),{issued:true,xml:false,album:true,...noApproval});
 });

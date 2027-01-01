@@ -23,13 +23,14 @@ export const specificationPiece = (type, code, quantity = 1, name = code, ...fie
   specificationObject(type, quantity, ['Код',code], ['Наименование',name], ...fields,
     ['ОсновнойМатериал',['Код',code],['Наименование',name],['Количество',quantity],['ЕдИзм','шт']]);
 
+export function emitXml(node) {
+  if (!Array.isArray(node)) return String(node).replaceAll('&','&amp;').replaceAll('<','&lt;');
+  const [tag,...children] = node;
+  return '<'+tag+'>'+children.map(emitXml).join('')+'</'+tag+'>';
+}
+
 export function fittingXml(code, quantity) {
-  function emit(node) {
-    if (!Array.isArray(node)) return String(node).replaceAll('&','&amp;').replaceAll('<','&lt;');
-    const [tag,...children] = node;
-    return '<'+tag+'>'+children.map(emit).join('')+'</'+tag+'>';
-  }
-  return emit(specificationPiece('Фурнитура',code,quantity));
+  return emitXml(specificationPiece('Фурнитура',code,quantity));
 }
 
 // Standalone verifier cases supply parsed values independently of the reader.

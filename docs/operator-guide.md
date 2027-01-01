@@ -131,6 +131,8 @@ Preserve the accepted A, B3 and [C4](archive/native-results.md#c4-shelf-supports
 
 #### One real order
 
+For an order with `intent.measured` and `intent.options`, use [one input for the whole order](order-workflow.md#one-input-for-the-whole-order). Run `plan` first, use `--order` for draft preparation and run `finish` after the witnessed closed export. Keep the host, run and stop checks below. Choose only one draft preparation route.
+
 Leave `orderScope` at `full-order`. Before any host preparation, review [the contact list](measured-design.md#required-carcass-contacts) in `recipe.carcass`. Resolve each entry in `unresolved`, including absent connectors, unknown tool access and unbound removable shelf supports. The offline design verdict can pass while native preparation remains blocked. Neither partial preparation nor a compliance override releases these contacts. Use `diagnostic` or `calibration` only for a separately scoped sample. Historical recipes without scope remain available for offline review.
 
 Use one PowerShell 7 session after [preflight](#1-environment--preflight). Set `BAZIS_EMPTY_SEED` as described under [private inputs](#private-inputs). Set `BAZIS_ORDER`, `BAZIS_PANEL_MATERIALS`, `BAZIS_SHOP_PROFILE`, `BAZIS_MATERIAL_CATALOG` and `BAZIS_CATALOG_MANIFEST` to absolute private JSON paths for the measured design, complete panel map, shop rules, materials and exact fitting files. This example uses a front band with confirmed thickness `BAZIS_BAND_MM` and material `BAZIS_BAND_MATERIAL` (name, carriage return, article).
