@@ -1,7 +1,15 @@
 const mount='one pinned donor import clones both hands inside the block and rechecks every contact through both reloads';
 const source='donor pins and native definitions fail before cloning and import errors clean staging';
 const copy='cloning verifies owner and identity and rejects residual donor roots and inconsistent links';
+const settle='donor through depths settle only during numbering';
+const refuse='numbering rejects unrelated fitting and bore changes with bounded diagnostics';
+const project='donor numbering projection binds the connector and its one through bore';
 export const measuredDonorRuntimeMutations=[
+  ['numbering-disabled',settle,'measuredDraftPlan.donorNumberingTransition(grant.recipe,preSnapshot,numberedSnapshot)','null'],
+  ['numbering-bypass',refuse,"check(donorNumberingTransition, 'Numbering changed fittings.');",''],
+  ['numbering-mismatch',refuse,'if (before !== after) snapshotMismatch =','if (false) snapshotMismatch ='],
+  ['numbering-uids',refuse,'before:preIdentities,after:uidIdentities','before:[],after:uidIdentities'],
+  ['numbering-receipt',settle,'{ donorNumberingTransition, donorNumberingBeforeSha256 }','{}'],
   ['group',mount,'mountDonors(sites);','sites.forEach(f=>mountDonors([f]));'],
   ['extension',source,'/\\.b3d$/i','/\\.(?:b3d|f3d)$/i'],
   ['header',source,"bytes.subarray(0,4).toString('latin1')","bytes.subarray(0,4).toString('ascii')"],
@@ -43,3 +51,19 @@ export const measuredDonorRuntimeMutations=[
   ['raw',mount,'rawDefinitions:rawById.get(id)} : {}),\n      ...(site.kind','rawDefinitions:[]} : {}),\n      ...(site.kind']
 ].map(([id,test,from,to])=>['measured-donor-runtime-'+id,'bridge/measured-draft-runtime.js',
   'tests/measured-draft-runtime.test.mjs',test,[[from,to]]]);
+
+export const measuredDonorNumberingMutations=[
+  ['donor','site.donor && site.kind', 'site.kind'],
+  ['connector',"site.kind==='connector' && site.assembly",'site.assembly'],
+  ['rigid',"site.assembly==='rigid'","true"],
+  ['mode','[hole,definition,target,raw,nextRaw].every(h=>h?.drillMode===1)','true'],
+  ['raw-before','raw.t!==beforeT || nextRaw.t!==afterT','nextRaw.t!==afterT'],
+  ['raw-after','nextRaw.t!==afterT','false',['definition.t=raw.t=afterT;','definition.t=afterT; raw.t=nextRaw.t;']],
+  ['depth','Math.abs(deltaMm)>1e-9','Math.abs(deltaMm)>1e-5'],
+  ['bore-depth','Math.abs(afterBoreT-beforeBoreT)>1e-9','Math.abs(afterBoreT-beforeBoreT)>1e-5'],
+  ['bore-match','Math.abs(afterT-afterBoreT)>1e-12','Math.abs(afterT-afterBoreT)>1e-9'],
+  ['panel','b.panelId===hole.panelId && b.drillMode===1','b.drillMode===1'],
+  ['bore-mode','b.panelId===hole.panelId && b.drillMode===1','b.panelId===hole.panelId'],
+  ['projection','JSON.stringify(projected)===JSON.stringify(unnumberedSnapshot(after))','true']
+].map(([id,from,to,...extra])=>['measured-donor-numbering-'+id,'scripts/measured-draft-plan.mjs',
+  'tests/measured-draft-runtime.test.mjs',project,[[from,to],...extra]]);

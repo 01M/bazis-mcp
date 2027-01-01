@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
-import {donorAccess,donorJoinery} from '../fixtures/measured-donors.mjs';
+import {donorAccess,donorFrameInspection,donorJoinery,donorNumberingReceipt} from '../fixtures/measured-donors.mjs';
 import {fittingSite} from '../fixtures/measured-fittings.mjs';
 import {makeAssemblyTransfer} from '../fixtures/measured-transfer.mjs';
-import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
 import {readSpecificationRows as read, specificationObject as object, specificationPiece as piece} from '../fixtures/specification-xml.mjs';
 import {compileMeasuredDraftRecipe} from '../scripts/measured-draft-plan.mjs';
+import {verifyReceiptRecord} from '../scripts/measured-package-evidence.mjs';
 import {verifyMeasuredXmlAgainstRecipe as verify} from '../scripts/measured-xml-verify.mjs';
 
 const identity = id => ['ПользовательскиеСвойства',
@@ -42,19 +42,6 @@ function panelHoles(i,extra) {
   return holes;
 }
 
-function readback(f) {
-  const item={id:f.id,vertices:[],frame:'none',datumMode:f.datumMode,definitions:f.bores};
-  if (!f.donor) return {...item,name:'auxiliary\rAUX'};
-  const screw=f.kind==='connector', [x,y,z]=f.position, s=x===16?1:-1, o=s===1?0:600;
-  const axis=[1,0,0],at=[16,0,0];
-  return {...item,ownerAssemblyId:'a/b',connectedPanelIds:f.panelIds,nativeDatumMode:3,
-    resolvedDatumMode:'faceButt',articlePosition:screw?'5':'6',name:f.donor.nativeName,
-    pose:[[o,y,z],[o+s,y,z],[o,y-1,z],[o,y,z-s]],
-    definitions:screw?f.bores:f.bores.toReversed(),
-    rawDefinitions:screw?[{at:[0,0,0],axis,d:8,t:16,drillMode:1},{at,axis,d:5,t:35,drillMode:2}]:
-      [{at,axis,d:8,t:20,drillMode:2},{at,axis:[-1,0,0],d:8,t:10,drillMode:2}]};
-}
-
 function sample(extra=false,assemblyAccess=donorAccess()) {
   const joint=fittingSite('dowel');
   joint.panelIds=['a/b/side-left','a/b/shelf-1'];
@@ -66,14 +53,8 @@ function sample(extra=false,assemblyAccess=donorAccess()) {
     joinery:donorJoinery(),
     assemblyAccess,fittings:extra?[joint]:[]},
     {frontFacing:'+Z',displayNames:'ru',frontEdgeBand:false});
-  const inspection=exactSnapshotFromRecipe(recipe);
-  inspection.rootCount=extra?2:1;
-  inspection.calculatedHoles=extra?34:32;
-  inspection.placement=recipe.fittings.map(f=>({id:f.id,physicalMeshVerified:false}));
-  inspection.fittings=recipe.fittings.map(readback);
-  inspection.bores=recipe.fittings.flatMap(f=>f.bores.map(b=>({...b,fittingId:f.id})));
   const receipt={schemaVersion:1,status:'MeasuredDraftReopened',anchorRestored:true,projectId:recipe.projectId,
-    inspection:structuredClone(inspection),totals:recipe.totals,
+    inspection:donorFrameInspection(recipe,extra),totals:recipe.totals,
     numberingEvidence:['numbering','numbering-check','reload-candidate','reload-published']
       .map((phase,i)=>({phase,mode:i?'check':'allObjects',verified:true})),
     engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false};
@@ -87,6 +68,50 @@ function sample(extra=false,assemblyAccess=donorAccess()) {
   const run=(doc=xml,proof=receipt,plan=recipe)=>verify(plan,doc,{receipt:proof,failOnZeroWidthProfiles:true});
   return {recipe,receipt,xml,run};
 }
+
+test('donor numbering receipt binds the refined depth to the inspected hole',()=>{
+  const {recipe,receipt,run,xml}=sample();
+  const check=record=>verifyReceiptRecord(record,recipe);
+  check(receipt);
+  const row=(id,beforeT,afterT=16,beforeBoreT=afterT)=>({
+    id,index:0,beforeT,afterT,deltaMm:afterT-beforeT,beforeBoreT,afterBoreT:afterT
+  });
+  const proof=rows=>donorNumberingReceipt(receipt,rows);
+  const before=15.999999999999996;
+  const a=row('screw_s1_1',before),b=row('screw_s2_1',16+1e-13,16,16+1e-13);
+  const both=proof([a,b]),one=proof([a]);
+  check(both);
+  assert.deepEqual(run(xml,both).issues,[]);
+  assert.throws(()=>check({...receipt,donorNumberingTransition:[a]}),/donor numbering/i);
+  assert.throws(()=>check({...receipt,donorNumberingBeforeSha256:one.donorNumberingBeforeSha256}),/donor numbering/i);
+  assert.throws(()=>check({...both,donorNumberingTransition:[a]}),/donor numbering/i);
+  const unnumbered=structuredClone(one);
+  delete unnumbered.inspection.fittings[0].articlePosition;
+  assert.throws(()=>check(unnumbered),/donor numbering/i);
+  for (const invalid of [
+    null,{},[],[a,a],[{...a,index:1}],[{...a,id:'pin_s1_1'}],[{...a,deltaMm:0}],
+    [row(a.id,16-1e-13)],[row(a.id,before,16+1e-13)],[{...a,afterBoreT:16+1e-13}],[{...a,unknown:true}]
+  ]) assert.throws(()=>check({...one,donorNumberingTransition:invalid}),/donor numbering/i,JSON.stringify(invalid));
+  // Even with a matching digest, the recorded change itself must be justified.
+  for(const invalid of [row(a.id,16),row(a.id,16-1e-6),row(a.id,before,16,16+1e-6)])
+    assert.throws(()=>check(proof([invalid])),/donor numbering/i);
+  assert.equal(run(xml,proof([{...a,deltaMm:0}])).ok,false);
+  for (const target of ['rawDefinitions','definitions','bores']) {
+    const bad=structuredClone(one);
+    const item=target==='bores'?bad.inspection.bores[0]:bad.inspection.fittings[0][target][0];
+    item.t+=1e-13;
+    assert.throws(()=>check(bad),/donor numbering/i);
+  }
+  property('donor numbering receipt fields',16,({int,pick})=>{
+    const id=pick(recipe.fittings.filter(f=>f.kind==='connector')).id;
+    const t=16+pick([-1,1])*int(1,900)*1e-12;
+    const valid=row(id,t,16,pick([16,t]));
+    const record=proof([valid]);
+    check(record);
+    delete record.donorNumberingTransition[0][pick(Object.keys(valid))];
+    assert.throws(()=>check(record),/donor numbering/i);
+  });
+});
 
 test('donor XML checks each leaf and both accounting records against the installed article',()=>{
   const {run,xml}=sample();

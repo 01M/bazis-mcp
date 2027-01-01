@@ -173,7 +173,7 @@ function buildMeasuredDraftCore({
     '  const {compileWardrobeRails,verifyWardrobeRails,wardrobeObstacles,wardrobeMotion} = (() => {',
     stripEsmSyntax(railSource),'return {compileWardrobeRails,verifyWardrobeRails,wardrobeObstacles,wardrobeMotion}; })();',
     stripEsmSyntax(planSource),
-    '  return { buildCurvedPanel, inspectCurvedPanel, isLabRoundCommit, isRoundCommitTransition, resolveFittingMesh, requireNativeCalibration, verifyCompositeMembers, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
+    '  return { buildCurvedPanel, inspectCurvedPanel, isLabRoundCommit, isRoundCommitTransition, unnumberedSnapshot, donorNumberingTransition, resolveFittingMesh, requireNativeCalibration, verifyCompositeMembers, verifyFittingEvidence, MEASURED_DRAFT_SCHEMA_VERSION, MEASURED_IDENTITY_KEY, PINNED_SYNTHETIC_FIXTURE, compileMeasuredDraftRecipe, validateMeasuredDraftRecipe, verifyMeasuredDraftReadback };',
     '})();'
   ].join('\n');
 

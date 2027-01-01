@@ -16,21 +16,22 @@ import {reviewMeasuredBatch,reviewMeasuredArgs} from '../scripts/Review-Measured
 import {parseMeasuredBazisXml} from '../scripts/Verify-MeasuredXml.mjs';
 import {verifyMeasuredXmlAgainstRecipe} from '../scripts/measured-xml-verify.mjs';
 import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
+import {donorAccess,donorFrameInspection,donorJoinery,donorNumberingReceipt} from '../fixtures/measured-donors.mjs';
+import {makeAssemblyTransfer} from '../fixtures/measured-transfer.mjs';
 import {property} from '../fixtures/property.mjs';
 
 const fixtureBytes=Buffer.from('synthetic pinned fixture'),fixture=fileEvidence(fixtureBytes);
 const batchInput=()=>({orderScope:'diagnostic',source:'synthetic batch',width:650,height:810,depth:390,
   runs:[{id:'one',width:650,levels:[{id:'cab',height:810,
     cabinet:{depthMm:390,panelThicknessMm:16,shelfCount:1}}]}]});
-function prepare(t,id){
+function prepare(t,id,{plan=planMeasured(batchInput()),catalogManifest=[]}={}){
   const tmp=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'batch-review-')));
   t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
   const dir=path.join(tmp,'case');
-  const plan=planMeasured(batchInput());
   // The passport below supplies an explicit empty profile. An absent profile
   // would bind a different list of outstanding checks to the recipe.
   const {recipe,compliance}=compileMeasuredDraftRecipe(plan,{projectId:'measured-'+id.repeat(32),shopProfile:{}});
-  const m=prepareMeasuredDraftDirectory({outDir:dir,plan,recipe,compliance,fixtureBytes,expectedFixture:fixture});
+  const m=prepareMeasuredDraftDirectory({outDir:dir,plan,recipe,compliance,fixtureBytes,expectedFixture:fixture,catalogManifest});
   const write=(name,value)=>fs.writeFileSync(path.join(dir,name),typeof value==='string'?value:JSON.stringify(value));
   const inspect=()=>reviewMeasuredBatch([dir],{fixture}).results[0];
   return {dir,write,inspect,m,recipe};
@@ -92,8 +93,8 @@ test('standalone grant extraction accepts multiline JSON only in the trusted dec
   }
 });
 
-function published(t,id){
-  const prepared=prepare(t,id);
+function published(t,id,{snapshot=exactSnapshotFromRecipe,...options}={}){
+  const prepared=prepare(t,id,options);
   const {m,recipe,write}=prepared;
   const model='synthetic model';
   write('draft-attempted','1');
@@ -104,11 +105,42 @@ function published(t,id){
     outputPath:m.outputPath,file:fileEvidence(Buffer.from(model)),totals:recipe.totals,
     numberingEvidence:['numbering','numbering-check','reload-candidate','reload-published'].map(
       (phase,i)=>({phase,mode:i?'check':'allObjects',verified:true})),
-    anchorRestored:true,inspection:exactSnapshotFromRecipe(recipe),
+    anchorRestored:true,inspection:snapshot(recipe),
     engineeringApproved:false,productionApproved:false,manufacturingBlankSizesVerified:false,attachmentVerified:false};
   write('receipt.json',receipt);
   return {...prepared,receipt,model};
 }
+
+test('batch review counts verified donor refinements and blocks forged receipts before publication',t=>{
+  const root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'batch-donor-')));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const filename=path.join(root,'sample.b3d'),bytes=Buffer.from('BZ85 synthetic model');
+  fs.writeFileSync(filename,bytes);
+  const plan={source:'synthetic',width:600,height:800,depth:187,orderScope:'full-order',
+    transfer:[makeAssemblyTransfer({id:'a/b',depthMm:187})],assemblyAccess:donorAccess(),
+    joinery:donorJoinery('a/b',hash(bytes))};
+  const {receipt,write,inspect}=published(t,'b',{plan,snapshot:donorFrameInspection,
+    catalogManifest:[{filename,catalogId:'joint_sample'}]});
+  const legacy=inspect();
+  assert.equal(legacy.state,'reopened',JSON.stringify(legacy));
+  assert.equal(Object.hasOwn(legacy,'donorNumberingChanges'),false);
+  const afterT=16.000000000000096,beforeT=15.999999999999996;
+  const {id,rawDefinitions,definitions}=receipt.inspection.fittings[0];
+  rawDefinitions[0].t=definitions[0].t=receipt.inspection.bores[0].t=afterT;
+  const row={id,index:0,beforeT,afterT,deltaMm:afterT-beforeT,beforeBoreT:afterT,afterBoreT:afterT};
+  const review=value=>{
+    write('receipt.json',donorNumberingReceipt(receipt,[value]));
+    return inspect();
+  };
+  const valid=review(row);
+  assert.equal(valid.state,'reopened',JSON.stringify(valid));
+  assert.equal(valid.donorNumberingChanges,1);
+  for(const forged of [{...row,afterT:16},{...row,beforeT:16-1e-6,deltaMm:afterT-(16-1e-6)}]){
+    const result=review(forged);
+    assert.equal(result.state,'blocked');
+    assert.equal(result.stage,'receipt');
+  }
+});
 
 test('batch collection verifies independent readback, both digests and required XML',t=>{
   const {dir,m,write,inspect,receipt,model}=published(t,'a');

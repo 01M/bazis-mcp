@@ -2,7 +2,8 @@
 // The native builder neither imports these predicates nor vouches for host reuse.
 import {isDeepStrictEqual as equal} from 'node:util';
 import {check,hash} from './local-preparation.mjs';
-import {isRoundCommitTransition,measuredVerdict,installationRequirements,verifyInstallationReports,analyzeMeasuredMotion,MEASURED_IDENTITY_KEY} from './measured-draft-plan.mjs';
+import {isRoundCommitTransition,donorNumberingTransition,unnumberedSnapshot,verifyMeasuredDraftReadback,
+  measuredVerdict,installationRequirements,verifyInstallationReports,analyzeMeasuredMotion,MEASURED_IDENTITY_KEY} from './measured-draft-plan.mjs';
 import {isVerifiedResidentReceipt} from './resident-batch.mjs';
 
 export const noApproval=Object.freeze({engineeringApproved:false,productionApproved:false,
@@ -88,6 +89,29 @@ export function verifyPackagePolicy(m,recipe,plan,compliance,kinematics,material
   }
 }
 
+// Reverse only the claimed depth edits. The digest covers the complete
+// unnumbered first readback, including rows omitted from a tampered witness.
+function verifyDonorNumbering(receipt,recipe){
+  const rows=receipt.donorNumberingTransition;
+  const after=receipt.roundCommit?.before??receipt.inspection;
+  const message='Unverified donor numbering transition.';
+  check(Array.isArray(rows) && rows.length>0 && rows.length<=recipe.fittings?.length &&
+    verifyMeasuredDraftReadback(recipe,after).ok,message);
+  const before=structuredClone(after);
+  for(const row of rows){
+    check(row && Number.isSafeInteger(row.index) && row.index>=0,message);
+    const {id,index,beforeT,beforeBoreT}=row;
+    const item=before.fittings.find(f=>f.id===id);
+    const bore=before.bores.find(b=>b.fittingId===id && b.drillMode===1);
+    check(item?.rawDefinitions?.[index] && item.definitions[index] && bore,message);
+    item.rawDefinitions[index].t=item.definitions[index].t=beforeT;
+    bore.t=beforeBoreT;
+  }
+  check(hash(JSON.stringify(unnumberedSnapshot(before)))===receipt.donorNumberingBeforeSha256 &&
+    verifyMeasuredDraftReadback(recipe,before,{requirePositions:false}).ok &&
+    equal(donorNumberingTransition(recipe,before,after),rows),message);
+}
+
 const phases=['numbering','numbering-check','reload-candidate','reload-published'];
 export function verifyDraftReceipt(receipt,grant){
   check(receipt.outputPath===grant.outputPath,'Measured draft output path differs.');
@@ -114,6 +138,8 @@ export function verifyReceiptRecord(receipt,recipe){
     check(isRoundCommitTransition(recipe,before,after)&&JSON.stringify(after)===JSON.stringify(receipt.inspection),
       'Unverified fillet transition.');
   }
+  if(Object.hasOwn(receipt,'donorNumberingTransition') || Object.hasOwn(receipt,'donorNumberingBeforeSha256'))
+    verifyDonorNumbering(receipt,recipe);
 }
 
 export const isResidentMarker=name=>name.startsWith('host-')||name==='resident-result.json'||

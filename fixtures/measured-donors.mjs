@@ -1,3 +1,6 @@
+import {createHash} from 'node:crypto';
+import {exactSnapshotFromRecipe} from './measured-snapshot.mjs';
+
 // Synthetic articles and byte pins. No native model is needed for these plans.
 export function donorAccess(id='a/b') {
   return {stage:'pre-assembled',surfaces:['left','right'].map((hand,i)=>({
@@ -21,4 +24,42 @@ export function donorJoinery(id='a/b',sha256='d'.repeat(64)) {
         {target:'edge',fromFace:'mating',d:i?8:5,t:i?20:35,drillMode:2}
       ]};
   });
+}
+
+function readback(f) {
+  const item={id:f.id,vertices:[],frame:'none',datumMode:f.datumMode,definitions:f.bores};
+  if (!f.donor) return {...item,name:'auxiliary\rAUX'};
+  const screw=f.kind==='connector', [x,y,z]=f.position, s=x===16?1:-1, o=s===1?0:600;
+  const axis=[1,0,0],at=[16,0,0];
+  return {...item,ownerAssemblyId:'a/b',connectedPanelIds:f.panelIds,nativeDatumMode:3,
+    resolvedDatumMode:'faceButt',articlePosition:screw?'5':'6',name:f.donor.nativeName,
+    pose:[[o,y,z],[o+s,y,z],[o,y-1,z],[o,y,z-s]],
+    definitions:screw?f.bores:f.bores.toReversed(),
+    rawDefinitions:screw?[{at:[0,0,0],axis,d:8,t:16,drillMode:1},{at,axis,d:5,t:35,drillMode:2}]:
+      [{at,axis,d:8,t:20,drillMode:2},{at,axis:[-1,0,0],d:8,t:10,drillMode:2}]};
+}
+
+// The 600 x 800 frame with four donor sites per seam and an optional auxiliary fitting.
+export function donorFrameInspection(recipe,extra=false) {
+  const inspection=exactSnapshotFromRecipe(recipe);
+  inspection.rootCount=extra?2:1;
+  inspection.calculatedHoles=extra?34:32;
+  inspection.placement=recipe.fittings.map(f=>({id:f.id,physicalMeshVerified:false}));
+  inspection.fittings=recipe.fittings.map(readback);
+  inspection.bores=recipe.fittings.flatMap(f=>f.bores.map(b=>({...b,fittingId:f.id})));
+  return structuredClone(inspection);
+}
+
+export function donorNumberingReceipt(receipt,rows) {
+  const before=structuredClone(receipt.inspection);
+  for (const assembly of before.assemblies)
+    for (const panel of assembly.panels) delete panel.articlePosition;
+  for (const f of before.fittings) delete f.articlePosition;
+  for (const {id,index,beforeT,beforeBoreT} of rows) {
+    const f=before.fittings.find(item=>item.id===id);
+    f.rawDefinitions[index].t=f.definitions[index].t=beforeT;
+    before.bores.find(b=>b.fittingId===id && b.drillMode===1).t=beforeBoreT;
+  }
+  const donorNumberingBeforeSha256=createHash('sha256').update(JSON.stringify(before)).digest('hex');
+  return {...receipt,donorNumberingTransition:rows,donorNumberingBeforeSha256};
 }

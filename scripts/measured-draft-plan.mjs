@@ -2779,6 +2779,49 @@ export function isLabRoundCommit(recipe,before,after) {
   return JSON.stringify(projected)===JSON.stringify(after);
 }
 
+// ArrangeObjects assigns article positions on panels and cloned fasteners.
+// Preserve key order and every other field for the byte comparison and its digest.
+export function unnumberedSnapshot(snapshot) {
+  const strip=({articlePosition,...item})=>item;
+  return {...snapshot,fittings:snapshot.fittings.map(strip),
+    ...(snapshot.assemblies ? {assemblies:snapshot.assemblies.map(a=>({...a,panels:a.panels.map(strip)}))} : {})};
+}
+
+// Both inputs must already have passed independent readback. The pinned rigid
+// connector has one through hole per receiving panel. A bore cannot move alone.
+export function donorNumberingTransition(recipe,before,after) {
+  const sites=new Map((recipe.fittings??[]).filter(site=>
+    site.donor && site.kind==='connector' && site.assembly==='rigid').map(site=>[site.id,site]));
+  if(!sites.size || !before?.fittings || !after?.fittings) return null;
+  const projected=JSON.parse(JSON.stringify(unnumberedSnapshot(before)));
+  const changes=[];
+  for(const [i,item] of projected.fittings.entries()){
+    const site=sites.get(item.id);
+    if(!site) continue;
+    const next=after.fittings[i];
+    if(next?.id!==item.id) return null;
+    for(const [index,definition] of item.definitions.entries()){
+      const target=next.definitions[index],beforeT=definition.t,afterT=target?.t;
+      if(beforeT===afterT) continue;
+      const raw=item.rawDefinitions?.[index],nextRaw=next.rawDefinitions?.[index];
+      const hole=site.bores[index],deltaMm=afterT-beforeT;
+      if(![hole,definition,target,raw,nextRaw].every(h=>h?.drillMode===1) ||
+        raw.t!==beforeT || nextRaw.t!==afterT || !Number.isFinite(beforeT) ||
+        !Number.isFinite(afterT) || Math.abs(deltaMm)>1e-9) return null;
+      const matches=b=>b.fittingId===item.id && b.panelId===hole.panelId && b.drillMode===1;
+      const bores=projected.bores.filter(matches),numbered=after.bores.filter(matches);
+      if(bores.length!==1 || numbered.length!==1) return null;
+      const beforeBoreT=bores[0].t,afterBoreT=numbered[0].t;
+      if(!Number.isFinite(beforeBoreT) || !Number.isFinite(afterBoreT) ||
+        Math.abs(afterBoreT-beforeBoreT)>1e-9 || Math.abs(afterT-afterBoreT)>1e-12) return null;
+      definition.t=raw.t=afterT;
+      bores[0].t=afterBoreT;
+      changes.push({id:item.id,index,beforeT,afterT,deltaMm,beforeBoreT,afterBoreT});
+    }
+  }
+  return changes.length && JSON.stringify(projected)===JSON.stringify(unnumberedSnapshot(after)) ? changes : null;
+}
+
 export function isRoundCommitTransition(recipe,before,after) {
   if(recipe.panelLab)return isLabRoundCommit(recipe,before,after);
   if(!before||!after||!Array.isArray(before.assemblies)||!Array.isArray(after.assemblies))return false;

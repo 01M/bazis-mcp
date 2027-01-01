@@ -2,6 +2,14 @@
 
 Local identifiers and artifact fingerprints are abbreviated for privacy. Use the original private records for byte comparisons.
 
+## Donor numbering diagnostic
+
+BAZIS 2026.12.3 on `30b5985`. The worker built nine panels and two animated door blocks. It cloned eight screws and eight dowels under their owning assembly, removed the staging block and installed 16 catalogue fittings. The calculation returned 80 holes. Four panel pairs passed link checks. Both numbering modes verified all nine restored designations and the numbered readback passed.
+
+The byte comparison stopped at `numbering-check`. The selected donor reference records a through depth of 15.999999999999996 mm. The eight numbered screws showed 16.000000000000004 or 16.000000000000096 mm, a difference of about 1e-13 mm or less. Each local depth matched its transformed definition and calculated through hole exactly. Inspection precedes the drilling calculation. The failed run retained the numbered observations but no first-difference record or complete earlier snapshot, so the exact native call that refined the depth remains unresolved.
+
+No commit, candidate save, publication or reload occurred. The worker verified the reopened anchor and stopped with retries disabled. Preserve the failed host and draft records. The [offline regression](../historical-property-coverage.md#donor-numbering) does not establish native acceptance.
+
 ## End-first reference
 
 BAZIS 2026.12.3 API 9, `904e37f`. The operator completed the standalone reference at 187 and 219 mm in 16 mm MDF on both hands. Two selections yielded eight 7×50 screws and eight 8×30 dowels. Each of four panel pairs returned its four exact carriers. Each column below represents eight calculated holes.

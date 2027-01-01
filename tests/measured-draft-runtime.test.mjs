@@ -25,8 +25,10 @@ import { runnerBinding, runnerProject } from '../fixtures/measured-runner-bindin
 import { golaSurvey } from '../fixtures/kitchen-gola.mjs';
 import { lightingSurvey } from '../fixtures/groove-snapshot.mjs';
 import { compilePanelLab } from '../scripts/panel-lab.mjs';
+import { verifyReceiptRecord } from '../scripts/measured-package-evidence.mjs';
 import {
   MEASURED_IDENTITY_KEY,
+  donorNumberingTransition,
   validateMeasuredDraftRecipe,
   verifyMeasuredDraftReadback,
   compileMeasuredDraftRecipe as compile
@@ -1300,7 +1302,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         });
         const nested=attach(staging,makeList('block','Samples',nextUid++,staging));
         for (const [kind,Name,Items] of [
-          ['connector','Test screw 7x50\rSCREW-S',[hole(0,1,8,16,1),hole(16,1,5,35,2)]],
+          ['connector','Test screw 7x50\rSCREW-S',[hole(0,1,8,donorFile.throughT,1),hole(16,1,5,35,2)]],
           ['dowel','Test pin 8x30\rPIN-S',[hole(16,1,8,20,2),hole(16,-1,8,10,2)]]
         ]) donorCarrier(nested,{Name,DatumMode:3,Holes:{Count:Items.length,Items},
           properties:[[MEASURED_IDENTITY_KEY,'D187L/'+kind+'/1']]});
@@ -3096,7 +3098,7 @@ test('zero seat calibration preserves current partial mesh evidence and stops be
   }
 });
 
-function donorDraft({originMm=[25,30,7],frontFacing='+Z',depthMm=187,fault,
+function donorDraft({originMm=[25,30,7],frontFacing='+Z',depthMm=187,fault,throughT=16,
     name='donor.b3d',bytes=Buffer.from('BZ85 synthetic drilling donor')}={}) {
   const cab=makeAssemblyTransfer({id:'a/b',originMm,widthMm:600,heightMm:800,
     depthMm,panelThicknessMm:16,clearHeights:[768]});
@@ -3107,13 +3109,15 @@ function donorDraft({originMm=[25,30,7],frontFacing='+Z',depthMm=187,fault,
     width:600+originMm[0],height:800+originMm[1],depth:depthMm+originMm[2],
     assemblyAccess:donorAccess(),transfer:[cab],joinery},
     {frontEdgeBand:null,frontFacing,displayNames:'ru'});
-  return createSyntheticBazisHarness({recipe,fault,donorFile:{name,bytes},clearOnCheck:true,
+  return createSyntheticBazisHarness({recipe,fault,donorFile:{name,bytes,throughT},clearOnCheck:true,
     residentHostActive:true,residentAuthorized:true,seedBytes:Buffer.from('BZ85 empty start')});
 }
 
 test('one pinned donor import clones both hands inside the block and rechecks every contact through both reloads',()=>{
   const h=donorDraft();
   const receipt=h.run(), s=receipt.inspection;
+  assert.ok(!Object.hasOwn(receipt,'donorNumberingTransition'));
+  assert.ok(!Object.hasOwn(receipt,'donorNumberingBeforeSha256'));
   assert.equal(receipt.anchorRestored,true);
   assert.equal(s.rootCount,1);
   assert.equal(s.fittings.length,16);
@@ -3158,6 +3162,236 @@ function rejectDonor(h,stage,reason) {
   assert.ok(!h.files.has(h.outputPath) && !h.reports.has('receipt.json'));
   assert.equal(h.nativeDoc.model.Count,0);
 }
+
+const donorThroughT=15.999999999999996;
+const screws=h=>h.nativeDoc.model.Objects[0].Objects.filter(o=>o.isDonor && o.Holes.Items[0].DrillMode===1);
+
+// The first drilling call follows fitting inspection. At that point a native
+// depth adjustment affects the calculated bores already in the first snapshot.
+// On the first arranger call the earlier bores have also been collected.
+function settleThrough(h,alsoBores,change) {
+  const api=alsoBores?h.ctx.arrangePositions:h.ctx.fastenerOperations;
+  const method=alsoBores?'NewArranger':'NewHoleDrilling';
+  const original=api[method];
+  api[method]=()=>{
+    api[method]=original;
+    change(screws(h));
+    return original();
+  };
+}
+
+function settledDonors(alsoBores,depths,options) {
+  const h=donorDraft({...options,throughT:donorThroughT}), expected=[];
+  const plan=vm.runInContext('measuredDraftPlan',h.ctx), verify=plan.verifyMeasuredDraftReadback;
+  let digest;
+  plan.verifyMeasuredDraftReadback=(recipe,snapshot,options)=>{
+    if (!options.requirePositions) digest=crypto.createHash('sha256')
+      .update(JSON.stringify(snapshot,(key,v)=>key==='articlePosition'?undefined:v)).digest('hex');
+    return verify(recipe,snapshot,options);
+  };
+  settleThrough(h,alsoBores,items=>items.forEach((o,i)=>{
+    const afterT=depths[i%depths.length];
+    o.Holes.Items[0].Depth=afterT;
+    expected.push({id:o.properties.get(MEASURED_IDENTITY_KEY),index:0,beforeT:donorThroughT,afterT,
+      deltaMm:afterT-donorThroughT,beforeBoreT:alsoBores?donorThroughT:afterT,afterBoreT:afterT});
+  }));
+  const {inspection}=h.run();
+  const receipt=h.reports.get('receipt.json');
+  assert.equal(expected.length,8);
+  assert.deepEqual(receipt.donorNumberingTransition,expected);
+  assert.match(digest,/^[0-9a-f]{64}$/);
+  assert.equal(receipt.donorNumberingBeforeSha256,digest);
+  verifyReceiptRecord(receipt,h.grant.recipe);
+  assert.equal(receipt.anchorRestored,true);
+  assert.ok(h.events.some(e=>e.startsWith('commit:')));
+  for (const file of [h.candidatePath,h.outputPath]) assert.ok(h.events.includes('load:'+winPath.basename(file)));
+  for (const {id,afterT} of expected) {
+    const item=inspection.fittings.find(f=>f.id===id);
+    assert.equal(item.rawDefinitions[0].t,afterT);
+    assert.equal(item.definitions[0].t,afterT);
+    assert.equal(inspection.bores.find(b=>b.fittingId===id && b.drillMode===1).t,afterT);
+  }
+}
+
+test('donor through depths settle only during numbering',()=>{
+  for (const alsoBores of [false,true]) settledDonors(alsoBores,[16.000000000000004,16.000000000000096]);
+  settledDonors(true,[donorThroughT+9.99998e-10,donorThroughT-9.99998e-10]);
+});
+
+function rejectNumbering(h,path,reason=/Numbering changed fittings/) {
+  assert.throws(()=>h.run(),reason);
+  const failure=h.reports.get('failure.json'), d=failure.snapshotMismatch;
+  assert.equal(failure.stage,'numbering-check');
+  assert.equal(failure.retryAllowed,false);
+  assert.equal(failure.recovery.status,'reopened-anchor-verified');
+  assert.equal(d.stage,'numbering-check');
+  assert.equal(d.firstDifference.path,path);
+  assert.ok(d.firstDifference.before.length<=160 && d.firstDifference.after.length<=160);
+  assert.equal(d.before,undefined);
+  assert.equal(d.after,undefined);
+  for (const key of ['before','after']) for (const f of h.grant.recipe.fittings)
+    assert.ok(d.uidIdentities[key].some(row=>row.identity===f.id));
+  assert.ok(!h.events.some(e=>e.startsWith('commit:')) && !h.reports.has('receipt.json'));
+}
+
+test('numbering rejects unrelated fitting and bore changes with bounded diagnostics',()=>{
+  for (const delta of [1e-6,0.001,1.00001e-9]) {
+    const h=donorDraft({throughT:donorThroughT});
+    settleThrough(h,true,([s])=>{s.Holes.Items[0].Depth+=delta;});
+    rejectNumbering(h,'$.fittings[0].rawDefinitions[0].t');
+  }
+  for (const [field,change] of [
+    ['rawDefinitions[1].t',s=>{s.Holes.Items[1].Depth+=1e-13;}],
+    ['rawDefinitions[0].d',s=>{s.Holes.Items[0].Diameter+=1e-13;}],
+    ['rawDefinitions[0].at[0]',s=>{s.Holes.Items[0].Position.x+=1e-13;}],
+    ['rawDefinitions[0].axis[0]',s=>{s.Holes.Items[0].Direction.x+=1e-13;}],
+    ['pose[0][0]',s=>{s.Position.x+=1e-13;}]
+  ]) {
+    const h=donorDraft();
+    settleThrough(h,true,([s])=>change(s));
+    rejectNumbering(h,'$.fittings[0].'+field);
+  }
+  const dowel=donorDraft();
+  settleThrough(dowel,true,([s])=>{
+    const pin=s.Owner.Objects.find(o=>o.isDonor && o.Holes.Items[0].DrillMode===2);
+    pin.Holes.Items[0].Depth+=1e-13;
+  });
+  rejectNumbering(dowel,'$.fittings[8].rawDefinitions[0].t');
+  const hinge=createSyntheticBazisHarness({recipe:hingedCabinetRecipe()});
+  settleThrough(hinge,true,()=>{
+    const assembly=hinge.nativeDoc.model.Objects.find(o=>o.kind==='furnAsm');
+    assembly.Objects[0].Objects[0].Holes.Items[0].Depth+=1e-13;
+  });
+  rejectNumbering(hinge,'$.fittings[0].definitions[0].t');
+  // Inject independent fields immediately after real readback. Some faults
+  // (notably a changed panel pair) would otherwise stop inside link checks.
+  for (const [field,change,composite] of [
+    ['fittings[0].rawDefinitions[0].t',s=>{s.fittings[0].rawDefinitions[0].t+=1e-13;}],
+    ['fittings[0].connectedPanelIds[0]',s=>s.fittings[0].connectedPanelIds.reverse()],
+    ['fittings[0].name',s=>{s.fittings[0].name+=' ';}],
+    ['fittings[0].definitions[0].drillMode',s=>{s.fittings[0].definitions[0].drillMode=2;}],
+    ['fittings[0].members[0].name',s=>{s.fittings[0].members[0].name+=' ';},true],
+    ['fittings[0].vertices[0][0]',s=>{s.fittings[0].vertices[0][0]+=1e-13;},true],
+    ['bores[0].t',s=>{s.bores[0].t+=1e-13;}]
+  ]) {
+    const h=composite?createSyntheticBazisHarness({recipe:hingedCabinetRecipe()}):donorDraft();
+    const plan=vm.runInContext('measuredDraftPlan',h.ctx), verify=plan.verifyMeasuredDraftReadback;
+    plan.verifyMeasuredDraftReadback=(recipe,snapshot,options)=>{
+      const verdict=verify(recipe,snapshot,options);
+      if (verdict.ok && options.requirePositions) change(snapshot);
+      return verdict;
+    };
+    rejectNumbering(h,'$.'+field);
+  }
+});
+
+test('numbering retains the first difference when drilling or links fail during collection',()=>{
+  const h=donorDraft(), ops=h.ctx.fastenerOperations, create=ops.NewHoleDrilling;
+  settleThrough(h,true,()=>{
+    ops.NewHoleDrilling=()=>{
+      const calc=create(), find=calc.Bodies.FindBodyInfo;
+      calc.Bodies.FindBodyInfo=panel=>{
+        const info=find(panel);
+        const bore=info.Holes.Items.find(b=>b.DrillMode===1);
+        if (bore) bore.Depth++;
+        return info;
+      };
+      return calc;
+    };
+  });
+  rejectNumbering(h,'$.bores[0].t',/calculated bore mismatch/);
+  const disconnected=donorDraft();
+  settleThrough(disconnected,true,()=>{disconnected.ctx.fastenerOperations.FindConnectedFasteners=()=>[];});
+  rejectNumbering(disconnected,'$.fittings[0].connectedPanelIds',/Incomplete native donor links/);
+  assert.equal(disconnected.reports.get('failure.json').linkMismatch.firstDifference.kind,'count');
+});
+
+test('donor numbering projection binds the connector and its one through bore',()=>{
+  const h=donorDraft(), inspection=h.run().inspection;
+  const hinge=hingedCabinetRecipe();
+  const composite=createSyntheticBazisHarness({recipe:hinge}).run().inspection;
+  const recipe=structuredClone(h.grant.recipe);
+  recipe.fittings.push(...hinge.fittings);
+  inspection.fittings.push(...composite.fittings);
+  inspection.bores.push(...composite.bores);
+  function project(edit) {
+    const plan=structuredClone(recipe), before=structuredClone(inspection), after=structuredClone(before);
+    const item=after.fittings[0], site=plan.fittings.find(f=>f.id===item.id);
+    const through=s=>s.bores.find(b=>b.fittingId===item.id && b.drillMode===1);
+    item.rawDefinitions[0].t=item.definitions[0].t=through(after).t=16+1e-13;
+    edit(site,item,through(after),before.fittings[0],through(before),after);
+    const saved=JSON.stringify([before,after]);
+    const result=donorNumberingTransition(plan,before,after);
+    assert.equal(JSON.stringify([before,after]),saved);
+    return result;
+  }
+  assert.equal(project(()=>{}).length,1);
+  assert.equal(donorNumberingTransition(recipe,inspection,inspection),null);
+  for (const edit of [
+    site=>{delete site.donor;},site=>{site.kind='dowel';},site=>{site.assembly='composite';},
+    (site,item,bore,old,prior)=>{
+      for (const hole of [site.bores[0],item.rawDefinitions[0],item.definitions[0],bore,
+        old.rawDefinitions[0],old.definitions[0],prior]) hole.drillMode=2;
+    },
+    (site,item,bore,old)=>{
+      for (const hole of [site.bores[0],item.rawDefinitions[0],item.definitions[0],old.rawDefinitions[0],old.definitions[0]])
+        hole.drillMode=2;
+    },
+    (site,item,bore,old)=>{old.rawDefinitions[0].t=old.definitions[0].t=16+1e-6;},
+    (site,item,bore,old)=>{old.rawDefinitions[0].t+=1e-13;},
+    (site,item)=>{item.rawDefinitions[0].t+=1e-13;},
+    site=>{site.bores[0].panelId=site.bores[1].panelId;},
+    (site,item,bore,old,prior)=>{bore.drillMode=prior.drillMode=2;},
+    (site,item,bore)=>{bore.t+=2e-12;},
+    (site,item,bore,old,prior)=>{prior.t-=1e-6;},
+    (site,item,bore,old,prior,after)=>{after.bores.find(b=>b.fittingId!==item.id && b.drillMode===1).t=bore.t;},
+    (site,item,bore,old,prior,after)=>{after.fittings.at(-1).vertices[0][0]+=1e-13;},
+    (site,item,bore,old,prior,after)=>{after.fittings.at(-1).members[0].name+=' ';},
+    (site,item)=>{item.connectedPanelIds.reverse();},
+    (site,item)=>{item.definitions[1].t+=1e-13;}
+  ]) assert.equal(project(edit),null,String(edit));
+});
+
+test('later donor depth changes remain byte exact',()=>{
+  const phases=[['commit','CommitCurrentChanges'],['save-candidate','SaveModelToFile'],
+    ['reload-candidate','LoadModelFromFile'],['reload-published','LoadModelFromFile']];
+  function rejectDrift([stage,method],index,delta) {
+    const h=donorDraft();
+    settleThrough(h,false,([s])=>{s.Holes.Items[0].Depth+=1e-13;});
+    const api=stage==='commit'?h.ctx.historyOperations:h.ctx.modelIOOperations, original=api[method];
+    api[method]=(...args)=>{
+      const result=original(...args);
+      if (!stage.startsWith('reload') || args[0]===(stage==='reload-candidate'?h.candidatePath:h.outputPath))
+        screws(h)[index].Holes.Items[0].Depth+=delta;
+      return result;
+    };
+    rejectDonor(h,stage);
+    const d=h.reports.get('failure.json').snapshotMismatch;
+    assert.equal(d.readback.ok,true);
+    assert.equal(d.firstDifference.path,'$.fittings['+index+'].rawDefinitions[0].t');
+    assert.equal(d.before.fittings[0].rawDefinitions[0].t,16+1e-13);
+  }
+  for (const phase of phases) rejectDrift(phase,0,1e-13);
+  property('no later through depth changes',4,r=>
+    rejectDrift(r.pick(phases),r.int(0,7),r.pick([-1,1])*r.int(1,500)*1e-13));
+});
+
+test('property: only the numbered donor through depth can settle',()=>{
+  property('numbered through depth',6,r=>{
+    const options={frontFacing:r.pick(['+Z','-Z']),depthMm:r.pick([187,219])};
+    const alsoBores=r.pick([false,true]), sign=r.pick([-1,1]);
+    settledDonors(alsoBores,[donorThroughT+sign*r.int(1,9999)*1e-13],options);
+    const h=donorDraft(options), index=r.int(0,7);
+    settleThrough(h,alsoBores,items=>{items[index].Holes.Items[0].Depth+=sign*r.int(11,9000)*1e-10;});
+    rejectNumbering(h,'$.fittings['+index+'].rawDefinitions[0].t');
+    const blind=donorDraft(options),pin=r.pick([true,false]),k=pin?r.int(0,1):1;
+    settleThrough(blind,alsoBores,items=>{
+      const target=pin?items[0].Owner.Objects.filter(o=>o.isDonor && o.Holes.Items[0].DrillMode===2)[index]:items[index];
+      target.Holes.Items[k].Depth+=sign*r.int(1,500)*1e-13;
+    });
+    rejectNumbering(blind,'$.fittings['+(pin?8+index:index)+'].rawDefinitions['+k+'].t');
+  });
+});
 
 test('donor staging preserves the primary clone failure separately from cleanup',()=>{
   function check(n,cleanupFails) {

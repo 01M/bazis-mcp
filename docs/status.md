@@ -2,6 +2,14 @@
 
 **Stage 9 — the end-first reference is closed.** [Next measured order](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
+## Donor numbering
+
+**Live boundary.** The [diagnostic transfer](archive/native-results.md#donor-numbering-diagnostic) on `30b5985` reached verified numbering and readback after 16 donor clones, 16 catalogue installations, four linked pairs and 80 calculated holes. The comparison stopped before commit. The anchor reopened successfully. A fresh authorized run must still establish native commit, both reloads, publication, host completion and closed XML for this assembly.
+
+**Offline correction.** After both readbacks, only a rigid donor connector's through depth may change by at most 1e-9 mm. Local and transformed values must agree exactly and the calculated depth must agree within 1e-12 mm. A calculated depth may move only with its matching definition and within the same 1e-9 mm bound. The receipt binds the changes to the first unnumbered snapshot. Review reconstructs it and replays the check. No later phase uses this tolerance. All four approvals remain false.
+
+**Revision check.** Resolve `Verify donor through-hole depth refinements during measured numbering` with sole parent `33a5691`. On the same validation attempt inspect the exact candidate SHA, both Windows logs (Node 22.14.0 and 26), the full test totals, zero skips, all [2,710 named mutations](historical-property-coverage.md#donor-numbering) killed and both exits zero. Advance only from that parent. Require `CI mode = reuse` on main for the identical SHA and validation run.
+
 ## Package 2D
 
 **Site review.** [Survey calculations](measured-design.md#site-survey) keep missing readings, inconsistent diagonals and unknown fixing travel open. A hypothetical return may obstruct a door even when cabinet-only motion passes. A straight extraction deficit requires a separate removal trial. A drawing can pass print checks while installation remains blocked.

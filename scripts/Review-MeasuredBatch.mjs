@@ -77,6 +77,7 @@ function inspect(input,options,seen,index){
         ...(m.resident?{artifactState:'prepared',residentState:'prepared'}:{})};
     }
     const {receipt,evidence}=verifyPackagePublication(pkg);
+    if(receipt.donorNumberingTransition) info.donorNumberingChanges=receipt.donorNumberingTransition.length;
     stage='catalog-geometry';
     const geometry=reviewCatalogGeometry(recipe,receipt.inspection.fittings,{calculatedBores:receipt.inspection.bores});
     if(geometry.status==='partial') info.catalogGeometry={

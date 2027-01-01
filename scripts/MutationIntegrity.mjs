@@ -47,7 +47,7 @@ import {joineryReviewMutations} from './joinery-review-mutations.mjs';
 import {joineryRuntimeMutations} from './joinery-runtime-mutations.mjs';
 import {joineryPairMutations} from './joinery-pair-mutations.mjs';
 import {measuredDonorMutations} from './measured-donor-mutations.mjs';
-import {measuredDonorRuntimeMutations} from './measured-donor-runtime-mutations.mjs';
+import {measuredDonorRuntimeMutations,measuredDonorNumberingMutations} from './measured-donor-runtime-mutations.mjs';
 import {donorXmlMutations} from './donor-xml-mutations.mjs';
 import {measuredMaterialXmlMutations} from './measured-material-xml-mutations.mjs';
 import {package2cMotionMutations} from './package2c-motion-mutations.mjs';
@@ -75,7 +75,13 @@ const mutations=[
    ['values','measured-drawings-verify','return l.text!==text || l.checked','return l.checked']
  ].map(([id,file,from,to])=>['survey-print-'+id,'scripts/'+file+'.mjs','tests/drawing-site.test.mjs',surveyPrint,[[from,to]]]),
  ...measuredMaterialXmlMutations,...package2cMotionMutations,...drawingPreflightMutations,
- ...joineryPairMutations,...measuredDonorMutations,...measuredDonorRuntimeMutations,...donorXmlMutations,
+ ...joineryPairMutations,...measuredDonorMutations,...measuredDonorRuntimeMutations,...measuredDonorNumberingMutations,...donorXmlMutations,
+ ...[
+   ['skip','verifyDonorNumbering(receipt,recipe);','void 0;'],
+   ['digest','hash(JSON.stringify(unnumberedSnapshot(before)))===receipt.donorNumberingBeforeSha256','true'],
+   ['replay','equal(donorNumberingTransition(recipe,before,after),rows)','true']
+ ].map(([id,from,to])=>['measured-donor-receipt-'+id,'scripts/measured-package-evidence.mjs',
+   'tests/donor-xml.test.mjs','donor numbering receipt binds the refined depth to the inspected hole',[[from,to]]]),
  ...displayNameMutations,...joineryControllerMutations,...joineryReviewMutations,...joineryRuntimeMutations,
  ...contactMutations,...finishPolicyMutations,...d5XmlMutations,
  ...['+Z','-Z'].flatMap(facing=>['Left','Right'].map(hand=>[

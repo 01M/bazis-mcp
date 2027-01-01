@@ -1,5 +1,15 @@
 # Historical defect property coverage
 
+## Donor numbering
+
+Retain the 2,690 named controls on `33a5691`. Compare the 20 new [runtime and projection](../scripts/measured-donor-runtime-mutations.mjs) and [receipt](../scripts/MutationIntegrity.mjs) controls with both Windows logs. Preserve the seed, changed field and stage on failure.
+
+| Area | Regression and generated invariant |
+| --- | --- |
+| [Native diagnostic](archive/native-results.md#donor-numbering-diagnostic) | Reproduce by inspecting the cloned connector before the first drilling calculation, then inspecting again after both numbering modes. Check local and world through depths against the same panel's calculated bore. The live stop preceded commit. |
+| [Synthetic runtime](../tests/measured-draft-runtime.test.mjs) | Vary facing, depth, carrier, sign and whether the calculated row has already settled. Exercise both observed double values, the 1e-9 mm limit and the independent 1e-12 mm match. Reject blind holes, dowels, composites, raw disagreement and any unrelated change. Capture a bounded first path and both identity maps. Reject further changes at commit, save and both reloads. |
+| [Receipt](../tests/donor-xml.test.mjs) and [batch review](../tests/measured-batch.test.mjs) | Reconstruct the unnumbered snapshot and verify its digest. Vary the claimed depth and reject missing, extra, inconsistent or excessive changes even with a recomputed digest. Preserve receipts with neither transition field. |
+
 ## Measured transfer and XML
 
 Preserve the 2,658 named mutation IDs from the site review on `30b5985`. The [regression matrix](measured-geometry-audit.md#historical-defect-coverage) adds 26 controls for transferred panels, manual fittings and seam drilling plus six for XML thickness. Check the 2,690 distinct IDs in both Windows jobs. For a generated failure retain the seed, first differing coordinate or stock field, and affected panel ID.

@@ -710,7 +710,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     }
   }
 
-  function collectSnapshot(model) {
+  function collectSnapshot(model, numbering) {
     uidIdentities=[];
     const seenUids = new Set(), carriers = new Map(), rawById = new Map(), fittings = [], bores = [];
     // Never report an earlier document's complete mesh after a failed reload.
@@ -939,6 +939,8 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     }
 
     if (grant.recipe.fittings) {
+      // Retain the actual rows even if independent fitting validation stops here.
+      if (numbering) Object.assign(numbering,{fittings,bores});
       checkDonorLinks(allPanels,carriers,fittings);
       // Calibration may stop on a mesh discrepancy before a receipt exists.
       // Keep native triangles in the private failure report for that job.
@@ -1279,6 +1281,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     }
     stage = 'pre-numbering-readback';
     const preSnapshot = collectSnapshot(currentFileData.model);
+    const preIdentities = uidIdentities;
     assertReadback(grant.recipe, preSnapshot, false, 'Pre-numbering');
 
     stage = 'numbering';
@@ -1286,12 +1289,36 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
 
     stage = 'numbering-check';
     arrangeAndVerify('check', stage);
-    const numberedSnapshot = collectSnapshot(currentFileData.model);
+    let numberedSnapshot, donorNumberingTransition, donorNumberingBeforeSha256;
+    const observed = {};
+    const hasConnector = grant.recipe.fittings?.some(site=>site.donor && site.kind==='connector');
+    const unnumbered = snapshot=>measuredDraftPlan.unnumberedSnapshot(
+      hasConnector ? snapshot : {fittings:snapshot.fittings,bores:snapshot.bores});
+    try {
+      numberedSnapshot = collectSnapshot(currentFileData.model, observed);
+      assertReadback(grant.recipe, numberedSnapshot, true, 'Post-numbering');
+      if (grant.recipe.fittings) {
+        const before = JSON.stringify(unnumbered(preSnapshot));
+        if (before !== JSON.stringify(unnumbered(numberedSnapshot))) {
+          donorNumberingTransition = hasConnector &&
+            measuredDraftPlan.donorNumberingTransition(grant.recipe,preSnapshot,numberedSnapshot);
+          check(donorNumberingTransition, 'Numbering changed fittings.');
+          donorNumberingBeforeSha256 = sha256(before);
+        }
+      }
+    } catch (error) {
+      if (observed.fittings) {
+        const expected = unnumbered(numberedSnapshot ? preSnapshot :
+          {fittings:preSnapshot.fittings,bores:preSnapshot.bores});
+        const actual = unnumbered(numberedSnapshot ?? observed);
+        const before = JSON.stringify(expected), after = JSON.stringify(actual);
+        if (before !== after) snapshotMismatch = {stage,message:String(error.message).slice(0,256),
+          firstDifference:snapshotDifference(before,after,expected,actual),
+          uidIdentities:{before:preIdentities,after:uidIdentities}};
+      }
+      throw error;
+    }
     const numberedIdentities = uidIdentities;
-    assertReadback(grant.recipe, numberedSnapshot, true, 'Post-numbering');
-    const unnumbered = items=>JSON.stringify(items.map(({articlePosition,...item})=>item));
-    if (grant.recipe.fittings) check(unnumbered(preSnapshot.fittings)===unnumbered(numberedSnapshot.fittings) &&
-      JSON.stringify(preSnapshot.bores)===JSON.stringify(numberedSnapshot.bores), 'Numbering changed fittings.');
     let expectedSnapshotJson = JSON.stringify(numberedSnapshot);
     function checkStable(snapshot, message, reloadLabel) {
       const actualJson = JSON.stringify(snapshot);
@@ -1410,6 +1437,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
       ...(Object.keys(animationDefaults).length ? { animationDefaults } : {}),
       anchorRestored: true,
       inspection: publishedSnapshot,
+      ...(donorNumberingTransition ? { donorNumberingTransition, donorNumberingBeforeSha256 } : {}),
       ...(roundCommit ? { roundCommit } : {}),
       engineeringApproved: false,
       productionApproved: false,
