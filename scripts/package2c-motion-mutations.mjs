@@ -38,6 +38,6 @@ export const package2cMotionMutations=[
   ['diff-field',runtime,harness,diff,"field(expected,actual)??''","''"],
   ['diff-offset',runtime,harness,diff,'while (before[offset]===after[offset]) offset++;',''],
   ['diff-context',runtime,harness,diff,'after:context(after)','after:context(before)'],
-  ['diff-uid',runtime,harness,diff,'before:numberedIdentities,after:uidIdentities','before:uidIdentities,after:uidIdentities'],
+  ['diff-uid',runtime,harness,diff,'before:phaseMismatch ? peer.identities : expectedIdentities,after:uidIdentities','before:uidIdentities,after:uidIdentities'],
   ['diff-map',runtime,harness,diff,'uidIdentities.push({uid:String(o.UID),identity:id});','']
 ].map(([id,file,suite,name,from,to])=>['measured-motion-'+id,file,suite,name,[[from,to]]]);

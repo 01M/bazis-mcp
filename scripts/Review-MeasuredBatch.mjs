@@ -78,6 +78,8 @@ function inspect(input,options,seen,index){
     }
     const {receipt,evidence}=verifyPackagePublication(pkg);
     if(receipt.donorNumberingTransition) info.donorNumberingChanges=receipt.donorNumberingTransition.length;
+    if(receipt.donorReloadTransitions) info.donorReloadChanges=receipt.donorReloadTransitions
+      .reduce((count,entry)=>count+entry.changes.length,0);
     stage='catalog-geometry';
     const geometry=reviewCatalogGeometry(recipe,receipt.inspection.fittings,{calculatedBores:receipt.inspection.bores});
     if(geometry.status==='partial') info.catalogGeometry={

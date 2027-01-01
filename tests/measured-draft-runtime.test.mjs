@@ -29,6 +29,7 @@ import { verifyReceiptRecord } from '../scripts/measured-package-evidence.mjs';
 import {
   MEASURED_IDENTITY_KEY,
   donorNumberingTransition,
+  donorReloadTransition,
   validateMeasuredDraftRecipe,
   verifyMeasuredDraftReadback,
   compileMeasuredDraftRecipe as compile
@@ -3118,6 +3119,7 @@ test('one pinned donor import clones both hands inside the block and rechecks ev
   const receipt=h.run(), s=receipt.inspection;
   assert.ok(!Object.hasOwn(receipt,'donorNumberingTransition'));
   assert.ok(!Object.hasOwn(receipt,'donorNumberingBeforeSha256'));
+  assert.ok(!Object.hasOwn(receipt,'donorReloadTransitions'));
   assert.equal(receipt.anchorRestored,true);
   assert.equal(s.rootCount,1);
   assert.equal(s.fittings.length,16);
@@ -3350,6 +3352,166 @@ test('donor numbering projection binds the connector and its one through bore',(
     (site,item)=>{item.connectedPanelIds.reverse();},
     (site,item)=>{item.definitions[1].t+=1e-13;}
   ]) assert.equal(project(edit),null,String(edit));
+});
+
+const loadedDepth=16.000000000000004, numberedDepth=16.000000000000096;
+
+// Keep the drilling result independent from the shared native definition.
+// Four connectors on one hand are refined at numbering and merged at load.
+function reloadDonors(depths,{boreDelta=0,early,alter}={}) {
+  const h=donorDraft({throughT:donorThroughT});
+  const right=()=>screws(h).filter((_,i)=>i%4>=2);
+  const drilling=h.ctx.fastenerOperations, create=drilling.NewHoleDrilling;
+  let step=-1;
+  drilling.NewHoleDrilling=()=>{
+    const calc=create(),find=calc.Bodies.FindBodyInfo;
+    calc.Bodies.FindBodyInfo=panel=>{
+      const info=find(panel);
+      if(step>=0 || early && h.events.some(e=>e.startsWith('commit:'))){
+        for(const hole of info.Holes.Items)
+          if(hole.DrillMode===1 && right().includes(hole.Fastener)) hole.Depth=numberedDepth+boreDelta;
+      }
+      return info;
+    };
+    return calc;
+  };
+  function setDepth(t){
+    for(const s of right()) s.Holes.Items[0].Depth=t;
+  }
+  const io=h.ctx.modelIOOperations, load=io.LoadModelFromFile;
+  io.LoadModelFromFile=file=>{
+    const ok=load(file);
+    if(file!==h.startModelPath){
+      step=file===h.candidatePath?0:2;
+      setDepth(depths[step]);
+      if(alter) alter(right()[0]);
+    }
+    return ok;
+  };
+  const api=h.ctx.arrangePositions, newArranger=api.NewArranger;
+  api.NewArranger=()=>{
+    const arranger=newArranger(), arrange=arranger.ArrangeObjects;
+    arranger.ArrangeObjects=()=>{
+      const ok=arrange();
+      if(step>=0) setDepth(depths[++step]);
+      return ok;
+    };
+    return arranger;
+  };
+  settleThrough(h,true,items=>items.forEach((s,i)=>{
+    s.Holes.Items[0].Depth=i%4>=2?numberedDepth:loadedDepth;
+  }));
+  if(early){
+    const api=early==='commit'?h.ctx.historyOperations:io;
+    const method=early==='commit'?'CommitCurrentChanges':'SaveModelToFile', original=api[method];
+    api[method]=(...args)=>{
+      const result=original(...args);
+      setDepth(loadedDepth);
+      return result;
+    };
+  }
+  return h;
+}
+
+test('donor reload records stable and oscillating definitions with exact bores',()=>{
+  function exercise(t,checked){
+    const h=reloadDonors([t,checked,t,checked]);
+    h.run();
+    const receipt=h.reports.get('receipt.json');
+    const phases=['reload-candidate/load','reload-candidate/check','reload-published/load','reload-published/check'];
+    const entries=receipt.donorReloadTransitions;
+    assert.deepEqual(entries.map(e=>e.stage+'/'+e.step),checked===t?phases.slice(0,1):phases);
+    for(const e of entries) assert.equal(e.changes.length,4);
+    for(const {id} of entries[0].changes){
+      const item=receipt.inspection.fittings.find(f=>f.id===id);
+      assert.equal(item.rawDefinitions[0].t,checked);
+      assert.equal(item.definitions[0].t,checked);
+      assert.equal(receipt.inspection.bores.find(b=>b.fittingId===id && b.drillMode===1).t,numberedDepth);
+    }
+    assert.equal(receipt.donorNumberingTransition.length,8);
+    verifyReceiptRecord(receipt,h.grant.recipe);
+    assert.equal(receipt.anchorRestored,true);
+  }
+  exercise(loadedDepth,loadedDepth);
+  exercise(loadedDepth,numberedDepth);
+  property('through definition reload',4,({pick,int})=>{
+    const t=16+pick([-1,1])*int(1,950)*1e-12;
+    exercise(t,pick([t,numberedDepth]));
+  });
+});
+
+test('donor reload rejects early changes and unequal load or check snapshots',()=>{
+  const a=loadedDepth,b=numberedDepth;
+  for(const early of ['commit','save-candidate']) rejectDonor(reloadDonors([a,a,a,a],{early}),early);
+  for(const [depths,step] of [[[a,b,b,b],'load'],[[a,b,16,b],'load'],[[a,b,a,a],'check'],[[a,a,a,b],'check']]){
+    const h=reloadDonors(depths);
+    rejectDonor(h,'reload-published');
+    const d=h.reports.get('failure.json').snapshotMismatch;
+    assert.equal(d.step,step);
+    assert.equal(d.readback.ok,true);
+    assert.match(d.firstDifference.path,/rawDefinitions/);
+  }
+  rejectDonor(reloadDonors([b+1.01e-9]),'reload-candidate');
+  rejectDonor(reloadDonors([a],{boreDelta:1e-14}),'reload-candidate');
+  rejectDonor(reloadDonors([a],{alter:s=>{s.Holes.Items[1].Depth+=1e-13;}}),'reload-candidate');
+  property('reload requires exact bores and peer phases',4,({int,pick})=>{
+    const delta=pick([-1,1])*int(1,900)*1e-14;
+    rejectDonor(reloadDonors([a,b,a,b],{boreDelta:delta}),'reload-candidate');
+    rejectDonor(reloadDonors([a,b,a,b+delta]),'reload-published');
+  });
+});
+
+test('reload projection preserves positions, blind holes, unrelated geometry and every bore',()=>{
+  const h=donorDraft(),before=structuredClone(h.run().inspection),recipe=h.grant.recipe;
+  const item=before.fittings[0],prior=before.bores.find(b=>b.fittingId===item.id && b.drillMode===1);
+  const project=(edit,t=loadedDepth)=>{
+    const after=structuredClone(before),next=after.fittings[0];
+    next.rawDefinitions[0].t=next.definitions[0].t=t;
+    edit(after,next);
+    const saved=JSON.stringify([before,after]);
+    const result=donorReloadTransition(recipe,before,after);
+    assert.equal(JSON.stringify([before,after]),saved);
+    return result;
+  };
+  assert.equal(project(()=>{}).length,1);
+  assert.equal(donorReloadTransition(recipe,before,before),null);
+  for(const edit of [
+    s=>{s.bores[0].t+=1e-14;},s=>{s.bores.push({...prior});},s=>{s.bores.reverse();},
+    s=>{s.assemblies[0].panels[0].articlePosition+='1';},s=>{s.animations=[];},
+    s=>{const f=s.fittings.at(-1); f.rawDefinitions[0].t=f.definitions[0].t+=1e-13;},
+    (s,f)=>{f.articlePosition+='1';},(s,f)=>{f.name+=' ';},(s,f)=>{f.connectedPanelIds.reverse();},
+    (s,f)=>{f.rawDefinitions[0].t+=1e-13;},(s,f)=>{f.rawDefinitions[1].t=f.definitions[1].t+=1e-13;},
+    (s,f)=>{f.pose[0][0]+=1e-13;},(s,f)=>{f.definitions[0].axis[0]+=1e-13;},
+    (s,f)=>{f.rawDefinitions[0].d+=1e-13;},(s,f)=>{f.rawDefinitions[0].at[0]+=1e-13;}
+  ]) assert.equal(project(edit),null,String(edit));
+  for(const t of [NaN,Infinity,16+1.1e-9]) assert.equal(project(()=>{},t),null);
+  prior.t=16-8e-10;
+  assert.equal(project(()=>{},16+8e-10),null);
+  prior.t=16;
+  item.rawDefinitions[0].t=item.definitions[0].t=16-8e-10;
+  assert.equal(project(()=>{},16+8e-10),null);
+  item.rawDefinitions[0].t=item.definitions[0].t=16;
+  item.rawDefinitions[0].t+=1e-13;
+  assert.equal(project(()=>{}),null);
+  item.rawDefinitions[0].t=16;
+  const site=recipe.fittings.find(f=>f.id===item.id);
+  for(const patch of [{assembly:'composite'},{kind:'dowel'},{donor:null}]){
+    const changed=structuredClone(recipe);
+    Object.assign(changed.fittings.find(f=>f.id===site.id),patch);
+    const after=structuredClone(before);
+    after.fittings[0].rawDefinitions[0].t=after.fittings[0].definitions[0].t=loadedDepth;
+    assert.equal(donorReloadTransition(changed,before,after),null);
+  }
+  const hinge=hingedCabinetRecipe();
+  const composite=createSyntheticBazisHarness({recipe:hinge}).run().inspection;
+  const mixed=structuredClone(recipe);
+  mixed.fittings.push(...hinge.fittings);
+  before.fittings.push(...composite.fittings);
+  before.bores.push(...composite.bores);
+  const after=structuredClone(before);
+  after.fittings[0].rawDefinitions[0].t=after.fittings[0].definitions[0].t=loadedDepth;
+  after.fittings.at(-1).vertices[0][0]+=1e-13;
+  assert.equal(donorReloadTransition(mixed,before,after),null);
 });
 
 test('later donor depth changes remain byte exact',()=>{

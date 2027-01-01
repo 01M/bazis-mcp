@@ -1318,32 +1318,51 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
       }
       throw error;
     }
-    const numberedIdentities = uidIdentities;
+    const donorReloadTransitions = [], candidatePhases = {};
+    let expectedIdentities = uidIdentities;
     let expectedSnapshotJson = JSON.stringify(numberedSnapshot);
-    function checkStable(snapshot, message, reloadLabel) {
+    function checkStable(snapshot, message, reloadLabel, step) {
       const actualJson = JSON.stringify(snapshot);
       const unchanged = actualJson === expectedSnapshotJson;
       if (!unchanged && stage === 'commit' &&
           measuredDraftPlan.isRoundCommitTransition(grant.recipe, JSON.parse(expectedSnapshotJson), snapshot)) {
         roundCommit = { before: JSON.parse(expectedSnapshotJson), after: JSON.parse(actualJson) };
         expectedSnapshotJson = actualJson;
+        expectedIdentities = uidIdentities;
         return;
       }
-      if (!unchanged) {
-        snapshotMismatch = { stage, message,
-          firstDifference:snapshotDifference(expectedSnapshotJson,actualJson,roundCommit?.after??numberedSnapshot,snapshot),
-          uidIdentities:{before:numberedIdentities,after:uidIdentities} };
-        // Keep the exact serialized values independent of native wrappers and recovery.
-        if (grant.recipe.panelLab || recipeCurveByIdentity.size > 0 || expectedSnapshotJson.length + actualJson.length <= 2000000) {
-          snapshotMismatch.before = JSON.parse(expectedSnapshotJson);
-          snapshotMismatch.after = JSON.parse(actualJson);
-        }
-        snapshotMismatch.readback = measuredDraftPlan.verifyMeasuredDraftReadback(
+      const reload = stage === 'reload-candidate' || stage === 'reload-published';
+      const peer = stage === 'reload-published' && candidatePhases[step];
+      const phaseMismatch = stage === 'reload-published' && peer.json !== actualJson;
+      if (!unchanged || phaseMismatch) {
+        const readback = measuredDraftPlan.verifyMeasuredDraftReadback(
           grant.recipe, snapshot, { requirePositions: true });
+        const reference = phaseMismatch ? peer.json : expectedSnapshotJson;
+        const expected = JSON.parse(reference);
+        let changes;
+        if (reload && hasConnector && !phaseMismatch && readback.ok) {
+          assertReadback(grant.recipe, snapshot, true, reloadLabel, readback);
+          changes = measuredDraftPlan.donorReloadTransition(grant.recipe, expected, snapshot);
+        }
+        if (!changes) {
+          snapshotMismatch = { stage, message, readback, ...(step ? {step} : {}),
+            firstDifference:snapshotDifference(reference,actualJson,expected,snapshot),
+            uidIdentities:{before:phaseMismatch ? peer.identities : expectedIdentities,after:uidIdentities} };
+          // Keep the exact serialized values independent of native wrappers and recovery.
+          if (grant.recipe.panelLab || recipeCurveByIdentity.size > 0 || reference.length + actualJson.length <= 2000000) {
+            snapshotMismatch.before = expected;
+            snapshotMismatch.after = JSON.parse(actualJson);
+          }
+          if (reloadLabel && !readback.ok) assertReadback(grant.recipe, snapshot, true, reloadLabel, readback);
+          throw new Error(message);
+        }
+        donorReloadTransitions.push({stage,step,beforeSha256:sha256(expectedSnapshotJson),changes});
+        expectedSnapshotJson = actualJson;
+      } else if (reloadLabel) {
+        assertReadback(grant.recipe, snapshot, true, reloadLabel);
       }
-      if (reloadLabel) assertReadback(grant.recipe, snapshot, true, reloadLabel,
-        unchanged ? undefined : snapshotMismatch.readback);
-      check(unchanged, message);
+      expectedIdentities = uidIdentities;
+      if (stage === 'reload-candidate') candidatePhases[step] = {json:expectedSnapshotJson,identities:uidIdentities};
     }
 
     stage = 'commit';
@@ -1384,10 +1403,10 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     if (empty) verifyStartFile();
     const candidateSnapshot = collectSnapshot(currentFileData.model);
     checkStable(candidateSnapshot,
-      'Candidate reopened semantics differ from committed snapshot.', 'Candidate reload');
+      'Candidate reopened semantics differ from committed snapshot.', 'Candidate reload', 'load');
     arrangeAndVerify('check', stage);
     checkStable(collectSnapshot(currentFileData.model),
-      'Candidate reopened numbering check altered snapshot.');
+      'Candidate reopened numbering check altered snapshot.', 'Candidate check', 'check');
 
     stage = 'publish-exclusive';
     const exportDir = path.dirname(grant.outputPath);
@@ -1412,12 +1431,12 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
     verifyActiveDocument(grant.outputPath);
     verifyFileMatches(grant.outputPath, candidateFile);
     if (empty) verifyStartFile();
+    checkStable(collectSnapshot(currentFileData.model),
+      'Published reopened semantics differ from committed snapshot.', 'Published reload', 'load');
+    arrangeAndVerify('check', stage);
     const publishedSnapshot = collectSnapshot(currentFileData.model);
     checkStable(publishedSnapshot,
-      'Published reopened semantics differ from committed snapshot.', 'Published reload');
-    arrangeAndVerify('check', stage);
-    checkStable(collectSnapshot(currentFileData.model),
-      'Published reopened numbering check altered snapshot.');
+      'Published reopened numbering check altered snapshot.', 'Published check', 'check');
 
     stage = 'restore-anchor';
     anchorRecovery = restoreAnchor();
@@ -1437,6 +1456,7 @@ function runMeasuredDraftBuild(grant, residentAuthorized) {
       ...(Object.keys(animationDefaults).length ? { animationDefaults } : {}),
       anchorRestored: true,
       inspection: publishedSnapshot,
+      ...(donorReloadTransitions.length ? {donorReloadTransitions} : {}),
       ...(donorNumberingTransition ? { donorNumberingTransition, donorNumberingBeforeSha256 } : {}),
       ...(roundCommit ? { roundCommit } : {}),
       engineeringApproved: false,

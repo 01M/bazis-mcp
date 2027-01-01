@@ -4,7 +4,18 @@ const copy='cloning verifies owner and identity and rejects residual donor roots
 const settle='donor through depths settle only during numbering';
 const refuse='numbering rejects unrelated fitting and bore changes with bounded diagnostics';
 const project='donor numbering projection binds the connector and its one through bore';
+const reload='donor reload records stable and oscillating definitions with exact bores';
+const strict='donor reload rejects early changes and unequal load or check snapshots';
+const preserve='reload projection preserves positions, blind holes, unrelated geometry and every bore';
 export const measuredDonorRuntimeMutations=[
+  ['reload-disabled',reload,'measuredDraftPlan.donorReloadTransition(grant.recipe, expected, snapshot)','null'],
+  ['reload-stage',strict,'reload && hasConnector && !phaseMismatch','hasConnector && !phaseMismatch'],
+  ['reload-load',strict,'peer.json !== actualJson',"step !== 'load' && peer.json !== actualJson"],
+  ['reload-check',strict,'peer.json !== actualJson',"step !== 'check' && peer.json !== actualJson"],
+  ['reload-digest',reload,'beforeSha256:sha256(expectedSnapshotJson)','beforeSha256:sha256(actualJson)'],
+  ['reload-receipt',reload,'{donorReloadTransitions} : {}','{} : {}'],
+  ['reload-empty',mount,'donorReloadTransitions.length ?','true ?'],
+  ['reload-inspection',reload,'inspection: publishedSnapshot','inspection: JSON.parse(candidatePhases.load.json)'],
   ['numbering-disabled',settle,'measuredDraftPlan.donorNumberingTransition(grant.recipe,preSnapshot,numberedSnapshot)','null'],
   ['numbering-bypass',refuse,"check(donorNumberingTransition, 'Numbering changed fittings.');",''],
   ['numbering-mismatch',refuse,'if (before !== after) snapshotMismatch =','if (false) snapshotMismatch ='],
@@ -64,6 +75,17 @@ export const measuredDonorNumberingMutations=[
   ['bore-match','Math.abs(afterT-afterBoreT)>1e-12','Math.abs(afterT-afterBoreT)>1e-9'],
   ['panel','b.panelId===hole.panelId && b.drillMode===1','b.drillMode===1'],
   ['bore-mode','b.panelId===hole.panelId && b.drillMode===1','b.panelId===hole.panelId'],
-  ['projection','JSON.stringify(projected)===JSON.stringify(unnumberedSnapshot(after))','true']
+  ['projection','changes.length && JSON.stringify(projected)===JSON.stringify(after)','changes.length']
 ].map(([id,from,to,...extra])=>['measured-donor-numbering-'+id,'scripts/measured-draft-plan.mjs',
   'tests/measured-draft-runtime.test.mjs',project,[[from,to],...extra]]);
+
+export const measuredDonorReloadMutations=[
+  ['positions','donorDepthProjection(recipe,before,after,false)',
+    'donorDepthProjection(recipe,unnumberedSnapshot(before),unnumberedSnapshot(after),false)'],
+  ['bores','changes.push(change);','projected.bores=after.bores; changes.push(change);'],
+  ['match','Math.abs(afterT-afterBoreT)>1e-9','Math.abs(afterT-afterBoreT)>1e-5'],
+  ['bound','Math.abs(deltaMm)>1e-9','numbering && Math.abs(deltaMm)>1e-9'],
+  ['raw','raw.t!==beforeT || nextRaw.t!==afterT','numbering && raw.t!==beforeT || nextRaw.t!==afterT'],
+  ['rigid',"site.assembly==='rigid'","(!numbering || site.assembly==='rigid')"]
+].map(([id,from,to])=>['measured-donor-reload-'+id,'scripts/measured-draft-plan.mjs',
+  'tests/measured-draft-runtime.test.mjs',preserve,[[from,to]]]);

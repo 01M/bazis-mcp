@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {property} from '../fixtures/property.mjs';
-import {donorAccess,donorFrameInspection,donorJoinery,donorNumberingReceipt} from '../fixtures/measured-donors.mjs';
+import {donorAccess,donorFrameInspection,donorJoinery,donorNumberingReceipt,donorReloadReceipt} from '../fixtures/measured-donors.mjs';
 import {fittingSite} from '../fixtures/measured-fittings.mjs';
 import {makeAssemblyTransfer} from '../fixtures/measured-transfer.mjs';
 import {readSpecificationRows as read, specificationObject as object, specificationPiece as piece} from '../fixtures/specification-xml.mjs';
@@ -68,6 +68,53 @@ function sample(extra=false,assemblyAccess=donorAccess()) {
   const run=(doc=xml,proof=receipt,plan=recipe)=>verify(plan,doc,{receipt:proof,failOnZeroWidthProfiles:true});
   return {recipe,receipt,xml,run};
 }
+
+test('donor reload receipt replays every phase before verifying numbering',()=>{
+  const {recipe,receipt,run,xml}=sample();
+  const check=record=>verifyReceiptRecord(record,recipe);
+  const reject=record=>assert.throws(()=>check(record),/donor (reload|numbering)/i);
+  const beforeT=15.999999999999996, full=16.000000000000096, short=16.000000000000004;
+  const item=receipt.inspection.fittings[0],id=item.id;
+  item.rawDefinitions[0].t=item.definitions[0].t=receipt.inspection.bores[0].t=full;
+  const numbered=donorNumberingReceipt(receipt,[{id,index:0,beforeT,afterT:full,deltaMm:full-beforeT,
+    beforeBoreT:full,afterBoreT:full}]);
+  const proof=depths=>donorReloadReceipt(numbered,id,depths);
+  const a=proof([short,short,short,short]), b=proof([short,full,short,full]);
+  for(const valid of [a,b]){
+    check(valid);
+    assert.deepEqual(run(xml,valid).issues,[]);
+  }
+  const entries=b.donorReloadTransitions;
+  for(const invalid of [null,{},[],[null],[...entries,entries[0]],entries.toReversed(),
+    [entries[0],entries[0]],...entries.map((_,i)=>entries.toSpliced(i,1))])
+    reject({...b,donorReloadTransitions:invalid});
+  for(const invalid of [
+    [short,full,full,full],[short,short,short,full],[short,full,short,short],
+    [short,full,16,full],[16+2e-9,full,16+2e-9,full]
+  ]) reject(proof(invalid));
+  // Even a perfectly replayable reload must lead back to the numbered snapshot.
+  reject({...a,donorNumberingBeforeSha256:'0'.repeat(64)});
+  for(const edit of [
+    e=>{e.beforeSha256='0'.repeat(64);},e=>{e.step='other';},e=>{e.stage='commit';},
+    e=>{e.extra=1;},e=>{e.changes=[];},e=>{e.changes.push(e.changes[0]);},
+    e=>{e.changes[0].index=1;},e=>{e.changes[0].afterT=full;},e=>{e.changes[0].deltaMm=0;}
+  ]){
+    const bad=structuredClone(a);
+    edit(bad.donorReloadTransitions[0]);
+    reject(bad);
+  }
+  const invalid=structuredClone(numbered);
+  delete invalid.inspection.fittings[0].articlePosition;
+  reject(donorReloadReceipt(invalid,id,[short,full,short,full]));
+  property('reverse reload chain',12,({int,pick})=>{
+    const t=16+pick([-1,1])*int(1,800)*1e-12, c=pick([t,full]);
+    const record=proof([t,c,t,c]);
+    check(record);
+    const entry=pick(record.donorReloadTransitions);
+    delete entry.changes[0][pick(Object.keys(entry.changes[0]))];
+    reject(record);
+  });
+});
 
 test('donor numbering receipt binds the refined depth to the inspected hole',()=>{
   const {recipe,receipt,run,xml}=sample();

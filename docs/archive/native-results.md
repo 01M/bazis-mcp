@@ -2,6 +2,14 @@
 
 Local identifiers and artifact fingerprints are abbreviated for privacy. Use the original private records for byte comparisons.
 
+## Donor reload diagnostic
+
+BAZIS 2026.12.3 on `5fb3e737`. Nine panels, two animated blocks, 16 donor clones, 16 catalogue installations and four linked pairs passed both numbering phases. The numbered snapshot survived commit and candidate save byte for byte. The candidate reopened and passed positioned readback. The first difference was a raw through depth on a right-hand connector, from 16.000000000000096 to 16.000000000000004 mm.
+
+The reported full comparison isolated the same change in four right-hand connectors, in local and transformed definitions only. All eight connectors then shared the first depth for their position. This is consistent with definition reuse on serialization. All 80 calculated holes, the dowels, catalogue geometry, panels and animations were unchanged.
+
+The comparison stopped at candidate load before the next numbering check. Recovery verified the reopened anchor and the host stopped with failure and retries disabled. Preserve the records. The next check could retain or reverse the change. Neither outcome nor publication has been witnessed for this transfer. See the [synthetic regression](../historical-property-coverage.md#donor-reloads).
+
 ## Donor numbering diagnostic
 
 BAZIS 2026.12.3 on `30b5985`. The worker built nine panels and two animated door blocks. It cloned eight screws and eight dowels under their owning assembly, removed the staging block and installed 16 catalogue fittings. The calculation returned 80 holes. Four panel pairs passed link checks. Both numbering modes verified all nine restored designations and the numbered readback passed.

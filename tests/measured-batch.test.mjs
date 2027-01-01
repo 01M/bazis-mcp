@@ -16,7 +16,7 @@ import {reviewMeasuredBatch,reviewMeasuredArgs} from '../scripts/Review-Measured
 import {parseMeasuredBazisXml} from '../scripts/Verify-MeasuredXml.mjs';
 import {verifyMeasuredXmlAgainstRecipe} from '../scripts/measured-xml-verify.mjs';
 import {exactSnapshotFromRecipe} from '../fixtures/measured-snapshot.mjs';
-import {donorAccess,donorFrameInspection,donorJoinery,donorNumberingReceipt} from '../fixtures/measured-donors.mjs';
+import {donorAccess,donorFrameInspection,donorJoinery,donorNumberingReceipt,donorReloadReceipt} from '../fixtures/measured-donors.mjs';
 import {makeAssemblyTransfer} from '../fixtures/measured-transfer.mjs';
 import {property} from '../fixtures/property.mjs';
 
@@ -124,6 +124,7 @@ test('batch review counts verified donor refinements and blocks forged receipts 
   const legacy=inspect();
   assert.equal(legacy.state,'reopened',JSON.stringify(legacy));
   assert.equal(Object.hasOwn(legacy,'donorNumberingChanges'),false);
+  assert.equal(Object.hasOwn(legacy,'donorReloadChanges'),false);
   const afterT=16.000000000000096,beforeT=15.999999999999996;
   const {id,rawDefinitions,definitions}=receipt.inspection.fittings[0];
   rawDefinitions[0].t=definitions[0].t=receipt.inspection.bores[0].t=afterT;
@@ -135,6 +136,24 @@ test('batch review counts verified donor refinements and blocks forged receipts 
   const valid=review(row);
   assert.equal(valid.state,'reopened',JSON.stringify(valid));
   assert.equal(valid.donorNumberingChanges,1);
+  assert.equal(Object.hasOwn(valid,'donorReloadChanges'),false);
+  function reload(t,oscillate){
+    const checked=oscillate?afterT:t;
+    const record=donorReloadReceipt(donorNumberingReceipt(receipt,[row]),id,[t,checked,t,checked]);
+    write('receipt.json',record);
+    const result=inspect();
+    assert.equal(result.state,'reopened',JSON.stringify(result));
+    assert.equal(result.donorNumberingChanges,1);
+    assert.equal(result.donorReloadChanges,oscillate?4:1);
+    return record;
+  }
+  for(const oscillate of [true,false]) reload(16.000000000000004,oscillate);
+  property('review reload evidence',4,({pick,int})=>{
+    const record=reload(16-int(1,500)*1e-12,pick([true,false]));
+    pick(record.donorReloadTransitions).beforeSha256='0'.repeat(64);
+    write('receipt.json',record);
+    assert.equal(inspect().stage,'receipt');
+  });
   for(const forged of [{...row,afterT:16},{...row,beforeT:16-1e-6,deltaMm:afterT-(16-1e-6)}]){
     const result=review(forged);
     assert.equal(result.state,'blocked');

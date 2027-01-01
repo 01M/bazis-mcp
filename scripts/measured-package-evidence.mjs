@@ -2,7 +2,7 @@
 // The native builder neither imports these predicates nor vouches for host reuse.
 import {isDeepStrictEqual as equal} from 'node:util';
 import {check,hash} from './local-preparation.mjs';
-import {isRoundCommitTransition,donorNumberingTransition,unnumberedSnapshot,verifyMeasuredDraftReadback,
+import {isRoundCommitTransition,donorNumberingTransition,donorReloadTransition,unnumberedSnapshot,verifyMeasuredDraftReadback,
   measuredVerdict,installationRequirements,verifyInstallationReports,analyzeMeasuredMotion,MEASURED_IDENTITY_KEY} from './measured-draft-plan.mjs';
 import {isVerifiedResidentReceipt} from './resident-batch.mjs';
 
@@ -91,9 +91,8 @@ export function verifyPackagePolicy(m,recipe,plan,compliance,kinematics,material
 
 // Reverse only the claimed depth edits. The digest covers the complete
 // unnumbered first readback, including rows omitted from a tampered witness.
-function verifyDonorNumbering(receipt,recipe){
+function verifyDonorNumbering(receipt,recipe,after){
   const rows=receipt.donorNumberingTransition;
-  const after=receipt.roundCommit?.before??receipt.inspection;
   const message='Unverified donor numbering transition.';
   check(Array.isArray(rows) && rows.length>0 && rows.length<=recipe.fittings?.length &&
     verifyMeasuredDraftReadback(recipe,after).ok,message);
@@ -110,6 +109,42 @@ function verifyDonorNumbering(receipt,recipe){
   check(hash(JSON.stringify(unnumberedSnapshot(before)))===receipt.donorNumberingBeforeSha256 &&
     verifyMeasuredDraftReadback(recipe,before,{requirePositions:false}).ok &&
     equal(donorNumberingTransition(recipe,before,after),rows),message);
+}
+
+// Walk every observation, including unchanged steps with no witness. Otherwise
+// a missing step could hide a difference between the two native reloads.
+function committedBeforeReload(receipt,recipe){
+  const entries=receipt.donorReloadTransitions, message='Unverified donor reload transition.';
+  let current=receipt.inspection;
+  check(Array.isArray(entries) && entries.length>0 && entries.length<=4 &&
+    verifyMeasuredDraftReadback(recipe,current).ok,message);
+  let remaining=entries.length;
+  const published={};
+  for(const stage of ['reload-published','reload-candidate']){
+    for(const step of ['check','load']){
+      if(stage==='reload-published') published[step]=JSON.stringify(current);
+      else check(published[step]===JSON.stringify(current),message);
+      const entry=entries[remaining-1];
+      if(entry?.stage!==stage || entry.step!==step) continue;
+      remaining--;
+      const {changes,beforeSha256}=entry;
+      check(Object.keys(entry).length===4 && Array.isArray(changes) && changes.length>0 &&
+        changes.length<=recipe.fittings?.length,message);
+      const previous=structuredClone(current);
+      for(const row of changes){
+        check(row && Number.isSafeInteger(row.index) && row.index>=0 && Number.isFinite(row.beforeT),message);
+        const item=previous.fittings.find(f=>f.id===row.id);
+        check(item?.rawDefinitions?.[row.index] && item.definitions[row.index],message);
+        item.rawDefinitions[row.index].t=item.definitions[row.index].t=row.beforeT;
+      }
+      check(hash(JSON.stringify(previous))===beforeSha256 &&
+        verifyMeasuredDraftReadback(recipe,previous).ok &&
+        equal(donorReloadTransition(recipe,previous,current),changes),message);
+      current=previous;
+    }
+  }
+  check(remaining===0,message);
+  return current;
 }
 
 const phases=['numbering','numbering-check','reload-candidate','reload-published'];
@@ -133,13 +168,15 @@ export function verifyReceiptRecord(receipt,recipe){
     phases.every((phase,i)=>evidence[i]?.phase===phase&&
       evidence[i].mode===(i?'check':'allObjects')&&evidence[i].verified===true),
     'Measured draft totals or numbering evidence differs.');
+  const committed=Object.hasOwn(receipt,'donorReloadTransitions') ?
+    committedBeforeReload(receipt,recipe) : receipt.inspection;
   if(Object.hasOwn(receipt,'roundCommit')){
     const {before,after}=receipt.roundCommit;
-    check(isRoundCommitTransition(recipe,before,after)&&JSON.stringify(after)===JSON.stringify(receipt.inspection),
+    check(isRoundCommitTransition(recipe,before,after)&&JSON.stringify(after)===JSON.stringify(committed),
       'Unverified fillet transition.');
   }
   if(Object.hasOwn(receipt,'donorNumberingTransition') || Object.hasOwn(receipt,'donorNumberingBeforeSha256'))
-    verifyDonorNumbering(receipt,recipe);
+    verifyDonorNumbering(receipt,recipe,receipt.roundCommit?.before??committed);
 }
 
 export const isResidentMarker=name=>name.startsWith('host-')||name==='resident-result.json'||

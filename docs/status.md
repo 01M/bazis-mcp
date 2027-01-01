@@ -2,9 +2,17 @@
 
 **Stage 9 — the end-first reference is closed.** [Next measured order](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
+## Donor reloads
+
+**Native boundary.** On `5fb3e737` the [measured transfer](archive/native-results.md#donor-reload-diagnostic) passed numbering, exact commit and save, and independent candidate readback. Four paired definition depths changed on reload. All 80 calculated holes stayed byte-identical. Anchor recovery passed. The candidate check, publication, published reload, successful resident completion and strict closed XML remain open for this assembly.
+
+**Offline correction.** After a successful positioned readback, only matching raw and transformed rigid donor through depths may move within 1e-9 mm of both the previous depth and the single matching bore. All calculated holes, article positions and other fields remain exact. The two loads must agree byte for byte, as must both checks. Review walks backward from the final check through each recorded digest and projection, any round commit and then numbering. All four approvals remain false.
+
+**Revision check.** Resolve `Verify donor through depths across measured reloads and replay receipt transitions` with sole parent `5fb3e737`. Inspect both Windows jobs on the same validation attempt for that exact SHA. Require Node 22.14.0 and 26, 1,399 passes each, zero skips, all [2,730 named mutations](historical-property-coverage.md#donor-reloads) killed and both exits zero. Advance main only from the stated parent. Verify `CI mode = reuse` names the same SHA and validation run.
+
 ## Donor numbering
 
-**Live boundary.** The [diagnostic transfer](archive/native-results.md#donor-numbering-diagnostic) on `30b5985` reached verified numbering and readback after 16 donor clones, 16 catalogue installations, four linked pairs and 80 calculated holes. The comparison stopped before commit. The anchor reopened successfully. A fresh authorized run must still establish native commit, both reloads, publication, host completion and closed XML for this assembly.
+**Earlier transfer.** The [diagnostic transfer](archive/native-results.md#donor-numbering-diagnostic) on `30b5985` reached verified numbering and readback after 16 donor clones, 16 catalogue installations, four linked pairs and 80 calculated holes. The comparison stopped before commit. The anchor reopened successfully. See [subsequent evidence](#donor-reloads).
 
 **Offline correction.** After both readbacks, only a rigid donor connector's through depth may change by at most 1e-9 mm. Local and transformed values must agree exactly and the calculated depth must agree within 1e-12 mm. A calculated depth may move only with its matching definition and within the same 1e-9 mm bound. The receipt binds the changes to the first unnumbered snapshot. Review reconstructs it and replays the check. No later phase uses this tolerance. All four approvals remain false.
 

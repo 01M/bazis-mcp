@@ -1,5 +1,15 @@
 # Historical defect property coverage
 
+## Donor reloads
+
+Retain all 2,710 controls from `5fb3e737`. Check the 20 added [runtime and projection](../scripts/measured-donor-runtime-mutations.mjs) and [reverse replay](../scripts/MutationIntegrity.mjs) mutations in both Windows logs. Preserve the failing seed, phase and first changed field.
+
+| Area | Regression and generated invariant |
+| --- | --- |
+| [Native boundary](archive/native-results.md#donor-reload-diagnostic) | Compare the numbered snapshot after commit and save, then capture each reload immediately after loading and after numbering check. The observed stop preceded the first check. Use a fresh authorized job only. |
+| [Runtime](../tests/measured-draft-runtime.test.mjs) | Vary through depths independently of drilling. Check persistent and reversing changes. Reject early edits, unequal corresponding steps, even a 1e-14 mm bore shift, unpaired definitions, excessive drift, blind holes, dowels, composite changes, position or geometry drift. |
+| [Receipt](../tests/donor-xml.test.mjs) and [batch](../tests/measured-batch.test.mjs) | Construct forward records independently. Replay all four observations including unchanged steps, compare both phase pairs, verify each prior digest and readback, then verify numbering against the reconstructed state. Reject duplicate, reordered, omitted and forged entries. Count only verified edits and retain legacy receipts. |
+
 ## Donor numbering
 
 Retain the 2,690 named controls on `33a5691`. Compare the 20 new [runtime and projection](../scripts/measured-donor-runtime-mutations.mjs) and [receipt](../scripts/MutationIntegrity.mjs) controls with both Windows logs. Preserve the seed, changed field and stage on failure.
@@ -7,7 +17,7 @@ Retain the 2,690 named controls on `33a5691`. Compare the 20 new [runtime and pr
 | Area | Regression and generated invariant |
 | --- | --- |
 | [Native diagnostic](archive/native-results.md#donor-numbering-diagnostic) | Reproduce by inspecting the cloned connector before the first drilling calculation, then inspecting again after both numbering modes. Check local and world through depths against the same panel's calculated bore. The live stop preceded commit. |
-| [Synthetic runtime](../tests/measured-draft-runtime.test.mjs) | Vary facing, depth, carrier, sign and whether the calculated row has already settled. Exercise both observed double values, the 1e-9 mm limit and the independent 1e-12 mm match. Reject blind holes, dowels, composites, raw disagreement and any unrelated change. Capture a bounded first path and both identity maps. Reject further changes at commit, save and both reloads. |
+| [Synthetic runtime](../tests/measured-draft-runtime.test.mjs) | Vary facing, depth, carrier, sign and whether the calculated row has already settled. Exercise both observed double values, the 1e-9 mm limit and the independent 1e-12 mm match. Reject blind holes, dowels, composites, raw disagreement and any unrelated change. Capture a bounded first path and both identity maps. Reject further bore changes at commit, save and both reloads. |
 | [Receipt](../tests/donor-xml.test.mjs) and [batch review](../tests/measured-batch.test.mjs) | Reconstruct the unnumbered snapshot and verify its digest. Vary the claimed depth and reject missing, extra, inconsistent or excessive changes even with a recomputed digest. Preserve receipts with neither transition field. |
 
 ## Measured transfer and XML

@@ -667,7 +667,7 @@ Each transfer entry retains nominal probe deltas and includes `layout` with `blo
 
 ## Universal native carcass draft (`Prepare-MeasuredDraft.mjs`)
 
-Each arrangement records phase, mode, restored count and verification in `numberingEvidence`. Bind UID to semantic identity within each document, restore only cleared panel designations and confirm ArtPos survives every check. Raw candidate and published snapshots must match the committed snapshot before any numbering operation on reload. The legacy `designationsRestoredCount` covers `allObjects` alone.
+Each arrangement records phase, mode, restored count and verification in `numberingEvidence`. Bind UID to semantic identity within each document, restore only cleared panel designations and confirm ArtPos survives every check. Compare each reload with the previous verified snapshot under the [donor reload rule](status.md#donor-reloads). Require byte identity between corresponding candidate and published steps. The receipt inspection is the final published check. The legacy `designationsRestoredCount` covers `allObjects` alone.
 
 After `npm run build`, use the [standalone command](operator-guide.md#32-standalone-single-draft-package-manual-script-launch) with a private input and empty seed. The [preparation CLI](../scripts/measured-draft-args.mjs) generates a syntax-checked API 9 script.
 

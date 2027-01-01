@@ -63,3 +63,18 @@ export function donorNumberingReceipt(receipt,rows) {
   const donorNumberingBeforeSha256=createHash('sha256').update(JSON.stringify(before)).digest('hex');
   return {...receipt,donorNumberingTransition:rows,donorNumberingBeforeSha256};
 }
+
+// Independent forward witness for one connector. Depths include unchanged steps.
+export function donorReloadReceipt(receipt,id,depths) {
+  const record=structuredClone(receipt), item=record.inspection.fittings.find(f=>f.id===id);
+  record.donorReloadTransitions=[];
+  for(const [i,afterT] of depths.entries()){
+    const beforeT=item.definitions[0].t;
+    if(beforeT===afterT) continue;
+    const beforeSha256=createHash('sha256').update(JSON.stringify(record.inspection)).digest('hex');
+    record.donorReloadTransitions.push({stage:i<2?'reload-candidate':'reload-published',step:i%2?'check':'load',
+      beforeSha256,changes:[{id,index:0,beforeT,afterT,deltaMm:afterT-beforeT}]});
+    item.rawDefinitions[0].t=item.definitions[0].t=afterT;
+  }
+  return record;
+}

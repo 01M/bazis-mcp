@@ -2790,10 +2790,21 @@ export function unnumberedSnapshot(snapshot) {
 // Both inputs must already have passed independent readback. The pinned rigid
 // connector has one through hole per receiving panel. A bore cannot move alone.
 export function donorNumberingTransition(recipe,before,after) {
+  if(!before?.fittings || !after?.fittings) return null;
+  return donorDepthProjection(recipe,unnumberedSnapshot(before),unnumberedSnapshot(after),true);
+}
+
+// Both readbacks must already have passed with positions required. Reload
+// preserves those positions and every calculated bore, including its depth.
+export function donorReloadTransition(recipe,before,after) {
+  return donorDepthProjection(recipe,before,after,false);
+}
+
+function donorDepthProjection(recipe,before,after,numbering) {
   const sites=new Map((recipe.fittings??[]).filter(site=>
     site.donor && site.kind==='connector' && site.assembly==='rigid').map(site=>[site.id,site]));
   if(!sites.size || !before?.fittings || !after?.fittings) return null;
-  const projected=JSON.parse(JSON.stringify(unnumberedSnapshot(before)));
+  const projected=JSON.parse(JSON.stringify(before));
   const changes=[];
   for(const [i,item] of projected.fittings.entries()){
     const site=sites.get(item.id);
@@ -2809,17 +2820,23 @@ export function donorNumberingTransition(recipe,before,after) {
         raw.t!==beforeT || nextRaw.t!==afterT || !Number.isFinite(beforeT) ||
         !Number.isFinite(afterT) || Math.abs(deltaMm)>1e-9) return null;
       const matches=b=>b.fittingId===item.id && b.panelId===hole.panelId && b.drillMode===1;
-      const bores=projected.bores.filter(matches),numbered=after.bores.filter(matches);
-      if(bores.length!==1 || numbered.length!==1) return null;
-      const beforeBoreT=bores[0].t,afterBoreT=numbered[0].t;
-      if(!Number.isFinite(beforeBoreT) || !Number.isFinite(afterBoreT) ||
-        Math.abs(afterBoreT-beforeBoreT)>1e-9 || Math.abs(afterT-afterBoreT)>1e-12) return null;
+      const bores=projected.bores.filter(matches),observed=after.bores.filter(matches);
+      if(bores.length!==1 || observed.length!==1) return null;
+      const beforeBoreT=bores[0].t,afterBoreT=observed[0].t;
+      if(!Number.isFinite(beforeBoreT) || !Number.isFinite(afterBoreT)) return null;
       definition.t=raw.t=afterT;
-      bores[0].t=afterBoreT;
-      changes.push({id:item.id,index,beforeT,afterT,deltaMm,beforeBoreT,afterBoreT});
+      const change={id:item.id,index,beforeT,afterT,deltaMm};
+      if(numbering){
+        if(Math.abs(afterBoreT-beforeBoreT)>1e-9 || Math.abs(afterT-afterBoreT)>1e-12) return null;
+        bores[0].t=afterBoreT;
+        changes.push({...change,beforeBoreT,afterBoreT});
+      }else{
+        if(Math.abs(afterT-afterBoreT)>1e-9) return null;
+        changes.push(change);
+      }
     }
   }
-  return changes.length && JSON.stringify(projected)===JSON.stringify(unnumberedSnapshot(after)) ? changes : null;
+  return changes.length && JSON.stringify(projected)===JSON.stringify(after) ? changes : null;
 }
 
 export function isRoundCommitTransition(recipe,before,after) {

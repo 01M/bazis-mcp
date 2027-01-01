@@ -47,7 +47,7 @@ import {joineryReviewMutations} from './joinery-review-mutations.mjs';
 import {joineryRuntimeMutations} from './joinery-runtime-mutations.mjs';
 import {joineryPairMutations} from './joinery-pair-mutations.mjs';
 import {measuredDonorMutations} from './measured-donor-mutations.mjs';
-import {measuredDonorRuntimeMutations,measuredDonorNumberingMutations} from './measured-donor-runtime-mutations.mjs';
+import {measuredDonorRuntimeMutations,measuredDonorNumberingMutations,measuredDonorReloadMutations} from './measured-donor-runtime-mutations.mjs';
 import {donorXmlMutations} from './donor-xml-mutations.mjs';
 import {measuredMaterialXmlMutations} from './measured-material-xml-mutations.mjs';
 import {package2cMotionMutations} from './package2c-motion-mutations.mjs';
@@ -77,11 +77,23 @@ const mutations=[
  ...measuredMaterialXmlMutations,...package2cMotionMutations,...drawingPreflightMutations,
  ...joineryPairMutations,...measuredDonorMutations,...measuredDonorRuntimeMutations,...measuredDonorNumberingMutations,...donorXmlMutations,
  ...[
-   ['skip','verifyDonorNumbering(receipt,recipe);','void 0;'],
+   ['skip','verifyDonorNumbering(receipt,recipe,receipt.roundCommit?.before??committed);','void 0;'],
    ['digest','hash(JSON.stringify(unnumberedSnapshot(before)))===receipt.donorNumberingBeforeSha256','true'],
    ['replay','equal(donorNumberingTransition(recipe,before,after),rows)','true']
  ].map(([id,from,to])=>['measured-donor-receipt-'+id,'scripts/measured-package-evidence.mjs',
    'tests/donor-xml.test.mjs','donor numbering receipt binds the refined depth to the inspected hole',[[from,to]]]),
+ ...measuredDonorReloadMutations,
+ ...[
+   ['digest','hash(JSON.stringify(previous))===beforeSha256','true'],
+   ['replay','equal(donorReloadTransition(recipe,previous,current),changes)','true'],
+   ['unconsumed','check(remaining===0,message);',''],
+   ['load',"else check(published[step]===JSON.stringify(current),message);",
+     "else if(step!=='load') check(published[step]===JSON.stringify(current),message);"],
+   ['check',"else check(published[step]===JSON.stringify(current),message);",
+     "else if(step!=='check') check(published[step]===JSON.stringify(current),message);"],
+   ['numbered','receipt.roundCommit?.before??committed','receipt.roundCommit?.before??receipt.inspection']
+ ].map(([id,from,to])=>['measured-donor-reload-receipt-'+id,'scripts/measured-package-evidence.mjs',
+   'tests/donor-xml.test.mjs','donor reload receipt replays every phase before verifying numbering',[[from,to]]]),
  ...displayNameMutations,...joineryControllerMutations,...joineryReviewMutations,...joineryRuntimeMutations,
  ...contactMutations,...finishPolicyMutations,...d5XmlMutations,
  ...['+Z','-Z'].flatMap(facing=>['Left','Right'].map(hand=>[
