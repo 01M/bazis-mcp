@@ -131,7 +131,9 @@ function shelfSites(ctx,shelf,row,rows) {
   const {assembly,front,put,issue,edgeWall}=ctx;
   const {identity,article,frontInsetMm:f,rearInsetMm:r,reserve}=row;
   if (['D5-collar','D5-smooth','glass'].includes(article)) return looseShelfSites(ctx,shelf,row);
-  fields(row,['identity','article','frontInsetMm','rearInsetMm','reserve']);
+  fields(row,['identity','article','frontInsetMm','rearInsetMm','reserve','housingArticle']);
+  check(row.housingArticle===undefined || article==='2574 50' && ['2574 20','2574 23'].includes(row.housingArticle),
+    'FLIPPER housing requires a smooth stud');
   const smooth=article==='2574 50';
   check(role(shelf)==='shelf' && (smooth || article==='2574 36'),'shelf and support');
   flat(shelf,1);
@@ -186,7 +188,8 @@ function shelfSites(ctx,shelf,row,rows) {
           // The whole faceFace mount follows the carrier. The shelf gap
           // changes the width of the pocket opening at the finished edge.
           const cup={...bore(shelf,[face(carrier)+s*6.5,bottom,z],[0,1,0],15,12),edgeOpen:true};
-          put(site(id,'shelfSupport',article,carrier,shelf,[pin,cup]));
+          put({...site(id,'shelfSupport',article,carrier,shelf,[pin,cup]),
+            ...(row.housingArticle?{housingArticle:row.housingArticle}:{})});
         } else {
           put(site(id+'/reserve/'+y,'reserve',article,carrier,shelf,[pin]));
         }
@@ -504,7 +507,7 @@ export function workshopLayout(recipe,options,report,geometry) {
   };
   for (const row of doors) {
     const [a,p]=owners.get(row.identity);
-    if (span(p,2)===32) continue;
+    if ([32,33].includes(span(p,2))) continue;
     doorSites(context(a),p,row,geometry(a,p),options);
   }
   for (const [shelf,items] of [[true,spec?.shelves??[]],[false,spec?.joints??[]]]) {

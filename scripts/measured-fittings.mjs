@@ -89,6 +89,8 @@ export function validateFittingIntent(fittings) {
       requireFit(composite && f.datumMode==='faceFace' && [0,2,3].includes(f.modelGapMm) &&
         Number.isFinite(f.workingGapMm) && f.workingGapMm>=2 && f.workingGapMm<=3.1 &&
         (f.kind==='hinge' && codes.includes('70T3550') && codes.includes('173L6100') ||
+         f.kind==='hinge' && f.modelGapMm>0 && codes.includes('71B9550') &&
+           (codes.includes('173L6100') || codes.includes('175H3100')) ||
          f.kind==='ejector' && codes.includes('956A1002') && codes.includes('955.1008')),
         'invalid model and working gap pair');
     }
@@ -208,7 +210,8 @@ function checkMagnetDrilling(f,body,door,plus) {
 function smoothStudy(f) {
   return f.diagnosticStud==='2574 50' && f.kind==='shelfSupport' && f.assembly==='composite' &&
     f.meshPolicy==='required' && f.datumMode==='faceFace' &&
-    JSON.stringify(f.requiredMemberPatterns)==='["2574 20","2574 50"]' &&
+    f.requiredMemberPatterns?.length===2 && ['2574 20','2574 23'].includes(f.requiredMemberPatterns[0]) &&
+    f.requiredMemberPatterns[1]==='2574 50' &&
     f.bores?.length===2 && f.bores[0]?.d===5 && f.bores[0].t===13 &&
     f.bores[0].drillMode===0 && f.bores[0].calculatedDrillMode===2 &&
     f.bores[1]?.d===15 && f.bores[1].t===12 && f.bores[1].drillMode===2 && f.bores[1].edgeOpen===true &&
@@ -233,6 +236,8 @@ export function requireNativeCalibration(fittings,actual=[]) {
         requireFit(!code.includes('257436'),'conflicting FLIPPER stud '+f.id);
         code=code.replace(/257450/g,'');
       }
+      if (f.kind==='hinge' && f.requiredMemberPatterns?.[0]==='71B9550' &&
+          f.requiredMemberPatterns[1]==='175H3100') code=code.replace(/175H3100/g,'');
       requireFit(!/175H3100|257450|KPUSH|57004020IJ|KON70?X?(?:50|70)|71T3550|70T3550TL(?!MB)/.test(code),
         'catalogCalibrationRequired '+f.id);
     }
@@ -254,7 +259,7 @@ export function fittingArticles(f,observed) {
 
 export function shelfBearing(f,observed) {
   return f.kind==='shelfSupport' || fittingLabels(f,observed).some(label=>
-    /(?:^|[^A-Z0-9])(?:2574[\s._/-]*(?:20|36|50)|FLIPPER(?:2574(?:20|36|50)?)?|SHELF[\s._/-]*(?:SUPPORT|PIN|PEG))(?![A-Z0-9])|полкодерж/i.test(label)) ||
+    /(?:^|[^A-Z0-9])(?:2574[\s._/-]*(?:20|23|36|50)|FLIPPER(?:2574(?:20|23|36|50)?)?|SHELF[\s._/-]*(?:SUPPORT|PIN|PEG))(?![A-Z0-9])|полкодерж/i.test(label)) ||
     // The open underside housing and transverse stud distinguish a masked
     // FLIPPER mount even when its file and member names are generic.
     f.bores?.some(h=>h.d===15 && h.axis[1]===1 && h.edgeOpen &&
@@ -343,7 +348,15 @@ export function hingeDrillingError(f,side,door,front,observed) {
   const y=cups[0].at[1];
   const pair=(base,offsets)=>offsets.every(([dy,dz])=>holes.some(b=>
     near(b.at[1],y+dy) && near(b.at[2],base-sign*dz)));
-  if (straight) {
+  if (codes.includes('71B9550')) {
+    const signX=left?1:-1, gap=sign*(rear-z);
+    const pilots=f.bores.filter(b=>b.panelId===door.identity && b.d===2);
+    if (![32,33].includes(door.finishedThicknessMm) || ![2,3].some(g=>near(g,gap)) ||
+        f.bores.length!==5 || !near(cups[0].t,12.5) || !near(cups[0].at[0],x+signX*6.5) ||
+        !same(f.position,[x,y,rear]) || ![...holes,...pilots].every(b=>blind(b) && near(b.d,2) && near(b.t,10)) ||
+        ![-22.5,22.5].every(dy=>pilots.some(b=>near(b.at[0],x+signX*16) && near(b.at[1],y+dy))) ||
+        !pair(rear,straight?[[0,20],[0,52]]:[[-16,37],[16,37]])) return 'incorrect 71B9550 drilling';
+  } else if (straight) {
     if (!pair(z,[[0,20],[0,52]])) return 'incorrect 175H3100 plate pattern';
   } else {
     const gap=(rear-z)*sign;
@@ -407,6 +420,14 @@ function validateRunnerBox(f, panels, frontPlusZ = false) {
     ? f.position[2] <= sideMaxZ + eps && f.position[2] - f.boxSize[2] >= sideMinZ - eps
     : f.position[2] >= sideMinZ - eps && f.position[2] + f.boxSize[2] <= sideMaxZ + eps;
   requireFit(zOk, 'runner box exceeds side depth');
+  if (f.requiredMemberPatterns?.includes('560F5500B TANDEM MP ZN')) {
+    const z=frontPlusZ?sideMaxZ:sideMinZ;
+    requireFit(f.boxSize[2]===550 && sideMaxZ-sideMinZ>=553 && near(f.position[2],z) &&
+      f.bores.length===4 && [leftSide,rightSide].every((p,i)=>[37,261].every(d=>f.bores.some(b=>
+        b.panelId===p.identity && same(b.axis,[i?1:-1,0,0]) && near(b.d,2) && near(b.t,10) &&
+        b.drillMode===2 && near(b.at[1],f.position[1]+39) && near(b.at[2],z+(frontPlusZ?-d:d))))),
+      'invalid TANDEM 560F drilling');
+  }
   const sideMinY = Math.max(leftSide.worldMinMm[1], rightSide.worldMinMm[1]);
   const sideMaxY = Math.min(leftSide.worldMaxMm[1], rightSide.worldMaxMm[1]);
   requireFit(f.position[1] >= sideMinY - eps && f.position[1] + f.boxSize[1] <= sideMaxY + eps,
@@ -617,14 +638,31 @@ export function verifyCompositeMembers(f,item) {
     item.members.length >= 2 && item.members.length <= maxMembers &&
     item.members.every(m => m && m.kind !== 'panel' && typeof m.name === 'string') &&
     Number.isSafeInteger(item.carrierCount) && item.carrierCount > 0, 'invalid composite members ' + f.id);
+  const code=m=>m.name.split('\r').at(-1).trim().replace(/\s+/gu,' ');
+  if (f.requiredMemberPatterns?.[0]==='71B9550') {
+    const expected=['71B9550 MB V250 NI',f.requiredMemberPatterns[1]+' MPL V500 NI'];
+    const articles=item.members.map(code).filter(s=>/^(?:7[01][BT]|17[35][LH])/.test(s));
+    requireFit(articles.length===2 && expected.every(a=>articles.includes(a)),
+      'incorrect 71B9550 hinge or plate variant');
+  }
+  if (f.requiredMemberPatterns?.includes('560F5500B TANDEM MP ZN')) {
+    const [root,...children]=item.members;
+    requireFit(root.kind==='assembly' && root.parentIndex===null && code(root)==='550H2700.03' &&
+      item.carrierCount===4 && children.filter(m=>m.kind==='fastener' && m.boreCount===1 && m.carrier).length===4 &&
+      children.filter(m=>m.parentIndex===0 && m.kind==='assembly').length===3 &&
+      f.requiredMemberPatterns.every(p=>children.some(m=>m.parentIndex===0 && m.kind==='assembly' && code(m)===p)) &&
+      children.every(m=>!m.name.includes('\r') || code(m)==='-Отв.' || f.requiredMemberPatterns.includes(code(m))),
+      'incorrect TANDEM wrapper or lock pair');
+  }
   for (const entry of f.requiredMemberPatterns??[]) {
     const pattern = typeof entry === 'string' ? entry : entry.pattern;
     const expectedCount = typeof entry === 'string' ? 1 : entry.count;
     const re = articlePatternRegex(pattern);
-    requireFit(item.members.filter(m => re.test(m.name)).length === expectedCount,
+    const matches=item.members.filter(m=>re.test(m.name.replace(/\u00a0/g,' ')));
+    requireFit(matches.length === expectedCount,
       'required member pattern mismatch ' + f.id + ' ' + pattern);
     if (f.modelGapMm===0 || f.diagnosticStud) {
-      const name=item.members.find(m=>re.test(m.name)).name;
+      const name=matches[0].name;
       const allowed=pattern==='70T3550'?['70T3550.TLMB']:[pattern];
       requireFit(allowed.some(code=>name.split(/[^A-Za-z0-9. ]+/).some(part=>
         (' '+part+' ').includes(' '+code+' '))),'unexpected calibration article '+f.id+' '+pattern);
@@ -857,7 +895,7 @@ function smoothPocket(f,item,panels,k,bores,collisions,toleranceMm) {
   requireFit(item.members.length===3 && root.kind==='assembly' && root.triangleCount===0 &&
     root.boreCount===0 && root.carrier===false && item.carrierCount===2 &&
     [housing,stud].every(m=>m.parentIndex===0 && m.kind==='fastener' && m.carrier && m.boreCount===1) &&
-    articlePatternRegex('2574 20').test(housing.name) && articlePatternRegex('2574 50').test(stud.name),
+    articlePatternRegex(f.requiredMemberPatterns[0]).test(housing.name) && articlePatternRegex('2574 50').test(stud.name),
     'unexpected FLIPPER carriers');
   supportDatum(item,0,housing.pose,[6.5,0,0],[0,-1,0],cup);
   supportDatum(item,1,stud.pose,[0,0,0],[0,0,-1],pin);

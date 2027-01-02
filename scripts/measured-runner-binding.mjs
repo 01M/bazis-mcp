@@ -13,6 +13,11 @@ function check(valid,reason) {
 }
 
 export function validateRunnerBinding(b) {
+  if (b.article==='560F5500B') {
+    if (Object.keys(b).some(k=>!['id','article','catalogId','sha256','panelId'].includes(k)))
+      throw Error('TANDEM 560F requires fixed box drilling');
+    return [b.article,b.sha256].join('|');
+  }
   const c = b.calibration, short = b.article === '760H3500S';
   check((short || b.article === '760H4000S') &&
     Object.keys(b).every(k=>['id','article','catalogId','sha256','panelId','calibration'].includes(k)),
@@ -47,12 +52,16 @@ function drawerFrame(asm,panel,f) {
     'missing or wrong drawer owner');
   const group = sections[index];
   const drawer = group.drawers.find(d=>d.id === panel.drawerId);
+  const tandem=drawer.runner==='blum-tandem-560f';
   const get = (id,axis,role) => {
+    const gauge=!tandem ? 16 : role==='drawer-side' ? drawer.sideThicknessMm :
+      role==='drawer-bottom' ? drawer.bottomThicknessMm : role.startsWith('drawer-') ?
+        drawer.frontBackThicknessMm : spec.panelThicknessMm;
     const p = panels.find(p=>p.panelId === id);
     check(p?.role === role && p.identity === asm.id+'/'+id && !p.curve && !p.mitreCuts?.length &&
-      Math.abs(p.localZ?.[axis]) === 1 && p.finishedThicknessMm === 16 &&
+      Math.abs(p.localZ?.[axis]) === 1 && p.finishedThicknessMm === gauge &&
       [0,1,2].every(k=>exact(p.worldMinMm?.[k]) && exact(p.worldMaxMm?.[k]) && span(p,k)>0) &&
-      span(p,axis) === 16, 'expected a flat 16 mm panel '+id);
+      span(p,axis) === gauge, 'expected a flat 16 mm panel or declared TANDEM gauge '+id);
     return p;
   };
   const left = index === 0 ? get('side-left',0,'side') : get('partition-'+index,0,'partition');
@@ -104,10 +113,19 @@ export function runnerSite(asm,binding,panel,f) {
   // even after the mount and drilling points return to the room frame.
   check(!asm.quarterTurn && panel.frontAxis === undefined,'expected a cabinet-frame drawer');
   const {drawer:d,group,left,right,a,b,bottom,face,back} = drawerFrame(asm,panel,f);
-  const c = binding.calibration, short = binding.article === '760H3500S';
+  const tandem=binding.article==='560F5500B', short=binding.article==='760H3500S';
+  const c=tandem ? {offsetYmm:0,offsetInwardMm:0,boxHeightMm:d.boxHeightMm,boxDepthMm:550,
+    boreYmm:39,frontBoreMm:37,rearBoreMm:261} : binding.calibration;
   const {spec,blockOriginMm:origin} = asm;
-  const nl = short ? 350 : 400, length = nl-10;
-  check(d.runner === 'blum-movento-760h' && d.nominalLengthMm === nl &&
+  const nl = tandem ? 550 : short ? 350 : 400, length = nl-10;
+  if (tandem) {
+    check(d.runner==='blum-tandem-560f' && d.nominalLengthMm===550 && [17,18,19].includes(d.sideThicknessMm) &&
+      Number.isInteger(d.frontBackThicknessMm) && d.frontBackThicknessMm>=8 && d.frontBackThicknessMm<=32 &&
+      Number.isInteger(d.bottomThicknessMm) && d.bottomThicknessMm>=4 && d.bottomThicknessMm<=20 &&
+      [12,13,14,15].includes(d.bottomRecessMm) && d.boxHeightMm>=40 && d.boxHeightMm<=600 &&
+      !d.front && !asm.panels.some(p=>p.drawerId===d.id && p.role==='drawer-facade') &&
+      (d.boxFrontZmm??0)===0 && spec.depthMm>=553,'TANDEM 560F requires an internal 550 mm drawer with 17-19 mm sides');
+  } else check(d.runner === 'blum-movento-760h' && d.nominalLengthMm === nl &&
     d.sideThicknessMm === 16 && d.frontBackThicknessMm === 16 && d.bottomThicknessMm === 16 &&
     d.bottomRecessMm === c.bottomRecessMm && d.boxHeightMm === c.drawerHeightMm &&
     spec.panelThicknessMm === 16 && spec.depthMm === c.bodyDepthMm,
@@ -116,9 +134,10 @@ export function runnerSite(asm,binding,panel,f) {
   const width = mm(innerRight-innerLeft);
   const y = a.worldMinMm[1], z = front(a,f);
   const datum = mm(origin[2]+(f===1 ? spec.depthMm : 0));
-  checkFacade(asm,d,left,right,f,short,datum,panel.sectionId);
-  const lo = mm(innerLeft+21), hi = mm(innerRight-21);
-  check(width > 42 && width === (spec.sections ? group.openingWidthMm : spec.widthMm-32) &&
+  if (!tandem) checkFacade(asm,d,left,right,f,short,datum,panel.sectionId);
+  const allowance=tandem?49:42;
+  const lo = mm(innerLeft+allowance/2), hi = mm(innerRight-allowance/2);
+  check(width > allowance && width === (spec.sections ? group.openingWidthMm : spec.widthMm-2*spec.panelThicknessMm) &&
     a.worldMaxMm[0] === lo && b.worldMinMm[0] === hi &&
     exact(d.boxBottomYmm) && exact(d.boxFrontZmm ?? 0) && (d.boxFrontZmm ?? 0) >= 0 &&
     same(y,origin[1]+d.boxBottomYmm) && same(z,datum-f*(d.boxFrontZmm ?? 0)),
@@ -128,7 +147,7 @@ export function runnerSite(asm,binding,panel,f) {
       p.worldMinMm[0] === lo && p.worldMaxMm[0] === hi) &&
     front(bottom,f) === z && span(bottom,2) === length && same(bottom.worldMinMm[1],y+d.bottomRecessMm) &&
     [face,back].every(p=>p.worldMinMm[1] === bottom.worldMaxMm[1] && p.worldMaxMm[1] === a.worldMaxMm[1]) &&
-    front(face,f) === z && same(front(back,f),z-f*(length-16)), 'drawer box does not match its five parts');
+    front(face,f) === z && same(front(back,f),z-f*(length-d.frontBackThicknessMm)), 'drawer box does not match its five parts');
   const rear = spec.back;
   const usable = mm(spec.depthMm - (rear?.mode === 'grooved'
     ? rear.rearOffsetMm+(rear.grooveWidthMm ?? rear.thicknessMm)
@@ -137,8 +156,8 @@ export function runnerSite(asm,binding,panel,f) {
   const inset = mm(f*(datum-Z)), reserve = d.minDepthReserveMm ?? 3;
   check(exact(reserve) && reserve >= 3 && mm((d.boxFrontZmm ?? 0)+nl+reserve) <= usable &&
     inset >= 0 && mm(inset+c.boxDepthMm) <= usable &&
-    Y >= mm(origin[1]+(spec.plinth?.heightMm ?? 0)+16) &&
-    mm(Y+c.boxHeightMm) <= mm(origin[1]+spec.heightMm-16) &&
+    Y >= mm(origin[1]+(spec.plinth?.heightMm ?? 0)+spec.panelThicknessMm) &&
+    mm(Y+c.boxHeightMm) <= mm(origin[1]+spec.heightMm-spec.panelThicknessMm) &&
     [left,right].every(p=>front(p,f) === datum && span(p,2) === (p.role === 'side' ? spec.depthMm : usable) &&
       p.worldMinMm[1] <= Y && p.worldMaxMm[1] >= mm(Y+c.boxHeightMm)),
     'runner exceeds opening or carrier depth');
@@ -148,7 +167,8 @@ export function runnerSite(asm,binding,panel,f) {
   })));
   return {id:binding.id,catalogId:binding.catalogId,sha256:binding.sha256,kind:'runner',
     assembly:'composite',meshPolicy:'required',datumMode:'box',rotate180Y:f===-1,
-    requiredMemberPatterns:[binding.article,{pattern:'T51.7601',count:2}],
+    requiredMemberPatterns:tandem ? ['560F5500B TANDEM MP ZN','T51.1700.04KUPP L 100 OR','T51.1700.04KUPP R 100 OR'] :
+      [binding.article,{pattern:'T51.7601',count:2}],
     panelIds:[left,right,a,b,bottom,back,...(short ? [] : [face])].map(p=>p.identity),
     boxSize:[width,c.boxHeightMm,c.boxDepthMm],position:[innerLeft,Y,Z],bores};
 }

@@ -74,18 +74,20 @@ const drawerFrontSchema = z.strictObject({
 });
 const cabinetDrawerSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,15}$/),
-  runner: z.enum(['blum-movento-760h', 'blum-tandem-560h']),
+  runner: z.enum(['blum-movento-760h', 'blum-tandem-560h', 'blum-tandem-560f']),
   nominalLengthMm: z.literal([250, 270, 300, 320, 350, 380, 400, 420, 450, 480, 500, 520, 550, 600]),
   boxBottomYmm: exactMm,
   boxHeightMm: z.number().int().min(40).max(600),
-  sideThicknessMm: z.number().int().min(11).max(16),
+  sideThicknessMm: z.number().int().min(11).max(19),
   frontBackThicknessMm: z.number().int().min(8).max(32),
   bottomThicknessMm: z.number().int().min(4).max(20),
   bottomRecessMm: z.number().int().min(12).max(15),
   boxFrontZmm: exactMm.optional(),
   minDepthReserveMm: z.number().int().min(3).max(50).optional(),
   front: drawerFrontSchema.optional()
-});
+}).refine(d => d.runner === 'blum-tandem-560f'
+  ? d.nominalLengthMm === 550 && d.sideThicknessMm >= 17
+  : d.sideThicknessMm <= 16, 'Drawer side gauge or nominal length incompatible with runner.');
 const plinthSchema = z.strictObject({
   heightMm: z.number().int().min(10).max(500),
   frontInsetMm: exactMm,
@@ -110,7 +112,7 @@ const gapLimit = z.strictObject({
 });
 const doorSchema = z.strictObject({
     mode: z.enum(['overlay-single-left', 'overlay-single-right', 'overlay-double', 'overlay-lift']),
-    thicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm,
+    thicknessMm: legacyCabinetSpecSchema.shape.panelThicknessMm.or(z.literal(16.5)),
     gapMm: doorGapDimension.refine(n=>n>0).optional(),
     modelGapMm: z.literal([0,2,3]).optional(),
     workingGapMm: doorGapDimension.refine(n=>n>=2 && n<=3.1).optional(),
@@ -670,7 +672,7 @@ export function planCabinet(input: unknown, measuredVeneer = false) {
       for (const dr of group.list) {
         if (seenDrawerIds.has(dr.id)) invalid('Drawer identities must be unique.');
         seenDrawerIds.add(dr.id);
-        const skw = group.sectionWidth - 42;
+        const skw = group.sectionWidth - (dr.runner === 'blum-tandem-560f' ? 49 : 42);
         const skl = dr.nominalLengthMm - 10;
         const outerW = skw + 2 * dr.sideThicknessMm;
         const sideClear = (group.sectionWidth - outerW) / 2;

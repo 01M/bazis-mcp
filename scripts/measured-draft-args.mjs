@@ -86,6 +86,7 @@ export function parseMeasuredDraftArgs(argv) {
       case '--empty-seed': args.emptySeed = next(); break;
       case '--material': args.material = next(); break;
       case '--panel-materials': args.panelMaterials = next(); break;
+      case '--veneer-by-panel': args.veneerByPanel = next(); break;
       case '--veneer': args.veneer = Number(next()); break;
       case '--veneer-material': args.veneerMaterial = next(); break;
       case '--band': args.band = Number(next()); break;
@@ -110,6 +111,8 @@ export function parseMeasuredDraftArgs(argv) {
         throw new Error('Unknown argument: ' + flag);
     }
   }
+  if (args.veneerByPanel && (!args.input || args.panelLab || args.order || args.veneer !== null || args.veneerMaterial))
+    throw Error('--veneer-by-panel requires --input and conflicts with --veneer / --veneer-material.');
   if (args.order) {
     const allowed = ['--order','--shop-profile','--empty-seed','--catalog-manifest',
       '--material-catalog','--out','--expires-minutes','--resident'];
@@ -130,7 +133,7 @@ export function parseMeasuredDraftArgs(argv) {
       '[--material-catalog <JSON>] [--catalog-manifest <JSON>] [--out <NEW_PRIVATE_DIR>] [--resident] [--expires-minutes <N>]\n' +
       'Or: node scripts/Prepare-MeasuredDraft.mjs (--input <MEASURED_JSON> | --panel-lab) (--empty-seed <B3D> | --out <NEW_PRIVATE_DIR> | --resident) ' +
       '[--shop-profile <SHOP_JSON>] [--catalog-manifest <CATALOG_JSON>] [--fixture <PINNED_FIXTURE_B3D>] [--material <NAME>] ' +
-      '[--panel-materials <JSON>] [--veneer <MM>] [--veneer-material <NAME>] [--band <MM>|--no-band] [--removable-shelf-side-gap <MM> | --shelf-gap <MM>] ' +
+      '[--panel-materials <JSON>] [--veneer-by-panel <JSON> | --veneer <MM> [--veneer-material <NAME>]] [--band <MM>|--no-band] [--removable-shelf-side-gap <MM> | --shelf-gap <MM>] ' +
       '[--display-names ru] [--display-name-by-panel <JSON>] [--display-name-by-assembly <JSON>] ' +
       '[--group-by-geometry] [--animate] [--front-plus-z|--front-minus-z] [--expires-minutes <1..480>] [--allow-compliance-warnings] [--allow-partial] [--resident]'
     );

@@ -78,7 +78,7 @@ export function expectedHardware(recipe) {
       planned('shelfSupport','Полкодержатель',s.article,4);
       continue;
     }
-    planned('shelfSupport','Полкодержатель','2574 20',4);
+    planned('shelfSupport','Полкодержатель',s.housingArticle??'2574 20',4);
     planned('stud',s.article==='2574 36'?'Стяжной шток':'Гладкий штифт',s.article,4);
   }
   for (const j of recipe.workshopHardware?.joints??[]) {

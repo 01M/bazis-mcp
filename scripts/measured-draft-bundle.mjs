@@ -309,7 +309,7 @@ export function prepareMeasuredDraftDirectory({
   }
   const verdict = recipe.verdict;
   requireNativeCalibration(recipe.fittings??[]);
-  if (requiresThickHinge(recipe.assemblies)) throw Error('thick-door-95 catalogCalibrationRequired');
+  if (requiresThickHinge(recipe.assemblies,recipe.hardwareBindings)) throw Error('thick-door-95 catalogCalibrationRequired');
   if (recipe.doorHardware) throw Error('Calculated door hardware requires a calibrated binding before native preparation.');
   if (recipe.workshopHardware) throw Error('Calculated workshop hardware requires a calibrated binding before native preparation.');
   if (verdict?.issues.length || verdict?.kinematicsOk === false || kinematics?.ok === false) {

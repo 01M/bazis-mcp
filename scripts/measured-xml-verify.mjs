@@ -568,7 +568,10 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     try { validateMeasuredDraftRecipe(recipe); }
     catch (err) { issues.push({code:'KITCHEN_RECIPE_MISMATCH',reason:err.message}); }
   }
-  if (recipe.assemblies.some(a=>a.panels.some(p=>p.veneerPolicy))) {
+  if (recipe.hardwareBindings?.some(b=>b.housingArticle || ['71B9550','560F5500B'].includes(b.article))) {
+    try { validateMeasuredDraftRecipe(recipe); }
+    catch (err) { issues.push({code:'HARDWARE_BINDING_MISMATCH',reason:err.message}); }
+  } else if (recipe.assemblies.some(a=>a.panels.some(p=>p.veneerPolicy))) {
     try { validateMeasuredDraftRecipe(recipe); }
     catch (err) { issues.push({code:'VENEER_RECIPE_MISMATCH',reason:err.message}); }
   }
@@ -764,6 +767,23 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
   const inventory = { expected: [], auxiliary: [], unexpected: [] };
   const collarPattern = collarBindings.length && patterns.find(p => p.pattern === 'D5');
   const wrappers = [];
+  // The inspected TANDEM parent carries a different article. It is never
+  // a purchased rail or an allowance for a lock in another assembly.
+  const tandemCodes=['560F5500B TANDEM MP ZN','T51.1700.04KUPP L 100 OR','T51.1700.04KUPP R 100 OR'];
+  const thickPlates=new Set((recipe.hardwareBindings??[]).filter(b=>b.article==='71B9550').map(b=>b.plateArticle));
+  const tandemCount=expectedPatternTotals.get(tandemCodes[0])??0;
+  const tandemGroups=new Map();
+  if (tandemCount) {
+    for (const row of parsedXml.hardware) {
+      if (row.code!=='550H2700.03') continue;
+      const key=row.path?.join('/');
+      if (!key || tandemGroups.has(key) || !row.hasChildren || row.type!=='Сборка' ||
+          row.hasMainMaterial || row.position || row.quantity!==1 || row.hasPanelOperations)
+        issues.push({code:'TANDEM_WRAPPER_MISMATCH'});
+      else tandemGroups.set(key,new Set(tandemCodes));
+    }
+    if (tandemGroups.size!==tandemCount) issues.push({code:'TANDEM_WRAPPER_COUNT'});
+  }
   let observedRigidFasteners = 0, anonymous = 0;
   let profileBudget = patterns.filter(p => /^760H\d+S$/.test(p.pattern))
     .reduce((n,p) => n + p.expectedCount, 0);
@@ -802,6 +822,13 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       }
       continue;
     }
+    if (tandemCount && !(item.hasChildren || item.containerTag)) {
+      const group=tandemGroups.get(item.path?.slice(0,-1).join('/'));
+      if (tandemCodes.includes(code) || group) {
+        if (q!==1 || item.type!=='Сборка' || !group?.delete(code))
+          issues.push({code:'TANDEM_MEMBER_MISMATCH',row});
+      }
+    }
     const matches = patterns.filter(p => p.re.test(label));
     if (matches.length > 1) {
       inventory.unexpected.push({...row, reason:'ambiguous'});
@@ -819,7 +846,11 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       const match = matches[0];
       const key = item.name+'\r'+code;
       const available = match.articles.get(key) ?? 0;
+      const variant=match.pattern==='71B9550' ? '71B9550 MB V250 NI' :
+        thickPlates.has(match.pattern) ? match.pattern+' MPL V500 NI' :
+        match.pattern==='2574 23' ? match.pattern : undefined;
       if (!sameArticle(item) || match.re.exec(label).index !== 0 ||
+          (!match.articles.size && variant && code!==variant) ||
           (match.articles.size ? available < q :
             match.pattern === '70T3550' && !/^70T3550\.TLMB(?: V50 NI)?$/.test(code))) {
         inventory.unexpected.push({...row, reason:'article-material-mismatch', materialCode:item.materialCode,
@@ -864,6 +895,8 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       else inventory.unexpected.push({...row, reason:'foreign'});
     }
   }
+  for (const group of tandemGroups.values()) if (group.size)
+    issues.push({code:'TANDEM_INCOMPLETE_ASSEMBLY'});
   const hardwareSummary = patterns.map(({pattern, expectedCount, observedCount}) => {
     if (observedCount !== expectedCount) {
       issues.push({ code: 'HARDWARE_PATTERN_COUNT_MISMATCH', pattern, expectedCount, observedCount });

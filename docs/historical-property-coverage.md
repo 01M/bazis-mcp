@@ -1,5 +1,13 @@
 # Historical defect property coverage
 
+## Veneer and hardware calibration
+
+The 2,839 targets retain the 2,819 IDs on `c49a7b4a`. The 19 `veneer-kit-` faults cover conflicting CLI flags, core displacement and PAD drilling, FLIPPER housing and stud, thick leaf coverage, plate axes and cup, hinge table, runner width and depth, lock hand and XML parentage. Run `node scripts/MutationIntegrity.mjs --filter 'veneer-kit-'` for the focused subset.
+
+The additional `catalog-geometry-brown` fault restores a transparent-only lookup during batch review. [Housing review](../tests/catalog-geometry.test.mjs) checks the selected flange independently of the stud in mirrored and turned assemblies.
+
+[Seeded cases](../tests/veneer-bindings.test.mjs) vary handed frames, single and double face packs, both housing colors, shelf gauges, 32/33 mm leaves, the missing binding and 17–19 mm drawer walls. [Planner and CLI cases](../tests/veneer-input.test.mjs) cover linked files, invalid JSON, both scopes, depth 552/553 and the older runners. The [synthetic worker](../tests/measured-draft-runtime.test.mjs) uses a separate dimensional survey, saves, reloads twice, projects observed bores from signed finished bounds and checks the XML reader. Altered thickness, half-millimetre shifts, swapped hardware and detached locks must fail. Live reproduction requires the [grouped calibration](../NEXT_SESSION.md) and both actual exports.
+
 ## Workshop Canon v2
 
 Retain the 2,800 IDs at `7399fe2f` and add 19 `canon-v2-` faults. [Source-only cases](../tests/workshop-canon.test.mjs) vary the local face, consent, bore origin, XML stock and layer multiplicity, support thresholds, 99/100/150/151 mm depths, hanger recess and drilling, hinge family, both filler endpoints and competing cup faces. The [runtime](../tests/measured-draft-runtime.test.mjs) follows the single plastic and a drilled pair through numbering, save and both reloads. [Measured planning](../tests/measured-design.test.mjs) exercises both depth frames, real groove volumes, insertion gaps and net leaf widths. [Order preview](../tests/order-cycle.test.mjs) retains contact and calibration blockers. These tests establish no native calibration.

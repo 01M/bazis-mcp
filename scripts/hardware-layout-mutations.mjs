@@ -73,7 +73,7 @@ export const hardwareLayoutMutations=[
   ['occupation',shelf,'if (shift.every','if (false && shift.every'],
   ['spare',shelf,"put(site(id+'/reserve/'","if (false) put(site(id+'/reserve/'"],
   ['extra-studs',shelf,"f.kind==='shelfSupport'","['reserve','shelfSupport'].includes(f.kind)",'drawing-workshop'],
-  ['independent-count',shelf,"planned('shelfSupport','Полкодержатель','2574 20',4)","planned('shelfSupport','Полкодержатель','2574 20',5)",'drawing-inventory'],
+  ['independent-count',shelf,"planned('shelfSupport','Полкодержатель',s.housingArticle??'2574 20',4)","planned('shelfSupport','Полкодержатель',s.housingArticle??'2574 20',5)",'drawing-inventory'],
   ['divider',rows,'[-s,0,0],5,smooth?13:9','[-1,0,0],5,smooth?13:9'],
   ['range',rows,'above+below+1','above+below'],
   ['pair',kon,'dowelOffsetsMm.length===offsetsMm.length','true'],

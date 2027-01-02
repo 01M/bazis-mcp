@@ -28,11 +28,11 @@ function checkCalibration(c) {
 
 function bindingKind(article) {
   switch(article) {
-    case '71B3550': case '70T3550': return 'hinge';
+    case '71B9550': case '71B3550': case '70T3550': return 'hinge';
     case 'FLIPPER': case 'D5-collar': return 'shelfSupport';
     case '956A1002': return 'ejector';
     case '2 16230 10 BL': case 'TARGETJ10/P16/M6': return 'connector';
-    case '760H3500S': case '760H4000S': return 'runner';
+    case '560F5500B': case '760H3500S': case '760H4000S': return 'runner';
     default: throw Error('Hardware binding: unsupported article or binding field');
   }
 }
@@ -59,9 +59,10 @@ export function validateHardwareBindings(bindings) {
   const ids = new Set(), targets = new Set(), catalogs = new Map(), articles = new Map();
   for (const b of bindings) {
     const kind=bindingKind(b?.article);
-    const extra = kind === 'shelfSupport' ? ['frontInsetMm','rearInsetMm','reserveLevels','diagnosticStud'] :
+    const extra = kind === 'shelfSupport' ? ['frontInsetMm','rearInsetMm','reserveLevels','diagnosticStud','housingArticle'] :
       kind === 'connector' ? ['frontInsetMm','rearInsetMm'] :
       kind === 'ejector' ? ['bodyPanelId','calibration','gapMm','modelGapMm','workingGapMm'] : kind === 'runner' ? ['calibration'] :
+      b.article === '71B9550' ? ['plateArticle','endOffsetMm','gapMm','modelGapMm','workingGapMm'] :
       b.article === '70T3550' ? ['calibration','endOffsetMm','gapMm','modelGapMm','workingGapMm'] : ['endOffsetMm'];
     check(only(b,['id','article','catalogId','sha256','panelId','manualSites',...extra]),
       'unsupported article or binding field');
@@ -93,7 +94,9 @@ export function validateHardwareBindings(bindings) {
       check(b.diagnosticStud===undefined || b.article==='FLIPPER' && b.diagnosticStud==='2574 50' && !b.manualSites,
         'invalid diagnostic FLIPPER stud');
       check(b.article!=='D5-collar' || !b.reserveLevels && !b.manualSites,'unsupported D5 option');
-      profile+='|'+(b.diagnosticStud??'');
+      check(b.housingArticle===undefined || b.diagnosticStud==='2574 50' &&
+        ['2574 20','2574 23'].includes(b.housingArticle),'invalid FLIPPER housing or stud');
+      profile+='|'+(b.diagnosticStud??'')+'|'+(b.housingArticle??'2574 20');
       for (const d of [b.frontInsetMm,b.rearInsetMm]) {
         check(d === undefined || (positive(d) && d >= 7.5),'invalid FLIPPER inset');
       }
@@ -101,12 +104,18 @@ export function validateHardwareBindings(bindings) {
       check(levels===undefined || (Array.isArray(levels) && levels.length===2 &&
         [30,32].includes(levels[1]) && levels[0]===-levels[1]),'invalid FLIPPER reserveLevels');
     } else {
+      if (b.article==='71B9550') {
+        check(['173L6100','175H3100'].includes(b.plateArticle) && !b.manualSites && b.modelGapMm!==0,
+          '71B9550 requires a pinned plate and positive model gap');
+        profile+='|'+b.plateArticle;
+      }
       if (b.article === '70T3550') checkCalibration(b.calibration);
       check(b.endOffsetMm === undefined || positive(b.endOffsetMm),'invalid hinge end offset');
     }
     check(!catalogs.has(b.catalogId) || catalogs.get(b.catalogId) === profile,'conflicting catalog profile');
     catalogs.set(b.catalogId,profile);
-    const variant=b.diagnosticStud??b.article;
+    const variant=b.diagnosticStud ? b.diagnosticStud+'|'+(b.housingArticle??'2574 20') :
+      b.plateArticle ? b.article+'|'+b.plateArticle : b.article;
     check(!articles.has(b.sha256) || articles.get(b.sha256)===variant,'conflicting article for catalog file');
     articles.set(b.sha256,variant);
     if (b.manualSites !== undefined) {
@@ -126,8 +135,8 @@ function flat(panel,axis) {
 function site(b,suffix,kind,side,panel,position,bores) {
   const support = kind === 'shelfSupport';
   return {id:b.id+'-'+suffix,catalogId:b.catalogId,sha256:b.sha256,kind,assembly:'composite',
-    ...(support ? {} : {mechanism:b.article === '71B3550' ? 'sprung' : 'unsprung'}),
-    requiredMemberPatterns:support ? ['2574 20','2574 36'] : [b.article,'173L6100'],
+    ...(support ? {} : {mechanism:b.article !== '70T3550' ? 'sprung' : 'unsprung'}),
+    requiredMemberPatterns:support ? ['2574 20','2574 36'] : [b.article,b.plateArticle??'173L6100'],
     meshPolicy:'required',datumMode:'faceFace',panelIds:[side.identity,panel.identity],position,bores};
 }
 
@@ -168,6 +177,18 @@ export function avoidShelfLevels(asm,door,levels,clearance,front,reserves=[]) {
   });
 }
 
+// A veneered datum is the finished face, with the substrate displaced
+// only by the actual back layer in the signed local panel frame.
+function veneer16(p,axis) {
+  const gauge=size(p,axis);
+  const layers=p.plastics;
+  return [16.5,17].includes(gauge) && p.finishedThicknessMm===gauge && p.coreThicknessMm===16 &&
+    Array.isArray(layers) && layers.length===(gauge-16)*2 &&
+    layers.every(l=>[0,1].includes(l.side) && l.thicknessMm===.5) &&
+    new Set(layers.map(l=>l.side)).size===layers.length &&
+    p.coreOffsetZMm===(layers.some(l=>l.side===1) ? .5 : 0);
+}
+
 function hinges(asm,b,door,f,clearance,bindings) {
   const {role, hingeSide, sectionId} = panelSemantics(door);
   check(role === 'door' && ['left','right'].includes(hingeSide),'expected an overlay door');
@@ -186,20 +207,21 @@ function hinges(asm,b,door,f,clearance,bindings) {
   const z = f === 1 ? door.worldMinMm[2] : door.worldMaxMm[2];
   const front = f === 1 ? side.worldMaxMm[2] : side.worldMinMm[2];
   const edge = left ? door.worldMinMm[0] : door.worldMaxMm[0];
-  const sprung = b.article === '71B3550';
+  const thick=b.article==='71B9550', sprung = thick || b.article === '71B3550';
   const fa = mm((x-edge)*s);
-  check(sprung ? size(side,0) === 16 && fa === 14 :
+  check(sprung ? (size(side,0)===16 || veneer16(side,0)) && fa===size(side,0)-2 :
     [16,18].includes(size(side,0)) && fa >= 14 && fa <= 16,
     'unsupported outer side or overlay; no partition hinge');
-  // Stage 6a / 7.3 measured the fragment's 37 mm from the door rear.
-  // Keeping this datum at 3 mm is a prediction for native readback.
+  // Plate holes are measured from the leaf rear. A 3 mm model gap
+  // remains a prediction for the new hinges until the reload study.
   const gapMm = (z-front)*f;
   const expectedGap = b.modelGapMm ?? b.gapMm ?? 2;
-  check(equal(gapMm,expectedGap),'173L6100 pin requires an actual front gap '+expectedGap+' mm, got '+mm(gapMm));
+  check(equal(gapMm,expectedGap),(b.plateArticle??'173L6100')+' pin requires an actual front gap '+expectedGap+' mm, got '+mm(gapMm));
   const plateZ = mm(front-f*(PLATE_173L6100_SETBACK_MM-gapMm));
   const h = size(door,1), t = size(door,2);
   // Bounded draft placement policy only. The engineer still checks mass and load.
-  check(size(door,0) <= 600 && (sprung ? (t === 16 || t === 18) : t === 22),
+  check(size(door,0) <= 600 && (thick ? [32,33].includes(t) :
+    sprung ? (t === 16 || t === 18 || veneer16(door,2)) : t === 22),
     'unsupported door width or thickness for '+b.article);
   check(sprung ? h >= 396 && h <= 856 : h >= 857 && h <= 2100,
     'door height outside calibrated policy for '+b.article);
@@ -228,9 +250,11 @@ function hinges(asm,b,door,f,clearance,bindings) {
     check(y-16 >= side.worldMinMm[1] && y+16 <= side.worldMaxMm[1],'plate outside side panel');
     const doorBore = (dx,dy,d,t) => ({panelId:door.identity,at:[mm(x+s*dx),mm(y+dy),z],
       axis:[0,0,f],d,t,drillMode:2});
-    const bores = [doorBore(c.cupOffsetMm,0,35,13),
+    const straight=b.plateArticle==='175H3100';
+    const bores = [doorBore(c.cupOffsetMm,0,35,thick?12.5:13),
       ...[-1,1].map(k=>doorBore(c.pilotOffsetMm,k*c.pilotPitchMm/2,2,10)),
-      ...[-1,1].map(k=>({panelId:side.identity,at:[x,mm(y+k*c.platePitchMm/2),plateZ],
+      ...[-1,1].map(k=>({panelId:side.identity,at:[x,straight?y:mm(y+k*c.platePitchMm/2),
+        straight?mm(z-f*(36+k*16)):plateZ],
         axis:[-s,0,0],d:2,t:10,drillMode:2}))];
     return site(b,suffix,'hinge',side,door,[x,y,z],bores);
   });
@@ -240,7 +264,8 @@ function supports(asm,b,shelf,f) {
   check(panelSemantics(shelf).role === 'shelf','expected a shelf');
   flat(shelf,1);
   const d5=b.article==='D5-collar',smooth=b.diagnosticStud==='2574 50';
-  check((d5?[16,18,25]:[16,18]).includes(size(shelf,1)),'unsupported shelf thickness');
+  check((d5?[16,18,25]:smooth?[16,18,19,22,25,33]:[16,18]).includes(size(shelf,1)) ||
+    !d5 && veneer16(shelf,1),'unsupported shelf thickness');
   const y = shelf.worldMinMm[1];
   const front = f === 1 ? shelf.worldMaxMm[2] : shelf.worldMinMm[2];
   const rear = f === 1 ? shelf.worldMinMm[2] : shelf.worldMaxMm[2];
@@ -258,7 +283,7 @@ function supports(asm,b,shelf,f) {
     const side = carriers[0];
     const x=carrierX(side);
     flat(side,0);
-    check([16,18].includes(size(side,0)),'FLIPPER requires a 16 or 18 mm carrier');
+    check([16,18].includes(size(side,0)) || !d5 && veneer16(side,0),'FLIPPER requires a 16 or 18 mm carrier or veneered core');
     for (const dy of b.reserveLevels??[]) {
       check(mm(y+dy)>=side.worldMinMm[1] && mm(shelf.worldMaxMm[1]+dy)<=side.worldMaxMm[1],
         'FLIPPER reserve level outside carrier');
@@ -273,7 +298,7 @@ function supports(asm,b,shelf,f) {
         {panelId:side.identity,at:[x,mm(y+7),z],axis:[-s,0,0],d:5,t:smooth?13:9,drillMode:0,calculatedDrillMode:2},
         {panelId:shelf.identity,at:[mm(x+s*6.5),y,z],axis:[0,1,0],d:15,t:12,drillMode:2,edgeOpen:true}
       ]);
-      return smooth?{...mount,diagnosticStud:b.diagnosticStud,requiredMemberPatterns:['2574 20',b.diagnosticStud]}:mount;
+      return smooth?{...mount,diagnosticStud:b.diagnosticStud,requiredMemberPatterns:[b.housingArticle??'2574 20',b.diagnosticStud]}:mount;
     });
   });
 }
@@ -321,13 +346,13 @@ function connectors(asm,b,edge,frontFacing) {
   const rail=asm.spec?.top?.mode==='rails' && edge.role===edge.panelId &&
     (edge.role==='rail-front' || edge.role==='rail-rear' && asm.spec.top.rear.orientation==='horizontal') &&
     edge.localZ?.[1]===1 && equal(edge.worldMaxMm[1],asm.blockOriginMm[1]+asm.spec.heightMm);
-  check((pad?edge.panelId==='bottom':edge.panelId==='top'||rail) && size(edge,1)===16,
+  check((pad?edge.panelId==='bottom':edge.panelId==='top'||rail) && (size(edge,1)===16 || pad && veneer16(edge,1)),
     'expected 16 mm bottom PAD or top TARGET J10 including a horizontal upper rail');
   const hands=['left','right'];
   const seams=hands.map(hand=>{
     const side=asm.panels.find(p=>p.panelId==='side-'+hand);
     flat(side,0);
-    check(size(side,0)===16 && b.frontInsetMm+b.rearInsetMm <
+    check((size(side,0)===16 || pad && veneer16(side,0)) && b.frontInsetMm+b.rearInsetMm <
       Math.min(side.worldMaxMm[2],edge.worldMaxMm[2])-Math.max(side.worldMinMm[2],edge.worldMinMm[2]),
       'connector needs a 16 mm side and distinct ordered offsets');
     return {receiverPanelId:side.identity,edgePanelId:edge.identity};

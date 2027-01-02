@@ -289,10 +289,10 @@ export function craftEvidence(recipe,craft,options,log,spacing,glassShelves) {
     const families=new Map(motion?.hingeKinematics?.map(h=>[h.identity,h.table]));
     const doors=recipe.assemblies.flatMap(a=>a.panels).filter(p=>p.role==='door' && p.hingeSide!=='top');
     const pending=['finishedWeight','exactArticle'];
-    const thick=doors.filter(p=>p.finishedThicknessMm===32);
+    const thick=doors.filter(p=>[32,33].includes(p.finishedThicknessMm));
     if (thick.length) {
       for (const p of doors) decision(log,p.identity,'hingeTable',
-        p.finishedThicknessMm===32?'thick-door-95':families.get(p.identity)??hingeTable??'clip-110',
+        [32,33].includes(p.finishedThicknessMm)?'thick-door-95':families.get(p.identity)??hingeTable??'clip-110',
         hingeTable!==undefined,pending);
     } else if (doors.length && (hingeTable || !families.size))
       decision(log,'project','hingeTable',hingeTable??'clip-110',hingeTable!==undefined,pending);

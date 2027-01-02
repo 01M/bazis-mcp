@@ -35,7 +35,7 @@ export function plannedHardware(recipe) {
         add('Полкодержатель',f.article);
         continue;
       }
-      add('Полкодержатель','2574 20');
+      add('Полкодержатель',f.housingArticle??'2574 20');
       add(f.article==='2574 50'?'Гладкий штифт':'Стяжной шток',f.article,'stud');
     } else if (f.kind==='connector') add('Стяжка',f.article);
     else if (f.kind==='dowel') add('Шкант',f.article);

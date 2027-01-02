@@ -6,7 +6,7 @@ import {verifyFittingEvidence} from '../scripts/measured-fittings.mjs';
 
 // Separate synthetic turned parts and a rectangular underside flange.
 // Do not reproduce a catalog mesh or infer drilling from the mesh.
-function solid(rims) {
+export function solid(rims) {
   const faces=[],n=rims[0].length;
   for (const [j,a] of rims.entries()) {
     const b=rims[j+1];

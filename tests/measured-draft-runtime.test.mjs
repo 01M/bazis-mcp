@@ -1,4 +1,10 @@
 import test from 'node:test';
+import {reviewCatalogGeometry} from '../scripts/catalog-geometry.mjs';
+import {survey} from '../fixtures/veneer-calibration.mjs';
+import {calibrationRows} from '../fixtures/calibration-xml.mjs';
+import {readSpecificationRows} from '../fixtures/specification-xml.mjs';
+import {verifyMeasuredXmlAgainstRecipe as verifyXml} from '../scripts/measured-xml-verify.mjs';
+import {solid} from '../fixtures/shelf-support-calibration.mjs';
 import {strikeTriangles} from '../fixtures/measured-strike.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -123,7 +129,7 @@ function makeAssemblyTransfer({ id, originMm, widthMm, heightMm, depthMm, panelT
 // The entrypoint has a null grant. Each case supplies its own grant, globals,
 // file system and fresh realm. Mutants still compile their own source on disk.
 let runtimeScript;
-function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roundStepsBefore = 11, roundStepsAfter = 7,
+function createSyntheticBazisHarness({ recipe, studyCatalog=new Map(), fault = '', commitShift = 1, roundStepsBefore = 11, roundStepsAfter = 7,
     clearDesignationsOnArrange = true, clearOnCheck = false, expiresMinutes = 30, residentHostActive = false,
     residentAuthorized = false, seedBytes = null, firstUid = 300, donorFile = null }) {
   const runDirectory = winPath.join('C:\\Lab\\BazisMcpLab', seedBytes ? recipe.projectId : 'measured-' + 'b'.repeat(32));
@@ -201,10 +207,11 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     asm.Position=vec(...pos);
     asm.properties=new Map(properties);
     asm.siteId=site.id;
-    const cupName=fault==='composite-wrong-article'?'Петля X71B3550Y накладная':
+    const thick=site.requiredMemberPatterns?.[0]==='71B9550';
+    const cupName=thick?'CLIP\r71B9550 MB V250 NI':fault==='composite-wrong-article'?'Петля X71B3550Y накладная':
       site.modelGapMm===0?'70T3550.TLMB':'Петля 71B3550 накладная';
     const cupAsm=attach(asm,makeList('furnAsm',cupName,nextUid++,asm));
-    const plateAsm=attach(asm,makeList('furnAsm','Ответная планка 173L6100',nextUid++,asm));
+    const plateAsm=attach(asm,makeList('furnAsm',thick?'Plate\r'+site.requiredMemberPatterns[1]+' MPL V500 NI':'Ответная планка 173L6100',nextUid++,asm));
     for(const [k,b] of site.bores.entries()) {
       const owner=k<3?cupAsm:plateAsm;
       const rel=b.at.map((v,i)=>v-pos[i]);
@@ -238,7 +245,10 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
   function compositeMovento(parent, site, properties = [], saved = null) {
     const pos = site.position;
     const rotated = site.rotate180Y === true;
-    const asm = attach(parent, makeList('furnAsm', 'MOVENTO TIP-ON BLUMOTION', nextUid++, parent));
+    const tandem=site.requiredMemberPatterns[0]==='560F5500B TANDEM MP ZN';
+    const asm = attach(parent, makeList('furnAsm', tandem?'Kit\r550H2700.03':'MOVENTO TIP-ON BLUMOTION', nextUid++, parent));
+    if (tandem) for (const hand of ['L','R'])
+      attach(asm,makeList('furnAsm','Lock\rT51.1700.04KUPP\u00a0'+hand+' 100 OR',nextUid++,asm));
     // Live API 9 box-mode MountFurniture can return Position=[0,0,0] until runtime sets mounted.Position!
     if (saved) {
       asm.Position = vec(...saved.position);
@@ -254,7 +264,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         properties: new Map(), ToGlobal: p => asm.ToGlobal(p), GabMin: vec(0, 0, 0), GabMax: vec(...site.boxSize)
       });
     }
-    const runnerAsm = attach(asm, makeList('furnAsm', 'Направляющие 760H3500S 40 кг', nextUid++, asm));
+    const runnerAsm = attach(asm, makeList('furnAsm', tandem?'Rails\r560F5500B TANDEM MP ZN':'Направляющие 760H3500S 40 кг', nextUid++, asm));
     // Inward carcass direction is +Z for frontFacing='-Z' and -Z for native BAZIS frontFacing='+Z'.
     const inwardZ = recipe.frontFacing === '+Z' ? -1 : 1;
     const zSign = rotated ? -inwardZ : inwardZ;
@@ -267,14 +277,14 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     }
     const lockRightName = fault === 'movento-lost-lock' ? 'Замок правый unknown' : 'Замок правый T51.7601 R';
     attach(asm, {
-      kind: 'other', Name: 'Замок левый T51.7601 L', UID: nextUid++, Owner: asm, List: false,
+      kind: 'other', Name: tandem?'Body':'Замок левый T51.7601 L', UID: nextUid++, Owner: asm, List: false,
       properties: new Map(), ToGlobal: p => asm.ToGlobal(p),
       get GabMin() { const pts = meshVerts.map(v => arr(asm.ToGlobal(vec(...v)))); return vec(...[0, 1, 2].map(i => Math.min(...pts.map(x => x[i])))); },
       get GabMax() { const pts = meshVerts.map(v => arr(asm.ToGlobal(vec(...v)))); return vec(...[0, 1, 2].map(i => Math.max(...pts.map(x => x[i])))); },
       TriListsCount: 1, TriCount: () => meshTris.length, TriLists: [{ Count: meshTris.length, Triangles: meshTris }]
     });
     attach(asm, {
-      kind: 'other', Name: lockRightName, UID: nextUid++, Owner: asm, List: false,
+      kind: 'other', Name: tandem?'Body':lockRightName, UID: nextUid++, Owner: asm, List: false,
       properties: new Map(), ToGlobal: p => asm.ToGlobal(p),
       GabMin: vec(...pos), GabMax: vec(...pos), TriListsCount: 0, TriCount: () => 0, TriLists: []
     });
@@ -283,7 +293,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     const calibrated = site.bores.length === 4;
     for (const [k, b] of site.bores.entries()) {
       const right = (k >= 2) !== rotated;
-      const rel = calibrated ? [right ? site.boxSize[0] : 0,36,k%2 ? -255 : -35]
+      const rel = tandem ? [right ? site.boxSize[0] : 0,39,k%2 ? -261 : -37]
+        : calibrated ? [right ? site.boxSize[0] : 0,36,k%2 ? -255 : -35]
         : toLocal(b.at.map((v, i) => i === 2 ? (v - pos[2]) * inwardZ : v - pos[i]));
       const direction = calibrated ? [right ? 1 : -1,0,0] : toDir([b.axis[0], b.axis[1], b.axis[2] * inwardZ]);
       attach(runnerAsm, {
@@ -299,7 +310,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
 
   function rigidConnector(parent, site, properties = []) {
     const pos = site.position;
-    const isPad = site.catalogId === 'pad16';
+    const isPad = site.requiredMemberPatterns?.includes('2 16230 10 BL') || site.catalogId === 'pad16';
     const isTarget = site.catalogId === 'targetj10';
     const name = isPad
       ? (fault === 'pad-wrong-art' ? 'PAD unknown' : 'PAD Скрытая стяжка-шкант\r2 16230 10 BL')
@@ -326,6 +337,32 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
       TriListsCount: tris.length ? 1 : 0, TriCount: () => tris.length,
       TriLists: tris.length ? [{ Count: tris.length, Triangles: tris }] : []
     });
+  }
+
+  function smoothSupport(parent,site,properties=[]) {
+    const asm=attach(parent,makeList('furnAsm','FLIPPER',nextUid++,parent));
+    asm.Position=vec(...site.position);
+    asm.properties=new Map(properties);
+    asm.siteId=site.id;
+    const hand=site.id.includes('-left-')?1:-1;
+    const plate=solid([0,15].map(x=>[[x,0,-9],[x,0,9],[x,1.2,9],[x,1.2,-9]]));
+    const stud=solid([[0,4.5],[1,4.5],[1,2.9],[11,2.9]].map(([a,r])=>
+      Array.from({length:8},(_,i)=>[r*Math.cos(i*Math.PI/4),r*Math.sin(i*Math.PI/4),a])));
+    for (const [i,points] of [plate,stud].entries()) {
+      const ToGlobal=v=>asm.ToGlobal(i?vec(hand*v.z,7-v.y,hand*v.x):vec(hand*v.x,-v.y,hand*v.z));
+      const world=points.map(p=>arr(ToGlobal(vec(...p))));
+      const bounds=op=>vec(...[0,1,2].map(k=>op(...world.map(p=>p[k]))));
+      const triangles=[];
+      for(let j=0;j<points.length;j+=3)
+        triangles.push({Vertex1:vec(...points[j]),Vertex2:vec(...points[j+1]),Vertex3:vec(...points[j+2])});
+      const hole=i?{Position:vec(0,0,0),Direction:vec(0,0,-1),Diameter:5,Depth:13,DrillMode:0}:
+        {Position:vec(6.5,0,0),Direction:vec(0,-1,0),Diameter:15,Depth:12,DrillMode:2};
+      attach(asm,{kind:'fastener',UID:nextUid++,Owner:asm,List:false,properties:new Map(),
+        Name:(i?'Stud':'Housing')+'\r'+site.requiredMemberPatterns[i],targetPanelId:site.panelIds[1-i],
+        resolvedDrillMode:2,Holes:{Count:1,Items:[hole]},ToGlobal,GabMin:bounds(Math.min),GabMax:bounds(Math.max),
+        TriListsCount:1,TriCount:()=>triangles.length,TriLists:[{Count:triangles.length,Triangles:triangles}]});
+    }
+    return asm;
   }
 
   function compositeGeneric(parent, site, properties = []) {
@@ -903,6 +940,7 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
       if (f.kind === 'furnAsm') {
         const site = recipe.fittings.find(s => s.id === f.siteId);
         if (site.kind === 'runner') compositeMovento(root, site, f.properties, f);
+        else if (site.diagnosticStud) smoothSupport(root,site,f.properties);
         else if (site.catalogId === 'flipper2574' || site.catalogId === 'tipon956a') compositeGeneric(root, site, f.properties);
         else compositeHinge(root, site, f.properties);
       } else if (f.isJoineryRigid) {
@@ -962,6 +1000,13 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
   }
 
   const catalogEntries=[];
+  const studies=new Map();
+  for (const [catalogId,bytes] of studyCatalog) {
+    const filename=winPath.join(runDirectory,catalogId+'.fr3d');
+    files.set(filename,bytes);
+    studies.set(filename,catalogId);
+    catalogEntries.push({catalogId,filename,bytes:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex')});
+  }
   if (donorFile) {
     const {catalogId,sha256}=recipe.fittings.find(f=>f.donor);
     const filename=winPath.join(runDirectory,donorFile.name);
@@ -1104,8 +1149,8 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         const isTiponFile=file===tiponFilename;
         const isPadFile=file===padFilename;
         const isTargetFile=file===targetFilename;
-        assert.ok(file===filename || isHingeFile || isMoventoFile || isFlipperFile || isTiponFile || isPadFile || isTargetFile, 'Unexpected catalog file: ' + file);
-        const catId = isHingeFile ? 'hinge71b' : isMoventoFile ? 'movento350' : isFlipperFile ? 'flipper2574' : isTiponFile ? 'tipon956a' : isPadFile ? 'pad16' : isTargetFile ? 'targetj10' : 'demo';
+        assert.ok(studies.has(file) || file===filename || isHingeFile || isMoventoFile || isFlipperFile || isTiponFile || isPadFile || isTargetFile, 'Unexpected catalog file: ' + file);
+        const catId = studies.get(file) ?? (isHingeFile ? 'hinge71b' : isMoventoFile ? 'movento350' : isFlipperFile ? 'flipper2574' : isTiponFile ? 'tipon956a' : isPadFile ? 'pad16' : isTargetFile ? 'targetj10' : 'demo');
         const site=recipe.fittings.find(f=>f.catalogId===catId);
         const spec=site.datumMode;
         const mode=typeof spec==='number'?spec:datumMode[spec];
@@ -1120,6 +1165,19 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
         const isTiponFile=info.FileName===tiponFilename;
         const isPadFile=info.FileName===padFilename;
         const isTargetFile=info.FileName===targetFilename;
+        if (studies.has(info.FileName)) {
+          const site=recipe.fittings.find(f=>f.catalogId===studies.get(info.FileName) &&
+            f.position.every((v,i)=>Math.abs(v-arr(params.position)[i])<.001));
+          assert.ok(site);
+          const owner=params.furnOwner;
+          if (site.kind==='runner') {
+            assert.deepEqual(arr(params.boxSize),site.boxSize);
+            return compositeMovento(owner,site);
+          }
+          if (site.kind==='connector') return rigidConnector(owner,site);
+          if (site.diagnosticStud) return smoothSupport(owner,site);
+          return compositeHinge(owner,site);
+        }
         if (isPadFile || isTargetFile) {
           const catId = isPadFile ? 'pad16' : 'targetj10';
           const pArr = arr(params.position);
@@ -1389,6 +1447,70 @@ function createSyntheticBazisHarness({ recipe, fault = '', commitShift = 1, roun
     outputPath
   };
 }
+
+test('veneer studies retain finished faces and exact composite inventory through both reloads and XML',()=>{
+  for (const second of [false,true]) for (const facing of ['+Z','-Z']) {
+    const {plan,options,studyCatalog}=survey(second,facing);
+    const {recipe}=compile(plan,options);
+    validateMeasuredDraftRecipe(recipe,{native:true});
+    const h=createSyntheticBazisHarness({recipe,studyCatalog,residentAuthorized:true,residentHostActive:true,
+      seedBytes:Buffer.from('BZ85 synthetic start')});
+    const receipt=h.run(),inspection=receipt.inspection;
+    assert.equal(receipt.status,'MeasuredDraftReopened');
+    assert.ok(receipt.anchorRestored && receipt.numberingEvidence.length===4 &&
+      receipt.numberingEvidence.every(row=>row.verified));
+    assert.deepEqual(h.files.get(h.candidatePath),h.files.get(h.outputPath));
+    const read=()=>verifyMeasuredDraftReadback(recipe,inspection).ok;
+    assert.ok(read());
+    const geometry=reviewCatalogGeometry(recipe,inspection.fittings,{calculatedBores:inspection.bores});
+    assert.equal(geometry.supports.length,4);
+    assert.equal(geometry.physicalFitVerified,false);
+    const xml=readSpecificationRows(...calibrationRows(recipe,inspection));
+    const check=()=>verifyXml(recipe,xml,{receipt,failOnZeroWidthProfiles:true});
+    const result=check();
+    assert.ok(result.ok,JSON.stringify(result.issues));
+    assert.equal(result.totals.xmlBores,second?32:16);
+    const corrupt=(obj,key,value,run)=>{
+      const before=obj[key];obj[key]=value;
+      assert.equal(run(),false,key);obj[key]=before;
+    };
+    const accepted=()=>check().ok;
+    const side=xml.panels.find(p=>p.name==='side-left');
+    for (const t of [16,16.5,17].filter(t=>t!==Number(side.thicknessMm))) corrupt(side,'thicknessMm',t,accepted);
+    for (const p of xml.panels) for (const hole of p.holes??[]) corrupt(hole,'z',Number(hole.z)+.5,accepted);
+    for (const b of inspection.bores) corrupt(b.at,b.axis.findIndex(Boolean),b.at[b.axis.findIndex(Boolean)]+.5,read);
+    const smooth=inspection.fittings.find(f=>f.id.startsWith('smooth-'));
+    corrupt(smooth.members[1],'name','Housing\r2574 20',read);
+    corrupt(smooth.members[2],'name','Stud\r2574 36',read);
+    for (const pattern of ['2574 23','2574 50',...(second?['71B9550','173L6100','175H3100']:[])]) {
+      const row=xml.hardware.find(r=>r.code.startsWith(pattern));
+      corrupt(row,'quantity',2,accepted);
+    }
+    if (second) {
+      const hinge=inspection.fittings.find(f=>f.id==='cross-top');
+      corrupt(hinge.members.find(m=>m.name.includes('71B9550')),'name','CLIP\r71B9550 OTHER',read);
+      const hingeRow=xml.hardware.find(r=>r.code.startsWith('71B9550'));
+      const standalone=()=>verifyXml(recipe,xml,{failOnZeroWidthProfiles:true}).ok;
+      assert.ok(standalone());
+      for (const key of ['code','objectCode','materialCode']) hingeRow[key]='71B9550 OTHER';
+      assert.equal(standalone(),false);
+      for (const key of ['code','objectCode','materialCode']) hingeRow[key]='71B9550 MB V250 NI';
+      const runner=inspection.fittings.find(f=>f.id==='tandem');
+      corrupt(runner.members[0],'name','Kit',read);
+      const left=runner.members.find(m=>m.name.includes('KUPP') && m.name.includes('L 100'));
+      corrupt(left,'name','Lock\rT51.1700.04KUPP R 100 OR',read);
+      const wrapper=xml.hardware.find(r=>r.code==='550H2700.03');
+      corrupt(wrapper,'code','Other',accepted);
+      const lock=xml.hardware.find(r=>r.code.includes('KUPP L'));
+      corrupt(lock,'path',[0,200,1],accepted);
+      corrupt(lock,'quantity',2,accepted);
+      const saved=xml.hardware;
+      xml.hardware=saved.filter(row=>row!==lock);
+      assert.equal(accepted(),false);
+      xml.hardware=saved;
+    }
+  }
+});
 
 test('display names preserve measured keys and designations through numbering and both reloads', () => {
   const transfer = makeAssemblyTransfer({id:'a/b',originMm:[0,0,0],widthMm:600,heightMm:800,

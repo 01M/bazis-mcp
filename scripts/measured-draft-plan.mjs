@@ -888,7 +888,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       const isDrawerBox = part.role.startsWith('drawer-') && !isDrawerFacade;
       const baseVeneer = raw.panelId === 'back' ? null : bodyVeneer;
       const custom=pendingVeneers.delete(identity);
-      if (custom) check(customVeneers[identity]?.faceVisibility && raw.panelId!=='back' && !isDrawerBottom,
+      if (custom) check(customVeneers[identity]?.faceVisibility && raw.panelId!=='back',
         'Expected panel veneer visibility');
       const veneerCfg = custom ? normalizeVeneerConfig(customVeneers[identity]) : (isDoor || isDrawerFacade) ? doorVeneer
         : isDrawerBottom ? null
@@ -904,7 +904,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       const coreUm = finishedUm - frontVeneerUm - backVeneerUm;
       const veneerPolicy=veneerCfg?.policy;
       if (veneerPolicy) check(coreUm===16000,'Visible veneer requires a 16 mm core on '+identity);
-      if (finishedUm===16500 && (entry.measuredVeneer || customVeneers || bodyVeneer?.policy))
+      if (finishedUm===16500 && (isDoor || entry.measuredVeneer || customVeneers || bodyVeneer?.policy))
         check(veneerPolicy,'FRACTIONAL_PACK_UNVERIFIED '+identity);
       check(coreUm > 0,
         `Veneer thickness exceeds finished thickness on ${entry.id}/${raw.panelId}`);
@@ -1752,7 +1752,7 @@ function normalizeDoorSpec(doors, golaTop) {
   validateDoorGapSpec(doors, golaTop);
   check(['overlay-single-left', 'overlay-single-right', 'overlay-double', 'overlay-lift'].includes(doors.mode),
     'Invalid doors mode');
-  check(Number.isSafeInteger(doors.thicknessMm) && doors.thicknessMm > 0 && doors.thicknessMm <= 100,
+  check((Number.isSafeInteger(doors.thicknessMm) || doors.thicknessMm===16.5) && doors.thicknessMm > 0 && doors.thicknessMm <= 100,
     'Invalid door thickness');
   const gapMm = doorGaps(doors).modelGapMm;
   const perimeterGapMm = doors.perimeterGapMm ?? 2;
@@ -2239,15 +2239,17 @@ export function verifyInstallationReports(recipe) {
   }
 }
 
-export function requiresThickHinge(assemblies) {
+export function requiresThickHinge(assemblies,bindings=[]) {
   return assemblies?.some(a=>a.panels.some(p=>p.role==='door' && p.hingeSide!=='top' &&
-    p.finishedThicknessMm===32));
+    [32,33].includes(p.finishedThicknessMm) &&
+    !bindings.some(b=>b.panelId===p.identity && b.article==='71B9550' &&
+      ['173L6100','175H3100'].includes(b.plateArticle))));
 }
 
 export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
   check(recipe && typeof recipe === 'object', 'Missing measured draft recipe');
   if (native) {
-    if (requiresThickHinge(recipe.assemblies)) throw Error('thick-door-95 catalogCalibrationRequired');
+    if (requiresThickHinge(recipe.assemblies,recipe.hardwareBindings)) throw Error('thick-door-95 catalogCalibrationRequired');
     if (recipe.doorHardware || recipe.workshopHardware) {
       const missing=recipe.orderScope==='full-order'?recipe.carcass?.unresolved:[];
       throw Error('Calculated hardware requires a calibrated binding'+
@@ -2699,11 +2701,18 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
     const d=doorSpecFor(asm,asm.panels.find(p=>p.identity===f.panelIds[1]));
     check(d?.modelGapMm===f.modelGapMm && d.workingGapMm===f.workingGapMm &&
       recipe.hardwareBindings?.some(b=>b.panelId===f.panelIds[1] &&
-        b.article===(f.kind==='hinge'?'70T3550':'956A1002')),'Split mount requires matching door and binding');
+        b.article===(f.kind==='hinge'?f.requiredMemberPatterns[0]:'956A1002')),'Split mount requires matching door and binding');
   }
   for (const f of fittings) if (f.diagnosticStud!==undefined)
     check(recipe.hardwareBindings?.some(b=>b.panelId===f.panelIds[1] && b.diagnosticStud===f.diagnosticStud &&
       b.article==='FLIPPER' && !b.manualSites),'Diagnostic stud requires a matching binding');
+  for (const f of fittings) {
+    const article=f.requiredMemberPatterns?.[0];
+    if (article==='71B9550' || article==='560F5500B TANDEM MP ZN')
+      check(recipe.hardwareBindings?.some(b=>b.article===article.split(' ')[0] && b.catalogId===f.catalogId &&
+        b.sha256===f.sha256 && (article==='71B9550'?f.panelIds[1]===b.panelId:f.panelIds.includes(b.panelId))),
+        'Catalog study requires a matching binding');
+  }
   if (recipe.hardwareBindings !== undefined) {
     // Reconcile pinned sites before diagnosing interactions with adjacent
     // machining. The worker must not attribute a stale pin to the workshop.
@@ -3009,7 +3018,7 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
   validateMeasuredDraftRecipe(recipe);
   const issues = [];
   const fail = (code, detail) => issues.push({ code, ...detail });
-  if (recipe.doorHardware || recipe.workshopHardware || requiresThickHinge(recipe.assemblies))
+  if (recipe.doorHardware || recipe.workshopHardware || requiresThickHinge(recipe.assemblies,recipe.hardwareBindings))
     fail('CATALOG_CALIBRATION_REQUIRED',{});
   try { requireNativeCalibration(recipe.fittings??[]); }
   catch (error) { fail('CATALOG_CALIBRATION_REQUIRED',{message:error.message}); }

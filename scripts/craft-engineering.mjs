@@ -391,10 +391,14 @@ export function evaluateCraftEngineering(recipe,options={},placement=[]) {
       const mounted=(recipe.fittings??[]).filter(f=>f.panelIds[1]===id).map(f=>rotateFitting(f,turn));
       const hinges=mounted.filter(f=>f.kind==='hinge');
       const family=families.get(id);
-      const gauge=span(door,2),thick=gauge===32;
+      const gauge=span(door,2),thick=[32,33].includes(gauge);
       const special='thick-door-95';
       if (thick) {
-        if (intent || hinges.length || family && family!==special ||
+        const binding=recipe.hardwareBindings?.find(b=>b.panelId===id && b.article==='71B9550');
+        const calibrated=binding && hinges.length===2 && hinges.every(f=>f.catalogId===binding.catalogId &&
+          f.sha256===binding.sha256 && f.requiredMemberPatterns?.[0]==='71B9550' &&
+          f.requiredMemberPatterns[1]===binding.plateArticle);
+        if (intent || hinges.length && !calibrated || family && family!==special ||
             options.hingeTable!==undefined && options.hingeTable!==special)
           report.issues.push({id,code:'STANDARD_HINGE_ON_32'});
         report.unverified.push({id,code:'catalogCalibrationRequired',article:special});

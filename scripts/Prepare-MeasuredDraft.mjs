@@ -53,7 +53,19 @@ export function compileOrderInput(order, shopProfile, projectId, {revision, mate
   return {...compiled, options, materialCatalogReport};
 }
 
-function compileDraftArgs(args, projectId, shopProfile, revision) {
+function readPanelVeneers(file) {
+  if (path.extname(file).toLowerCase() !== '.json') throw Error('Expected veneer JSON file.');
+  const map = readOrderJson(file);
+  const fields = ['material','faceVisibility','edgeMaterial','textureOrientation','materialWidthMm',
+    'frontMm','backMm','veneerHiddenFacesApproved'];
+  if (!map || typeof map !== 'object' || Array.isArray(map) || !Object.keys(map).length ||
+      Object.entries(map).some(([id,row])=>!id.trim() || !row?.faceVisibility ||
+        typeof row.material !== 'string' || !row.material.trim() || Object.keys(row).some(k=>!fields.includes(k))))
+    throw Error('Invalid panel veneer map.');
+  return map;
+}
+
+export function compileDraftArgs(args, projectId, shopProfile, revision) {
   if (args.order) {
     const compiled = compileOrderInput(readOrderJson(args.order), shopProfile, projectId, {
       revision, materialCatalog: args.materialCatalog ? readOrderJson(args.materialCatalog, 512) : undefined
@@ -86,7 +98,7 @@ function compileDraftArgs(args, projectId, shopProfile, revision) {
     ...(args.panelMaterials ? { materialByPanel: readJson(args.panelMaterials) } : {}),
     ...(args.joinery ? { joinery: readJson(args.joinery) } : {}),
     frontEdgeBand: frontEdgeBandOption,
-    veneer: veneerOption,
+    ...(args.veneerByPanel ? {veneerByPanel:readPanelVeneers(args.veneerByPanel)} : {veneer:veneerOption}),
     removableShelfSideGapMm: args.shelfGap,
     ...(args.groupByGeometry ? { comparePanelNames: false } : {}),
     ...(args.displayNames ? { displayNames: args.displayNames } : {}),

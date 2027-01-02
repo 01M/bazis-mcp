@@ -1,15 +1,14 @@
 # Development handoff
 
-**Workshop Canon v2.** Identify `Enforce Workshop Canon v2 finish, mounting and concealed joint rules` by sole parent `7399fe2f88403a90757cfe124c20d596d452ccc0`. Check [the exact candidate](docs/status.md#sharded-windows-validation) before any native work. If still pending, resume the existing candidate on Windows with working hard links and junctions. Keep both worktrees clean. Stop on any changed ref, failed baseline or missing job.
+**Veneer and hardware calibration.** Resolve `Bind veneered panels, smooth FLIPPER, thick CLIP doors and TANDEM runners` by sole parent `c49a7b4ae6bac766822cb9cf186f04b286960a2e`. Verify [the integrated revision and both CI runs](docs/status.md#sharded-windows-validation). Replay the [offline cases](docs/historical-property-coverage.md#veneer-and-hardware-calibration) on that checkout.
 
 ```powershell
 git rev-parse HEAD origin/main
-node scripts/MutationIntegrity.mjs --check-targets
-node scripts/MutationIntegrity.mjs --filter 'canon-v2-|contacts-|layout-|measured-pair-|order-input-'
-npm test
+node scripts/Verify-CiRun.mjs --sha (git rev-parse HEAD) --catalog --check-main
+node --test tests/veneer-bindings.test.mjs tests/veneer-input.test.mjs
 ```
 
-**Next native decision.** After integration, use one separately authorized calibration for both 16.5 mm faces. Check the 16 mm core, 0 or 0.5 mm local Z shift, one 0.5 mm plastic, hole datums and XML through numbering, save and both reloads. Preserve the job and stop on discrepancies. Keep [balance, stock and hardware trials](docs/measured-design.md#workshop-canon-v2) open. No unpinned mounting proposal may enter a native build.
+**Next native decision.** The eleven read-only fragment inspections are complete. After separate authorization use [one empty-seed resident batch](docs/operator-guide.md#one-real-order) with the two private calibration inputs. Check the [finished face, member and drilling predictions](docs/measured-design.md#pinned-calibration-studies) through numbering, candidate and final reload, then verify both closed exports with receipts and strict zero-width checks. Stop at any discrepancy or unknown outcome, retain the ID and all evidence. Keep physical fit, load, veneer balance and the thick profile outside automated acceptance.
 
 **New order.** Use the [one-input workflow](docs/order-workflow.md#one-input-for-the-whole-order) on a previously unseen order. Measure elapsed time, operator actions, native launches and corrections through checked drawings. Compare to a manual baseline before reporting productivity gains.
 

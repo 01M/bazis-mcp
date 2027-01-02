@@ -31,7 +31,7 @@ export const machiningWebMutations=[
     ['H02-buffer',returns,'if (bufferDoors.has(f.panelIds[1]))','if (false)'],
     ['H02-observed',returns,'validateHardwareCompatibility(fittings,panels,new Map(actual.map(item=>[item.id,item])));',''],
     ['H02-engineering',returns,"(buffer || kind==='buffer')","kind==='buffer'",'craft-engineering'],
-    ['H03-pins',supports,'2574[\\s._/-]*(?:20|36|50)','2574[\\s._/-]*(?:36|50)'],
+    ['H03-pins',supports,'2574[\\s._/-]*(?:20|23|36|50)','2574[\\s._/-]*(?:23|36|50)'],
     ['H03-kind',supports,"f.kind==='shelfSupport' || !shelfBearing(f,observed.get(f.id))","true"],
     ['H03-beam',supports,'!shelfBearing(site)',"site.kind!=='shelfSupport'",'shelf-deflection'],
     ['H10-wall-location',layers,'{atMm:b.at,remainingMm:wall.remainingMm','{remainingMm:wall.remainingMm','craft-engineering'],

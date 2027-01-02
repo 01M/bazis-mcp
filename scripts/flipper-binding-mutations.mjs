@@ -2,8 +2,8 @@ const levels='FLIPPER checks the full shelf height and keeps optional rows outsi
 const frame='property: FLIPPER reserve diagnostics follow the installed local pin across signed frames';
 export const flipperBindingMutations=[
   ['height','p.worldMaxMm[1] >= shelf.worldMaxMm[1]','p.worldMaxMm[1] >= y+16'],
-  ['shelf','(d5?[16,18,25]:[16,18]).includes(size(shelf,1))','true'],
-  ['carrier',"[16,18].includes(size(side,0)),'FLIPPER","true,'FLIPPER"],
+  ['shelf','(d5?[16,18,25]:smooth?[16,18,19,22,25,33]:[16,18]).includes(size(shelf,1))','true'],
+  ['carrier',"[16,18].includes(size(side,0)) || !d5 && veneer16(side,0),'FLIPPER","true,'FLIPPER"],
   ['pitch','[30,32].includes(levels[1])','true'],
   ['symmetric','levels[0]===-levels[1]','true'],
   ['lower','mm(y+dy)>=side.worldMinMm[1]','true'],

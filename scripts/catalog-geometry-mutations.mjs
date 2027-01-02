@@ -8,6 +8,8 @@ const entry='entry faces separate through holes from blind bores and mirror the 
 const section='open pocket section measures the carrier and shelf from different faces';
 
 export const catalogGeometryMutations=[
+  ['brown',geometry,hardware,'brown housing review follows the pinned carrier through mirrored and turned assemblies',
+    "f.requiredMemberPatterns[0]==='2574 23'","false"],
   ['acceptance',...housing,"status:'partial',physicalFitVerified:false","status:'partial',physicalFitVerified:true"],
   ['pin',...housing,'3*(firstTriangle+triangleCount)','item.vertices.length'],
   ['coverage',...housing,'reach<1e-7?0:reach','reach<1e-7?cup.t:reach'],

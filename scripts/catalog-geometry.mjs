@@ -90,7 +90,8 @@ export function reviewCatalogGeometry(recipe,actualFittings,{calculatedBores,rea
   for (const [i,f] of selected.entries()) {
     const item=measured[i],panel=panels.get(f.panelIds[1]),plate=evidence[i].strikePlate;
     requireGeometry(evidence[i].id===f.id && (plate || evidence[i].shelfPocket));
-    const article=plate?/\b955\.1008\b/:/\b2574\s+20\b/;
+    const article=plate?/\b955\.1008\b/:
+      f.requiredMemberPatterns[0]==='2574 23'?/\b2574\s+23\b/:/\b2574\s+20\b/;
     const members=item.members.filter(m=>article.test(m.name));
     requireGeometry(members.length===1 && members[0].triangleCount>0);
     const {firstTriangle,triangleCount}=members[0];
