@@ -5,7 +5,7 @@ import {validateObservation} from './order-revision.mjs';
 // execution mode, seed, fittings manifest and lifetime of every new package.
 const compilerKeys = new Set([
   'projectId','preset','shopProfile','materialCatalog','materialName','materialByPanel',
-  'joinery','frontEdgeBand','veneer','doorVeneer','drawerVeneer','removableShelfSideGapMm',
+  'joinery','frontEdgeBand','veneerByPanel','veneer','doorVeneer','drawerVeneer','removableShelfSideGapMm',
   'comparePanelNames','displayNames','displayNameByPanel','displayNameByAssembly','designationPrefix',
   'animateOpenings','kinematics','frontFacing','panelCurves','mitreCuts','complianceExtras'
 ]);

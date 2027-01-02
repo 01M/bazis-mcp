@@ -128,6 +128,17 @@ The synthetic [craft example](../fixtures/craft.mjs) shows all twelve together. 
 
 Use `doorHardware[]` on the measured input for a calculated door schedule. Bind `identity` to a leaf, then give `hingeCount`, `tbMm` and `mdMm`. Optional `ejector` carries `type`, the strike centre `centerMm` in project XYZ on the back of the leaf and its `widthMm` and `heightMm`. The example places the axis in the bottom panel. The mechanism depth and native attachment remain open. A calculated row cannot duplicate a mounted assembly on that leaf. Declare supplementary purchases in `accessories[]` with `assemblyId`, `scope` (`body` or `door`), `article`, `name` and positive integer `qty`. Include screws and covers explicitly. Never enter machining as merchandise.
 
+### Workshop Canon v2
+
+| Input | Planning and release limits |
+| --- | --- |
+| `options.veneer` or `options.veneerByPanel[identity]` | Set `faceVisibility: {front:true, back:false}` for local +Z only. Reverse both booleans for local -Z. Give the finished dimension, 16.5 mm for one face or 17 for two on a 16 mm core. Only `veneerHiddenFacesApproved:true` permits a hidden face. Supply veneer `material` and a matching `edgeMaterial` when the edge article differs. Shelves use four veneer edges unless explicitly profiled or enamelled. Existing thickness-only recipes keep their own rules. |
+| Workshop or Italian preset, `cabinet.mounting` | `kind: "floor"` proposes Integrato-Z from 25 mm bottom thickness, otherwise Integrato with 12–25 mm adjustment. `seat: "upright-end"` requires at least 18 mm of upright core. `kitchenUse: "base"` defaults to floor. |
+| `kind: "wall-upper"` or `"wall-lower"` | Select `hanger` as LIBRA (default), LIBRA H1 through LIBRA H11 or CAMAR. `kitchenUse: "wall"` defaults to wall-upper. Use `backMaterial` DVP, LHDF or MDF and `cabinet.back` with 3 or 4 mm stock. The 4 or 5 mm groove is 8 mm deep. Both the groove and rear face start 16 mm from the rear edge. The entire rear strip including the groove stays clear of frame drilling pending calibration. |
+| Side-hinged doors | Use 110° guidance at 16, 18, 19, 22 and 24 mm. Confirm reveal and swing at 22–24. The named drilling patterns below retain their narrower limits. At 32 mm require `thick-door-95` with separate calibration and no standard load chart. |
+| Niche `fillers` in the same presets | Specify each required side. A missing width on that side defaults to 50 mm. Outside 50–60 mm supply a nonempty `justification`. A niche without strips retains its original gap policy. |
+| `assemblyAccess.stage` and local `surfaces` | With covered heads and confirmed tool access, `pre-assembled` proposes KON without inside cups. `in-niche` forbids external screws. Specify accessible cup surfaces and real coverage. MINIFIX or RASTEX requires explicit cam dimensions for calculated drilling. Optional `cupFace` must be a least-visible accessible local face. Only 100–150 mm bodies with matching narrow contact permit 25 mm end offsets without dowels. Otherwise keep 30–60 mm, 32 mm pitch and 2 mm spare end depth for calculated paired dowels. |
+
 ### Workshop package 2
 
 Use the synthetic [wardrobe](../fixtures/compact-rd.mjs) or [partition rack](../fixtures/partition-rack.mjs). For either example use `standard-rf`. Read the full `compliance.craftEngineering` result for door loads, bore walls, the pair audit in `machining`, shelf results in `shelves` and unresolved evidence. Hard issues also enter the design verdict and the affected zone.

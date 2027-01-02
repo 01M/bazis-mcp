@@ -640,3 +640,12 @@ export function verifyMirroredBevelSeparation(pairs) {
   }
   return { ok: issues.length === 0, issues };
 }
+
+// Local +Z is the front plastic (side 0). Hidden faces require affirmative consent.
+export function visibleVeneer({faceVisibility:v,veneerHiddenFacesApproved:approved=false}) {
+  if (!v || typeof v!=='object' || Array.isArray(v) || Object.keys(v).length!==2 ||
+      !['front','back'].every(k=>Object.hasOwn(v,k) && typeof v[k]==='boolean') ||
+      typeof approved!=='boolean' || !(v.front || v.back))
+    throw Error('Invalid veneer face visibility');
+  return {frontMm:v.front || approved ? .5 : 0, backMm:v.back || approved ? .5 : 0};
+}

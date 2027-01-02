@@ -36,10 +36,12 @@ export const dishwasherSchema=z.strictObject({
   facade:z.strictObject({thicknessMm:cabinetSpecSchema.shape.panelThicknessMm,
     gapMm:gap,sideGapMm:dim,topGapMm:dim,bottomGapMm:gap})
 });
+const stock=cabinetSpecSchema.shape.panelThicknessMm;
+const pack=z.number().refine(n=>Number.isInteger(n)||n===16.5,'FRACTIONAL_PACK_UNVERIFIED')
+  .pipe(stock.or(z.literal(16.5)));
 const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
   checks:unique(chain).optional(),
-  cabinet:z.strictObject({shelfThicknessMm:z.number().refine(Number.isInteger,'FRACTIONAL_PACK_UNVERIFIED')
-      .pipe(cabinetSpecSchema.shape.shelfThicknessMm).optional(),
+  cabinet:z.strictObject({shelfThicknessMm:pack.optional(),
     shelfFrontInsetMm:cabinetSpecSchema.shape.shelfFrontInsetMm,
     ledChannels:cabinetSpecSchema.shape.ledChannels,ledDrivers:cabinetSpecSchema.shape.ledDrivers,
     wardrobeRails:cabinetSpecSchema.shape.wardrobeRails,
@@ -52,7 +54,7 @@ const treatment={bays:unique(bay).optional(),reserve:z.literal(true).optional(),
     back:cabinetSpecSchema.shape.back,doors:cabinetSpecSchema.shape.doors,
     drawers:cabinetSpecSchema.shape.drawers,
     sections:cabinetSpecSchema.shape.sections,
-    panelThicknessMm:z.number().positive().refine(Number.isInteger,'FRACTIONAL_PACK_UNVERIFIED'),shelfCount:z.number().int().nonnegative().optional(),
+    panelThicknessMm:pack,shelfCount:z.number().int().nonnegative().optional(),
     clearHeights:z.array(length).min(1).max(33).optional(),
     depthMm:z.number().int().positive(),front:z.strictObject({thickness:length,gap:length,source:evidence}).optional()})
     .refine(c=>(c.sections===undefined)!==(c.shelfCount===undefined),'Specify either shelfCount or sections, not both')
@@ -284,8 +286,11 @@ export function planMeasured(input,options={}){
         }
         check(!body.applianceStack || !clearHeights,'Use appliance bay heights for equipment');
         check(!body.dishwasher || (!clearHeights && !joint && !kitchenUse && y===0),'Invalid dishwasher zone');
+        const fractional=body.panelThicknessMm===16.5 || body.shelfThicknessMm===16.5;
+        if (fractional) check(!body.dishwasher && (options.veneer?.faceVisibility || options.veneerByPanel),
+          'FRACTIONAL_PACK_UNVERIFIED');
         const nominal=body.dishwasher?panelLayout(spec,dishwasherPlan(spec)):
-          cabinetProbeLayout(spec,joint?planCornerJoint(spec,joint):[]),plan=nominal.plan;
+          cabinetProbeLayout(spec,joint?planCornerJoint(spec,joint):[],fractional),plan=nominal.plan;
         if(n) {
           const wallPanels={};
           for(const [wall,axis,high] of [['left','x',false],['right','x',true],['front','z',false],['rear','z',true]]) {
@@ -332,7 +337,7 @@ export function planMeasured(input,options={}){
             'Planner and measured role differ on ' + p.panelId);
           Object.assign(p, part);
         }
-        transfer.push({id:key,spec,...compare(nominal),layout,...(kitchenUse?{kitchenUse}:{}),
+        transfer.push({id:key,spec,...compare(nominal),layout,...(fractional?{measuredVeneer:true}:{}),...(kitchenUse?{kitchenUse}:{}),
           ...(alignFrontWith===undefined?{}:{alignFrontWith}),
           ...(shadowGap!==undefined?{shadowGap:shadowGap/1000}:{}),
           ...(liftOffClearanceMm!==undefined?{liftOffClearanceMm:liftOffClearanceMm/1000}:{}),

@@ -83,3 +83,34 @@ workshopCanonMutations.push(
   ['canon-strike-penetration-1.5','scripts/measured-fittings.mjs','tests/workshop-mesh.test.mjs',prism,[
     ['d<=1+roundoff','d<=1.5+roundoff'],
     ['Math.abs(maxSignedMm-(air?0:1))<=roundoff','true'],['Math.abs(thicknessMm-1)<=roundoff','thicknessMm<=1.5']]]);
+
+const canonTests=[
+  'one visible face fixes the core, local bore and numbered XML plastic',
+  'floor mounts depend on actual stock and narrow joints use both depth bounds',
+  'hanger rear stock, groove and reserved strip are independent of hanger family',
+  '32 mm excludes both 110 tables and never borrows their load chart',
+  'niche filler width requires an explicit exception beyond either endpoint',
+  'in-niche cams favor the hidden face and visible sides reject through screws'
+];
+workshopCanonMutations.push(...[
+  ['front',0,'panel-finish-geometry','v.front || approved','v.back || approved'],
+  ['back',0,'panel-finish-geometry','v.back || approved','v.front || approved'],
+  ['consent',0,'measured-draft-plan','veneer[k]===faces[k]','true'],
+  ['xml-gauge',0,'measured-xml-verify','exact?0:1','1'],
+  ['integrato-z',1,'hardware-layout','span(bottom,1)>=25','span(bottom,1)>25'],
+  ['mortise',1,'hardware-layout','p.coreThicknessMm>=18','p.coreThicknessMm>=16'],
+  ['narrow-low',1,'carcass-contacts','length>=100 && length<=150','length>=99 && length<=150'],
+  ['narrow-high',1,'carcass-contacts','length>=100 && length<=150','length>=100 && length<=151'],
+  ['groove-offset',2,'hardware-layout','back.rearOffsetMm!==16','false'],
+  ['groove-width',2,'hardware-layout','![4,5].includes(back.grooveWidthMm)','false'],
+  ['groove-depth',2,'hardware-layout','back.grooveDepthMm!==8','false'],
+  ['hanger-bore',2,'hardware-layout','mm(Math.min(start,end)-radius)<16+(back?.grooveWidthMm??0)','false'],
+  ['thick',3,'craft-engineering','options.hingeTable!==undefined && options.hingeTable!==special','false'],
+  ['filler-low',4,'room-envelope','widthMm>=50 && widthMm<=60','widthMm>=49 && widthMm<=60'],
+  ['filler-high',4,'room-envelope','widthMm>=50 && widthMm<=60','widthMm>=50 && widthMm<=61'],
+  ['visible',5,'hardware-layout','low===high || head.visible','low===high'],
+  ['cup',5,'hardware-layout',"const cupFace=row.cupFace??selected?.cupFace;","const cupFace=row.cupFace??'+Z';"],
+  ['cup-rank',5,'carcass-contacts','choice.cups.some(c=>c.rank!==null && c.rank<candidate.rank)','false'],
+  ['pitch',5,'hardware-layout','mm(d-offsetsMm[0])%32!==0','false']
+].map(([key,index,file,from,to])=>['canon-v2-'+key,'scripts/'+file+'.mjs','tests/workshop-canon.test.mjs',
+  canonTests[index],[[from,to]]]));

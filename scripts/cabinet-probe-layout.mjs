@@ -4,8 +4,8 @@ import { planCabinet } from '../dist/cabinet-plan.js';
 const defaultSpec = Object.freeze({ widthMm: 800, heightMm: 720, depthMm: 560,
   panelThicknessMm: 16, shelfCount: 2, shelfFrontInsetMm: 20,
   frontEdgeBandThicknessMm: 1, carcassJoinery: 'dowel8x30' });
-export function cabinetProbeLayout(spec = defaultSpec, jointParts = []) {
-  const plan = planCabinet(spec);
+export function cabinetProbeLayout(spec = defaultSpec, jointParts = [], measuredVeneer = false) {
+  const plan = planCabinet(spec, measuredVeneer);
   plan.panels.push(...jointParts);
   return panelLayout(spec,plan);
 }

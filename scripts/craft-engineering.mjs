@@ -43,7 +43,7 @@ export function validateEngineeringOptions(options) {
   for (const k of ['extraMassKg','driftMm','tipMm'])
     requireData(options[k]===undefined || allowance(options[k]),k);
   requireData(options.densityKgM3===undefined || positive(options.densityKgM3),'densityKgM3');
-  requireData(options.hingeTable===undefined || chart(options.hingeTable),'hingeTable');
+  requireData(options.hingeTable===undefined || chart(options.hingeTable) || options.hingeTable==='thick-door-95','hingeTable');
   if (options.shelfBeam!==undefined) validateBeamPolicy(options.shelfBeam);
   if (options.minWallMm!==undefined) {
     fields(options.minWallMm,materials);
@@ -391,7 +391,18 @@ export function evaluateCraftEngineering(recipe,options={},placement=[]) {
       const mounted=(recipe.fittings??[]).filter(f=>f.panelIds[1]===id).map(f=>rotateFitting(f,turn));
       const hinges=mounted.filter(f=>f.kind==='hinge');
       const family=families.get(id);
-      const table=intent?.hingeArticle || hinges.some(hasClip)?'clip-110':options.hingeTable??family??'clip-110';
+      const gauge=span(door,2),thick=gauge===32;
+      const special='thick-door-95';
+      if (thick) {
+        if (intent || hinges.length || family && family!==special ||
+            options.hingeTable!==undefined && options.hingeTable!==special)
+          report.issues.push({id,code:'STANDARD_HINGE_ON_32'});
+        report.unverified.push({id,code:'catalogCalibrationRequired',article:special});
+      } else if (options.hingeTable===special)
+        report.issues.push({id,code:'THICK_HINGE_GAUGE'});
+      if (gauge===22 || gauge===24) report.unverified.push({id,code:'HINGE_SWING_AND_REVEAL_UNVERIFIED'});
+      const table=thick?special:intent?.hingeArticle || hinges.some(hasClip)?'clip-110':
+        options.hingeTable===special?'clip-110':options.hingeTable??family??'clip-110';
       if (options.hingeTable && table!==options.hingeTable || family && family!==table)
         report.issues.push({id,code:'HINGE_TABLE_CONFLICT'});
       const d={id,widthMm:span(door,0),heightMm:span(door,1),coreThicknessMm:door.coreThicknessMm,
@@ -399,7 +410,7 @@ export function evaluateCraftEngineering(recipe,options={},placement=[]) {
         hingeCount:intent?.hingeCount??hinges.length,hingeTable:table,load:null,ejectors:[]};
       report.doors.push(d);
       if (intent) report.unverified.push({id,code:'DOOR_HARDWARE_NOT_MOUNTED'});
-      if (options.densityKgM3!==undefined && options.extraMassKg!==undefined) {
+      if (!thick && options.densityKgM3!==undefined && options.extraMassKg!==undefined) {
         d.load=estimateDoorLoad({...d,densityKgM3:options.densityKgM3,extraMassKg:options.extraMassKg});
         const {recommendedCount}=d.load;
         if (recommendedCount===null) report.unverified.push({id,code:'HINGE_OUTSIDE_CHART'});
@@ -412,7 +423,8 @@ export function evaluateCraftEngineering(recipe,options={},placement=[]) {
         requireData(mm(distance)===pairSpec.modelGapMm,'model door clearance');
         if (!pairSpec.modelGapMm) report.unverified.push({id,code:'ZERO_SEAT_CALIBRATION_REQUIRED'});
       }
-      checkOverlay(d,door,front,hinges,intent,g,table,report);
+      if (thick) d.overlays=[];
+      else checkOverlay(d,door,front,hinges,intent,g,table,report);
       const pair=pairs.get(sectionId)??{};
       pair[hingeSide]={d,door};
       pairs.set(sectionId,pair);

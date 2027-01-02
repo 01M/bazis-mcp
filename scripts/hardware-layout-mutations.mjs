@@ -49,7 +49,7 @@ export const hardwareLayoutMutations=[
   ['shelf-hit',hinge,'minX>=31','minX>=0'],
   ['reserve-hit',hinge,'row?row.levelsMm.map(v=>v-row.yMm):[0]','[0]'],
   ['plate-hit',hinge,"'dowel','reserve','shelfSupport'","'dowel','shelfSupport'"],
-  ['approval',hinge,'catalogCalibrationRequired:true','catalogCalibrationRequired:false'],
+  ['approval',hinge,'rows:[],catalogCalibrationRequired:true','rows:[],catalogCalibrationRequired:false'],
   ['count',frame,'length:hingeCount','length:2'],
   ['cup-hand',frame,'edge+s*(17.5+tbMm)','edge+17.5+tbMm'],
   ['direction',frame,'[0,0,front],d,t','[0,0,1],d,t'],

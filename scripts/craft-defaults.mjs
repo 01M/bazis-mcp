@@ -1,3 +1,4 @@
+import {workshopFiller} from './room-envelope.mjs';
 import {validateBeamPolicy} from './shelf-deflection.mjs';
 import {doorGaps} from './measured-panel-semantics.mjs';
 // Preferences fill missing design inputs. They never authorize hardware or
@@ -53,7 +54,7 @@ const profileRules = {
   shelfPolicy:group('shelfPolicy',{sideGapMm:mm,totalDeductionMm:mm,minRemovableShelfSideGapMm:mm,maxUnsupportedShelfSpanMm:spans,
     beam:validateBeamPolicy}),
   jointPreferences:group('jointPreferences',{kind:oneOf('concealed','through','demountable')}),
-  hingePreferences:group('hingePreferences',{table:oneOf('clip-110','sensys-110'),
+  hingePreferences:group('hingePreferences',{table:oneOf('clip-110','sensys-110','thick-door-95'),
     ...Object.fromEntries(Object.entries(hingeLimits).map(([key,{accepts}])=>[key,accepts]))}),
   openingPreferences:group('openingPreferences',{kind:oneOf('handle','magnet-adhesive','magnet-screw','buffer'),
     gapMm:positive,modelGapMm:oneOf(0,2,3),workingGapMm:positive}),
@@ -136,6 +137,33 @@ export function resolveCraftDefaults(input,options={}) {
   function apply(unit,id) {
     const body=unit.cabinet;
     if (!body) return;
+    if (preset[0]!=='standard-rf') {
+      if (body.niche && body.fillers) body.fillers=body.fillers.map(f=>{
+        const strip=workshopFiller(f);
+        decision(appliedDefaults,id,'filler.'+strip.side,strip.widthMm,false,['scribe','finishedSurvey']);
+        if (f.justification) decision(appliedDefaults,id,'fillerException.'+strip.side,f.justification,false,['shopReview']);
+        return strip;
+      });
+      const mounting=body.mounting??(body.kitchenUse==='base'?{kind:'floor'}:
+        body.kitchenUse==='wall'?{kind:'wall-upper'}:undefined);
+      if (mounting!==undefined) {
+        requireValue(record(mounting) && !Object.hasOwn(mounting,'assemblyId'),'mounting');
+        delete body.mounting;
+        const hardware=design.workshopHardware??={};
+        const mounts=hardware.mounts??=[];
+        const row={assemblyId:id,...mounting};
+        if (row.kind!=='floor') {
+          if (row.hanger===undefined) row.hanger='LIBRA';
+          if (row.backMaterial===undefined) row.backMaterial='MDF';
+          const back=body.back??{};
+          requireValue(record(back) && back.rearAligned!==false,'grooved hanger back');
+          body.back={mode:'grooved',thicknessMm:4,grooveWidthMm:5,grooveDepthMm:8,rearOffsetMm:16,
+            ...back,rearAligned:true};
+        }
+        mounts.push(row);
+        decision(appliedDefaults,id,'mounting',row,false,['catalogCalibrationRequired']);
+      }
+    }
     const gap=defaultNicheGap(body,profile);
     if (gap!==undefined) {
       if (body.niche.widthDeductionMm===undefined && reveals.nicheWidthDeductionMm!==undefined)
@@ -261,7 +289,12 @@ export function craftEvidence(recipe,craft,options,log,spacing,glassShelves) {
     const families=new Map(motion?.hingeKinematics?.map(h=>[h.identity,h.table]));
     const doors=recipe.assemblies.flatMap(a=>a.panels).filter(p=>p.role==='door' && p.hingeSide!=='top');
     const pending=['finishedWeight','exactArticle'];
-    if (doors.length && (hingeTable || !families.size))
+    const thick=doors.filter(p=>p.finishedThicknessMm===32);
+    if (thick.length) {
+      for (const p of doors) decision(log,p.identity,'hingeTable',
+        p.finishedThicknessMm===32?'thick-door-95':families.get(p.identity)??hingeTable??'clip-110',
+        hingeTable!==undefined,pending);
+    } else if (doors.length && (hingeTable || !families.size))
       decision(log,'project','hingeTable',hingeTable??'clip-110',hingeTable!==undefined,pending);
     else for (const p of doors) if (!families.has(p.identity))
       decision(log,p.identity,'hingeTable','clip-110',false,pending);

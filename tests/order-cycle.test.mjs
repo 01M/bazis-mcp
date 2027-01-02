@@ -92,3 +92,38 @@ test('order phases reject duplicate arguments, checkouts, package nesting and mi
   await assert.rejects(runOrder([...plan.slice(0,4),'./private-order-test']),/outside Git/);
   assert.ok(!fs.existsSync(file('not-created'))&&!fs.existsSync(file('package/nested')));
 });
+
+test('plan preserves both 16.5 face choices and reports unpinned workshop mounting',async t=>{
+  const {meta,order,catalog,run,file}=example(t);
+  const {measured,options}=meta.intent;
+  delete options.joinery;
+  delete measured.assemblyAccess;
+  const body=measured.runs[0].levels[0].cabinet;
+  body.panelThicknessMm=16.5;
+  const stock=read(catalog);
+  stock.materials.push({kind:'veneer',name:'Oak',article:'V05',thicknessMm:.5});
+  put(catalog,stock);
+  for (const front of [true,false]) {
+    const dir=front?'front':'back';
+    options.veneer={material:'Oak\rV05',faceVisibility:{front,back:!front}};
+    put(order,meta);
+    const result=await run('plan',dir);
+    const recipe=read(file(dir+'/recipe.json'));
+    assert.ok(result.blockers.includes('CONTACTS') && !result.blockers.includes('MATERIAL_CATALOG'));
+    assert.equal(result.nativeLaunches,0);
+    assert.ok(draftOnly(recipe) && recipe.unverified.includes('VENEER_BALANCE_UNVERIFIED'));
+    assert.equal(recipe.totals.veneers,4);
+    for (const p of recipe.assemblies[0].panels) {
+      assert.deepEqual([p.coreThicknessMm,p.finishedThicknessMm,p.coreOffsetZMm,p.plastics[0].side],
+        [16,16.5,front?0:.5,front?0:1]);
+    }
+  }
+  delete options.veneer;
+  body.panelThicknessMm=16;
+  measured.preset='workshop-v1';
+  body.mounting={kind:'floor',seat:'upright-end'};
+  put(order,meta);
+  const result=await run('plan','mount');
+  for (const code of ['INTEGRATO_UPRIGHT_MIN_18','catalogCalibrationRequired','NATIVE_RECIPE'])
+    assert.ok(result.blockers.includes(code),code);
+});

@@ -31,6 +31,18 @@ export function installedPanelBounds(asm,p,frontFacing) {
   return {minMm:translate(minMm),maxMm:translate(maxMm)};
 }
 
+// Fillers occupy the opening in addition to the insertion gaps. The measured
+// planner subtracts each side's larger projection (strip or countertop) once.
+export function workshopFiller(filler) {
+  const {widthMm=50,justification,...rest}=filler;
+  check(Number.isSafeInteger(widthMm) && widthMm>0 && widthMm<=3000 &&
+    (justification===undefined || typeof justification==='string' && justification.trim().length>0 &&
+      justification.length<=256),'invalid filler width or justification');
+  check(widthMm>=50 && widthMm<=60 || justification!==undefined,
+    'FILLER_WIDTH_OUTSIDE_50_60 requires justification');
+  return {...rest,widthMm};
+}
+
 export function nicheWidthDeductionMm(n) {
   const {leftGapMm:left=0,rightGapMm:right=0,widthDeductionMm:total}=n;
   check([left,right].every(v=>Number.isSafeInteger(v) && v>=0 && v<=3000) &&

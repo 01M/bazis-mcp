@@ -78,7 +78,7 @@ export const mutations=[
    ['revision',2,'order.codeRevision !== revision','false'],
    ['shop',2,'!equal(options.shopProfile, shopProfile)','false'],
    ['catalog',2,'!equal(options.materialCatalog, materialCatalog)','false'],
-   ['veneer',3,'[veneer,doorVeneer,drawerVeneer]','[veneer]']
+   ['veneer',3,'[veneer,doorVeneer,drawerVeneer,...Object.values(veneerByPanel??{})]','[veneer]']
  ].map(([id,i,from,to])=>['order-input-'+id,i===3?'scripts/measured-draft-bundle.mjs':'scripts/measured-draft-args.mjs',
    'tests/measured-order-args.test.mjs',[
     'one order rejects CLI overrides and requires local profile and seed',
@@ -1213,7 +1213,7 @@ export const mutations=[
  ["mitre-skip-cutter-overrun","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","veneered panels with 45-degree mitre bevels and mirrored ArtPos separation survive ArrangeObjects and both native reloads",[["const overrun = 1;","const overrun = 0;"]]],
  ["mitre-skip-z-veneer-offset","bridge/measured-draft-runtime.js","tests/measured-draft-runtime.test.mjs","veneered panels with 45-degree mitre bevels and mirrored ArtPos separation survive ArrangeObjects and both native reloads",[["[px * dir, py - zOff]","[px * dir, py]"]]],
  ["door-ignore-front-offset","scripts/measured-transfer.mjs","tests/measured-transfer.test.mjs","door front depth closure rejects missing allowance and conflicting front envelopes",[["const requiredFront = panelFront ?? front;","const requiredFront = front;"]]],
- ["door-skip-four-bands","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","overlay doors compile 4-edge banding, door veneer offsets, GOST opening gaps and reject malformed door geometry",[["if (bandCfg && (isDoor || isDrawerFacade)) {","if (false) {"]]],
+ ["door-skip-four-bands","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","overlay doors compile 4-edge banding, door veneer offsets, GOST opening gaps and reject malformed door geometry",[["if (bandCfg && (veneerShelf || isDoor || isDrawerFacade)) {","if (false) {"]]],
  ["door-drop-gost-gaps","scripts/measured-compliance.mjs","tests/measured-draft-plan.test.mjs","overlay doors compile 4-edge banding, door veneer offsets, GOST opening gaps and reject malformed door geometry",[["...drawerGaps, ...doorGaps,","...drawerGaps,"]]],
  ["door-waive-thickness-check","scripts/measured-draft-plan.mjs","tests/measured-draft-plan.test.mjs","overlay doors compile 4-edge banding, door veneer offsets, GOST opening gaps and reject malformed door geometry",[["check(actual.finishedThicknessMm === doorCfg.thicknessMm, 'Incorrect door thickness');","check(true, 'Incorrect door thickness');"]]],
  ["composite-waive-article-boundary","scripts/measured-fittings.mjs","tests/measured-fittings.test.mjs","composite hinge validates overlay pair, article word boundaries, multi-carrier bores and foreign collisions",[["const re = new RegExp('\\\\b' + escaped + '\\\\b');","const re = new RegExp(escaped);"]]],

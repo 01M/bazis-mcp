@@ -21,6 +21,7 @@ import {
   verifyGrooveLayout,
   rearGrooveSign,
   verifyRectangularFaces,
+  visibleVeneer,
   resolveVeneeredThickness,
   verifyGrooveMesh,
   verifyMirroredBevelSeparation,
@@ -293,6 +294,17 @@ function normalizeBandConfig(frontEdgeBand) {
 function normalizeVeneerConfig(veneer) {
   if (veneer === null || veneer === undefined || veneer === false) return null;
   check(veneer && typeof veneer === 'object' && !Array.isArray(veneer), 'Invalid veneer option');
+  let policy;
+  if (veneer.faceVisibility!==undefined) {
+    const faces=visibleVeneer(veneer);
+    for (const k of ['frontMm','backMm']) check(veneer[k]===undefined || veneer[k]===faces[k],
+      'Veneer conflicts with face visibility or hidden face consent');
+    if (veneer.edgeMaterial!==undefined) check(typeof veneer.edgeMaterial==='string' && veneer.edgeMaterial.trim(),
+      'Invalid veneer edge material');
+    policy={faceVisibility:{...veneer.faceVisibility},veneerHiddenFacesApproved:veneer.veneerHiddenFacesApproved??false,
+      ...(veneer.edgeMaterial===undefined?{}:{edgeMaterial:veneer.edgeMaterial})};
+    veneer={...veneer,...faces};
+  } else check(veneer.veneerHiddenFacesApproved===undefined,'Missing veneer visibility');
   const frontUm = toUm(veneer.frontMm ?? 0, { allowZero: true });
   const backUm = toUm(veneer.backMm ?? 0, { allowZero: true });
   check(frontUm > 0 || backUm > 0, 'Veneer option requires at least one positive face thickness');
@@ -303,7 +315,7 @@ function normalizeVeneerConfig(veneer) {
   check(Number.isInteger(textureOrientation) && textureOrientation >= 0 && textureOrientation <= 2,
     'Invalid veneer textureOrientation');
   return {
-    frontUm,
+    policy,frontUm,
     backUm,
     frontMm: frontUm / 1000,
     backMm: backUm / 1000,
@@ -723,6 +735,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   const defaultShelfGapUm = toUm(options.removableShelfSideGapMm ?? craft?.profile.shelfPolicy?.sideGapMm ?? 0, { allowZero: true });
   const details=validateShelfDetails(plan.shelfDetails);
   const defaultBand = normalizeBandConfig(options.frontEdgeBand);
+  const customVeneers=options.veneerByPanel;
+  check(customVeneers===undefined || customVeneers && typeof customVeneers==='object' &&
+    !Array.isArray(customVeneers) && Object.keys(customVeneers).length>0,'Invalid panel veneer map');
+  const pendingVeneers=new Set(Object.keys(customVeneers??{}));
   const bodyVeneer = normalizeVeneerConfig(options.veneer);
   const doorVeneer = options.doorVeneer === undefined ? bodyVeneer : normalizeVeneerConfig(options.doorVeneer);
   const drawerVeneer = options.drawerVeneer === undefined ? null : normalizeVeneerConfig(options.drawerVeneer);
@@ -871,7 +887,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       const isDrawerBottom = part.role === 'drawer-bottom';
       const isDrawerBox = part.role.startsWith('drawer-') && !isDrawerFacade;
       const baseVeneer = raw.panelId === 'back' ? null : bodyVeneer;
-      const veneerCfg = (isDoor || isDrawerFacade) ? doorVeneer
+      const custom=pendingVeneers.delete(identity);
+      if (custom) check(customVeneers[identity]?.faceVisibility && raw.panelId!=='back' && !isDrawerBottom,
+        'Expected panel veneer visibility');
+      const veneerCfg = custom ? normalizeVeneerConfig(customVeneers[identity]) : (isDoor || isDrawerFacade) ? doorVeneer
         : isDrawerBottom ? null
         : isDrawerBox ? drawerVeneer
         : baseVeneer;
@@ -883,6 +902,10 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
       const frontVeneerUm = layers ? layerSum(0) : veneerCfg?.frontUm ?? 0;
       const backVeneerUm = layers ? layerSum(1) : veneerCfg?.backUm ?? 0;
       const coreUm = finishedUm - frontVeneerUm - backVeneerUm;
+      const veneerPolicy=veneerCfg?.policy;
+      if (veneerPolicy) check(coreUm===16000,'Visible veneer requires a 16 mm core on '+identity);
+      if (finishedUm===16500 && (entry.measuredVeneer || customVeneers || bodyVeneer?.policy))
+        check(veneerPolicy,'FRACTIONAL_PACK_UNVERIFIED '+identity);
       check(coreUm > 0,
         `Veneer thickness exceeds finished thickness on ${entry.id}/${raw.panelId}`);
 
@@ -985,7 +1008,15 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         'Glass supports require a shelf without tape on '+identity);
       const finish=glass?{defaultMaterial:'Стекло '+thicknessInfo.coreMm+' мм',band:null,textureOrientation:2}
         :craft && craftPanel(craft,entry.id,part,raw,thicknessInfo.coreMm,options,appliedDefaults);
-      const bandCfg=finish?normalizeBandConfig(finish.band):defaultBand;
+      if (veneerPolicy && finish && craft?.policies[entry.id][isDoor || isDrawerFacade?'door':'body']!=='enamel')
+        finish.defaultMaterial='МДФ 16 мм';
+      const rearStock=raw.panelId==='back' && plan.workshopHardware?.mounts?.find(m=>m.assemblyId===entry.id)?.backMaterial;
+      if (rearStock && finish) finish.defaultMaterial=rearStock+' '+thicknessInfo.coreMm+' мм';
+      const veneerShelf=veneerPolicy && part.role==='shelf' && !detail?.edgesMm &&
+        craft?.policies[entry.id].body!=='enamel';
+      const bandCfg=veneerShelf?normalizeBandConfig({
+        material:veneerPolicy.edgeMaterial??veneerCfg.material,thicknessMm:.5,sign:'V05'
+      }):finish?normalizeBandConfig(finish.band):defaultBand;
       const bands = [];
       if (detail?.edgesMm) {
         check(!compiledCurve && !panelMitreCuts.length && raw.localX[0]===1 && Math.abs(raw.localY[2])===1 &&
@@ -1001,7 +1032,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
           totalBands++;
           totalBandLengthUm+=length;
         }
-      } else if (bandCfg && (isDoor || isDrawerFacade)) {
+      } else if (bandCfg && (veneerShelf || isDoor || isDrawerFacade)) {
         check(panelMitreCuts.length === 0, `Mitre cut on 4-side banded front requires unbanded edge config: ${identity}`);
         check(!compiledCurve, `Curved front panel requires unbanded edge config: ${identity}`);
         for (const edge of ['left', 'right', 'bottom', 'top']) {
@@ -1143,6 +1174,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
         appliedSideGapMm,
         bands,
         plastics,
+        ...(veneerPolicy?{veneerPolicy}:{}),
         ...(panelMitreCuts.length > 0 ? { mitreCuts: panelMitreCuts } : {}),
         ...(panelGrooves.length > 0 ? { grooves: panelGrooves } : {}),
         ...(compiledCurve ? { curve: compiledCurve } : {})
@@ -1317,6 +1349,7 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
 
   // Evaluate GOST + optional shop ProductionProfile using actual compiled core/veneer/shelf gaps.
   const extra = options.complianceExtras ?? {};
+  check(!pendingVeneers.size,'Unknown panel in veneer map');
   check(!unusedMaterials.size, 'Unknown panel in material map');
   const lighting=compileLedChannels(assemblies,frontFacing,shopProfile?.minWebMm??machining?.minWebMm);
   totalGrooves+=lighting.added;
@@ -1415,7 +1448,8 @@ export function compileMeasuredDraftRecipe(plan, options = {}) {
   if (plan.deliveryAndErection!==undefined)
     recipe.deliveryAndErection=evaluateDelivery(plan.deliveryAndErection,recipe,siteCeilingYMm,
       Math.max(motionInputs.handleProjectionMm??0,plan.kinematics?.handleProjectionMm??0));
-  if (craft || machining || fittings.length || recipe.doorHardware || recipe.workshopHardware) {
+  if (craft || machining || fittings.length || recipe.doorHardware || recipe.workshopHardware ||
+      requiresThickHinge(assemblies)) {
     const {engineering,issues,missing}=craftEvidence(recipe,craft,options,appliedDefaults,spacing,glassShelves);
     const report=evaluateCraftEngineering(recipe,engineering);
     report.issues.push(...issues);
@@ -1955,7 +1989,7 @@ function verifyCarcassOptions(asm, frontPlusZ, slots, signedRear) {
       const grooveMinZ = frontPlusZ
         ? rear.rearOffsetMm
         : s.depthMm - rear.rearOffsetMm - grooveW;
-      const rearZ = Math.round((grooveMinZ + (grooveW - rear.thicknessMm) / 2) * 1000) / 1000;
+      const rearZ = Math.round((grooveMinZ + (grooveW - rear.thicknessMm) * (rear.rearAligned ? (frontPlusZ?0:1) : .5)) * 1000) / 1000;
       const bx = s.panelThicknessMm - grooveD + clear;
       const by = plinthH + s.panelThicknessMm - grooveD + clear;
       const bw = Math.round((s.widthMm - 2 * s.panelThicknessMm + 2 * (grooveD - clear)) * 1000) / 1000;
@@ -2205,9 +2239,15 @@ export function verifyInstallationReports(recipe) {
   }
 }
 
+export function requiresThickHinge(assemblies) {
+  return assemblies?.some(a=>a.panels.some(p=>p.role==='door' && p.hingeSide!=='top' &&
+    p.finishedThicknessMm===32));
+}
+
 export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
   check(recipe && typeof recipe === 'object', 'Missing measured draft recipe');
   if (native) {
+    if (requiresThickHinge(recipe.assemblies)) throw Error('thick-door-95 catalogCalibrationRequired');
     if (recipe.doorHardware || recipe.workshopHardware) {
       const missing=recipe.orderScope==='full-order'?recipe.carcass?.unresolved:[];
       throw Error('Calculated hardware requires a calibrated binding'+
@@ -2447,7 +2487,18 @@ export function validateMeasuredDraftRecipe(recipe,{native=false,review}={}) {
         }
         details.delete(p.identity);
       }
-      const isFourEdgeFront = !!detail?.edgesMm || ['door','drawer-facade','dishwasher-facade'].includes(panelSemantics(p, slots).role);
+      let veneerShelf=false;
+      if (p.veneerPolicy!==undefined) {
+        check(p.veneerPolicy && typeof p.veneerPolicy==='object','Invalid veneer policy');
+        const {frontMm,backMm}=visibleVeneer(p.veneerPolicy);
+        check(coreUm===16000 && frontVeneerUm===frontMm*1000 && backVeneerUm===backMm*1000 &&
+          p.plastics.length===(frontMm+backMm)*2,'Invalid visible veneer pack');
+        veneerShelf=panelSemantics(p,slots).role==='shelf' && !detail?.edgesMm &&
+          recipe.craft?.policies?.[asm.id]?.body!=='enamel';
+        if (veneerShelf) check(p.bands.length===4 && p.bands.every(b=>b.thicknessMm===.5 &&
+          b.material===(p.veneerPolicy.edgeMaterial??p.plastics[0].material) && b.clipPanel),'Missing shelf veneer edges');
+      }
+      const isFourEdgeFront = veneerShelf || !!detail?.edgesMm || ['door','drawer-facade','dishwasher-facade'].includes(panelSemantics(p, slots).role);
       const seenBandEdges = new Set();
       // Enamel requires a separate, complete LRBT inventory in validateCraftInventory.
       if (isFourEdgeFront && (p.bands.length > 0 || p.hingeSide === 'top' && recipe.craft?.policies?.[asm.id]?.door!=='enamel')) {
@@ -2935,7 +2986,7 @@ function checkLabMesh(exp,act,blockOriginMm=[0,0,0]) {
 
 function matchesPanelFrame(panel, block, frame) {
   const origin = panel.panelOriginMm.map((n,i) => block[i] + n);
-  return Array.isArray(frame) && frame.length === 4 && equalVec(origin,frame[0]) &&
+  return Array.isArray(frame) && frame.length === 4 && equalVec(origin,frame[0],panel.veneerPolicy?1e-7:COORD_EPS) &&
     [panel.localX,panel.localY,panel.localZ].every((axis,i) =>
       equalVec(origin.map((n,k) => n + axis[k]*100), frame[i+1]));
 }
@@ -2958,7 +3009,8 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
   validateMeasuredDraftRecipe(recipe);
   const issues = [];
   const fail = (code, detail) => issues.push({ code, ...detail });
-  if (recipe.doorHardware || recipe.workshopHardware) fail('CATALOG_CALIBRATION_REQUIRED',{});
+  if (recipe.doorHardware || recipe.workshopHardware || requiresThickHinge(recipe.assemblies))
+    fail('CATALOG_CALIBRATION_REQUIRED',{});
   try { requireNativeCalibration(recipe.fittings??[]); }
   catch (error) { fail('CATALOG_CALIBRATION_REQUIRED',{message:error.message}); }
 
@@ -3079,7 +3131,7 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
       if (act.material !== exp.material) {
         fail('PANEL_MATERIAL_MISMATCH', { identity: exp.identity, expected: exp.material, actual: act.material });
       }
-      if (!near(act.coreThicknessMm, exp.coreThicknessMm)) {
+      if (exp.veneerPolicy ? act.coreThicknessMm!==exp.coreThicknessMm : !near(act.coreThicknessMm, exp.coreThicknessMm)) {
         fail('PANEL_CORE_THICKNESS_MISMATCH', {
           identity: exp.identity,
           expected: exp.coreThicknessMm,
@@ -3091,10 +3143,11 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
         catch(error){fail('CURVE_EVIDENCE_MISMATCH',{identity:exp.identity,message:error.message});}
       }
       const bentLab=exp.curve?.kind==='bend';
-      if (!bentLab && !equalVec(act.finishedSizeMm, exp.faceSizeMm)) {
+      if (!bentLab && (!equalVec(act.finishedSizeMm, exp.faceSizeMm) ||
+          exp.veneerPolicy && act.finishedSizeMm[2]!==exp.finishedThicknessMm)) {
         fail('PANEL_SIZE_MISMATCH', { identity: exp.identity, expected: exp.faceSizeMm, actual: act.finishedSizeMm });
       }
-      if (!equalVec(act.positionMm, exp.panelOriginMm)) {
+      if (!equalVec(act.positionMm, exp.panelOriginMm,exp.veneerPolicy?1e-7:COORD_EPS)) {
         fail('PANEL_POSITION_MISMATCH', { identity: exp.identity, expected: exp.panelOriginMm, actual: act.positionMm });
       }
       if (!bentLab && (!equalVec(act.boundsMinMm, exp.worldMinMm) || !equalVec(act.boundsMaxMm, exp.worldMaxMm))) {
@@ -3240,7 +3293,7 @@ export function verifyMeasuredDraftReadback(recipe, snapshot, { requirePositions
           const matches = observed.slice(ordinal,ordinal+1).filter(av =>
             av &&
             av.material === ev.material &&
-            near(av.thicknessMm, ev.thicknessMm) &&
+            (exp.veneerPolicy ? av.thicknessMm===ev.thicknessMm : near(av.thicknessMm, ev.thicknessMm)) &&
             (ev.materialWidthMm === 0 || near(av.materialWidthMm,ev.materialWidthMm)) &&
             av.side === ev.side &&
             av.textureOrientation === ev.textureOrientation

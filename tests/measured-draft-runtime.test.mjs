@@ -1977,6 +1977,46 @@ test('property: bundled measured-draft native runtime preserves generated multi-
   });
 });
 
+test('one visible veneer keeps the local core and drilling through numbering and both reloads',()=>{
+  function exercise(front,widthMm) {
+    const t=16.5,offset=front?0:.5;
+    const transfer=[makeAssemblyTransfer({id:'a',originMm:[0,0,0],widthMm,heightMm:800,
+      depthMm:380,panelThicknessMm:t,clearHeights:[767]})];
+    const fitting=fittingSite('dowel','box');
+    for (const point of [fitting.position,...fitting.bores.map(b=>b.at)]) {
+      point[0]=t;
+      point[1]=8+offset;
+    }
+    const {recipe}=compileMeasuredDraftRecipe({source:'synthetic',width:widthMm,height:800,depth:380,
+      transfer,fittings:[fitting]},{frontEdgeBand:null,frontFacing:'-Z',
+      veneer:{faceVisibility:{front,back:!front}}});
+    const h=createSyntheticBazisHarness({recipe,clearDesignationsOnArrange:true});
+    const receipt=h.run();
+    assert.equal(receipt.status,'MeasuredDraftReopened');
+    assert.deepEqual(h.events.filter(e=>e.startsWith('plastic:')),Array(4).fill(front?'plastic:front':'plastic:back'));
+    assert.ok(h.events.includes('arrange:all') && h.events.includes('save:candidate.b3d'));
+    assert.deepEqual(h.events.filter(e=>e.startsWith('load:')).slice(0,2),
+      ['load:candidate.b3d','load:'+recipe.projectId+'.b3d']);
+    const {inspection}=receipt;
+    assert.equal(inspection.bores.length,2);
+    const bottom=inspection.assemblies[0].panels.find(p=>p.identity==='a/bottom');
+    assert.equal(bottom.frameMm[0][1],offset);
+    assert.equal(bottom.coreThicknessMm,16);
+    assert.equal(bottom.veneers.length,1);
+    assert.equal(bottom.veneers[0].side,front?0:1);
+    bottom.frameMm[0][1]+=.001;
+    assert.equal(verifyMeasuredDraftReadback(recipe,inspection).ok,false);
+    bottom.frameMm[0][1]=offset;
+    const [layer]=bottom.veneers;
+    for (const bad of [[],[layer,layer],[{...layer,side:1-layer.side}],[{...layer,thicknessMm:.501}]]) {
+      bottom.veneers=bad;
+      assert.equal(verifyMeasuredDraftReadback(recipe,inspection).ok,false);
+    }
+  }
+  for (const front of [true,false]) exercise(front,600);
+  property('single plastic reload',4,r=>exercise(r.pick([true,false]),r.int(440,750)));
+});
+
 function withFitting(kind,mode) {
   const transfer=[makeAssemblyTransfer({id:'a',originMm:[0,0,0],widthMm:600,heightMm:800,
     depthMm:380,panelThicknessMm:16,clearHeights:[376,376]})];

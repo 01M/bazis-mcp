@@ -208,7 +208,7 @@ function matchBands(expectedBands, actualBands) {
   return { ok:false, reason:`missing expected band ${missing.edge} len=${missing.lengthMm} t=${missing.thicknessMm}` };
 }
 
-function matchVeneers(expectedPlastics, actualPlastics) {
+function matchVeneers(expectedPlastics, actualPlastics, exact) {
   if (expectedPlastics.length !== actualPlastics.length) {
     return { ok: false, reason: `veneer count ${actualPlastics.length} !== ${expectedPlastics.length}` };
   }
@@ -220,7 +220,7 @@ function matchVeneers(expectedPlastics, actualPlastics) {
     const index = next[exp.side]++;
     const act = actualPlastics.find(layer => layer.side === exp.side && layer.layerIndex === index);
     const article = exp.material.split(/[\r\n]+/)[1]?.trim();
-    if (!act || act.quantity !== 1 || !near(exp.thicknessMm, num(act.thicknessMm)) ||
+    if (!act || act.quantity !== 1 || !near(exp.thicknessMm, num(act.thicknessMm),exact?0:1) ||
         baseMaterial(exp.material) !== baseMaterial(act.material) ||
         (article && article !== act.code) ||
         (exp.textureOrientation !== undefined && (act.texture || exp.textureOrientation !== 0) &&
@@ -316,6 +316,9 @@ function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false, i
     mismatches.push(`cut size [${xmlPanel.cutLengthMm},${xmlPanel.cutWidthMm}] !== [${expected.cutLengthMm},${expected.cutWidthMm}]`);
   }
   const total = num(xmlPanel.thicknessMm), material = num(xmlPanel.materialThicknessMm);
+  if (expected.exactPack && (total!==expected.finishedThicknessMm || material!==expected.coreThicknessMm ||
+      xmlPanel.rawThicknessMm!==undefined && num(xmlPanel.rawThicknessMm)!==expected.coreThicknessMm))
+    mismatches.push('exact veneer pack thickness');
   if (!(total > 0 && near(expected.finishedThicknessMm, total))) {
     mismatches.push(`thickness ${xmlPanel.thicknessMm} !== ${expected.finishedThicknessMm}`);
   }
@@ -340,7 +343,7 @@ function comparePanel(expected, xmlPanel, expectedArtPos, ignoreNames = false, i
   if (!bandCheck.ok) mismatches.push(bandCheck.reason);
   if (bandCheck.wrongSlot) issues?.push({ code:'BAND_SLOT_MISMATCH', identity:expected.identity,
     path:xmlPanel.path, ...bandCheck.wrongSlot });
-  const veneerCheck = matchVeneers(expected.plastics, xmlPanel.plastics ?? []);
+  const veneerCheck = matchVeneers(expected.plastics, xmlPanel.plastics ?? [],expected.exactPack);
   if (!veneerCheck.ok) mismatches.push(veneerCheck.reason);
   const boreCheck = matchBores(expected.bores, xmlPanel.holes ?? []);
   if (!boreCheck.ok) mismatches.push(boreCheck.reason);
@@ -565,6 +568,10 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     try { validateMeasuredDraftRecipe(recipe); }
     catch (err) { issues.push({code:'KITCHEN_RECIPE_MISMATCH',reason:err.message}); }
   }
+  if (recipe.assemblies.some(a=>a.panels.some(p=>p.veneerPolicy))) {
+    try { validateMeasuredDraftRecipe(recipe); }
+    catch (err) { issues.push({code:'VENEER_RECIPE_MISMATCH',reason:err.message}); }
+  }
   const expectedPanels = [];
   // Older synthetic inventories omit slots throughout. A partial omission
   // in a numbered document must never switch off side matching.
@@ -590,6 +597,7 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
         cutLengthMm,
         cutWidthMm,
         bands: numbered ? bands.map(b => ({...b, slot:expectedBandSlot(b.edge, p, asm)})) : bands,
+        exactPack:!!p.veneerPolicy,
         plastics: p.plastics ?? [],
         grooves: p.grooves ?? [],
         mitreCuts: p.mitreCuts ?? [],

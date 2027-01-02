@@ -469,3 +469,58 @@ test('unique drawer IDs cannot change plan geometry, finishes, compliance or mot
     assert.deepEqual(project([first,first+'-facade'],false),project(['a','b'],false));
   });
 });
+
+test('workshop mounts preserve a 16 mm rear void on either front and reject drilling in that strip',()=>{
+  const exercise=(frontFacing,t,w,hanger,kind)=>{
+    const cabinet={panelThicknessMm:16,shelfCount:0,depthMm:360,mounting:{kind,hanger,backMaterial:'LHDF'},
+      back:{thicknessMm:t,grooveWidthMm:w}};
+    const measured={preset:'workshop-v1',source:'sample',width:600,height:800,depth:360,
+      runs:[{id:'a',width:600,levels:[{id:'b',height:800,cabinet}]}]};
+    const run=()=>compileMeasuredDraftRecipe(planMeasured(measured,{frontFacing}));
+    const {recipe}=run(),asm=recipe.assemblies[0];
+    const back=asm.panels.find(p=>p.role==='back');
+    assert.equal(frontFacing==='+Z'?back.worldMinMm[2]:360-back.worldMaxMm[2],16);
+    assert.deepEqual(asm.panels.flatMap(p=>p.grooves??[]).map(g=>[g.widthMm,g.depthMm]),Array(4).fill([w,8]));
+    assert.equal(recipe.craft.layout.mounts[0].article,hanger??'LIBRA');
+    assert.deepEqual(recipe.verdict.issues,[]);
+    const joint={identity:'a/b/bottom',receiverId:'a/b/side-left',article:'KON 7x50 IB',
+      offsetsMm:[37,325],dowelOffsetsMm:[69,293]};
+    measured.workshopHardware={joints:[joint]};
+    const hit=()=>run().verdict.issues.some(i=>i.code==='HANGER_BORE_CONFLICT');
+    assert.equal(hit(),false);
+    joint.offsetsMm[1]=350;
+    assert.equal(hit(),true);
+    delete measured.workshopHardware;
+    cabinet.back.rearOffsetMm=17;
+    assert.ok(run().verdict.issues.some(i=>i.code==='HANGER_BACK_GEOMETRY'));
+    cabinet.back.rearOffsetMm=16;
+    cabinet.mounting.hanger='LIBRA H12';
+    assert.throws(run,/hanger/);
+    cabinet.mounting.hanger='CAMAR';
+    cabinet.panelThicknessMm=11;
+    assert.throws(run,/groove/i);
+  };
+  exercise('+Z',3,4,undefined,'wall-upper');
+  exercise('-Z',4,5,'CAMAR','wall-lower');
+  property('hanger rear clearance',8,r=>exercise(r.pick(['+Z','-Z']),r.pick([3,4]),r.pick([4,5]),
+    r.pick(['LIBRA H1','LIBRA H11','CAMAR']),r.pick(['wall-lower','wall-upper'])));
+});
+
+test('niche strips and insertion gaps are deducted once before the paired fronts',()=>{
+  const exercise=(preset,width,right)=>{
+    const cabinet={panelThicknessMm:16,shelfCount:0,depthMm:360,doors:{mode:'overlay-double',thicknessMm:18},
+      niche:{widthMm:width,depthMm:380,leftGapMm:2,rightGapMm:3},
+      fillers:[{side:'left'},{side:'right',widthMm:right}]};
+    const measured={preset,source:'sample',width,height:800,depth:380,
+      runs:[{id:'a',width,levels:[{id:'b',height:800,cabinet}]}]};
+    const {recipe}=compileMeasuredDraftRecipe(planMeasured(measured));
+    const a=recipe.assemblies[0],opening=width-5-50-right;
+    assert.equal(a.spec.widthMm,opening);
+    assert.equal(a.blockOriginMm[0],52);
+    const leaves=a.panels.filter(p=>p.role==='door');
+    assert.equal(leaves.length,2);
+    assert.equal(leaves[0].faceSizeMm[0]+leaves[1].faceSizeMm[0],opening-4-(preset==='workshop-v1'?3:4));
+  };
+  exercise('workshop-v1',600,60);
+  property('net niche after strips',10,r=>exercise(r.pick(['workshop-v1','italian-2-4']),r.int(570,850),r.int(50,60)));
+});

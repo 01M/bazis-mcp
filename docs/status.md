@@ -2,13 +2,17 @@
 
 **Stage 9 — native donor transfer and closed XML accepted.** [Package 3](../NEXT_SESSION.md) · [Open decisions](#active-native--shop-blockers) · [CI](#verified-offline-revisions) · [A–E roadmap](native-first-roadmap.md) · [December history](archive/status-history-2026-12.md)
 
+## Workshop Canon v2
+
+[Planning rules](measured-design.md#workshop-canon-v2) and [seeded checks](historical-property-coverage.md#workshop-canon-v2) cover both 16.5 mm veneer faces, support and hanger selection, narrow frames, thick doors, niche fillers and fastener visibility. Synthetic reload and XML evidence only. No new native session or catalog pin. Keep veneer balance, actual edge stock, installation clearance, hanger capacity, drilling trials and thick-door swing open. No change to the four approval flags.
+
 ## Single-input order cycle
 
 The [local order workflow](order-workflow.md#one-input-for-the-whole-order) uses one intent for the preview, separately authorized empty-seed preparation and strict post-export issue. A synthetic four-panel frame with 16 fitting sites and 32 bores reached a checked nine-sheet A3 album and a current passport. A 49-panel installation retained unresolved contacts even with passing design and drawing checks. [Timings and limits](testing.md#synthetic-order-timings) concern offline processing only. No new BAZIS session, site verification, shop decision or production approval. The closed donor observations below remain unchanged.
 
 ## Sharded Windows validation
 
-Resolve `Reuse one measured order through checked drawings and accelerate grouped XML` by sole parent `e9229bd9be79461c2cb3e2d47cc5c95e83d47224`. Prefer [Integrate-Validation.mjs](testing.md#verifying-a-candidate). For independent review run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Require one successful validation attempt with all sixteen Windows jobs, no skipped tests and [every catalogue ID](historical-property-coverage.md#order-cycle) killed exactly once per runtime across its six mutation shards. Record both test totals and `durationSec`. Advance main by fast-forward only from the stated parent. Run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --check-main` and check for `reuse` of that validation. A full fallback requires verification of the full matrix. See [automated gates](testing.md#automated-gates).
+Resolve `Enforce Workshop Canon v2 finish, mounting and concealed joint rules` by sole parent `7399fe2f88403a90757cfe124c20d596d452ccc0`. Prefer [Integrate-Validation.mjs](testing.md#verifying-a-candidate). For independent review run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Require one successful validation attempt with all sixteen Windows jobs, no skipped tests and [every catalogue ID](historical-property-coverage.md#workshop-canon-v2) killed exactly once per runtime across its six mutation shards. Record both test totals and `durationSec`. Advance main by fast-forward only from the stated parent. Run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --check-main` and check for `reuse` of that validation. A full fallback requires verification of the full matrix. See [automated gates](testing.md#automated-gates).
 
 ## Donor reloads
 

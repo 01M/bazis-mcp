@@ -96,6 +96,7 @@ const groovedBackSchema = z.strictObject({
   mode: z.literal('grooved'),
   thicknessMm: z.number().int().min(3).max(16),
   rearOffsetMm: posExactMm,
+  rearAligned: z.literal(true).optional(),
   grooveDepthMm: posExactMm,
   grooveWidthMm: posExactMm.optional(),
   clearanceMm: exactMm.optional(),
@@ -266,12 +267,15 @@ function carcassDowelJoints(width: number, height: number, depth: number, t: num
 }
 
 /** Nominal rectangular parts only; never accesses or mutates a BAZIS model. */
-export function planCabinet(input: unknown) {
+export function planCabinet(input: unknown, measuredVeneer = false) {
   const {
     fillers=[], countertop, niche, widthMm, heightMm, depthMm, panelThicknessMm: t, shelfThicknessMm: shelfT = t, plinth, shelfCount: legacyShelfCount, sections,
     shelfFrontInsetMm: inset = 0, frontEdgeBandThicknessMm: band = 0, carcassJoinery, back, doors, drawers,
     top, gola, applianceStack: stack, ledChannels, ledDrivers, wardrobeRails
-  } = cabinetSpecSchema.parse(input);
+  } = (measuredVeneer ? cabinetSpecSchema.extend({
+    panelThicknessMm: stockThickness.or(z.literal(16.5)),
+    shelfThicknessMm: stockThickness.or(z.literal(16.5)).optional()
+  }) : cabinetSpecSchema).parse(input);
   const invalid = (message: string): never => { throw new CabinetGeometryError(message); };
   const roundMm = (n: number) => Math.round(n * 1000) / 1000;
   const toUm = (n: number) => Math.round(n * 1000);
@@ -539,7 +543,7 @@ export function planCabinet(input: unknown) {
   if (groovedBack) {
     const backX = roundMm(t - grooveD + grooveClear);
     const backY = roundMm(carcassBottomY + t - grooveD + grooveClear);
-    const backZ = roundMm(grooveMinZ + (grooveW - backThickness) / 2);
+    const backZ = roundMm(grooveMinZ + (grooveW - backThickness) / (back.rearAligned ? 1 : 2));
     const rearWidth = roundMm(innerWidth + 2 * (grooveD - grooveClear));
     const rearHeight = roundMm(innerHeight + 2 * (grooveD - grooveClear));
     panels.push(panel('back', 'back', backX, backY, backZ, rearWidth, rearHeight, backThickness));

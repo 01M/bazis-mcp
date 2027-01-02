@@ -69,7 +69,7 @@ export function reconcilePanelMaterials(plan,config,bindings) {
       continue;
     }
     const material=bindings.get(id);
-    if (prior?.layers || config.veneer || config.doorVeneer || config.drawerVeneer) {
+    if (prior?.layers || config.veneerByPanel?.[id] || config.veneer || config.doorVeneer || config.drawerVeneer) {
       requireEdit(prior,'Provide a complete layer map for veneer');
       next[id]={...prior,material};
     } else next[id]={material,coreMm:p.faceSizeMm[2]};

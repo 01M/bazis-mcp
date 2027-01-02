@@ -5,7 +5,7 @@ import {panelSemantics} from './measured-panel-semantics.mjs';
 import {checkBoreSubstrate,requireNativeCalibration} from './measured-fittings.mjs';
 import {PLATE_173L6100_SETBACK_MM,avoidShelfLevels} from './measured-hardware-bindings.mjs';
 import {resolveSeamFrame} from './measured-joinery.mjs';
-import {surfaceMap,headExposure,narrowSeam,edgeLimits} from './carcass-contacts.mjs';
+import {carcassContacts,surfaceMap,headExposure,narrowSeam,edgeLimits} from './carcass-contacts.mjs';
 import {evaluateProductionCompliance} from './gost-rules.mjs';
 
 const mm=n=>Math.round(n*1e6)/1e6;
@@ -197,7 +197,7 @@ function shelfSites(ctx,shelf,row,rows) {
 }
 
 function jointSites(ctx,edge,row) {
-  fields(row,['identity','receiverId','article','offsetsMm','dowelOffsetsMm','cam','dowelArticle','dowelSeatMm']);
+  fields(row,['identity','receiverId','article','offsetsMm','dowelOffsetsMm','cam','cupFace','dowelArticle','dowelSeatMm']);
   const {assembly,front,put,issue,unverified}=ctx;
   const {article,offsetsMm,dowelOffsetsMm,cam}=row;
   const side=assembly.panels.find(p=>p.identity===row.receiverId);
@@ -205,7 +205,11 @@ function jointSites(ctx,edge,row) {
     ['bottom','top','shelf'].includes(role(edge)),'carcass joint panels');
   flat(side,0);
   flat(edge,1);
-  const frame=resolveSeamFrame(side,edge,role(edge)==='bottom'?'high':'low');
+  const selected=ctx.choices?.get(edge.identity+'|'+side.identity);
+  const cupFace=row.cupFace??selected?.cupFace;
+  check(row.cupFace===undefined || cam && ['+Z','-Z'].includes(row.cupFace),'invalid cup face');
+  const high=cupFace?(cupFace==='+Z')===(edge.localZ[1]===1):role(edge)==='bottom';
+  const frame=resolveSeamFrame(side,edge,high?'high':'low');
   const {seamPlaneCoord:x,normalSign:s,edgeMid:y,seamMax,seamMin,mountCoord,thicknessDir}=frame;
   const legacy=article==='KON 7x50';
   const kon=legacy || ['KON 7x50 IB','KON 7x50 N','KON 7x70 IB'].includes(article);
@@ -214,27 +218,38 @@ function jointSites(ctx,edge,row) {
   const offsets=a=>Array.isArray(a) && a.length>0 && a.length<=32 &&
     Array.from(a).every(positive) && new Set(a).size===a.length;
   check(offsets(offsetsMm),'connector offsets');
-  const length=mm(seamMax-seamMin),narrow=narrowSeam(length);
+  const length=mm(seamMax-seamMin),depth=assembly.spec?.depthMm??span(side,2);
+  const narrow=narrowSeam(length) && narrowSeam(depth);
+  const paired=offsets(dowelOffsetsMm) && dowelOffsetsMm.length===offsetsMm.length &&
+    ['8x30','10x30'].includes(dowel) && [10,12].includes(seat);
   if (kon) {
     check(cam===undefined && (legacy?[16,18]:[long?25:16]).includes(span(side,0)) &&
       (narrow?dowelOffsetsMm===undefined && row.dowelArticle===undefined && row.dowelSeatMm===undefined:
-        offsets(dowelOffsetsMm) && dowelOffsetsMm.length===offsetsMm.length &&
-        ['8x30','10x30'].includes(dowel) && [10,12].includes(seat)),
+        paired),
       'KON requires matching carrier and dowel');
     if (legacy) unverified(side,'KON_SUFFIX_UNVERIFIED');
     else unverified(side,'KON_COUNTERSINK_UNVERIFIED');
     if (dowel==='10x30' && edge.coreThicknessMm<=16) unverified(edge,'DOWEL_10_THIN_CORE_TRIAL_REQUIRED');
   } else {
-    check(['VB','RAFIX','MINIFIX'].includes(article) && dowelOffsetsMm===undefined &&
-      row.dowelArticle===undefined && row.dowelSeatMm===undefined,'concealed joint');
+    const eccentric=['MINIFIX','RASTEX'].includes(article);
+    const bare=dowelOffsetsMm===undefined && row.dowelArticle===undefined && row.dowelSeatMm===undefined;
+    check((eccentric || ['VB','RAFIX'].includes(article)) && (bare || eccentric && !narrow && paired),
+      'concealed joint');
+    if (ctx.niche && !eccentric) issue(edge,'NICHE_ECCENTRIC_REQUIRED');
+    if ((ctx.full || ctx.niche) && !narrow && !paired) issue(edge,'JOINT_DOWEL_REQUIRED');
+    if (ctx.choices && !selected?.cupFace) issue(edge,'CUP_VISIBILITY_OR_ACCESS');
     fields(cam,['studDiameterMm','studDepthMm','pocketDiameterMm','pocketDepthMm','setbackMm','edgeDiameterMm']);
     const {studDiameterMm:d,studDepthMm:t,pocketDiameterMm:D,pocketDepthMm:T,setbackMm:a,edgeDiameterMm:b}=cam;
     check([d,t,D,T,a].every(positive) && T>span(edge,1)/2 && T<span(edge,1) && t<span(side,0) &&
-      d<span(edge,1) && (article==='MINIFIX'?a>D/2 && positive(b) && b<D && b<span(edge,1):
+      d<span(edge,1) && (eccentric?a>D/2 && positive(b) && b<D && b<span(edge,1):
         a<D/2 && b===undefined),'cam machining dimensions');
   }
-  if ((ctx.full || offsetsMm.length>1) && !edgeLimits(offsetsMm,length,dowelOffsetsMm).ok)
+  if ((ctx.full || ctx.niche || narrow || offsetsMm.length>1) && !edgeLimits(offsetsMm,length,dowelOffsetsMm,depth).ok)
     issue(edge,'JOINT_EDGE_DISTANCE');
+  if ((ctx.full || ctx.niche) && !narrow && [...offsetsMm,...dowelOffsetsMm??[]].some(d=>mm(d-offsetsMm[0])%32!==0))
+    issue(edge,'JOINT_PITCH');
+  if (narrow && offsetsMm.some(d=>Math.min(d,length-d)<(cam?.pocketDiameterMm??10)/2+ctx.edgeWall))
+    issue(edge,'JOINT_EDGE_WALL');
   const id=edge.identity+'/'+side.panelId;
   for (const [mode,distances] of [['connector',offsetsMm],['dowel',dowelOffsetsMm??[]]]) {
     for (const [i,distance] of distances.entries()) {
@@ -363,6 +378,60 @@ function checkExposure(recipe,sites,exposure,report) {
   }
 }
 
+// Reserve the complete rear strip until a pinned hanger supplies its footprint.
+// No catalog drill pattern or adjustable travel is inferred from this clearance.
+function mountingChoices(rows,assemblies,allSites,front,report) {
+  const available=new Map(assemblies.map(a=>[a.id,a]));
+  return rows.map(row=>{
+    const a=available.get(row?.assemblyId);
+    check(a && available.delete(a.id),'unknown or duplicate mounting');
+    const {assemblyId:id,kind}=row;
+    const pending={assemblyId:id,kind,catalogCalibrationRequired:true};
+    const issue=code=>report.issues.push({id,code});
+    const sides=a.panels.filter(p=>role(p)==='side');
+    const bottom=a.panels.find(p=>role(p)==='bottom');
+    check(sides.length===2 && bottom,'mounting frame');
+    if (kind==='floor') {
+      fields(row,['assemblyId','kind','seat','legMm']);
+      const {seat='bottom',legMm}=row;
+      check(['bottom','upright-end'].includes(seat) && a.kitchenUse!=='wall','floor mounting seat');
+      if (seat==='upright-end' && sides.some(p=>!(p.coreThicknessMm>=18))) issue('INTEGRATO_UPRIGHT_MIN_18');
+      const z=span(bottom,1)>=25;
+      if (legMm!==undefined && (z || !positive(legMm) || legMm<12 || legMm>25)) issue('INTEGRATO_LEG_RANGE');
+      return {...pending,seat,article:z?'Integrato-Z':'Integrato',
+        ...(!z?{adjustmentMm:[12,25],...(legMm===undefined?{}:{legMm})}:{})};
+    }
+    fields(row,['assemblyId','kind','hanger','backMaterial']);
+    const {hanger='LIBRA',backMaterial}=row;
+    check(['wall-upper','wall-lower'].includes(kind) &&
+      typeof hanger==='string' && (['LIBRA','CAMAR'].includes(hanger) || /^LIBRA H(?:[1-9]|10|11)$/.test(hanger)) &&
+      ['DVP','LHDF','MDF','ДВП','ЛХДФ','МДФ'].includes(backMaterial),'hanger or back material');
+    const back=a.spec?.back,panel=a.panels.find(p=>role(p)==='back');
+    const rear=p=>front>0?p.worldMinMm[2]:p.worldMaxMm[2];
+    const origin=rear(bottom);
+    if (!panel || back?.mode!=='grooved' || ![3,4].includes(back.thicknessMm) ||
+        ![4,5].includes(back.grooveWidthMm) || back.grooveWidthMm<back.thicknessMm ||
+        back.grooveDepthMm!==8 || back.rearOffsetMm!==16 ||
+        mm(front*(rear(panel)-origin))!==16 || span(panel,2)!==back.thicknessMm)
+      issue('HANGER_BACK_GEOMETRY');
+    const material=panel?.material?.split(/\s/)[0]?.toUpperCase();
+    const names={ДВП:'DVP',ЛХДФ:'LHDF',МДФ:'MDF'};
+    if ((names[material]??material)!==(names[backMaterial]??backMaterial)) issue('HANGER_BACK_MATERIAL');
+    const frame=a.panels.filter(p=>['side','top','rail-rear','bottom'].includes(role(p)));
+    if (frame.length!==4 || frame.some(p=>rear(p)!==origin || !p.grooves?.some(g=>
+      g.role==='rear' && g.depthMm===8 && g.widthMm===back?.grooveWidthMm))) issue('HANGER_GROOVE_LAYOUT');
+    const ids=new Set(frame.map(p=>p.identity));
+    for (const site of allSites.get(a)) for (const b of site.bores) {
+      if (!ids.has(b.panelId)) continue;
+      const start=front*(b.at[2]-origin),end=start+front*b.axis[2]*b.t;
+      const radius=b.axis[2]?0:Math.max(b.d,site.headDiameterMm??0)/2;
+      if (mm(Math.min(start,end)-radius)<16+(back?.grooveWidthMm??0))
+        report.issues.push({id,site:site.id,code:'HANGER_BORE_CONFLICT'});
+    }
+    return {...pending,article:hanger,backMaterial,rearClearanceMm:16};
+  });
+}
+
 export function workshopLayout(recipe,options,report,geometry) {
   const spec=recipe.workshopHardware;
   const doors=(recipe.doorHardware??[]).filter(d=>d.hingeArticle);
@@ -390,7 +459,7 @@ export function workshopLayout(recipe,options,report,geometry) {
   if (recipe.doorHardware && !doors.length) report.unverified.push({code:'catalogCalibrationRequired'});
   if (spec===undefined && !doors.length && !physical.length && options.drawerSetbackMm===undefined) return;
   if (spec!==undefined) {
-    fields(spec,['shelves','joints','sideVisibility']);
+    fields(spec,['shelves','joints','sideVisibility','mounts']);
     check(Object.keys(spec).length>0 && Object.values(spec).every(list=>Array.isArray(list) &&
       list.length>0 && list.length<=1024),'hardware list');
   }
@@ -409,6 +478,10 @@ export function workshopLayout(recipe,options,report,geometry) {
   const front=recipe.frontFacing==='+Z'?1:-1;
   const allSites=new Map(assemblies.map(a=>[a,physical.filter(f=>owners.get(f.panelIds[0])?.[0]===a)
     .map(f=>rotateFitting(f,-a.quarterTurn))]));
+  // Resolve the mounting face in world space before placing calculated holes.
+  const niche=recipe.assemblyAccess?.stage==='in-niche';
+  const choices=recipe.assemblyAccess && spec?.joints?.some(j=>j.cam)?
+    new Map(carcassContacts({...recipe,craft:{engineering:options}}).contacts.map(c=>[c.edgeId+'|'+c.receiverId,c.choice])):null;
   const context=assembly=>{
     const issue=(p,code,at)=>report.issues.push({id:p.identity,code,...(at?{atMm:rotateVector(at,assembly.quarterTurn)}:{})});
     const put=f=>{
@@ -427,10 +500,11 @@ export function workshopLayout(recipe,options,report,geometry) {
     };
     const edgeWall=(options.minWallMm?.[options.bodyMaterial]??0)+(options.driftMm??0);
     const unverified=(p,code)=>report.unverified.push({id:p.identity,code});
-    return {assembly,front,put,issue,edgeWall,unverified,full:recipe.orderScope==='full-order'};
+    return {assembly,front,put,issue,edgeWall,unverified,choices,niche,full:recipe.orderScope==='full-order'};
   };
   for (const row of doors) {
     const [a,p]=owners.get(row.identity);
+    if (span(p,2)===32) continue;
     doorSites(context(a),p,row,geometry(a,p),options);
   }
   for (const [shelf,items] of [[true,spec?.shelves??[]],[false,spec?.joints??[]]]) {
@@ -449,7 +523,13 @@ export function workshopLayout(recipe,options,report,geometry) {
   }
   for (const [a,sites] of allSites) hingeClearance(a,sites,layout.rows,front,context(a).issue,options,report);
   checkExposure(recipe,[...physical,...layout.sites],exposure,report);
-  if (layout.sites.length) {
+  if (choices || recipe.assemblyAccess && physical.some(f=>f.kind==='connector')) {
+    const replay=carcassContacts({...recipe,craft:{engineering:options,layout}});
+    for (const c of replay.contacts) if (c.blockers.includes('CUP_VISIBILITY_OR_ACCESS'))
+      report.issues.push({id:c.edgeId,code:'CUP_VISIBILITY_OR_ACCESS',receiverId:c.receiverId});
+  }
+  if (spec?.mounts) layout.mounts=mountingChoices(spec.mounts,assemblies,allSites,front,report);
+  if (layout.sites.length || layout.mounts) {
     report.unverified.push({code:'catalogCalibrationRequired'});
     return layout;
   }

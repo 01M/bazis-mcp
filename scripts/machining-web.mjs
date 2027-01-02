@@ -66,7 +66,7 @@ function communicating(a,b) {
       a.site.bores.length!==3) return false;
   if (a.index>b.index) return communicating(b,a);
   const [u,v]=[a.site.bores[a.index],b.site.bores[b.index]];
-  if (a.site.article==='MINIFIX' && a.index===1 && b.index===2) {
+  if (['MINIFIX','RASTEX'].includes(a.site.article) && a.index===1 && b.index===2) {
     const travel=(u.at[b.k]-v.at[b.k])*v.axis[b.k];
     return travel>0 && travel<v.t && u.d<v.d &&
       u.at.every((x,k)=>mm(x+u.t*u.axis[k])===mm(v.at[k]+travel*v.axis[k]));

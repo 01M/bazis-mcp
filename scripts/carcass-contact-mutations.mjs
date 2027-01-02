@@ -30,7 +30,7 @@ export const contactMutations=[
   ['view',view,'sign*(y-eyeY)>0','sign*(y-eyeY)<0'],
   ['cup-cover',view,'hidden(surface,edge.worldMaxMm,0)','true'],
   ['upper',edge,'v<=60','v<=61'],
-  ['lower',edge,'minMm=narrowSeam(length)?25:30','minMm=narrowSeam(length)?25:29'],
+  ['lower',edge,'minMm=narrowSeam(length) && narrowSeam(depth)?25:30','minMm=narrowSeam(length) && narrowSeam(depth)?25:29'],
   ['narrow',edge,'length>=100 && length<=150','length>=100 && length<150'],
   ['narrow-dowel',edge,'narrow?dowelOffsetsMm===undefined','narrow?true','hardware-layout'],
   ['axes',edge,"reasons.push('JOINT_AXIS_CONFLICT')",'void 0'],

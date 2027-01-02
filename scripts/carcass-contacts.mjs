@@ -10,7 +10,7 @@ const mm=n=>Math.round(n*1000)/1000;
 const finite=n=>Number.isFinite(n) && Math.abs(n)<=100000 && mm(n)===n;
 const role=p=>panelSemantics(p).role;
 const faces=['-Z','+Z','-X','+X','-Y','+Y'];
-const cover=['wall','niche','adjacent','ceiling','plinth'];
+const cover=['wall','niche','adjacent','ceiling','plinth','floor'];
 const check=(ok,message)=>{if (!ok) throw Error('Carcass: '+message);};
 const fields=(o,keys)=>o && typeof o==='object' && !Array.isArray(o) && Object.keys(o).every(k=>keys.includes(k));
 
@@ -32,9 +32,9 @@ export function resolveShelfRoles(rows=[],fixedShelfIds=[]) {
 }
 
 export const narrowSeam=length=>length>=100 && length<=150;
-export function edgeLimits(offsets,length,dowels=[]) {
+export function edgeLimits(offsets,length,dowels=[],depth=length) {
   const frontMm=Math.min(...offsets),rearMm=mm(length-Math.max(...offsets));
-  const minMm=narrowSeam(length)?25:30;
+  const minMm=narrowSeam(length) && narrowSeam(depth)?25:30;
   const ok=[frontMm,rearMm].every(v=>v>=minMm && v<=60) &&
     dowels.every(d=>d>=minMm && mm(length-d)>=minMm);
   return {frontMm,rearMm,minMm,ok};
@@ -45,7 +45,7 @@ export function edgeLimits(offsets,length,dowels=[]) {
 export function surfaceMap(recipe) {
   const a=recipe.assemblyAccess;
   check(a===undefined || fields(a,['stage','surfaces','eyeHeightMm','finishedFloorYMm']) &&
-    ['pre-assembled','in-situ'].includes(a.stage) &&
+    ['pre-assembled','in-situ','in-niche'].includes(a.stage) &&
     (a.eyeHeightMm===undefined || finite(a.eyeHeightMm) && a.eyeHeightMm>0) &&
     (a.finishedFloorYMm===undefined || finite(a.finishedFloorYMm)) &&
     Array.isArray(a.surfaces) && a.surfaces.length<=6144,'invalid assembly access');
@@ -73,7 +73,8 @@ export function surfaceMap(recipe) {
       const source=row?.source??'unknown';
       const covered=cover.includes(source);
       const coverageMm=row?.coverageMm??[0,1,2].filter(i=>i!==k).map(i=>[p.worldMinMm[i],p.worldMaxMm[i]]);
-      const accessible=row?.toolAccess===true && !(a.stage==='in-situ' && covered);
+      const accessible=row?.toolAccess===true && !(a.stage==='in-situ' && covered) &&
+        !(a.stage==='in-niche' && role(p)==='side' && covered);
       const planeMm=(normal[k]>0?p.worldMaxMm:p.worldMinMm)[k];
       return {face,normal,planeMm,source,accessible,toleranceMm:row?.toleranceMm??null,...(covered?{coverageMm}:{})};
     });
@@ -102,13 +103,13 @@ export function headExposure(recipe,map,p,k,low,atMm,radius,legacy) {
   const visible=!['wall','niche','adjacent'].includes(cover) || cover!=='adjacent' && room &&
     (k===2 ? !coversReturnOutlet(room,plus,length,atMm,low?-1:1,radius) :
       stop && !(mm(depth+radius)<=stop.zMm));
-  return {visible:!!visible,accessible:surface?.accessible??true};
+  return {visible:!!visible,accessible:recipe.assemblyAccess?.stage==='in-niche'?false:surface?.accessible??true};
 }
 
 // Offset proposals are measured from the actual common front. Do not drill a
 // reserve row or round an out-of-range rear inset up to the next system hole.
-function propose(length) {
-  const narrow=narrowSeam(length);
+function propose(length,depth) {
+  const narrow=narrowSeam(length) && narrowSeam(depth);
   const last=37+32*Math.floor((length-(narrow?25:30)-37)/32);
   if (last<37+(narrow?32:96) || !edgeLimits([37,last],length).ok) return null;
   return {offsetsMm:[37,last],dowelOffsetsMm:narrow?[]:[69,last-32]};
@@ -116,7 +117,7 @@ function propose(length) {
 
 function choose(recipe,map,receiver,edge,frame,front,section,eyeY,sites) {
   const {n,t,seamAxis:k,seamMin,seamMax,normalSign:s,receiverOppositeCoord,edgeMid}=frame;
-  const length=mm(seamMax-seamMin),grid=propose(length);
+  const length=mm(seamMax-seamMin),grid=propose(length,mm(receiver.worldMaxMm[k]-receiver.worldMinMm[k]));
   const outer=faceAt(map,receiver,n,-s);
   const reasons=[];
   const point=offset=>{
@@ -129,7 +130,8 @@ function choose(recipe,map,receiver,edge,frame,front,section,eyeY,sites) {
   if (!grid || role(receiver)!=='side' || t!==1 || receiver.coreThicknessMm!==16 ||
       edge.coreThicknessMm!==16 || receiver.finishedThicknessMm!==16 || edge.finishedThicknessMm!==16 ||
       receiver.curve || edge.curve || receiver.mitreCuts || edge.mitreCuts) reasons.push('KON_GEOMETRY');
-  if (!outer.accessible) reasons.push('TOOL_INACCESSIBLE');
+  const niche=recipe.assemblyAccess?.stage==='in-niche';
+  if (niche || !outer.accessible) reasons.push('TOOL_INACCESSIBLE');
   if (grid && grid.offsetsMm.some(d=>headExposure(recipe,map,receiver,n,s>0,point(d),5).visible))
     reasons.push('VISIBLE_CONFIRMAT');
   const axes=sites.map(f=>mm(f.position[k]));
@@ -144,18 +146,21 @@ function choose(recipe,map,receiver,edge,frame,front,section,eyeY,sites) {
     const pockets=sites.flatMap(f=>f.bores.filter(h=>h.panelId===edge.identity && h.axis[t]===-sign));
     const covered=pockets.length?pockets.every(h=>hidden(surface,h.at,h.d/2)):
       hidden(surface,edge.worldMinMm,0) && hidden(surface,edge.worldMaxMm,0);
+    const outside=niche && t===1 && (role(edge)==='top' && sign>0 || role(edge)==='bottom' && sign<0);
     const blocked=!surface.accessible || ['unknown','visible'].includes(surface.source) || surface.coverageMm && !covered ||
       !covered && !away && section==='open';
     cups.push({face:surface.face,source:surface.source,accessible:surface.accessible,
       view:covered?'covered':away?'away':section==='open'?'direct':'intermittent',
-      rank:blocked?null:covered?0:away?1:2});
+      rank:blocked?null:covered?0:away?1:outside?2:niche?3:2});
   }
   const least=cups.filter(c=>c.rank!==null).sort((a,b)=>a.rank-b.rank)[0];
-  const decision={headFace:outer.face,headSource:outer.source,headAccessible:outer.accessible,
+  const decision={headFace:outer.face,headSource:outer.source,headAccessible:!niche && outer.accessible,
     section,cups,reasons};
   if (!reasons.length) return {...decision,option:'KON 7x50 IB',...grid,
     dowelArticle:grid.dowelOffsetsMm.length?'8x30':null,headPointsMm:grid.offsetsMm.map(point),insideCups:0};
-  return {...decision,option:least?'concealed':'ask',cupFace:least?.face??null};
+  return {...decision,option:least?'concealed':'ask',cupFace:least?.face??null,
+    ...(least?{article:'MINIFIX',catalogCalibrationRequired:true,...grid,
+      dowelArticle:grid?.dowelOffsetsMm.length?'8x30':null}:{})};
 }
 
 function seamRecord(recipe,map,asm,receiver,edge,frontVector,eyeY,physical,calculated,bindings) {
@@ -175,11 +180,28 @@ function seamRecord(recipe,map,asm,receiver,edge,frontVector,eyeY,physical,calcu
   const offsetsMm=connectors.map(f=>mm(front>0?seamMax-f.position[k]:f.position[k]-seamMin)).sort((a,b)=>a-b);
   const lengthMm=mm(seamMax-seamMin);
   const dowelOffsetsMm=sites.filter(f=>f.kind==='dowel').map(f=>mm(front>0?seamMax-f.position[k]:f.position[k]-seamMin));
-  const range=offsetsMm.length?edgeLimits(offsetsMm,lengthMm,dowelOffsetsMm):null;
+  const depth=asm.spec?.depthMm??mm(receiver.worldMaxMm[k]-receiver.worldMinMm[k]);
+  const range=offsetsMm.length?edgeLimits(offsetsMm,lengthMm,dowelOffsetsMm,depth):null;
   const blockers=[];
   if (!connectors.length) blockers.push('MISSING_CONNECTOR');
   if (range && (!range.ok || offsetsMm.length<2)) blockers.push('JOINT_EDGE_DISTANCE');
-  if (narrowSeam(lengthMm) && sites.some(f=>f.kind==='dowel')) blockers.push('NARROW_DOWEL');
+  const narrow=narrowSeam(depth) && narrowSeam(lengthMm);
+  if (narrow && sites.some(f=>f.kind==='dowel')) blockers.push('NARROW_DOWEL');
+  if (recipe.orderScope==='full-order' && !narrow && calculated.length) {
+    if (dowelOffsetsMm.length!==offsetsMm.length) blockers.push('JOINT_DOWEL_REQUIRED');
+    if ([...offsetsMm,...dowelOffsetsMm].some(d=>mm(d-offsetsMm[0])%32!==0))
+      blockers.push('JOINT_PITCH');
+  }
+  function checkCup(bore) {
+    const surface=bore && faceAt(map,edge,t,-bore.axis[t]);
+    const candidate=choice.cups.find(c=>c.face===surface?.face);
+    if (!candidate || candidate.rank===null || choice.cups.some(c=>c.rank!==null && c.rank<candidate.rank) ||
+        surface.coverageMm && !hidden(surface,bore.at,bore.d/2)) blockers.push('CUP_VISIBILITY_OR_ACCESS');
+  }
+  if (recipe.assemblyAccess) for (const f of calculated) if (f.kind==='connector') {
+    const cup=f.bores.find(h=>h.panelId===edge.identity && h.axis[t]);
+    if (cup) checkCup(cup);
+  }
   if (choice.reasons.includes('JOINT_AXIS_CONFLICT')) blockers.push('JOINT_AXIS_CONFLICT');
   if (calculated.length) blockers.push('CALIBRATION_REQUIRED');
   // The donor is a pair of dedicated articles on the proposed hidden-head
@@ -216,10 +238,7 @@ function seamRecord(recipe,map,asm,receiver,edge,frontVector,eyeY,physical,calcu
     articles.push(b.article);
     if (b.article==='TARGETJ10/P16/M6') {
       const bore=f.bores.find(h=>h.panelId===edge.identity && h.axis[t]);
-      const surface=bore && faceAt(map,edge,t,-bore.axis[t]);
-      const candidate=choice.cups.find(c=>c.face===surface?.face);
-      if (!candidate || candidate.rank===null || surface.coverageMm && !hidden(surface,bore.at,bore.d/2))
-        blockers.push('CUP_VISIBILITY_OR_ACCESS');
+      checkCup(bore);
     } else if (!faceAt(map,receiver,n,s).accessible) blockers.push('TOOL_INACCESSIBLE');
   }
   return {key,receiverId:receiver.identity,edgeId:edge.identity,face,end,purpose,lengthMm,choice,
@@ -443,6 +462,8 @@ export function requireCarcassContacts(recipe,plan) {
     ['shelfRoles','assemblyAccess'].every(k=>JSON.stringify(plan[k])===JSON.stringify(recipe[k]))),
     'missing contact evidence or different plan scope');
   if (arguments.length>1) {
+    check(JSON.stringify(plan.workshopHardware)===JSON.stringify(recipe.workshopHardware),
+      'different planned workshop hardware');
     check(samePanelInventory(plan,recipe),'different planned panel inventory');
     requirePlannedGeometry(plan,recipe);
     check(JSON.stringify(plan.hardwareBindings??[])===JSON.stringify(recipe.hardwareBindings??[]),

@@ -1,5 +1,9 @@
 # Historical defect property coverage
 
+## Workshop Canon v2
+
+Retain the 2,800 IDs at `7399fe2f` and add 19 `canon-v2-` faults. [Source-only cases](../tests/workshop-canon.test.mjs) vary the local face, consent, bore origin, XML stock and layer multiplicity, support thresholds, 99/100/150/151 mm depths, hanger recess and drilling, hinge family, both filler endpoints and competing cup faces. The [runtime](../tests/measured-draft-runtime.test.mjs) follows the single plastic and a drilled pair through numbering, save and both reloads. [Measured planning](../tests/measured-design.test.mjs) exercises both depth frames, real groove volumes, insertion gaps and net leaf widths. [Order preview](../tests/order-cycle.test.mjs) retains contact and calibration blockers. These tests establish no native calibration.
+
 ## Order cycle
 
 The 2,800 mutations retain all 2,772 IDs from `e9229bd9`. The 28 additions cover ten input rules, ten preview checks, three donor observation checks and five grouped XML matching errors. See [synthetic order timings](testing.md#synthetic-order-timings). No native run or manual-order comparison follows from this evidence.

@@ -38,6 +38,14 @@ export function orderBlockers(compiled,drawings,fittings) {
   }
   if (recipe.orderScope!=='full-order') blockers.push({code:'SCOPE'});
   if (!compiled.verdict.ok || !compiled.compliance.ok || !compiled.kinematics.ok) blockers.push({code:'DESIGN'});
+  const codes=new Set();
+  for (const issue of compiled.compliance.craftEngineering?.issues??[]) codes.add(issue.code);
+  for (const c of recipe.carcass?.contacts??[]) {
+    for (const code of c.blockers) if (code!=='MISSING_CONNECTOR') codes.add(code);
+    if (c.blockers.length && c.choice.catalogCalibrationRequired) codes.add('catalogCalibrationRequired');
+  }
+  if (recipe.unverified?.includes('catalogCalibrationRequired')) codes.add('catalogCalibrationRequired');
+  for (const code of codes) blockers.push({code});
   if (!catalog?.materialCatalogVerified) blockers.push({code:'MATERIAL_CATALOG'});
   inspect('MATERIALS',()=>requireMeasuredMaterials(options));
   inspect('CONTACTS',()=>requireCarcassContacts(recipe,plan));

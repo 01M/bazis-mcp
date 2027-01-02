@@ -11,6 +11,7 @@ import { emptySeedPin } from './empty-seed.mjs';
 import {
   MEASURED_IDENTITY_KEY,
   PINNED_SYNTHETIC_FIXTURE,
+  requiresThickHinge,
   validateMeasuredDraftRecipe
 } from './measured-draft-plan.mjs';
 
@@ -143,7 +144,7 @@ function buildMeasuredDraftCore({
     stripEsmSyntax(kinematicsSource),'return {analyzeOpeningKinematics,resolveDoorAngleDeg,movingEnvelope,analyzeWardrobeMotion,doorBlocksService}; })();',
     '  const __finish = (() => {',
     stripEsmSyntax(finishSource),
-    '    return { computePanelCutSizeMm, resolveVeneeredThickness, grooveRole, operationSign, usesOperationSigns, verifyGrooveLayout, rearGrooveSign, verifyRectangularFaces, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation };',
+    '    return { visibleVeneer, computePanelCutSizeMm, resolveVeneeredThickness, grooveRole, operationSign, usesOperationSigns, verifyGrooveLayout, rearGrooveSign, verifyRectangularFaces, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation };',
     '  })();',
     '  const __gost = (() => {',
     '    const { resolveVeneeredThickness } = __finish;',
@@ -155,7 +156,7 @@ function buildMeasuredDraftCore({
     stripEsmSyntax(complianceSource),
     '    return { evaluateMeasuredCompliance, installedDoorGaps };',
     '  })();',
-    '  const { computePanelCutSizeMm, resolveVeneeredThickness, grooveRole, operationSign, usesOperationSigns, verifyGrooveLayout, rearGrooveSign, verifyRectangularFaces, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation } = __finish;',
+    '  const { visibleVeneer, computePanelCutSizeMm, resolveVeneeredThickness, grooveRole, operationSign, usesOperationSigns, verifyGrooveLayout, rearGrooveSign, verifyRectangularFaces, verifyMitreBevelMesh, verifyGrooveMesh, verifyMirroredBevelSeparation } = __finish;',
     '  const { evaluateMeasuredCompliance, installedDoorGaps } = __compliance;',
     '  const { checkStorageCompartment, validateDoorGapSpec, evaluateProductionCompliance } = __gost;',
     '  const {verifyKitchenHardware,roofDropMm,verifyKitchenCarcass,kitchenKeepouts,verifyKitchenClearances} = (() => {',
@@ -164,8 +165,8 @@ function buildMeasuredDraftCore({
     stripEsmSyntax(golaSource),'return {verifyGola,golaObstacles,verifyGolaClearance}; })();',
     '  const {dishwasherDoor,dishwasherViews,verifyDishwasherVolume} = (() => {',
     stripEsmSyntax(dishwasherSource),'return {dishwasherDoor,dishwasherViews,verifyDishwasherVolume}; })();',
-    '  const {installedPanelBounds,coversReturnOutlet,revealStop,roomMotionInputs,assessRoomEnvelope,verifyRoomEnvelope} = (() => {',
-    stripEsmSyntax(roomSource),'return {installedPanelBounds,coversReturnOutlet,revealStop,roomMotionInputs,assessRoomEnvelope,verifyRoomEnvelope}; })();',
+    '  const {workshopFiller,installedPanelBounds,coversReturnOutlet,revealStop,roomMotionInputs,assessRoomEnvelope,verifyRoomEnvelope} = (() => {',
+    stripEsmSyntax(roomSource),'return {workshopFiller,installedPanelBounds,coversReturnOutlet,revealStop,roomMotionInputs,assessRoomEnvelope,verifyRoomEnvelope}; })();',
     '  const {evaluateDelivery,verifyDelivery} = (() => {',
     stripEsmSyntax(deliverySource),'return {evaluateDelivery,verifyDelivery}; })();',
     '  const {compileLedChannels,verifyLedChannels,verifyLedClearance,socketForLed} = (() => {',
@@ -244,11 +245,11 @@ export function pinMeasuredCatalog(fittings, manifest) {
 
 // The offline planner and the explicit panel lab can use sample finishes.
 // A real order needs a sheet selection and a deliberate edge treatment.
-export function requireMeasuredMaterials({materialName,materialByPanel,frontEdgeBand,veneer,doorVeneer,drawerVeneer}) {
+export function requireMeasuredMaterials({materialName,materialByPanel,frontEdgeBand,veneerByPanel,veneer,doorVeneer,drawerVeneer}) {
   if (!materialName?.trim() && !materialByPanel) throw Error('Supply a sheet material or a complete panel material map.');
   if (frontEdgeBand !== null && (!frontEdgeBand?.material?.trim() || !Number.isFinite(frontEdgeBand.thicknessMm)))
     throw Error('Supply edge thickness and material or explicitly select no band.');
-  for (const layer of [veneer,doorVeneer,drawerVeneer]) {
+  for (const layer of [veneer,doorVeneer,drawerVeneer,...Object.values(veneerByPanel??{})]) {
     if (layer && !layer.material?.trim()) throw Error('Supply the veneer material.');
   }
 }
@@ -308,6 +309,7 @@ export function prepareMeasuredDraftDirectory({
   }
   const verdict = recipe.verdict;
   requireNativeCalibration(recipe.fittings??[]);
+  if (requiresThickHinge(recipe.assemblies)) throw Error('thick-door-95 catalogCalibrationRequired');
   if (recipe.doorHardware) throw Error('Calculated door hardware requires a calibrated binding before native preparation.');
   if (recipe.workshopHardware) throw Error('Calculated workshop hardware requires a calibrated binding before native preparation.');
   if (verdict?.issues.length || verdict?.kinematicsOk === false || kinematics?.ok === false) {
