@@ -5,7 +5,7 @@ const counts='D5 groups multiply parent counts once and retain the owning module
 
 export const d5XmlMutations=[
   ['drop-identity',"prop.Имя === 'bazis-mcp.measured.identity'",'false',records,'specification-xml'],
-  ['round-pieces',"unit === 'шт' && !wholeCount.test(raw)",'false',records,'specification-xml'],
+  ['round-pieces','pieces && !wholeCount.test(raw)','false',records,'specification-xml'],
   ['object-code',"item.objectCode !== '16' || ",''],
   ['material-code',"item.materialCode !== '16' ||",''],
   ['object-name','item.name !== nickel || ',''],

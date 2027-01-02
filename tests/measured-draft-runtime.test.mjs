@@ -1501,7 +1501,7 @@ test('veneer studies retain finished faces and exact composite inventory through
       corrupt(left,'name','Lock\rT51.1700.04KUPP R 100 OR',read);
       const wrapper=xml.hardware.find(r=>r.code==='550H2700.03');
       corrupt(wrapper,'code','Other',accepted);
-      const lock=xml.hardware.find(r=>r.code.includes('KUPP L'));
+      const lock=xml.hardware.find(r=>/KUPP\sL/.test(r.code));
       corrupt(lock,'path',[0,200,1],accepted);
       corrupt(lock,'quantity',2,accepted);
       const saved=xml.hardware;

@@ -8,8 +8,8 @@ export function calibrationRows(recipe,inspection) {
     const actual=inspection.assemblies.flatMap(a=>a.panels).find(q=>q.identity===p.identity);
     const [x,y,t]=p.faceSizeMm,cut=[x,y];
     const layers=p.plastics.map(l=>['ОблицовкаПласти'+(l.side+1),['Пласть',
-      ['Наименование',l.material],['Толщина',l.thicknessMm],...(l.textureOrientation?
-        [['ОриентацияТекстуры',l.textureOrientation===1?'Горизонтальная':'Вертикальная']]:[])]]);
+      ['Наименование',l.material],['Толщина',l.thicknessMm],
+      ['ОриентацияТекстуры',['Не задана','Горизонтальная','Вертикальная'][l.textureOrientation]]]]);
     const tapes=p.bands.map(b=>{
       const slot=b.edge==='front'?(p.localX[2]?(p.frontPlaneZ===p.worldMinMm[2]?1:2):
         (p.frontPlaneZ===p.worldMinMm[2]?3:4)):['','left','right','top','bottom'].indexOf(b.edge);
@@ -37,11 +37,16 @@ export function calibrationRows(recipe,inspection) {
     const children=[];
     for (const m of f.members??[f]) {
       const [name,code]=m.name.split('\r');
-      if (code && code!=='550H2700.03')
-        children.push(piece(f.members?'Сборка':'Фурнитура',code.replace(/\s+/gu,' '),1,name));
+      if (!code || code==='550H2700.03') continue;
+      if (code.startsWith('T51.1700.04KUPP')) {
+        children.push(row('Сборка',1,['Код',code],['Наименование',name],
+          ['ОсновнойМатериал',['Код','T51.1700.04'],['Наименование',name],['Количество',1],
+            ['ЕдИзм','_'],['ЕдИзмСМодели','шт']]));
+      } else children.push(piece(f.members?'Сборка':'Фурнитура',code.replace(/\s+/gu,' '),1,name));
     }
     if (f.name.endsWith('550H2700.03'))
-      hardware.push(row('Сборка',1,['Код','550H2700.03'],['СписокЭлементов',...children]));
+      hardware.push(['Сборка',['ТипОбъекта','Блок'],['Код','550H2700.03'],['Количество',1],
+        ['СписокЭлементов',...children]]);
     else hardware.push(...children);
   }
   return [...panels,...hardware];

@@ -215,7 +215,7 @@ function matchVeneers(expectedPlastics, actualPlastics, exact) {
   if (expectedPlastics.length === 0) return { ok:true };
   // Numbered XML groups map to native sides 0/1. Order is local to each face.
   const next = [0, 0];
-  const textures = new Map([['Горизонтальная', 1], ['Вертикальная', 2]]);
+  const textures = new Map([['Не задана', 0], ['Горизонтальная', 1], ['Вертикальная', 2]]);
   for (const exp of expectedPlastics) {
     const index = next[exp.side]++;
     const act = actualPlastics.find(layer => layer.side === exp.side && layer.layerIndex === index);
@@ -472,6 +472,15 @@ function countedPieces(item) {
 function sameArticle(item) {
   return countedPieces(item) && !!item.objectCode && item.materialCode === item.objectCode &&
     !!item.name && item.materialName === item.name;
+}
+
+// Only the two handed objects in a verified TANDEM kit share a material article.
+function tandemLockMaterial(item) {
+  return item.hasMainMaterial === true && item.code === item.objectCode &&
+    item.materialCode === 'T51.1700.04' && !!item.name && item.name === item.materialName &&
+    item.ownQuantity === 1 && item.materialQuantity === 1 && item.parentMultiplier === 1 &&
+    (item.unit === undefined || item.unit === 'шт') && item.materialModelUnit === 'шт' &&
+    (item.materialUnit === '_' || item.materialUnit === 'шт');
 }
 
 function boundLeaf(item, group, parents) {
@@ -777,12 +786,17 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
     for (const row of parsedXml.hardware) {
       if (row.code!=='550H2700.03') continue;
       const key=row.path?.join('/');
-      if (!key || tandemGroups.has(key) || !row.hasChildren || row.type!=='Сборка' ||
+      if (!key || tandemGroups.has(key) || !row.hasChildren ||
+          row.type!=='Блок' || row.containerTag!=='Сборка' ||
           row.hasMainMaterial || row.position || row.quantity!==1 || row.hasPanelOperations)
         issues.push({code:'TANDEM_WRAPPER_MISMATCH'});
       else tandemGroups.set(key,new Set(tandemCodes));
     }
     if (tandemGroups.size!==tandemCount) issues.push({code:'TANDEM_WRAPPER_COUNT'});
+    for (const panel of parsedXml.panels) {
+      if (tandemGroups.has(panel.path?.slice(0,-1).join('/')))
+        issues.push({code:'TANDEM_MEMBER_MISMATCH',path:panel.path});
+    }
   }
   let observedRigidFasteners = 0, anonymous = 0;
   let profileBudget = patterns.filter(p => /^760H\d+S$/.test(p.pattern))
@@ -797,6 +811,15 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       continue;
     }
     const rigid = item.type === 'Фурнитура';
+    const group=tandemCount && tandemGroups.get(item.path?.slice(0,-1).join('/'));
+    const lock=code===tandemCodes[1] || code===tandemCodes[2];
+    if (group || lock || (tandemCount && code===tandemCodes[0])) {
+      if (!group || q!==1 || item.type!=='Сборка' || item.containerTag!==false ||
+          item.hasChildren || item.hasPanelOperations || !group.delete(code)) {
+        issues.push({code:'TANDEM_MEMBER_MISMATCH',row});
+        continue;
+      }
+    }
     // Never let a foreign representative or conflicting material consume
     // an anonymous allowance, a generic article pattern or a service row.
     if (hasDonors && (bound.donorSites.has(item.identity) || bound.codes.has(item.objectCode) ||
@@ -822,13 +845,6 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       }
       continue;
     }
-    if (tandemCount && !(item.hasChildren || item.containerTag)) {
-      const group=tandemGroups.get(item.path?.slice(0,-1).join('/'));
-      if (tandemCodes.includes(code) || group) {
-        if (q!==1 || item.type!=='Сборка' || !group?.delete(code))
-          issues.push({code:'TANDEM_MEMBER_MISMATCH',row});
-      }
-    }
     const matches = patterns.filter(p => p.re.test(label));
     if (matches.length > 1) {
       inventory.unexpected.push({...row, reason:'ambiguous'});
@@ -849,7 +865,8 @@ export function verifyMeasuredXmlAgainstRecipe(recipe, parsedXml, options = {}) 
       const variant=match.pattern==='71B9550' ? '71B9550 MB V250 NI' :
         thickPlates.has(match.pattern) ? match.pattern+' MPL V500 NI' :
         match.pattern==='2574 23' ? match.pattern : undefined;
-      if (!sameArticle(item) || match.re.exec(label).index !== 0 ||
+      const articleMatches = lock ? tandemLockMaterial(item) : sameArticle(item);
+      if (!articleMatches || match.re.exec(label).index !== 0 ||
           (!match.articles.size && variant && code!==variant) ||
           (match.articles.size ? available < q :
             match.pattern === '70T3550' && !/^70T3550\.TLMB(?: V50 NI)?$/.test(code))) {

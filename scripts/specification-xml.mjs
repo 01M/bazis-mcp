@@ -41,7 +41,8 @@ function materialQuantity(material) {
   if (raw === undefined) return;
   // Do not round a fractional piece count into a valid integer.
   const unit = material.ЕдИзм || material.ЕдИзмСМодели;
-  if (unit === 'шт' && !wholeCount.test(raw)) return NaN;
+  const pieces = unit === 'шт' || (unit === '_' && material.ЕдИзмСМодели === 'шт');
+  if (pieces && !wholeCount.test(raw)) return NaN;
   return parseNum(raw);
 }
 
@@ -122,7 +123,7 @@ export function specificationReader({ measured = false, identity = item => item.
       if (measured && !itemTags.has(name)) throw new Error('Unsupported XML item');
       node.item = true;
       node.fields = Object.create(null);
-      if (measured) node.fields.containerTag = name !== 'Объект';
+      if (measured) node.fields.containerTag = name === 'Объект' ? false : name;
       parent.items.push(node.fields);
     } else if (measured && parent?.item && name === 'ОсновнойМатериал') {
       node.fields = setField(parent.fields, name, Object.create(null));

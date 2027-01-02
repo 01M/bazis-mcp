@@ -1,12 +1,20 @@
 # Historical defect property coverage
 
+## Closed calibration XML
+
+The 2,859 targets retain every ID from the 2,839 on `a7ad7874`. The [20 new mutations](../scripts/measured-material-xml-mutations.mjs) exercise grain labels (4), wrapper and direct child checks (7) and lock parentage, material and quantity checks (9). The existing D5 rounding mutation still removes the whole-piece guard.
+
+Run `node --test tests/calibration-xml.test.mjs` and `node scripts/MutationIntegrity.mjs --filter 'veneer-kit-|canon-v2-|measured-xml|xml-'`. The [source-only regressions](../tests/calibration-xml.test.mjs) vary panel width, face, expected grain, child order, whitespace and units with the shared seed. Cross all three orientations with all three labels and an unknown string. Independently change the wrapper tag and type, move a member, or replace its material, name, count or unit. A full object code in place of the shared lock material must fail even with piece units. Keep the runner on the ordinary article check.
+
+The [native observations and standalone replay](archive/native-results.md#veneer-and-tandem-calibration) cover the two closed exports only. The synthetic rows do not establish native reload or engineering approval.
+
 ## Veneer and hardware calibration
 
 The 2,839 targets retain the 2,819 IDs on `c49a7b4a`. The 19 `veneer-kit-` faults cover conflicting CLI flags, core displacement and PAD drilling, FLIPPER housing and stud, thick leaf coverage, plate axes and cup, hinge table, runner width and depth, lock hand and XML parentage. Run `node scripts/MutationIntegrity.mjs --filter 'veneer-kit-'` for the focused subset.
 
 The additional `catalog-geometry-brown` fault restores a transparent-only lookup during batch review. [Housing review](../tests/catalog-geometry.test.mjs) checks the selected flange independently of the stud in mirrored and turned assemblies.
 
-[Seeded cases](../tests/veneer-bindings.test.mjs) vary handed frames, single and double face packs, both housing colors, shelf gauges, 32/33 mm leaves, the missing binding and 17–19 mm drawer walls. [Planner and CLI cases](../tests/veneer-input.test.mjs) cover linked files, invalid JSON, both scopes, depth 552/553 and the older runners. The [synthetic worker](../tests/measured-draft-runtime.test.mjs) uses a separate dimensional survey, saves, reloads twice, projects observed bores from signed finished bounds and checks the XML reader. Altered thickness, half-millimetre shifts, swapped hardware and detached locks must fail. Live reproduction requires the [grouped calibration](../NEXT_SESSION.md) and both actual exports.
+[Seeded cases](../tests/veneer-bindings.test.mjs) vary handed frames, single and double face packs, both housing colors, shelf gauges, 32/33 mm leaves, the missing binding and 17–19 mm drawer walls. [Planner and CLI cases](../tests/veneer-input.test.mjs) cover linked files, invalid JSON, both scopes, depth 552/553 and the older runners. The [synthetic worker](../tests/measured-draft-runtime.test.mjs) uses a separate dimensional survey, saves, reloads twice, projects observed bores from signed finished bounds and checks the XML reader. Altered thickness, half-millimetre shifts, swapped hardware and detached locks must fail.
 
 ## Workshop Canon v2
 

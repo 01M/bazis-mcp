@@ -2,6 +2,19 @@
 
 Local identifiers and artifact fingerprints are abbreviated for privacy. Use the original private records for byte comparisons.
 
+## Veneer and TANDEM calibration
+
+**Live reload on `a7ad7874`.** The operator reported one 53.53 s Resident Host session in BAZIS 2026.12.3 / API 9. Both drafts passed candidate and final reload. The batch returned `ResidentBatchVerified`, `verifiedMeasuredDrafts: 2`, `independentReadbackVerified: true`, `anchorRestored: true` and `HOST_STOPPED=stopped`. Both studies used four FLIPPER 2574 23 housings with 2574 50 studs.
+
+| Study | Native configuration | Standalone strict comparison of the closed export |
+| --- | --- | --- |
+| Single veneer | 16.5 mm panels with one veneered face each (−Z and +Z), 17 mm shelf with four 0.5 mm bands, four PAD D8.8 | 5/5 panels, 16/16 bores, 8/8 bands, numbered sides verified. Local Z includes −0.5 and 16.5 mm. |
+| Thick doors and drawer | 17 mm carcass and drawer, 33 mm shelf and two 33 mm fronts, two 71B9550 with 173L6100 and two with 175H3100, one TANDEM 560F5500B with left and right T51.1700.04 locks | 14/14 panels, 32/32 bores, no bands expected or present. Straight plate offsets were 18/50 mm and runner pilots were at 37/261 mm and +39 mm. |
+
+**Offline replay on the [verifier revision](../status.md#sharded-windows-validation) following `a7ad7874`.** The original comparison stopped on explicit unset grain, the outer assembly tag and block type, and the locks' common material record. Running `Verify-MeasuredXml.mjs --strict-zero-width` separately on each unchanged recipe and export returned `ok: true`, empty issues, zero unexpected hardware rows, zero possible duplicates and zero zero-width profiles. This comparison used no receipt and no new native session. It does not establish same-revision package provenance or physical fit.
+
+`engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified` and `attachmentVerified` remain `false`.
+
 ## Measured donor cabinet
 
 **Closed on `5957770a` in BAZIS 2026.12.3 / API 9.** The operator confirmed nine panels with Russian names and two animated door subblocks. Both leaves opened outward and returned. The module retained eight cloned screws and eight cloned dowels without internal connector cups or separate countersinks. The temporary staging block was removed. Six hinges, two push latches and eight shelf supports brought the total to 32 installations. BAZIS calculated 80/80 holes and `FindConnectedFasteners` confirmed four panel pairs.

@@ -4,9 +4,9 @@
 
 ## Veneer and hardware calibration
 
-BAZIS 2026.12.3 / API 9 at `c49a7b4a` completed read-only Inspect-Catalog on 11/11 local fragments. The report recorded `CatalogInspectCompleted`, `anchorRestored: true` and `reopened-anchor-verified`. This was a temporary rig. TANDEM returned four global definitions and **zero calculated holes** there. The 95° hinges were inspected on the rig's thinner door. No native product save, reload or XML was observed for these new combinations.
+After the 11 read-only fragment inspections on `c49a7b4a`, the operator verified [both calibration drafts](archive/native-results.md#veneer-and-tandem-calibration) in one 53.53 s resident batch on `a7ad7874` (BAZIS 2026.12.3 / API 9). Independent readback, both reloads, anchor restoration and host shutdown passed.
 
-[New binding cases](measured-design.md#pinned-calibration-studies) are **offline / inspect observed, pending live reload & XML**. The synthetic resident cases check 16 and 32 holes respectively. The 33 mm profile exceeds the hinge caption's 32 mm rating. Confirm application, reveal, load, swing, stock and drilling separately. `engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified` and `attachmentVerified` remain `false`.
+The [verifier change](#sharded-windows-validation) passed standalone strict replay of both unchanged closed exports with 5/5 and 14/14 panels, 16/16 and 32/32 bores, 8/8 bands with verified sides and no unexpected hardware or zero-width profiles. No new BAZIS run or receipt verification took place. Keep [these bindings](measured-design.md#pinned-calibration-studies) scoped to the tested configurations. The 33 mm profile exceeds the hinge caption's 32 mm rating. Confirm application, veneer balance, reveal, load, swing, stock and drilling separately. `engineeringApproved`, `productionApproved`, `manufacturingBlankSizesVerified` and `attachmentVerified` remain `false`.
 
 ## Workshop Canon v2
 
@@ -18,7 +18,7 @@ The [local order workflow](order-workflow.md#one-input-for-the-whole-order) uses
 
 ## Sharded Windows validation
 
-Resolve `Bind veneered panels, smooth FLIPPER, thick CLIP doors and TANDEM runners` by sole parent `c49a7b4ae6bac766822cb9cf186f04b286960a2e`. Prefer [Integrate-Validation.mjs](testing.md#verifying-a-candidate). For independent review run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Require one successful validation attempt with all sixteen Windows jobs, no skipped tests and [all 2,839 catalogue IDs](historical-property-coverage.md#veneer-and-hardware-calibration) killed exactly once per runtime across its six mutation shards. Record both test totals and `durationSec`. Advance main by fast-forward only from the stated parent. Run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --check-main` and check for `reuse` of that validation. A full fallback requires verification of the full matrix. See [automated gates](testing.md#automated-gates).
+Resolve `Verify explicit veneer orientation and native TANDEM lock materials in closed XML` by sole parent `a7ad78746f1fbcc5bbef48d7f4abe3f798db59d5`. Prefer [Integrate-Validation.mjs](testing.md#verifying-a-candidate). For independent review run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --catalog`. Require one successful validation attempt with all sixteen Windows jobs, no skipped tests and [all 2,859 catalogue IDs](historical-property-coverage.md#closed-calibration-xml) killed exactly once per runtime across its six mutation shards. Record both test totals and `durationSec`. Advance main by fast-forward only from the stated parent. Run `node scripts/Verify-CiRun.mjs --sha <sha> --wait --check-main` and check for `reuse` of that validation. A full fallback requires verification of the full matrix. See [automated gates](testing.md#automated-gates).
 
 ## Donor reloads
 
